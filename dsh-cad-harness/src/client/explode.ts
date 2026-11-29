@@ -1,36 +1,115 @@
 // Exploded-view geometry, kept pure so it can be asserted without a DOM.
 //
-// The preview moves each part along the vector from the ASSEMBLY CENTRE to the
-// part's own centre. That separates coaxial stacks (their centres differ along
-// the axis) and never depends on the current camera. Coincident centres — a pin
-// modelled at the same origin as its hole — would get a zero vector, so they
-// fall back to an axis cycle; deterministic, so a screenshot at the same slider
-// value is reproducible.
+// 2026-11-29 rewrite. The first version moved every part along the vector from
+// the ASSEMBLY BOUNDING-BOX CENTRE to the part at ONE uniform distance (1.15×
+// the assembly radius). Two defects showed up on the DN100 ball valve:
+//
+//   1. the 455 mm handle pulls the bbox centre to x≈143 while the valve body sits
+//      at x≈0, so almost every part's "outward" direction points the same way
+//      (−X): the valve SLIDES instead of opening;
+//   2. a uniform distance preserves the authored spacing, so a translation is not
+//      an explosion — the packings on the stem stay piled, and big parts barely
+//      clear the ones they mate with.
+//
+// The rule now: pick the BASE (largest part by box volume) and keep it at home;
+// send each other part along the principal axis it deviates from the base on
+// (X/Y/Z — snapped, so no diagonal drift); order the parts that share an
+// axis+direction and give each enough displacement to clear its neighbour by a
+// gap. Deterministic, so a screenshot at the same slider value is reproducible.
 import * as THREE from 'three';
 
 export interface ExplodeStep {
-  /** Unit direction away from the assembly centre. */
+  /** Unit direction away from the base. Zero means the part stays. */
   dir: THREE.Vector3;
-  /** Distance at 100% (mm). */
+  /** Displacement at 100% (mm). */
   span: number;
 }
 
-/** One step per part, in the same order as `partCentres`. */
+export interface ExplodePartInput {
+  /** World-space centre of the part's authored box. */
+  centre: THREE.Vector3;
+  /** World-space box size (mm). Absent: the part is treated as a point. */
+  size?: THREE.Vector3;
+}
+
+/** Axis picked for a part, and how far it should travel at 100%. */
+const AXES = ['x', 'y', 'z'] as const;
+
+/**
+ * One step per part, in the same order as `parts`.
+ *
+ * @param centre assembly centre (only used to size the gap)
+ * @param radius assembly bounding radius (only used to size the gap)
+ */
 export function planExplosion(
   centre: THREE.Vector3,
   radius: number,
-  partCentres: readonly THREE.Vector3[],
+  parts: readonly ExplodePartInput[],
 ): ExplodeStep[] {
-  // 1.15× the assembly radius clears most parts of each other at 100% without
-  // launching the outermost one out of a 45° FOV framed at radius+span.
-  const span = Math.max(radius * 1.15, 10);
-  return partCentres.map((c, i) => {
-    const dir = c.clone().sub(centre);
-    if (dir.lengthSq() < 1e-6) {
-      dir.set(i % 3 === 0 ? 1 : 0, i % 3 === 1 ? 1 : 0, i % 3 === 2 ? 1 : 0);
-    }
-    return { dir: dir.normalize(), span };
+  if (parts.length === 0) return [];
+  const gap = Math.max(radius * 0.08, 1);
+
+  // 1. The base: the largest part by box volume, index-stable on ties. It is the
+  //    frame every other part is measured from — not the bbox centre, which an
+  //    outlying handle can drag far away from the machine's core.
+  const volume = (p: ExplodePartInput): number =>
+    p.size ? Math.max(p.size.x, 0) * Math.max(p.size.y, 0) * Math.max(p.size.z, 0) : 0;
+  let baseIndex = 0;
+  for (let i = 1; i < parts.length; i++) if (volume(parts[i]!) > volume(parts[baseIndex]!)) baseIndex = i;
+  const base = parts[baseIndex]!;
+
+  // 2. Direction: the principal axis on which the part deviates from the base,
+  //    signed by that deviation. Absolute comparison keeps the choice scale-free;
+  //    snapping to an axis is what removes the diagonal drift.
+  const steps: ExplodeStep[] = parts.map(() => ({ dir: new THREE.Vector3(), span: 0 }));
+  const groups = new Map<string, { index: number; proj: number; half: number }[]>();
+  parts.forEach((part, index) => {
+    if (index === baseIndex) return;
+    const rel = part.centre.clone().sub(base.centre);
+    if (rel.lengthSq() < 1e-12) return; // exactly on the base: stays
+    let axis: 'x' | 'y' | 'z' = 'x';
+    for (const a of AXES) if (Math.abs(rel[a]) > Math.abs(rel[axis])) axis = a;
+    const sign = Math.sign(rel[axis]);
+    if (sign === 0) return;
+    const dir = new THREE.Vector3();
+    dir[axis] = sign;
+    const key = `${axis}${sign > 0 ? '+' : '-'}`;
+    const list = groups.get(key) ?? [];
+    list.push({ index, proj: Math.abs(rel[axis]), half: (part.size?.[axis] ?? 0) / 2 });
+    groups.set(key, list);
+    steps[index] = { dir, span: 0 };
   });
+
+  // 3. Order within an axis+direction and keep a gap between neighbours: the
+  //    first part clears itself, each next one clears the previous part's far
+  //    face. This is where a coaxial stack (four packings on a stem) separates.
+  let maxProj = 0;
+  let maxSpan = 0;
+  for (const list of groups.values()) {
+    list.sort((a, b) => (a.proj - b.proj) || (a.index - b.index));
+    let cursor = -Infinity; // far face of the previous part, in base-relative mm
+    for (const item of list) {
+      // Every travelling part moves at least `half + gap`, so a part does not
+      // just clear itself by a millimetre; neighbours get their own gap on top.
+      const finalPos = Math.max(item.proj, cursor + gap) + item.half + gap;
+      steps[item.index] = { dir: steps[item.index]!.dir, span: finalPos - item.proj };
+      cursor = finalPos + item.half;
+      maxProj = Math.max(maxProj, item.proj);
+      maxSpan = Math.max(maxSpan, finalPos - item.proj);
+    }
+  }
+
+  // A 43-part stack on one axis (the winder's shaft) would otherwise explode to
+  // seven times the machine's own length. Cap the reach at 1.6× the assembly
+  // diagonal and scale the whole plan: measured on the winder, 1.6 keeps the
+  // overlaps at 7 pairs (the old uniform rule had 12) while 0.8 squeezed them to
+  // 22 — the cap has to stop absurdity, not the separation itself.
+  const cap = 2 * radius * 1.6;
+  // Scaling the SPANS alone does not bound proj + span, so the factor is the one
+  // that puts the farthest part's far end exactly on the cap.
+  const factor = maxSpan > 0 ? Math.min(1, Math.max(0, (cap - maxProj) / maxSpan)) : 1;
+  if (factor < 1) for (const step of steps) step.span *= factor;
+  return steps;
 }
 
 /** Offset to add to the authored position. `factor` is 0..1. */

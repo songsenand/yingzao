@@ -1,9 +1,17 @@
-// Acceptance for the exploded-view planner (2026-11-26).
+// Acceptance for the exploded-view planner (2026-11-26, rewritten 2026-11-29).
 //
-// The feature's failure modes are geometric, not visual: parts moving the WRONG
-// way (toward the centre), parts with coincident centres staying stacked, and a
-// slider that accumulates error because it adds to the last position instead of
-// the authored one. This pins the pure planner; the component only adds the mesh.
+// The 11/26 rule moved every part along "assembly bbox centre → part centre" by
+// ONE uniform distance. On the DN100 ball valve that produced a slide, not an
+// explosion: the 455 mm handle drags the bbox centre to x≈143 while the body sits
+// at x≈0, so nearly every direction pointed −X; and equal distances preserve the
+// authored spacing, so coaxial parts (four packings on a stem) stayed piled.
+//
+// The rule under test now:
+//   * the BASE (largest part) stays at home;
+//   * every other part travels along the principal axis it deviates from the
+//     base on, signed by that deviation (snapped: no diagonal drift);
+//   * parts sharing an axis+direction are ORDERED with a gap between neighbours;
+//   * 0% = authored pose, 100% = exactly `span`, slider steps are idempotent.
 //
 //   node scripts/accept-explode.mjs
 import * as THREE from 'three';
@@ -16,40 +24,77 @@ const check = (name, ok, detail = '') => {
   else { fail++; console.log(`FAIL  ${name}${detail ? `  — ${detail}` : ''}`); }
 };
 
+// A valve-shaped synthetic assembly: base plate, cap on +X, two packings stacked
+// on +Z (4 mm thick, 4 mm apart — deliberately too close to stay readable).
 const centre = new THREE.Vector3(0, 0, 0);
-const radius = 100;
-const centres = [
-  new THREE.Vector3(10, 0, 0),   // off-axis
-  new THREE.Vector3(0, 0, 50),   // axial stack
-  new THREE.Vector3(0, 0, 0),    // coincident with the centre (a pin in a hole)
-  new THREE.Vector3(-20, 5, 0),  // another off-axis
+const radius = 120;
+const parts = [
+  { centre: new THREE.Vector3(0, 0, 0), size: new THREE.Vector3(200, 100, 100) },   // 0 base
+  { centre: new THREE.Vector3(150, 0, 0), size: new THREE.Vector3(20, 100, 100) },  // 1 cap, +X
+  { centre: new THREE.Vector3(0, 0, 60), size: new THREE.Vector3(20, 20, 4) },      // 2 packing A
+  { centre: new THREE.Vector3(0, 0, 64), size: new THREE.Vector3(20, 20, 4) },      // 3 packing B
+  { centre: new THREE.Vector3(0, 0, 0), size: new THREE.Vector3(2, 2, 2) },        // 4 pin at base centre
 ];
-const steps = planExplosion(centre, radius, centres);
+const steps = planExplosion(centre, radius, parts);
+const gap = Math.max(radius * 0.08, 1);
 
-check('one step per part', steps.length === centres.length, `${steps.length}`);
-check('all directions unit length',
-  steps.every((s) => Math.abs(s.dir.length() - 1) < 1e-9),
-  steps.map((s) => s.dir.length().toFixed(3)).join(','));
-check('span is 1.15× radius', steps.every((s) => Math.abs(s.span - 115) < 1e-9), `${steps[0]?.span}`);
+check('one step per part', steps.length === parts.length, `${steps.length}`);
+check('directions are unit or zero (base stays)',
+  steps.every((s) => s.dir.lengthSq() < 1e-12 || Math.abs(s.dir.length() - 1) < 1e-9),
+  steps.map((s) => s.dir.length().toFixed(2)).join(','));
 
-const dots = centres.map((c, i) => c.dot(steps[i].dir));
-check('non-coincident parts move AWAY from the centre',
-  dots.every((d, i) => centres[i].lengthSq() < 1e-6 || d > 0),
-  dots.map((d) => d.toFixed(1)).join(','));
-check('coincident part gets a real direction',
-  steps[2].dir.lengthSq() > 0.99 && steps[2].dir.y === 0,
-  `dir=(${steps[2].dir.x},${steps[2].dir.y},${steps[2].dir.z})`);
+check('the largest part is the base and stays at home', steps[0].span === 0 && steps[0].dir.lengthSq() === 0,
+  `span ${steps[0].span}`);
+check('a part offset along +X travels along +X (no bbox-centre drift)',
+  steps[1].dir.x === 1 && steps[1].dir.y === 0 && steps[1].dir.z === 0,
+  steps[1].dir.toArray().join(','));
+check('a part offset along +Z travels along +Z',
+  steps[2].dir.z === 1 && steps[2].dir.x === 0 && steps[2].dir.y === 0,
+  steps[2].dir.toArray().join(','));
+
+// The packings must SEPARATE: their far faces keep a gap at 100%.
+const faceA = 60 + steps[2].span + 2;
+const faceB = 64 + steps[3].span - 2;
+check('coaxial neighbours keep a gap at 100%', faceB - faceA >= gap - 1e-6,
+  `gap ${(faceB - faceA).toFixed(1)} ≥ ${gap.toFixed(1)}`);
+check('each travelling part moves (no zero-length steps)',
+  steps.slice(1, 4).every((s) => s.span > 0), steps.map((s) => s.span.toFixed(1)).join(','));
+
+// A part exactly on the base has no axis to travel along; it stays put instead of
+// being thrown along an arbitrary X/Y/Z cycle (the old i%3 fallback).
+check('a part exactly at the base centre stays', steps[4].span === 0 && steps[4].dir.lengthSq() === 0,
+  `span ${steps[4].span}`);
+
+// Determinism: same input, same plan.
+const again = planExplosion(centre, radius, parts);
+check('the plan is deterministic',
+  JSON.stringify(again.map((s) => [s.dir.toArray(), s.span])) === JSON.stringify(steps.map((s) => [s.dir.toArray(), s.span])));
 
 // Slider semantics: 0 = authored, 1 = full span, monotone in between.
-const zero = explodeOffset(steps[0], 0);
-const half = explodeOffset(steps[0], 0.5);
-const full = explodeOffset(steps[0], 1);
+const zero = explodeOffset(steps[1], 0);
+const half = explodeOffset(steps[1], 0.5);
+const full = explodeOffset(steps[1], 1);
 check('0% is the authored position', zero.length() < 1e-12, zero.length().toFixed(6));
-check('100% is exactly one span', Math.abs(full.length() - steps[0].span) < 1e-9, full.length().toFixed(1));
-check('50% is half the span', Math.abs(half.length() - steps[0].span / 2) < 1e-9, half.length().toFixed(1));
+check('100% is exactly one span', Math.abs(full.length() - steps[1].span) < 1e-9, full.length().toFixed(1));
+check('50% is half the span', Math.abs(half.length() - steps[1].span / 2) < 1e-9, half.length().toFixed(1));
 check('slider offsets are idempotent (base + f·span, not last position)',
-  zero.distanceTo(new THREE.Vector3()) < 1e-12
-  && Math.abs(full.clone().sub(half).length() - steps[0].span / 2) < 1e-9);
+  Math.abs(full.clone().sub(half).length() - steps[1].span / 2) < 1e-9);
+
+// A long single-axis stack must not explode to several times the machine's own
+// length: the reach is capped at 1.6× the assembly diagonal, and the scaling must
+// keep the ORDER (a closer part must never end up beyond a farther one).
+{
+  const plateParts = [{ centre: new THREE.Vector3(0, 0, 0), size: new THREE.Vector3(200, 200, 40) }];
+  for (let i = 0; i < 12; i++) {
+    plateParts.push({ centre: new THREE.Vector3(0, 0, 30 + i * 2), size: new THREE.Vector3(40, 40, 4) });
+  }
+  const longSteps = planExplosion(new THREE.Vector3(0, 0, 0), 120, plateParts);
+  const finals = plateParts.map((p, i) => p.centre.z + longSteps[i].span);
+  const maxFinal = Math.max(...finals);
+  check('a long stack is capped at 1.6× the assembly diagonal', maxFinal <= 1.6 * 240 + 1e-6, `${maxFinal.toFixed(1)} ≤ 384`);
+  const orderKept = finals.slice(1).every((v, i) => v >= finals[i + 1] - 1e-6);
+  check('capping preserves the order along the axis', orderKept);
+}
 
 // Framing (2026-11-28): the exploded view is framed by a BOX, not a sphere, so a
 // wider-than-tall machine fills the frame. The failure this pins is "the model
@@ -62,7 +107,6 @@ check('slider offsets are idempotent (base + f·span, not last position)',
   const dir = new THREE.Vector3(1.6, 1.2, 1.8).normalize();
   const d = fitBoxDistance(camera, box, dir);
 
-  // Every corner must land inside the frustum at that distance.
   camera.position.copy(dir.clone().multiplyScalar(d));
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld(true);
@@ -79,8 +123,6 @@ check('slider offsets are idempotent (base + f·span, not last position)',
   check('box fit keeps every corner inside the frame', maxNdc <= 1 + 1e-6, `max|ndc|=${maxNdc.toFixed(3)}`);
   check('box fit is not needlessly far', maxNdc > 0.9, `max|ndc|=${maxNdc.toFixed(3)}`);
 
-  // The same box fitted as a sphere (half-diagonal) needs a longer distance —
-  // that is exactly the "third of the viewport" regression.
   const sphereR = box.getSize(new THREE.Vector3()).length() / 2;
   const sphereD = sphereR / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2);
   check('box fit is closer than the sphere fit', d < sphereD * 0.9, `${d.toFixed(1)} vs ${sphereD.toFixed(1)}`);

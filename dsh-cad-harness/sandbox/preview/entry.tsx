@@ -364,6 +364,25 @@ if (q.get('machine') === '1') {
   };
   setTimeout(tick, 1200);
 }
+// ?explodepct=<0..100> — set the machine view's explode slider once it exists (native
+// setter + input event, like the panel's own drag). Pair with `machine=1`.
+const explodePctParam = q.get('explodepct');
+if (explodePctParam) {
+  const started = performance.now();
+  const tick = () => {
+    const range = document.querySelector('[data-explode-range]') as HTMLInputElement | null;
+    const label = document.querySelector('[data-explode-pct]')?.textContent?.trim();
+    // Keep re-applying: the machine view may remount (a scripted subject switch
+    // closes it) and a replaced slider must be set again.
+    if (range && label !== `${explodePctParam}%`) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(range, explodePctParam);
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (performance.now() - started < 20000) setTimeout(tick, 300);
+  };
+  setTimeout(tick, 1500);
+}
 // `open` accepts a comma-separated sequence: `open=参数,⤢` clicks the tab, then
 // expands it into the overlay.
 if (openParam) {

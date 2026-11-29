@@ -1632,16 +1632,21 @@ export function PartsPreview(props: {
         const radius = box.getSize(new THREE.Vector3()).length() / 2;
         // Build the explode vectors once, against the authored placement, so a
         // slider drag never accumulates error (base position, not last position).
-        const partCentres = loadedMeshes.map(({ mesh }) =>
-          new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3()));
-        const steps = planExplosion(center, radius, partCentres);
+        // Each part's authored box is the input: the planner needs the SIZE (to
+        // clear the part itself and keep a gap to its neighbour on the same axis)
+        // and "largest part" is the base that stays at home.
+        const partBoxes = loadedMeshes.map(({ mesh }) => new THREE.Box3().setFromObject(mesh));
+        const steps = planExplosion(center, radius, partBoxes.map((b) => ({
+          centre: b.getCenter(new THREE.Vector3()),
+          size: b.getSize(new THREE.Vector3()),
+        })));
         const records = loadedMeshes.map(({ mesh }, i) => ({
           mesh, base: mesh.position.clone(), dir: steps[i]!.dir, span: steps[i]!.span,
           // The part's authored world box, kept so the exploded framing can be
           // the UNION of the moved boxes instead of a sphere guessed from the
           // authored radius. The guess left a small dock's machine in a third of
           // the viewport; a union fit fills it.
-          box: new THREE.Box3().setFromObject(mesh).clone(),
+          box: partBoxes[i]!.clone(),
         }));
         partsRef.current = records;
         baseViewRef.current = { center: center.clone(), radius };
