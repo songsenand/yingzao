@@ -3651,6 +3651,16 @@ export function CadPanel(): React.ReactElement {
     } catch { /* keep the local value; the server default is still 1 */ }
   };
   const openDelivery = () => { setAuditOpen(true); void refreshAudit(); void refreshDelivery(); };
+
+  // Poll the durable status while the delivery overlay is open: the post-turn
+  // gate writes it asynchronously, so an open overlay must not show a stale
+  // verdict. Closed overlay = no timer.
+  useEffect(() => {
+    if (!auditOpen) return;
+    void refreshDelivery();
+    const timer = setInterval(() => { void refreshDelivery(); }, 3000);
+    return () => clearInterval(timer);
+  }, [auditOpen]);
   const deliveryButton = () => React.createElement('button', {
     type: 'button', onClick: openDelivery,
     style: { ...S.smallBtn, fontWeight: 600 },
