@@ -5,6 +5,8 @@
 // allow/deny; this gate denies a CAD file attachment until readiness is `ready`.
 // Non-CAD files and unbound sessions pass through.
 
+import { open } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { computeDeliveryReadiness, formatReadinessReport } from './delivery-readiness.ts';
 import { resolveProjectCwd } from './project.ts';
 
@@ -31,6 +33,51 @@ export function isCadDelivery(args: unknown, projectRoot?: string): boolean {
 }
 
 /**
+ * Content sniffing, independent of the file name. A renamed STL/STEP still gets
+ * caught; a PDF or a note does not.
+ */
+export async function sniffCadFile(path: string): Promise<boolean> {
+  let handle;
+  try {
+    handle = await open(path, 'r');
+    const info = await handle.stat();
+    if (!info.isFile() || info.size < 4) return false;
+    const head = Buffer.alloc(Math.min(2048, info.size));
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    if (bytesRead < 4) return false;
+    // ZIP container (3MF/project bundle) or STEP.
+    if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) return true;
+    const text = head.toString('utf8', 0, bytesRead);
+    if (/^\s*ISO-10303-21;/.test(text)) return true;
+    if (/^\s*solid\b/i.test(text) && /facet/i.test(text)) return true;
+    if (/\$ACADVER|^\s*0\s*\r?\n\s*SECTION/m.test(text)) return true;
+    if (/^(?:;.*\r?\n)?\s*G0?1\b/m.test(text) && /(?:^|\n)\s*M10[49]\b/m.test(text)) return true;
+    // Binary STL: 80-byte header + uint32 triangle count + 50 bytes per triangle.
+    if (bytesRead >= 84) {
+      const count = head.readUInt32LE(80);
+      if (count > 0 && info.size === 84 + 50 * count) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+async function anyLooksCad(files: readonly { path: string }[], roots: readonly string[]): Promise<boolean> {
+  for (const file of files) {
+    const candidates = isAbsolute(file.path)
+      ? [file.path]
+      : roots.map((root) => join(root, file.path));
+    for (const candidate of candidates) {
+      if (await sniffCadFile(candidate)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Register the veto. A non-CAD presentation, an unbound session, or a readiness
  * computation failure falls through to the normal approval policy; a CAD file
  * with a not-ready project is denied with the report the model must answer.
@@ -41,7 +88,9 @@ export function applyPresentGate(ctx: any): void {
     if (exec?.name !== 'present') return next();
     try {
       const { cwd } = await resolveProjectCwd({ agent: exec.agent }, { requireSelection: true });
-      if (!isCadDelivery(exec.arguments, cwd)) return next();
+      const sessionCwd = String(exec.agent?.session?.header?.cwd ?? cwd);
+      const files = filesOf(exec.arguments);
+      if (!isCadDelivery(exec.arguments, cwd) && !(await anyLooksCad(files, [cwd, sessionCwd]))) return next();
       const readiness = await computeDeliveryReadiness(cwd);
       if (readiness.verdict === 'ready') return next();
       return {

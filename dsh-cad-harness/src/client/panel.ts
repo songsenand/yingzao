@@ -1030,6 +1030,7 @@ export function CadPanel(): React.ReactElement {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [deliveryStatus, setDeliveryStatus] = useState<any>(null);
   const [deliveryMax, setDeliveryMax] = useState<1 | 2 | 3>(1);
+  const deliveryStatusKey = useRef('');
   const [fileSubject, setFileSubject] = useState<string>('');
   const [fileMeta, setFileMeta] = useState<FileMeta | null>(null);
   // The 未登记 import form (inline, not a modal): the file is already chosen, so
@@ -3628,16 +3629,23 @@ export function CadPanel(): React.ReactElement {
    * through the same HTTP gate from its footer. This is the button the user
    * asked for; it does not invent a second judgement, it shows the host's.
    */
-  const refreshDelivery = async () => {
+  const refreshDelivery = async (statusOnly = false) => {
     try {
-      const [statusRes, settingsRes] = await Promise.all([
-        fetch(withProject('/api/cad/deliver/status')),
-        fetch(withProject('/api/cad/deliver/settings')),
-      ]);
-      setDeliveryStatus(statusRes.ok ? await statusRes.json() : null);
-      if (settingsRes.ok) {
-        const v = await settingsRes.json() as { maxFollowups?: number };
-        if (v.maxFollowups === 1 || v.maxFollowups === 2 || v.maxFollowups === 3) setDeliveryMax(v.maxFollowups);
+      const statusRes = await fetch(withProject('/api/cad/deliver/status'));
+      if (statusRes.ok) {
+        const text = await statusRes.text();
+        // Polling must not re-render the panel every 3 s for an unchanged file.
+        if (text !== deliveryStatusKey.current) {
+          deliveryStatusKey.current = text;
+          setDeliveryStatus(JSON.parse(text));
+        }
+      }
+      if (!statusOnly) {
+        const settingsRes = await fetch(withProject('/api/cad/deliver/settings'));
+        if (settingsRes.ok) {
+          const v = await settingsRes.json() as { maxFollowups?: number };
+          if (v.maxFollowups === 1 || v.maxFollowups === 2 || v.maxFollowups === 3) setDeliveryMax(v.maxFollowups);
+        }
       }
     } catch { /* the overlay still shows the audit */ }
   };
@@ -3657,8 +3665,8 @@ export function CadPanel(): React.ReactElement {
   // verdict. Closed overlay = no timer.
   useEffect(() => {
     if (!auditOpen) return;
-    void refreshDelivery();
-    const timer = setInterval(() => { void refreshDelivery(); }, 3000);
+    void refreshDelivery(true);
+    const timer = setInterval(() => { void refreshDelivery(true); }, 3000);
     return () => clearInterval(timer);
   }, [auditOpen]);
   const deliveryButton = () => React.createElement('button', {

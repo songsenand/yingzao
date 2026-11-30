@@ -25,8 +25,8 @@ corpus.
 - **Automatic repair**: after a completed turn that claims delivery, the host runs the gate. `N=1` (default) automatic repair turn; N may be set to 2 or 3 by deployment config. N bounds repair turns only — it never disables the gate.
 - After N, write `cad-data/delivery-status.json`, stop waking the model, and keep **export** blocked. The status file is the durable `NOT DELIVERED` report; the gate also injects the report for the next turn, and the export gate re-derives readiness so a stale status cannot open the door. `present` is a trigger signal only: it is a core tool the plugin cannot veto; blocking it needs a DSH-level tool veto.
 - Any new version/BOM/claims revision invalidates readiness; the export gate recomputes.
-- **`present` is vetoed** through DSH `tools/pre-execute` for CAD artifact paths (`.stl/.step/.stp/.3mf/.dxf/.obj/.gcode/.zip`, or `exports/`) until readiness is `ready`; `present` remains the core tool, the veto only denies it. The CAD delivery button + export route are the human channel.
-- The panel reads `cad-data/delivery-status.json` through `/api/cad/deliver/status` and writes the project's N through `/api/cad/deliver/settings` (1..3). While the delivery overlay is open it polls every 3 s; closing it clears the timer.
+- **`present` is vetoed** through DSH `tools/pre-execute` for CAD artifacts — by extension/path and by content sniffing (binary/ASCII STL, STEP, 3MF/ZIP, DXF, G-code) — until readiness is `ready`; a renamed `.dat` STL is still caught. `present` remains the core tool, the veto only denies it. The CAD delivery button + export route are the human channel.
+- The panel reads `cad-data/delivery-status.json` through `/api/cad/deliver/status` and writes the project's N through `/api/cad/deliver/settings` (1..3). While the delivery overlay is open it polls every 3 s; closing it clears the timer. The poll only re-renders when the status text changes; it reads one JSON file and does not scan parts.
 
 ## Delivery discipline (non-negotiable, learned the hard way)
 
