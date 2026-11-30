@@ -76,7 +76,11 @@ export function createPresentDeliveryTool(ctx: any, deps: PresentDeliveryDeps = 
       const value = await dispatch(ctx, normalized, exec);
       // The nested core `present` also records a receipt through tools/result;
       // this write names the CAD channel and is idempotent for the same revision.
-      await writeDeliveryReceiptForState(state, 'cad_deliver', { files: normalized.map((file) => file.path) });
+      // A receipt is an audit aid: a failed write must not turn a delivered file
+      // into a tool error after the attachment already happened.
+      try {
+        await writeDeliveryReceiptForState(state, 'cad_deliver', { files: normalized.map((file) => file.path) });
+      } catch { /* keep the delivered value */ }
       return value;
     },
   };

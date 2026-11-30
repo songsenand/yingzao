@@ -73,7 +73,7 @@
   就绪才派发核心 `present`，成功写 `cad-data/delivery-receipt.json`。它是 surface-only action（不进全局
   旧工具表），证据：`accept-present-channel`（7 项）。
 - **`cad_deliver` (`defer`)**：当前 revision 暂不交付时，agent 必须给理由；它停止该 revision 的提醒，
-  新 revision 需要重新 defer。证据：`accept-delivery-gate`（27 项）。
+  新 revision 需要重新 defer。证据：`accept-delivery-gate`（31 项）。
 - **开工闸门（brief）**：空白项目、以及没有 `brief` 的旧项目，`cad_part` / `cad_check` / `cad_simulate`
   / `cad_assembly`（`write`/`info` 除外）会被拒绝，直到在装配清单根节点写 `brief`
   （`processes` / `verify` / `buyVsMake`）。审计仍把缺失 `brief` 记为 `info`；闸门是执行口径。
@@ -81,7 +81,7 @@
 - **交付提醒（agent 先）**：每个完成的用户回合只要调过设计/验证工具、项目有制造件或 claims、当前
   revision 无凭证，就评估交付状态；**用户没说“交付”也照样**（四连杆案例）。普通迭代只 `inject` 缺口，
   声称完成或尝试交付才 `followup` 一次；follow-up 后仍无凭证、无 defer，才在面板升级给用户，不再
-  第二次 follow-up。导出与 CAD `present` 始终走产物门。证据：`accept-delivery-gate`（27 项）、
+  第二次 follow-up。导出与 CAD `present` 始终走产物门。证据：`accept-delivery-gate`（31 项）、
   `accept-present-gate`（11 项；fake agent，尚无 live DSH turn）。
 
 ---

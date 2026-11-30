@@ -115,8 +115,10 @@ function isDesignTool(call: ToolCallView): boolean {
 }
 
 function isDeliveryAttempt(call: ToolCallView, projectRoot: string): boolean {
+  // A check (`audit`/`preflight`) is not an attempt to deliver; treating it as
+  // one made the gate follow up on a turn that had just produced the same gaps.
   if (call.name === 'present') return isCadDelivery(call.args, projectRoot);
-  return call.name === 'cad_deliver' && ['audit', 'preflight', 'present', 'deliver'].includes(call.action);
+  return call.name === 'cad_deliver' && call.action === 'present';
 }
 
 function isDefer(call: ToolCallView): boolean {

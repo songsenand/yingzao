@@ -7,7 +7,7 @@
 //   - the agent is reminded first (inject by default, followup on a completion
 //     claim / delivery attempt), and only an ineffective reminder escalates;
 //   - `cad_deliver defer` stops the ladder for that revision.
-import { cpSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -184,6 +184,48 @@ check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer reco
     assistant: '画好了。',
   });
   check(agent.followups.length === 0 && agent.injects.length === 0, 'a synthetic non-user turn is ignored');
+}
+
+// A check is not a delivery attempt: the audit already printed the same gaps, so
+// a follow-up here would only repeat them.
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project);
+  await runTurn(agent, 1, {
+    text: '现在缺什么？',
+    tools: [{ name: 'cad_deliver', args: { action: 'audit' } }],
+    assistant: '审计结果如下。',
+  });
+  check(agent.followups.length === 0, 'an audit turn does not get a follow-up');
+  check(agent.injects.length === 1, 'an audit turn gets the gaps as context');
+}
+
+// A receipt/defer from an older revision must not suppress the gate.
+{
+  const project = await freshProject();
+  const oldRevision = await deliveryRevision(project);
+  await writeDeliveryReceipt(project, oldRevision, 'present');
+  const asm = join(project, 'assembly', 'assembly.json');
+  writeFileSync(asm, `${readFileSync(asm, 'utf8')}\n`);
+  const agent = await makeAgent(project);
+  await runTurn(agent, 1, {
+    tools: [{ name: 'cad_part', args: { action: 'generate', args: {} } }],
+    assistant: '画好了。',
+  });
+  check(agent.followups.length === 1, 'a receipt from the previous revision does not suppress the gate');
+}
+{
+  const project = await freshProject();
+  const oldRevision = await deliveryRevision(project);
+  await writeDeliveryDefer(project, oldRevision, 'still iterating');
+  const asm = join(project, 'assembly', 'assembly.json');
+  writeFileSync(asm, `${readFileSync(asm, 'utf8')}\n`);
+  const agent = await makeAgent(project);
+  await runTurn(agent, 1, {
+    tools: [{ name: 'cad_part', args: { action: 'generate', args: {} } }],
+    assistant: '画好了。',
+  });
+  check(agent.followups.length === 1, 'a defer from the previous revision does not suppress the gate');
 }
 
 console.log(`\naccept-delivery-gate: ${passed} passed, ${failed} failed`);

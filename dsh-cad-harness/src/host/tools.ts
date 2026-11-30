@@ -69,6 +69,7 @@ import { asJudgement } from '../shared/judgement.ts';
 import { classifyError } from '../shared/error-envelope.ts';
 import { runSubject } from '../shared/labels.ts';
 import { preflightSummary, type PreflightStep } from './preflight.ts';
+import { deliveryRevision, writeDeliveryReceipt } from './delivery-state.ts';
 import { buildDeliveryPlan } from './deliver-plan.ts';
 import {
   annotateDownloadName, auditExport, buildExportManifest, buildUnverifiedReadme, newExportId, writeExportRecord,
@@ -11345,6 +11346,12 @@ export function registerCadTools(
           });
           if (gate.verdict !== 'pass') {
             await writeExportRecord(project, manifest, gate.verdict === 'blocked' ? buildUnverifiedReadme(manifest) : undefined);
+          } else {
+            try {
+              await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', { exportId, files: [name] });
+            } catch {
+              // A receipt is an audit aid; a failed write must not fail a valid export.
+            }
           }
           return new Response(bytes as unknown as BodyInit, {
             status: 200,
@@ -11425,6 +11432,12 @@ export function registerCadTools(
             const bytes = await buildProjectZip(plan, extras);
             if (gate.verdict !== 'pass') {
               await writeExportRecord(project, manifest, gate.verdict === 'blocked' ? buildUnverifiedReadme(manifest) : undefined);
+            } else {
+              try {
+                await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', { exportId, files: [name] });
+              } catch {
+                // A receipt is an audit aid; a failed write must not fail a valid export.
+              }
             }
             return new Response(bytes as unknown as BodyInit, {
               status: 200,
@@ -11452,6 +11465,12 @@ export function registerCadTools(
           });
           if (gate.verdict !== 'pass') {
             await writeExportRecord(project, manifest, gate.verdict === 'blocked' ? buildUnverifiedReadme(manifest) : undefined);
+          } else {
+            try {
+              await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', { exportId, files: [name] });
+            } catch {
+              // A receipt is an audit aid; a failed write must not fail a valid export.
+            }
           }
           return new Response(bytes as unknown as BodyInit, {
             status: 200,
