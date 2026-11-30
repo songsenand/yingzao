@@ -13,7 +13,7 @@ npm (recommended; no build, `lib/` is included):
 
 ```bash
 dsh plugin --profile <profile> add dsh-cad-harness
-npx dsh-cad-setup --openscad=auto   # preset + OpenSCAD
+npx dsh-cad-setup   # preset + OpenSCAD
 npx dsh-cad-doctor                  # kind=ok, or an explained degraded
 npx dsh-cad-backend --show          # kernel=openscad, compileBackend=auto
 # restart dsh; then choose the 「营造模式」 preset for a new session
@@ -25,7 +25,7 @@ Tarball (offline / intranet fallback; no build):
 tar -xzf dsh-cad-harness-<version>.tgz   # use the release page version
 dsh plugin --profile <profile> add -w "$PWD/package"
 cd package
-npx dsh-cad-setup --openscad=auto
+npx dsh-cad-setup
 npx dsh-cad-doctor
 npx dsh-cad-backend --show
 ```
@@ -35,7 +35,7 @@ Source checkout (development):
 ```bash
 dsh plugin --profile <profile> add -w /path/to/dsh-cad-harness
 cd /path/to/dsh-cad-harness && pnpm install && pnpm run build
-node scripts/setup.mjs --openscad=auto
+node scripts/setup.mjs
 ```
 
 `npx dsh-cad-setup --check` reports whether the preset is stale. The package
@@ -55,7 +55,9 @@ reports `preset-standard-drift` and names this fix.
 - OpenSCAD on `PATH` (or `CAD_OPENSCAD_BIN`); 2021.01 works but `doctor` reports
   `degraded`; 2025.06+ enables the Manifold backend
 - BOSL2 optional, under `lib/BOSL2/` in the source checkout
-- Python runtime is provisioned on first use (about 400 MB, not shipped)
+- Python runtime: prepared by `setup` (~350 MB; `--python=system` reuses a system
+  CPython 3.13, `--from-python` is the offline path)
+- CadQuery pack optional, ~1.6 GiB, post-install: `npx dsh-cad-provision --cadquery`
 
 ## Preview limits
 

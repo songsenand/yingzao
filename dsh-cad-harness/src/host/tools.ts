@@ -2,7 +2,8 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
-import { compileAndRender, compileStlOnly, renderScadPng } from './compile.ts';
+import { compileAndRender, compileStlOnly, openscadBinaryPathSync, OPENSCAD_MISSING_FIX, renderScadPng } from './compile.ts';
+import { cadqueryPackStatus } from './cadquery-pack.ts';
 import { datumDriftForPart, datumNames, listVersions, readVersionDatums, readVersionDatumPoints, readVersionEntry, readVersionSource, saveVersion, unionDatumSets, versionExists, writeVersionDatums } from './version.ts';
 import {
   attachVersion, createUniquePart, derivePartName, ensurePart, findPartById, findPartByName,
@@ -4359,7 +4360,7 @@ export function registerCadTools(
       'Read-only: which CAD project THIS session has explicitly SELECTED (boundRoot/boundAt), or `selected:false` with no default. ' +
       'There is no implicit cwd/root: if nothing is selected, CAD tools refuse and you must select one with cad_session({ action: "bind", args: { dir } }) (existing) or cad_session({ action: "init", args: { dir } }) (new). ' +
       'Also reports `mismatch: true` when the live cwd resolves to a different corpus than the selection — a selected session does not switch. ' +
-      'Reports the effective authoring kernel (`kernel`/`kernelSource`); the session prompt already states it, so this is a confirmation, not a prerequisite.',
+      'Reports the effective authoring kernel (`kernel`/`kernelSource`) and whether it can actually run here (`kernelReady`, with `kernelFix` when it cannot); the session prompt already states the kernel, so this is a confirmation, not a prerequisite.',
     parameters: {},
     output: {
       schema: {
@@ -4373,6 +4374,8 @@ export function registerCadTools(
           selected: { type: 'boolean', required: true, description: 'True when this session has explicitly selected a project.' },
           kernel: { type: 'string', description: 'Effective authoring kernel: openscad | cadquery.' },
           kernelSource: { type: 'string', description: 'project (marker defaultKernel) | global (backend.json).' },
+          kernelReady: { type: 'boolean', required: true, description: 'True when the selected kernel can run here: OpenSCAD binary present, or the CadQuery pack installed. A kernel name without this flag is a plan, not a capability.' },
+          kernelFix: { type: 'string', description: 'When kernelReady is false: the one command that installs the missing piece.' },
           wouldBindTo: { type: 'string', description: 'The selected project root; absent when nothing is selected.' },
           wouldBindMarker: { type: 'string', description: 'Marker kind at the selected root; absent when nothing is selected.' },
           mismatch: { type: 'boolean', required: true, description: 'True when liveCwd resolves to a different corpus than boundRoot.' },
@@ -4385,6 +4388,7 @@ export function registerCadTools(
         type: 'text',
         text: `cad_session info — ${value.note}` +
           `\n  kernel: ${value.kernel ?? '(unset)'}${value.kernelSource ? ` (${value.kernelSource})` : ''}` +
+          `\n  kernel ready: ${value.kernelReady ? 'yes' : `NO — ${value.kernelFix}`}` +
           `\n  selected: ${value.selected ? value.boundRoot : '(none)'}${value.boundAt ? ` @ ${value.boundAt}` : ''}` +
           (value.selected ? `\n  live cwd: ${value.liveCwd ?? '(none)'} (selected project does not switch)` : '') +
           (value.mismatch ? '\n  MISMATCH: live cwd is a different corpus; a bound session will NOT switch.' : '') +
@@ -4398,6 +4402,17 @@ export function registerCadTools(
       const effective = effectiveKernelForSession(info.sessionId, info.boundRoot ?? info.liveCwd ?? null);
       const kernel = effective.kernel;
       const kernelSource = effective.source;
+      // "Which kernel" and "can this kernel run here" are different facts. A
+      // model that only reads the first writes OpenSCAD (or CadQuery) into a
+      // machine that cannot compile it and then reports a plugin bug.
+      const kernelReady = kernel === 'cadquery'
+        ? (await cadqueryPackStatus()).installed
+        : Boolean(openscadBinaryPathSync());
+      const kernelFix = kernelReady
+        ? undefined
+        : kernel === 'cadquery'
+          ? 'the CadQuery pack is not installed: run `npx dsh-cad-provision --cadquery` (~1.6 GiB)'
+          : OPENSCAD_MISSING_FIX;
       const out: Record<string, unknown> = {
         selected: info.selected,
         mismatch: info.mismatch,
@@ -4405,6 +4420,8 @@ export function registerCadTools(
         workspace: info.workspace,
         kernel,
         kernelSource,
+        kernelReady,
+        ...(kernelFix ? { kernelFix } : {}),
         note: info.note,
       };
       if (info.sessionId) out.sessionId = info.sessionId;
@@ -10501,12 +10518,19 @@ export function registerCadTools(
         } catch { /* ids alone still identify the situation */ }
         const runtime = await pythonRuntimeStatus();
         const backend = readBackendConfig();
+        // Two cheap facts the panel needs to name a broken environment instead
+        // of showing an innocent empty part list. No spawn: a panel refresh must
+        // not pay an `openscad --version` subprocess.
+        const openscadReady = Boolean(openscadBinaryPathSync());
+        const cadqueryPack = (await cadqueryPackStatus()).installed;
         return new Response(JSON.stringify({
           toolScope: scope?.toolScope === 'preset' ? 'preset' : 'global',
           presets,
           names,
           runtime: { state: runtime.state, mode: runtime.mode, error: runtime.error },
           backend: { kernel: backend.config.kernel, compileBackend: backend.config.compileBackend },
+          openscadReady,
+          cadqueryPack,
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       },
     });

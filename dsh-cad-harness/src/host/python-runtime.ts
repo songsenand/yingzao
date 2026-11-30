@@ -28,7 +28,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { projectsHome } from './project.ts';
 import {
@@ -351,7 +351,7 @@ export async function pythonRuntimeStatus(): Promise<PythonRuntimeStatus> {
     mode,
     root,
     target,
-    pythonVersion: PYTHON_BUILD.pythonVersion,
+    pythonVersion: state?.pythonVersion ?? PYTHON_BUILD.pythonVersion,
     requirementsSha: REQUIREMENTS_LOCK_SHA256,
     interpreter: state?.interpreter ?? null,
     venvPython: state?.venvPython ?? null,
@@ -407,17 +407,25 @@ async function resolveSystemInterpreter(): Promise<string> {
     : process.platform === 'win32'
       ? ['python.exe', 'python3.exe', 'python']
       : ['python3', 'python'];
+  const rejected: string[] = [];
   for (const candidate of candidates) {
     const resolved = candidate.includes('/') || candidate.includes('\\') ? resolve(candidate) : await which(candidate);
     if (!resolved) continue;
     const version = await probeInterpreter(resolved);
-    if (!version) continue;
-    if (version.major < 3 || (version.major === 3 && version.minor < 10)) continue;
+    if (!version) { rejected.push(`${resolved} (did not answer --version)`); continue; }
+    // ONE supported version. The wheel lock is built for cp313, so accepting a
+    // 3.10–3.12 interpreter here only moves the failure to a pip "no matching
+    // distribution" minutes later, and a 3.14 interpreter has no lock at all.
+    if (version.major !== 3 || version.minor !== 13) {
+      rejected.push(`${resolved} (${version.major}.${version.minor}.${version.micro})`);
+      continue;
+    }
     return resolved;
   }
   throw new Error(
-    'DSH_CAD_PYTHON=system but no CPython 3.10+ was found on PATH; ' +
-      'set DSH_CAD_PYTHON_BIN to an absolute interpreter path, or unset DSH_CAD_PYTHON to use the bundled runtime',
+    'DSH_CAD_PYTHON=system requires CPython 3.13 (the only version this build ships a wheel lock for); ' +
+      `found: ${rejected.length ? rejected.join(', ') : 'none'}. ` +
+      'Set DSH_CAD_PYTHON_BIN to a 3.13 interpreter, or unset DSH_CAD_PYTHON to use the bundled runtime',
   );
 }
 
@@ -449,8 +457,26 @@ async function downloadArchive(
   }
 
   await mkdir(cacheDir, { recursive: true });
+  // Offline install: an operator can hand us the exact pinned archive. It is
+  // still hash-checked against the lock, so "local" never means "trusted".
+  const localArchive = envValue('DSH_CAD_PYTHON_ARCHIVE');
+  if (localArchive) {
+    const path = resolve(localArchive);
+    if (!existsSync(path)) throw new Error(`DSH_CAD_PYTHON_ARCHIVE does not exist: ${path}`);
+    const digest = await hashFile(path);
+    if (digest !== target.sha256) {
+      throw new Error(`DSH_CAD_PYTHON_ARCHIVE sha256 mismatch: expected ${target.sha256}, got ${digest} (${path})`);
+    }
+    if (path !== cached) await copyFile(path, cached);
+    onProgress(`using local archive ${basename(path)} (sha256 verified)`);
+    return cached;
+  }
   const override = envValue('DSH_CAD_PYTHON_MIRROR');
-  const bases = override ? [override] : [PYTHON_BUILD.baseUrl, ...PYTHON_BUILD.mirrors];
+  // Domestic mirror FIRST. A fresh install's slowest / least reachable step is
+  // the GitHub release download; npmmirror serves the same bytes (the sha256
+  // check below is unchanged) and GitHub stays as the fallback. Measured
+  // 2026-11-30: 33.5 MiB from npmmirror in 1.3 s, hash identical to the lock.
+  const bases = override ? [override] : [...PYTHON_BUILD.mirrors, PYTHON_BUILD.baseUrl];
   const failures: string[] = [];
 
   for (const base of bases) {
@@ -559,12 +585,21 @@ interface VenvMarker {
   createdAt: string;
 }
 
-async function venvIsCurrent(root: string, target: string, source: string): Promise<boolean> {
+/** The version a venv is compatible with: same major.minor means same ABI. */
+function samePythonMinor(a: string, b: string): boolean {
+  const minor = (v: string) => v.split('.').slice(0, 2).join('.');
+  return minor(a) === minor(b);
+}
+
+async function venvIsCurrent(root: string, target: string, source: string, pythonVersion: string): Promise<boolean> {
   try {
     const marker = JSON.parse(await readFile(markerPath(root), 'utf8')) as VenvMarker;
     return (
       marker.protocol === PYTHON_LOCK_PROTOCOL &&
-      marker.pythonVersion === PYTHON_BUILD.pythonVersion &&
+      // Patch upgrades of a system 3.13 must not force a 350 MB reinstall; a
+      // minor change must (the wheel ABI changes with it). The marker records
+      // the interpreter that actually built the venv, not the bundled build.
+      samePythonMinor(marker.pythonVersion, pythonVersion) &&
       marker.requirementsSha === REQUIREMENTS_LOCK_SHA256 &&
       marker.target === target &&
       marker.source === source
@@ -886,10 +921,17 @@ async function prepareVenv(
   options: ProvisionOptions,
 ): Promise<PythonRuntimePaths> {
   const venvPython = venvPythonPath(root);
+  // Record the interpreter that actually builds this venv. For a system source
+  // that is the user's 3.13.x, not the bundled 3.13.16 — writing the bundled
+  // version here used to make a system interpreter report the wrong version and
+  // survive an OS minor upgrade (which silently breaks the venv).
+  const probed = await probeInterpreter(interpreter);
+  if (!probed) throw new Error(`the Python interpreter at ${interpreter} did not run`);
+  const pythonVersion = `${probed.major}.${probed.minor}.${probed.micro}`;
   // The lock plan is what "installed on this platform" means; on a warm venv it
   // still has to be reported, so the skip list survives a no-op provisioning.
   let skipped: LockSkip[] = lockPlanForTarget(target).skipped;
-  let current = !options.force && (await venvIsCurrent(root, target, source)) && existsSync(venvPython);
+  let current = !options.force && (await venvIsCurrent(root, target, source, pythonVersion)) && existsSync(venvPython);
   if (current) {
     // A matching marker proves a pip run FINISHED, not that the packages are
     // importable. Verify, and treat a venv that cannot import the locked set as
@@ -933,7 +975,7 @@ async function prepareVenv(
     }
     const marker: VenvMarker = {
       protocol: PYTHON_LOCK_PROTOCOL,
-      pythonVersion: PYTHON_BUILD.pythonVersion,
+      pythonVersion,
       requirementsSha: REQUIREMENTS_LOCK_SHA256,
       target,
       source,
@@ -953,13 +995,14 @@ async function prepareVenv(
     source,
     interpreter,
     venvPython,
+    pythonVersion,
     skipped,
     installedAt: new Date().toISOString(),
   });
   return {
     root,
     target,
-    pythonVersion: PYTHON_BUILD.pythonVersion,
+    pythonVersion,
     requirementsSha: REQUIREMENTS_LOCK_SHA256,
     interpreter,
     venvPython,

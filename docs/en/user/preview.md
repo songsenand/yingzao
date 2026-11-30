@@ -40,19 +40,19 @@ See [install](install.md). The minimum path:
 
 ```bash
 dsh plugin --profile <profile> add dsh-cad-harness   # npm; tarball is the offline fallback (see install)
-npx dsh-cad-setup --openscad=auto # write this machine's skill path and prepare OpenSCAD
+npx dsh-cad-setup                 # write the preset + prepare Python/OpenSCAD
 npx dsh-cad-backend --show
 npx dsh-cad-doctor
 npx dsh-cad-verify <project> --advisory
 # restart dsh
 ```
 
-OpenSCAD is prepared by `setup --openscad=auto`: an existing 2025.06+ system install is used as-is; otherwise the official snapshot is tried first and the OSS mirror is used only when the official source is unreachable or too slow. 2021.01 works but `doctor` reports `degraded`. The plugin does not ship OpenSCAD, and OpenSCAD is the default kernel, not the only possible one. This release ships OpenSCAD and CadQuery; CadQuery needs the optional ~1.6 GiB pack installed explicitly (setup does not download it). FreeCAD remains `planned` and cannot be selected.
+`setup` writes the preset first, then prepares the Python runtime and OpenSCAD: an existing 2025.06+ system install is used as-is, otherwise the pinned build is downloaded (official snapshot first, OSS mirror as fallback). 2021.01 works but `doctor` reports `degraded`. The plugin does not ship OpenSCAD, and OpenSCAD is the default kernel, not the only possible one. This release ships OpenSCAD and CadQuery; the optional ~1.6 GiB CadQuery pack is a post-install step (`npx dsh-cad-provision --cadquery`). FreeCAD remains `planned` and cannot be selected.
 
 ## Known limits
 
 - **Approval/rollback**: browse, pin and compare versions. The agent can propose a revert; approving it in the panel creates a new version. There is no separate version sign-off workflow.
-- **Python runtime**: the first use downloads about 400 MB and may take minutes; offline failure gives the next step.
+- **Python runtime**: prepared by `setup` (~350 MB); `--python=system` reuses a system 3.13, `--from-python` is the offline path.
 - **BOSL2**: optional OpenSCAD modelling library; needed when using its threads/gears/screws modules, and a missing copy is reported rather than silently producing empty geometry.
 - **Kernel**: OpenSCAD plus optional CadQuery; one authoring kernel per project, old versions keep their pin. OpenSCAD remains the rendering/export dependency.
 - **Long tasks**: background **compile** jobs have submit/status/cancel/timeout/restart recovery; rendering and simulation are still synchronous. A timeout is reported, never treated as a pass.

@@ -14,13 +14,16 @@ you accept a model, and the final call left to you.
 
 ```bash
 dsh plugin --profile <profile> add dsh-cad-harness
-npx dsh-cad-setup --openscad=auto   # preset + OpenSCAD
+npx dsh-cad-setup                   # preset + Python runtime + OpenSCAD
 npx dsh-cad-doctor                  # kind=ok, or an explained degraded
 ```
 
 `setup` writes this machine's skill path into the preset; an absolute path from the
-packing machine would be wrong here, so the package ships without it. Restart dsh,
-then start a session with the 「营造模式」 preset.
+packing machine would be wrong here, so the package ships without it. It then prepares
+the two hard prerequisites: the bundled Python 3.13 runtime (npmmirror first) and
+OpenSCAD (system 2025.06+ if present, otherwise the pinned download). If either piece
+fails, the plugin is still installed and the command exits `3`; re-run it after fixing
+the source. Restart dsh, then start a session with the 「营造模式」 preset.
 
 **After a dsh upgrade, run `npx dsh-cad-setup` again and restart.** The preset is a
 verbatim copy of dsh's `standard.patch.yml`, and dsh removes or renames internal rows
@@ -35,12 +38,13 @@ does not appear at all — no error, just a missing mode. `npx dsh-cad-doctor` r
 
 - Node.js >= 20
 - dsh, with the CAD bundle enabled for the profile
-- OpenSCAD on `PATH` (or `CAD_OPENSCAD_BIN`); 2021.01 works but `doctor` reports
-  `degraded` — the same model measured 2467 ms on it against 69 ms on a Manifold
-  build. 2025.06+ enables the Manifold backend; `npx dsh-cad-provision` installs the
-  pinned snapshot
+- OpenSCAD: `setup` takes an existing 2025.06+ copy or installs the pinned snapshot;
+  2021.01 works but `doctor` reports `degraded` — the same model measured 2467 ms on it
+  against 69 ms on a Manifold build. `CAD_OPENSCAD_BIN` overrides the choice
+- Python runtime: prepared by `setup` (~350 MB; `--python=system` reuses a system
+  CPython 3.13, `--from-python` is the offline path)
+- CadQuery pack optional, ~1.6 GiB, post-install: `npx dsh-cad-provision --cadquery`
 - BOSL2 optional, under `lib/BOSL2/` in the source checkout
-- Python runtime is provisioned on first use (about 400 MB)
 
 ## What's new in 0.2.0-preview.1 (unreleased)
 

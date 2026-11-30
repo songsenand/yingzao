@@ -36,6 +36,8 @@ const body = await response.json();
 check('scope returns 200', response.status === 200);
 check('scope carries runtime state', typeof body.runtime?.state === 'string', JSON.stringify(body.runtime));
 check('scope carries backend', body.backend?.kernel === 'openscad', JSON.stringify(body.backend));
+check('scope carries OpenSCAD readiness', typeof body.openscadReady === 'boolean', JSON.stringify(body.openscadReady));
+check('scope carries CadQuery pack state', typeof body.cadqueryPack === 'boolean', JSON.stringify(body.cadqueryPack));
 
 const base = { toolScope: 'global', presets: [] };
 check('ready has no notice', environmentNotice({ ...base, runtime: { state: 'ready' }, backend: { kernel: 'openscad', compileBackend: 'auto' } }) === null);
@@ -44,6 +46,12 @@ check('failed names repair', environmentNotice({ ...base, runtime: { state: 'fai
 check('disabled names the env var', environmentNotice({ ...base, runtime: { state: 'disabled' } })?.includes('DSH_CAD_PYTHON'));
 check('unsupported is not a modelling failure', environmentNotice({ ...base, runtime: { state: 'unsupported' } })?.includes('不是建模失败'));
 check('cadquery kernel is accepted', environmentNotice({ ...base, backend: { kernel: 'cadquery', compileBackend: 'auto' } }) === null);
+check('missing CadQuery pack names the provision command', environmentNotice({
+  ...base, backend: { kernel: 'cadquery', compileBackend: 'auto' }, cadqueryPack: false,
+})?.includes('dsh-cad-provision --cadquery'));
+check('missing OpenSCAD names setup, not a modelling failure', environmentNotice({
+  ...base, runtime: { state: 'ready' }, backend: { kernel: 'openscad', compileBackend: 'auto' }, openscadReady: false,
+})?.includes('dsh-cad-setup'));
 check('unknown kernel is refused', environmentNotice({ ...base, backend: { kernel: 'freecad', compileBackend: 'auto' } })?.includes('dsh-cad-backend'));
 
 console.log(`\naccept-scope: ${passed} passed, ${failed} failed`);

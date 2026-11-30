@@ -558,7 +558,7 @@ returns: `judgement`, `steps`, `ran`, `notRun`, `unevaluable`, `coverage`, `summ
 
 Model-facing call: `cad_session` action `info` (this section documents the internal op).
 
-Read-only: which CAD project THIS session has explicitly SELECTED (boundRoot/boundAt), or `selected:false` with no default. There is no implicit cwd/root: if nothing is selected, CAD tools refuse and you must select one with cad_session({ action: "bind", args: { dir } }) (existing) or cad_session({ action: "init", args: { dir } }) (new). Also reports `mismatch: true` when the live cwd resolves to a different corpus than the selection — a selected session does not switch. Reports the effective authoring kernel (`kernel`/`kernelSource`); the session prompt already states it, so this is a confirmation, not a prerequisite.
+Read-only: which CAD project THIS session has explicitly SELECTED (boundRoot/boundAt), or `selected:false` with no default. There is no implicit cwd/root: if nothing is selected, CAD tools refuse and you must select one with cad_session({ action: "bind", args: { dir } }) (existing) or cad_session({ action: "init", args: { dir } }) (new). Also reports `mismatch: true` when the live cwd resolves to a different corpus than the selection — a selected session does not switch. Reports the effective authoring kernel (`kernel`/`kernelSource`) and whether it can actually run here (`kernelReady`, with `kernelFix` when it cannot); the session prompt already states the kernel, so this is a confirmation, not a prerequisite.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
@@ -567,7 +567,7 @@ Read-only: which CAD project THIS session has explicitly SELECTED (boundRoot/bou
 cad_session({ action: "info", args: {  } })
 ```
 
-returns: `sessionId`, `boundRoot`, `boundAt`, `marker`, `liveCwd`, `selected`, `kernel`, `kernelSource`, `wouldBindTo`, `wouldBindMarker`, `mismatch`, `ambiguous`, `workspace`, `note`
+returns: `sessionId`, `boundRoot`, `boundAt`, `marker`, `liveCwd`, `selected`, `kernel`, `kernelSource`, `kernelReady`, `kernelFix`, `wouldBindTo`, `wouldBindMarker`, `mismatch`, `ambiguous`, `workspace`, `note`
 
 
 ## `python_runtime`

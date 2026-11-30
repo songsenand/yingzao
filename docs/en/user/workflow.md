@@ -5,7 +5,7 @@ One complete pass through the tool. Every step says what you see, what you decid
 ## Before you start
 
 - Start a new session with the **营造模式 (Yingzao mode)** preset. A normal coding session does not see CAD tools on purpose: it should not pay the tool-table cost for an unused plugin.
-- The first calculation downloads a ~400 MB runtime (a few minutes), shared by all projects afterwards.
+- `dsh-cad-setup` prepares the Python runtime (~350 MB) and OpenSCAD; every project shares them afterwards.
 
 ## 1. Describe
 

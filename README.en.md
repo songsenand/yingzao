@@ -148,7 +148,7 @@ The motion check answers whether it moves, collides or runs out of stroke; it do
 
 ## Quick start
 
-`setup --openscad=auto` prepares OpenSCAD (2021.01 works but `doctor` reports `degraded`; 2025.06+ / Manifold is recommended). An existing 2025.06+ system install is used as-is; otherwise the official snapshot is tried first and the OSS mirror is used only when the official source is unreachable or stays below 256 KB/s.
+`setup` prepares OpenSCAD (2021.01 works but `doctor` reports `degraded`; 2025.06+ / Manifold is recommended). An existing 2025.06+ system install is used as-is; otherwise the official snapshot is tried first and the OSS mirror is used only when the official source is unreachable or stays below 256 KB/s. The Python runtime is prepared in the same step.
 
 **The version is a capability, not a preference**: on the same `plate.scad`, 2021.01 (CGAL) measured **2467 ms** against **69 ms** on a Manifold build — 36x, and the gap grows with model complexity. Below 2025.06, `doctor` reports that number and `compile.ts` warns once when it first resolves an older binary.
 
@@ -172,16 +172,24 @@ dsh plugin --profile <your-profile> add dsh-cad-harness
 
 > For offline / intranet installs, use the GitHub Release tarball (`dsh plugin add -w`); see [install](docs/en/user/install.md).
 
-Then run the one-time setup so the preset and OpenSCAD are in place:
+Then run the one-time setup so the preset, Python runtime and OpenSCAD are in place:
 
 ```bash
-npx dsh-cad-setup --openscad=auto   # preset + OpenSCAD
+npx dsh-cad-setup                   # preset + Python runtime + OpenSCAD; no prompt
 npx dsh-cad-doctor                  # kind=ok, or an explained degraded
 ```
 
+Setup writes the preset first, then provisions the two hard prerequisites. If one fails, the plugin is
+still installed and the command exits `3`; fix the network/source and re-run it. `--python=system` reuses
+an existing CPython 3.13, `--from-python` installs from a local archive (offline), and `--python=off`
+skips it. `--kernel` only records the authoring kernel; the CadQuery pack is installed later with
+`npx dsh-cad-provision --cadquery`.
+
+
+
 > pnpm 12 prints `Agent skills awaiting approval: dsh-cad-harness` on first install. That is its approval prompt for the skills shipped in the package, not a failure; `pnpm approve` reviews them.
 
-Behind a Chinese network, point npm at npmmirror so the package comes from the registry mirror; OpenSCAD still comes from the official snapshot or this project's mirror (the three switches above).
+Behind a Chinese network, point npm at npmmirror so the package comes from the registry mirror; the Python runtime prefers npmmirror already, and OpenSCAD still comes from the official snapshot or this project's mirror (the switches above).
 
 ### Alternative: source checkout (contributors)
 
@@ -189,7 +197,7 @@ Behind a Chinese network, point npm at npmmirror so the package comes from the r
 git clone https://github.com/songsenand/yingzao.git
 cd yingzao/dsh-cad-harness && pnpm install && npm run build
 dsh plugin --profile <your-profile> add -w "$PWD"
-node scripts/setup.mjs --openscad=auto
+node scripts/setup.mjs
 npx dsh-cad-doctor
 ```
 

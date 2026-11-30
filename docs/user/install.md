@@ -8,10 +8,10 @@
 |---|---|
 | **dsh**（含 Web GUI） | 插件挂在 dsh 上；推荐 npm 安装，离线可用 tarball，开发用源码路径 |
 | **Node ≥ 20 + pnpm** | 安装/运行插件；npm / tarball 用户不需要 build，DSH 内部仍会用 pnpm |
-| **OpenSCAD** | `setup --openscad=auto` 自动准备；已有 2025.06+ 系统版本则直接用。官方快照优先，官方不可达/持续低于 256 KB/s 才切 OSS。也可用 `CAD_OPENSCAD_BIN` 指定现有二进制 |
+| **OpenSCAD** | `setup` 安装时强制准备；已有 2025.06+ 系统版本则直接用。官方快照优先，官方不可达/持续低于 256 KB/s 才切 OSS。也可用 `CAD_OPENSCAD_BIN` 指定现有二进制 |
 | **BOSL2** | 可选 **仅 OpenSCAD 的建模库**（齿轮/螺纹/螺丝/壁），不是 99 标准件目录。从上游自行下载到 `lib/BOSL2/`，包内不包含 |
 | **标准件目录 v0** | 随包分发 99 个预生成规范件（fit/visual，STEP/STL），无需安装；**当前预览版还没有 `cad_part` 的目录选择/导入操作**。见 [标准件目录](../llm/library.md) |
-| **Python** | **不随包分发**；首次分析/仿真时下载约 400MB 到 `$DSH_HOME/cad/runtime/` |
+| **Python** | **不随包分发**；`dsh-cad-setup` 默认准备内置 CPython 3.13 与依赖（约 350MB，国内走 npmmirror）；也可 `--python=system` 复用系统 3.13 |
 
 **标准件目录随包**；OpenSCAD、BOSL2 和 Python runtime 不随包。
 
@@ -23,7 +23,7 @@
 
 ```bash
 dsh plugin --profile <你的 profile> add dsh-cad-harness
-npx dsh-cad-setup --openscad=auto   # 非交互默认 openscad；TTY 会询问内核
+npx dsh-cad-setup                   # 预设 + Python 运行时 + OpenSCAD
 npx dsh-cad-doctor
 npx dsh-cad-backend --show
 ```
@@ -46,20 +46,30 @@ npx dsh-cad-backend --show
 ```bash
 dsh plugin --profile <你的 profile> add -w /path/to/dsh-cad-harness
 cd /path/to/dsh-cad-harness && pnpm install && pnpm run build
-node scripts/setup.mjs --openscad=auto   # 或显式 --kernel cadquery
+node scripts/setup.mjs                  # 默认 auto；可选 --python=system、--kernel cadquery
 npx dsh-cad-doctor
 ```
 
 改动 Host 代码后需重新 `pnpm run build` 并重启 dsh（宿主 bundle 不热重载）。npm / tarball 用户不需要这一步。
 
-`npx dsh-cad-setup --openscad=auto`（源码目录里的 `node scripts/setup.mjs --openscad=auto` 等价）会重新生成
-`presets/cad/preset.patch.yml`，写入当前机器的 `skills/` 路径，并准备 OpenSCAD。
-`--kernel openscad|cadquery` 选择作者内核； OpenSCAD 解析按**版本最高者**选择；系统旧版本不会覆盖插件内已安装的高版本快照。TTY 且未给 flag 时会询问，默认 OpenSCAD。非交互且未给 flag 时不覆盖现有 `backend.json`。
-选择写入 `$DSH_HOME/cad/backend.json`，已配置的 `compileBackend`/`binaryPath` 会保留。
-`--openscad=off` 只写预设、不下载；`--openscad=official` / `mirror` 可强制单源。
-`--no-interactive` 禁止询问（适合 CI）；`--check` 只检查预设，不改 `backend.json`。
-**CadQuery 的 pack 约 1.6 GiB，setup 只写选择、不自动下载**；OpenSCAD 仍是渲染/导出的常驻依赖。
-`npx dsh-cad-setup --check` 只检查不写，路径过期或缺 skill 时退出 1。改完需重启 dsh。
+`npx dsh-cad-setup`（源码目录里的 `node scripts/setup.mjs` 等价）**先**重新生成
+`presets/cad/preset.patch.yml`、写入当前机器的 `skills/` 路径，**再**准备两件硬前提：
+
+- **Python 运行时**：内置 CPython 3.13（PBS，约 21–34MB）+ 约 350MB 依赖 venv。国内默认走
+  npmmirror 镜像，官方 GitHub 作为兜底；下载后按锁里的 sha256 校验。
+- **OpenSCAD**：系统已有 2025.06+ 就直接用；否则下载固定版本（官方源优先，OSS 镜像兜底）。
+  OpenSCAD 是渲染/导出的常驻依赖，两个内核都要它。
+
+任一件失败时，**插件仍然已安装**（预设已写），命令退出码为 `3`；修好网络/源后重跑同一条命令即可。
+`--python=off` / `--openscad=off` 是明确的跳过开关（CI/离线用）。
+
+`--python=system` 使用系统解释器，**必须是 CPython 3.13**（锁只有 cp313 轮子）；依赖仍按锁定版本装进
+`$DSH_HOME/cad/runtime/venv`，不会往系统 Python 里装包。`--from-python <file>` 用本地 PBS 归档（按锁校验，
+可完全离线）。`--openscad=official|mirror|system` 控制 OpenSCAD 来源。
+
+`--kernel openscad|cadquery` **只记录**作者内核，不下载 pack；`--check` 只检查预设，不写、不下载；
+`--json` 也不下载（给 doctor 用）。**CadQuery pack 约 1.6 GiB，属于后装**：
+`npx dsh-cad-provision --cadquery`（加 `--select` 顺便把内核切过去）。改完需重启 dsh。
 
 > **升级 dsh 之后要重跑一次 `npx dsh-cad-setup` 再重启。** 预设是照着你装的 dsh 的
 > `standard.patch.yml` 逐字复制生成的，dsh 在新版本里会删改内部行；预设是整块挂载的，
@@ -85,14 +95,17 @@ OpenSCAD 始终保留用于四视图渲染和网格导出。
 
 **为什么必须选它？** CAD 工具**仅对「营造模式」会话可见**：普通编程会话不应为一个未使用的插件承担工具表开销。在标准模式会话中打开面板时，会明确提示“此会话没有 CAD 工具”，而不是呈现一个空列表。
 
-## 首次准备（约 400MB，数分钟）
+## Python 运行时（约 350MB，setup 已准备）
 
-首次用到计算功能时（包括 OpenSCAD 的 datum 解析），插件会下载并安装一个**自带的 Python 运行时**，放在 `$DSH_HOME/cad/runtime/`，之后所有项目共用。
+`dsh-cad-setup` 会把一个**自带的 Python 运行时**准备到 `$DSH_HOME/cad/runtime/`，之后所有项目共用。它是硬前提：
+OpenSCAD 的 datum 解析与 CadQuery 都依赖它，所以不放进「可延后的内核」清单。
 
 - **原因**：几何分析、精确测量、物理与机构仿真、流体趋势依赖成熟的科学计算库，而无法假定目标机器上存在干净可用的 Python。
-- **提前准备**：让 Agent 准备运行时（带进度日志），或设置 `DSH_CAD_PYTHON=eager` 在启动时后台预热。
-- **改用系统解释器**：`DSH_CAD_PYTHON=system` 使用机器上已有的 CPython（当前要求 **3.13**；依赖仍按锁定版本安装）。
-- **代价**：约 380–400MB 磁盘；本机实测 3–11 分钟（取决于网络），可更换镜像/索引源。
+- **默认来源**：内置 CPython 3.13（PBS，约 21–34MB 下载）+ 约 350MB 依赖 venv；国内优先 npmmirror，GitHub 兜底。
+- **改用系统解释器**：`--python=system` / `DSH_CAD_PYTHON=system`，要求 **CPython 3.13**（3.12/3.14 会被拒绝，因为锁只有 cp313 轮子）；依赖仍装进私有 venv。
+- **完全离线**：`--from-python <file>` / `DSH_CAD_PYTHON_ARCHIVE`，按锁内 sha256 校验。
+- **预热**：`DSH_CAD_PYTHON=eager` 在启动时后台准备；正常安装路径已由 setup 完成。
+- **代价**：约 350MB 磁盘；本机实测 3–11 分钟（取决于网络），可更换镜像/索引源。
 
 ## BOSL2
 

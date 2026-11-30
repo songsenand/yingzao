@@ -40,17 +40,17 @@
 
 ```bash
 dsh plugin --profile <profile> add dsh-cad-harness   # npm；离线可用 tarball，见安装页
-npx dsh-cad-setup --openscad=auto # 写入本机 skill 路径并准备 OpenSCAD
+npx dsh-cad-setup                 # 写入预设 + 准备 Python/OpenSCAD
 npx dsh-cad-backend --show        # 查看当前内核/编译后端
 npx dsh-cad-doctor                # kind=ok，或有解释的 degraded
 npx dsh-cad-verify <project> --advisory  # 六行证据报告（只读）
 # 重启 dsh
 ```
 
-OpenSCAD 由 `setup --openscad=auto` 自动准备：已有 2025.06+ 系统版本就直接用；否则官方快照优先，
-官方不可达或持续过慢才切 OSS 镜像。2021.01 可跑但 `doctor` 报 degraded。插件不随包分发 OpenSCAD，
-也不要求它必须是唯一后端——本版提供 OpenSCAD 与 CadQuery；CadQuery 需要显式安装约 1.6 GiB pack（setup 不自动下载），
-FreeCAD 仍显示为 planned、不可选。
+`setup` 先写预设，再准备 Python 运行时和 OpenSCAD：系统已有 2025.06+ 就直接用，否则下载固定版本
+（官方快照优先，OSS 镜像兜底）。2021.01 可跑但 `doctor` 报 degraded。插件不随包分发 OpenSCAD，
+也不要求它必须是唯一后端——本版提供 OpenSCAD 与 CadQuery；CadQuery pack 约 1.6 GiB，属于后装
+（`npx dsh-cad-provision --cadquery`），FreeCAD 仍显示为 planned、不可选。
 
 ## 已知边界
 

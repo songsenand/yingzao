@@ -24,6 +24,8 @@ export const zh = {
   'env.disabled': 'Python 运行时被禁用（DSH_CAD_PYTHON=off）— 几何分析、物理与流体不可用 · unset DSH_CAD_PYTHON 后重启',
   'env.unsupported': 'Python 运行时在这个平台不可用（{kernel}）— 分析/仿真会拒绝运行 · 这不是建模失败',
   'env.absent': 'Python 运行时未就绪：首次分析/仿真会下载约 400 MB · 可让 Agent 先跑 python_runtime action=provision，或设置 DSH_CAD_PYTHON=eager',
+  'env.pack': 'CadQuery pack 未安装：运行 npx dsh-cad-provision --cadquery（约 1.6 GiB），然后重启 dsh',
+  'env.openscad': 'OpenSCAD 未安装：运行 npx dsh-cad-setup（或 npx dsh-cad-provision）准备好渲染器',
 
   'export.title': '此版本未通过交付审计',
   'export.message': '文件名会带 _UNVERIFIED；导出记录会留在项目的 exports/ 下。',
@@ -761,6 +763,8 @@ export const en: Record<CadKey, string> = {
   'env.disabled': 'Python runtime is disabled (DSH_CAD_PYTHON=off) — geometry analysis, physics and fluid are unavailable · Unset DSH_CAD_PYTHON and restart',
   'env.unsupported': 'Python runtime is unavailable on this platform ({kernel}) — analysis/simulation will refuse to run · This is not a modelling failure',
   'env.absent': 'Python runtime is not ready: the first analysis/simulation downloads about 400 MB · Ask the agent to run python_runtime action=provision, or set DSH_CAD_PYTHON=eager',
+  'env.pack': 'The CadQuery pack is not installed · Run npx dsh-cad-provision --cadquery (about 1.6 GiB), then restart dsh',
+  'env.openscad': 'OpenSCAD is not installed · Run npx dsh-cad-setup (or npx dsh-cad-provision) to prepare the renderer',
 
   'export.title': 'This version did not pass the delivery audit',
   'export.message': 'The filename will carry _UNVERIFIED; an export record stays under the project exports/ directory.',

@@ -7461,3 +7461,48 @@ UI 需要大改，最好在放在 0.3 发布版里面"）；TODO §0 的 0.3 线
 `src/client/playback.ts`（把每个零件的包围盒喂给 planner）、`scripts/accept-explode.mjs`
 （18 项）、`sandbox/preview/entry.tsx` + README（新增 `?explodepct=` 截图参数）、
 `DESIGN.md` §41。控件与交互不变（开关 + 滑块、视口内联）。
+
+## 2026-11-30：Python 只锁 3.13 + 安装即备齐 Python/OpenSCAD，其他内核后装
+
+**触发条件：** 第 1 条（用户拍板）+ 第 4 条（影响安装流程、文档、错误契约与后续内核扩展）。
+
+**要解决的问题：** 2026-11-13 的「默认自动准备 OpenSCAD」与后续的「先装插件、后装内核」诉求互相拉扯：
+setup 把「写预设」和「下载内核」绑在一起，一次网络抖动就写不出预设；同时 Python 运行时被当成可延后的件，
+而它其实是两个内核都无法绕开的硬前提。另一条岔路是支持 3.12/3.14 的系统 Python，代价是每个 minor 一套锁、
+一套 venv、一套 1.6 GiB 的 CadQuery pack，与「减少依赖」相反。
+
+**决策内容：**
+
+- **Python 运行时只支持 CPython 3.13（PBS）**。撤回 3.12/3.14 支持；system 模式保留为逃生口，但同样
+  只接受 3.13，且标记为「非承诺路径」。
+- **PBS 优先国内镜像**：`PYTHON_BUILD.mirrors`（npmmirror）排在 GitHub 之前；下载仍按锁内 sha256 校验。
+  新增 `DSH_CAD_PYTHON_ARCHIVE`（=`--from-python`）本地归档，支持完全离线。
+- **setup 顺序改为「先写预设，再备件」**：预设写失败退出 2；Python/OpenSCAD 任一失败时插件仍已安装，
+  退出码 3（installed, prerequisite pending），修好重跑即可。
+- **OpenSCAD 安装时必须有**：系统 2025.06+ 优先，否则下载固定版本（现有行为不变）。其他几何内核
+  （CadQuery 及未来内核）全部后装；`dsh-cad-provision --cadquery` 负责安装，`--select` 才切换内核，
+  安装与选择分离。
+- **删除 setup 的「选哪个内核」交互**；`--kernel` 保留为「只记录意图」的旗标，不触发 pack 下载。
+- **不做应用内弹窗/安装按钮**：缺失件由工具结构化错误（`openscad_bin_missing` / `cadquery_pack_missing`）、
+  `cad_session info` 的 `kernelReady`、`doctor` 与面板一行提示承担；不新增 `shell.overlay` 依赖。
+
+**理由：** 用户的核心诉求是「不被安装顺序绑架」，而不是「不要内核」。把不变量放到使用前（没有内核就不能
+建模），把时机与选择留给用户，既保住「装完就能用」的正常路径，又不把一次下载失败升级成安装失败。
+单一 Python 版本让轮子锁、venv 与 pack 都只有一套，维护面最小；npmmirror 实测 33.5 MiB / 1.3 s 且哈希与锁一致，
+使「统一 PBS」不必再以 GitHub 可达为前提。
+
+**依据：**
+- npmmirror 镜像实测：3.13.16 linux 资产 1.33 s 下完，sha256 `4595c558…` 与 `python-lock.ts` 一致；
+  darwin/win/arm64/musl 同 tag 资产均 200，大小与 GitHub 对齐。
+- PyPI 元数据矩阵：numpy 2.5.3 / scipy 1.18.1 / networkx 3.7 / jaxlib 0.11.2 均要求 ≥3.12，故 3.10/3.11
+  需要第二套钉死的科学栈；3.12–3.14 有轮子，但为「统一 PBS」不再展开。
+- `accept-setup` 11/11、`accept-setup-kernel` 10/10、`accept-doctor` 21/21、`accept-provision` 22/22、
+  新增 `accept-python-source` 6/6（含错归档被 sha256 拒绝、`--python=off`、缺失 pack 的状态）。
+
+**影响：** `scripts/{setup,provision}.mjs`、`scripts/accept-{setup,setup-kernel,doctor,rehearse-preview,provision}.mjs`、
+`src/host/{python-runtime,provision-cli,cadquery-pack,compile,tools}.ts`、`src/client/{project,i18n}.ts`、
+`package.json`、`esbuild.mjs`、`docs/user/{install,configuration}.md` 与英文镜像、根 `README(.en).md`。
+不改变工具面与 schema；`cad_session info` 增加 `kernelReady/kernelFix` 两个可选字段。
+
+**非目标：** 不做多版本 Python 锁；不做应用内下载/安装 UI；不做 system-first 自动回退；不把 CadQuery pack
+随包分发；不改变「OpenSCAD 是共享渲染/导出引擎」的定位。

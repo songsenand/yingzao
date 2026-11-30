@@ -101,7 +101,7 @@ try {
   }
   symlinkSync(join(repoRoot, 'skills'), join(fakeRoot, 'skills'), 'dir');
   writeFileSync(join(fakeRoot, 'package.json'), JSON.stringify({ name: 'pretend', version: '0.0.0' }));
-  const gen = spawnSync(process.execPath, [fileURLToPath(new URL('./setup.mjs', import.meta.url)), '--root', fakeRoot, '--openscad=off'], { encoding: 'utf8', timeout: 30000 });
+  const gen = spawnSync(process.execPath, [fileURLToPath(new URL('./setup.mjs', import.meta.url)), '--root', fakeRoot, '--openscad=off', '--python=off'], { encoding: 'utf8', timeout: 30000 });
   check('setup can generate a preset for another root', gen.status === 0, (gen.stderr ?? '').trim().slice(0, 200));
   const freshReport = parse(run(['--json', '--root', fakeRoot]));
   const freshDrift = freshReport?.checks?.find((c) => c.id === 'preset-standard-drift');

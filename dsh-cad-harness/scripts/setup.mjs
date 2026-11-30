@@ -1,23 +1,28 @@
 #!/usr/bin/env node
-// dsh-cad-setup — write the CAD preset's real skill path on this machine.
+// dsh-cad-setup — make this machine's install complete: write the CAD preset's
+// real skill path, then provision the pieces the plugin cannot run without.
 //
-// WHY THIS EXISTS: `presets/cad/preset.patch.yml` is loaded by dsh from the
-// installed package. An absolute path baked in at pack time is wrong on every
-// other machine, and the failure is silent: the tools still load, the skills
-// disappear. This command regenerates the file from the package root at install
-// time, and `--check` makes the failure visible.
+// WHY THE PRESET IS WRITTEN FIRST. `presets/cad/preset.patch.yml` is loaded by
+// dsh from the installed package. An absolute path baked in at pack time is
+// wrong on every other machine, and the failure is silent: the tools still
+// load, the skills disappear. Provisioning can fail for reasons that have
+// nothing to do with the preset (network, mirror, disk); if it aborted the
+// preset write, one bad download would hide 「营造模式」 entirely. So: preset
+// first, then pieces. A failed piece leaves the plugin installed and repairable
+// by re-running this command.
 //
-//   npx dsh-cad-setup              # write the file, then restart dsh
-//   npx dsh-cad-setup --check      # exit 1 if the file is stale or skills are missing
-//   npx dsh-cad-setup --json       # machine-readable status for doctor
+//   npx dsh-cad-setup                 # preset + PBS Python + OpenSCAD
+//   npx dsh-cad-setup --python=off    # skip the Python runtime (CI/offline)
+//   npx dsh-cad-setup --openscad=off  # skip OpenSCAD (defer to later)
+//   npx dsh-cad-setup --check         # read-only: is the preset current?
+//   npx dsh-cad-setup --json          # machine-readable status, no provisioning
 //
-// Exit: 0 ok · 1 stale/missing skills (check mode) · 2 cannot write / no dsh.
+// Exit: 0 ready · 1 stale/missing skills (check mode) · 2 cannot write /
+// cannot build · 3 installed, prerequisite pending (re-run after fixing).
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { createInterface } from 'node:readline/promises';
-import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPreset, listSkillFiles } from './preset-lib.mjs';
@@ -41,17 +46,23 @@ function argValue(name) {
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log(`usage: dsh-cad-setup [options]
 
-  --check              report whether the preset is current; do not write
-  --json               print machine-readable status
+  --check              report whether the preset is current; never provision
+  --json               machine-readable status; never provision
   --root <dir>         package root (default: the directory above this script)
   --skill-dir <dir>    skill directory (default: <root>/skills)
   --standard <file>    explicit standard.patch.yml (default: find installed dsh)
   --out <file>         write here instead of <root>/presets/cad/preset.patch.yml
-  --openscad <mode>    auto|official|mirror|off (default auto): provision OpenSCAD too
-  --kernel <id>        openscad|cadquery (default: ask on a TTY, else openscad)
-  --no-interactive     never prompt; use --kernel or the openscad default
+  --openscad <mode>    auto|official|mirror|system|off (default auto)
+  --python <mode>      auto|system|off (default auto; auto = bundled PBS)
+  --from-python <file> local PBS archive for an offline install (sha256-checked)
+  --kernel <id>        openscad|cadquery — record the authoring kernel; does NOT
+                       install the CadQuery pack (run: npx dsh-cad-provision --cadquery)
+  --no-interactive     accepted for compatibility; setup never prompts
 
-Exit: 0 ok · 1 stale/missing skills · 2 cannot write / no dsh`);
+OpenSCAD is mandatory: take the system copy when it is 2025.06+, otherwise
+download the pinned build. Other kernels are post-install.
+
+Exit: 0 ready · 1 stale/missing skills · 2 cannot write/build · 3 installed, prerequisite pending`);
   process.exit(0);
 }
 
@@ -62,10 +73,22 @@ const skillDir = resolve(argValue('--skill-dir') ?? join(root, 'skills'));
 const file = resolve(argValue('--out') ?? join(root, 'presets', 'cad', 'preset.patch.yml'));
 const standard = argValue('--standard');
 const openscadMode = argValue('--openscad') ?? 'auto';
+const pythonMode = argValue('--python') ?? 'auto';
+const fromPython = argValue('--from-python');
 
-if (!['off', 'auto', 'official', 'mirror'].includes(openscadMode)) {
+if (!['off', 'auto', 'official', 'mirror', 'system'].includes(openscadMode)) {
   console.error(`dsh-cad-setup: unknown --openscad ${openscadMode}`);
   process.exit(2);
+}
+if (!['auto', 'system', 'off'].includes(pythonMode)) {
+  console.error(`dsh-cad-setup: unknown --python ${pythonMode} (use auto|system|off)`);
+  process.exit(2);
+}
+if (fromPython && !check) {
+  if (!existsSync(resolve(fromPython))) {
+    console.error(`dsh-cad-setup: --from-python does not exist: ${resolve(fromPython)}`);
+    process.exit(2);
+  }
 }
 
 const explicitKernel = argValue('--kernel');
@@ -77,40 +100,22 @@ if (explicitKernel && !['openscad', 'cadquery'].includes(explicitKernel)) {
 const DSH_HOME_RAW = process.env.DSH_HOME?.trim();
 const DSH_HOME = DSH_HOME_RAW && isAbsolute(DSH_HOME_RAW) ? DSH_HOME_RAW : join(homedir(), '.dsh');
 const backendFile = join(DSH_HOME, 'cad', 'backend.json');
-const interactive = !check && !asJson && !process.argv.includes('--no-interactive') && Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
-async function chooseKernel() {
-  if (explicitKernel) return { kernel: explicitKernel, decided: true };
-  if (!interactive) {
-    try {
-      const existing = JSON.parse(readFileSync(backendFile, 'utf8'));
-      if (existing?.kernel === 'cadquery') return { kernel: 'cadquery', decided: false };
-    } catch { /* no config: default is openscad */ }
-    return { kernel: 'openscad', decided: false };
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+function readBackend() {
   try {
-    console.log('\nWhich authoring kernel should this installation use?');
-    console.log('  1) OpenSCAD  — default, smaller; renders with OpenSCAD');
-    console.log('  2) CadQuery  — Python/B-rep authoring; needs the separate ~1.6 GiB pack, still renders via OpenSCAD');
-    const answer = (await rl.question('Choose [1/2] (default 1): ')).trim().toLowerCase();
-    return { kernel: answer === '2' || answer === 'cadquery' ? 'cadquery' : 'openscad', decided: true };
-  } finally {
-    rl.close();
+    const parsed = JSON.parse(readFileSync(backendFile, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
   }
 }
 
-const choice = await chooseKernel();
-const kernel = choice.kernel;
+/** The kernel status reports. Explicit flag wins; otherwise the installed choice. */
+const kernel = explicitKernel ?? (readBackend().kernel === 'cadquery' ? 'cadquery' : 'openscad');
 
 function writeKernel(kernelId) {
   if (check) return { changed: false, file: backendFile };
-  const previous = (() => {
-    try {
-      const parsed = JSON.parse(readFileSync(backendFile, 'utf8'));
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch { return {}; }
-  })();
+  const previous = readBackend();
   const next = {
     ...previous,
     kernel: kernelId,
@@ -131,25 +136,15 @@ function writeKernel(kernelId) {
 
 let kernelWrite = { changed: false, file: backendFile, skipped: true };
 function commitKernel() {
-  if (!choice.decided || check) return;
-  kernelWrite = writeKernel(kernel);
+  if (!explicitKernel || check) return;
+  kernelWrite = writeKernel(explicitKernel);
   if (asJson) return;
-  if (kernel === 'cadquery') {
-    console.log('dsh-cad-setup: CadQuery selected. The pack is a separate explicit install (~1.6 GiB); see docs/llm/cadquery.md.');
+  if (explicitKernel === 'cadquery') {
+    console.log('dsh-cad-setup: kernel recorded as cadquery. The pack is a separate explicit install (~1.6 GiB):');
+    console.log('  npx dsh-cad-provision --cadquery [--select]');
     console.log('  OpenSCAD remains required for four-view rendering and mesh export.');
   } else {
     console.log(`dsh-cad-setup: kernel openscad (written to ${backendFile}).`);
-  }
-}
-
-if (!check && !asJson && openscadMode !== 'off') {
-  const provision = spawnSync(process.execPath, [join(HERE, 'provision-openscad.mjs'), '--source', openscadMode], {
-    stdio: ['ignore', 'ignore', 'inherit'],
-    env: process.env,
-  });
-  if (provision.status !== 0) {
-    console.error('dsh-cad-setup: OpenSCAD provisioning failed; preset was not changed');
-    process.exit(1);
   }
 }
 
@@ -163,6 +158,10 @@ function status(ok, extra = {}) {
     kernel,
     kernelFile: backendFile,
     kernelChanged: Boolean(kernelWrite?.changed),
+    pythonMode,
+    openscadMode,
+    pending: [],
+    provision: null,
     ...extra,
   };
   if (asJson) console.log(JSON.stringify(payload, null, 2));
@@ -213,37 +212,81 @@ if (check) {
   process.exit(0);
 }
 
-if (!changed) {
-  commitKernel();
-  status(true, { changed: false });
-  if (!asJson) console.log(`dsh-cad-setup: already current (${skills.length} skills at ${skillDir})`);
-  process.exit(0);
+// 1) Preset first: this is what makes 「营造模式」 exist on THIS machine.
+if (changed) {
+  try {
+    const dir = dirname(file);
+    mkdirSync(dir, { recursive: true });
+    const tmp = mkdtempSync(join(dir, '.cad-setup-'));
+    const tmpFile = join(tmp, 'preset.patch.yml');
+    writeFileSync(tmpFile, built.text, 'utf8');
+    renameSync(tmpFile, file);
+    rmSync(tmp, { recursive: true, force: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const readOnly = /EACCES|EPERM|EROFS/.test(message);
+    status(false, { error: message, readOnly });
+    console.error(`dsh-cad-setup: cannot write ${file}`);
+    console.error(`  ${message}`);
+    if (readOnly) {
+      console.error('  the install directory is read-only; install into a writable profile, or pass --out');
+    }
+    process.exit(2);
+  }
 }
 
-try {
-  const dir = dirname(file);
-  mkdirSync(dir, { recursive: true });
-  const tmp = mkdtempSync(join(dir, '.cad-setup-'));
-  const tmpFile = join(tmp, 'preset.patch.yml');
-  writeFileSync(tmpFile, built.text, 'utf8');
-  renameSync(tmpFile, file);
-  rmSync(tmp, { recursive: true, force: true });
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  const readOnly = /EACCES|EPERM|EROFS/.test(message);
-  status(false, { error: message, readOnly });
-  console.error(`dsh-cad-setup: cannot write ${file}`);
-  console.error(`  ${message}`);
-  if (readOnly) {
-    console.error('  the install directory is read-only; install into a writable profile, or pass --out');
+// 2) Pieces. `--json` is the doctor/status path and must never download, so it
+//    reports configuration only; the real provisioning happens on a normal run
+//    (or on a `--check`-free re-run after a failure).
+let provision = null;
+const pending = [];
+if (!asJson && (openscadMode !== 'off' || pythonMode !== 'off')) {
+  const args = [join(HERE, 'provision.mjs'), '--json'];
+  if (openscadMode !== 'off') args.push(`--openscad=${openscadMode}`);
+  if (pythonMode !== 'off') args.push(`--python=${pythonMode}`);
+  if (fromPython && pythonMode !== 'off') args.push('--from-python', resolve(fromPython));
+  const result = spawnSync(process.execPath, args, {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: process.env,
+    timeout: 45 * 60 * 1000,
+  });
+  try { provision = JSON.parse(result.stdout || 'null'); } catch { provision = null; }
+  if (result.status !== 0 || !provision || provision.ok === false) {
+    if (openscadMode !== 'off' && provision?.openscad && !provision.openscad.ok) {
+      pending.push(`OpenSCAD: ${provision.openscad.reason ?? 'not ready'}`);
+    } else if (openscadMode !== 'off' && !provision?.openscad) {
+      pending.push('OpenSCAD: provisioning did not complete');
+    }
+    if (pythonMode !== 'off' && provision?.python && provision.python.ok === false) {
+      pending.push(`Python: ${provision.python.reason ?? provision.python.error ?? provision.python.state ?? 'not ready'}`);
+    } else if (pythonMode !== 'off' && !provision?.python) {
+      pending.push('Python: provisioning did not complete');
+    }
+    if (pending.length === 0) pending.push(`provisioning exited ${result.status ?? 'without a result'}`);
   }
-  process.exit(2);
 }
 
 commitKernel();
-status(true, { changed: true });
+
+const ok = pending.length === 0;
+status(ok, { changed, pending, provision });
+
 if (!asJson) {
-  console.log(`dsh-cad-setup: wrote ${file}`);
-  console.log(`  ${skills.length} skills at ${skillDir}`);
-  console.log('  restart dsh so the new preset layers load');
+  if (changed) {
+    console.log(`dsh-cad-setup: wrote ${file}`);
+    console.log(`  ${skills.length} skills at ${skillDir}`);
+    console.log('  restart dsh so the new preset layers load');
+  } else {
+    console.log(`dsh-cad-setup: preset already current (${skills.length} skills at ${skillDir})`);
+  }
+  if (provision?.python?.ok) console.log(`  Python:  ${provision.python.pythonVersion} (${provision.python.source ?? provision.python.mode})`);
+  if (provision?.openscad?.ok) console.log(`  OpenSCAD: ${provision.openscad.version ?? 'ready'} ${provision.openscad.source ? `(${provision.openscad.source})` : ''}`);
+  if (!ok) {
+    console.error('\ndsh-cad-setup: plugin installed, but a prerequisite is still pending:');
+    for (const line of pending) console.error(`  - ${line}`);
+    console.error('  fix the line(s) above, then re-run: npx dsh-cad-setup');
+    console.error('  status: npx dsh-cad-doctor');
+  }
 }
+
+process.exit(ok ? 0 : 3);

@@ -179,6 +179,10 @@ export interface CadScope {
   runtime?: { state: string; mode?: string; error?: string | null };
   /** Selected geometry kernel / OpenSCAD compile backend. */
   backend?: { kernel: string; compileBackend: string };
+  /** A usable OpenSCAD binary exists (shared renderer for both kernels). */
+  openscadReady?: boolean;
+  /** The CadQuery pack is installed (only needed when the kernel is cadquery). */
+  cadqueryPack?: boolean;
 }
 
 /**
@@ -262,6 +266,14 @@ export function environmentNotice(scope: CadScope | null): string | null {
   const backend = scope.backend;
   if (backend && backend.kernel !== 'openscad' && backend.kernel !== 'cadquery') {
     return t('env.kernel', { kernel: backend.kernel });
+  }
+  // The authoring kernel's own piece, named exactly: "CadQuery" is not one
+  // download, and a missing renderer is a different fix from a missing pack.
+  if (backend?.kernel === 'cadquery' && scope.cadqueryPack === false) {
+    return t('env.pack');
+  }
+  if (backend?.kernel === 'openscad' && scope.openscadReady === false) {
+    return t('env.openscad');
   }
   const runtime = scope.runtime;
   if (!runtime) return null;

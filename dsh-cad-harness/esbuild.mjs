@@ -70,6 +70,19 @@ const contractCli = await esbuild.context({
   sourcemap: true,
 });
 
+// Packaged provisioning CLI: `dsh-cad-provision --python/--cadquery` must work
+// on a clean install with no src/; scripts/provision.mjs loads this bundle.
+const provisionCli = await esbuild.context({
+  entryPoints: ['src/host/provision-cli.ts'],
+  outfile: 'lib/provision.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  external: ['@deepseek-ai/*', '@deepseek-ai/cordis', 'schemastery', 'manifold-3d'],
+  sourcemap: true,
+});
+
 // Client half: CJS factory registered via window.__ModuleLoader__.load(),
 // mirroring the first-party bundle shape exactly. react/jsx-runtime are
 // baseline platform modules resolved from the module table.
@@ -100,10 +113,10 @@ const client = await esbuild.context({
 });
 
 if (watch) {
-  await Promise.all([host.watch(), client.watch(), verifyCli.watch(), checkRegisterCli.watch(), importRunCli.watch(), contractCli.watch()]);
+  await Promise.all([host.watch(), client.watch(), verifyCli.watch(), checkRegisterCli.watch(), importRunCli.watch(), contractCli.watch(), provisionCli.watch()]);
   console.log('[cad-harness] watching…');
 } else {
-  await Promise.all([host.rebuild(), client.rebuild(), verifyCli.rebuild(), checkRegisterCli.rebuild(), importRunCli.rebuild(), contractCli.rebuild()]);
-  await Promise.all([host.dispose(), client.dispose(), verifyCli.dispose(), checkRegisterCli.dispose(), importRunCli.dispose(), contractCli.dispose()]);
-  console.log('[cad-harness] built lib/index.js + lib/client.js + lib/verify.js + lib/check-register.js + lib/contract-cli.js');
+  await Promise.all([host.rebuild(), client.rebuild(), verifyCli.rebuild(), checkRegisterCli.rebuild(), importRunCli.rebuild(), contractCli.rebuild(), provisionCli.rebuild()]);
+  await Promise.all([host.dispose(), client.dispose(), verifyCli.dispose(), checkRegisterCli.dispose(), importRunCli.dispose(), contractCli.dispose(), provisionCli.dispose()]);
+  console.log('[cad-harness] built lib/index.js + lib/client.js + lib/verify.js + lib/check-register.js + lib/contract-cli.js + lib/provision.js');
 }

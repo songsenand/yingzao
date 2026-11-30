@@ -33,15 +33,33 @@ export function cadqueryPythonEnv(base: NodeJS.ProcessEnv = process.env): NodeJS
   return { ...base, PYTHONPATH: existing ? `${root}${delimiter}${existing}` : root };
 }
 
+/**
+ * The exact pack set. `dsh-cad-provision --cadquery` installs these with
+ * `--no-deps`, so this list IS the dependency plan — every transitive package
+ * must be named here. The hint and the installer read the same array so they
+ * cannot drift.
+ */
+export const CADQUERY_PACKAGES: readonly string[] = [
+  'cadquery==2.8.0',
+  'cadquery-ocp==7.9.3.1.1',
+  'vtk==9.6.2',
+  'casadi==3.8.2',
+  'scipy==1.18.1',
+  'numpy==2.5.5',
+  'ezdxf==1.4.5',
+  'multimethod==1.12',
+  'nlopt==2.11.0',
+  'runtype==0.5.3',
+  'pyparsing==3.3.3',
+  'typing_extensions==4.16.0',
+];
+
 export function cadqueryInstallHint(): string {
   const root = cadqueryPackRoot();
   const python = process.platform === 'win32' ? 'python' : 'python3';
   return (
     `install the pack explicitly with the bundled runtime: ` +
-    `${python} -m pip install --target "${root}" ` +
-    `cadquery==2.8.0 cadquery-ocp==7.9.3.1.1 vtk==9.6.2 casadi==3.8.2 ` +
-    `scipy==1.18.1 numpy==2.5.5 ezdxf==1.4.5 multimethod==1.12 nlopt==2.11.0 ` +
-    `runtype==0.5.3 pyparsing==3.3.3 typing_extensions==4.16.0`
+    `${python} -m pip install --target "${root}" ${CADQUERY_PACKAGES.join(' ')}`
   );
 }
 

@@ -134,6 +134,50 @@ export async function resolveOpenScadBinary(): Promise<{ bin: string; extra: str
   return await resolveBinary();
 }
 
+/**
+ * Would a compile be able to start? No spawn, no `--version`: this is the cheap
+ * probe behind `cad_session info` and the panel, where an 8 s subprocess would
+ * be the wrong price for one status line.
+ */
+export function openscadBinaryPathSync(): string | null {
+  const fromEnv = process.env.CAD_OPENSCAD_BIN?.trim();
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  const configured = readBackendConfig().config.binaryPath;
+  if (configured && existsSync(configured)) return configured;
+  for (const candidate of [
+    join(pluginRoot, '..', 'bin', 'squashfs-root', 'usr', 'bin', 'openscad'),
+    join(pluginRoot, '..', '..', 'bin', 'squashfs-root', 'usr', 'bin', 'openscad'),
+  ]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const candidate = join(dir, `openscad${ext}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+/** One fix string for every "the renderer is not on this machine" failure. */
+export const OPENSCAD_MISSING_FIX =
+  'Install OpenSCAD 2025.06+ (or run `npx dsh-cad-provision` to fetch the pinned build), then retry.';
+
+/**
+ * A spawn that never started is a missing binary, not a modelling error.
+ *
+ * Two shapes: our own spawn gets ENOENT (code -1); on Linux the fallback path
+ * wraps the call in `xvfb-run`, which reports `openscad: not found` and exits
+ * 127. A missing INCLUDE file from a real OpenSCAD run must NOT match here —
+ * that is a modelling error with its own message.
+ */
+function spawnFailedToStart(code: number, stderr: string): boolean {
+  if (/spawn .*ENOENT/i.test(stderr)) return true;
+  return code === 127 && /openscad[^\n]*(not found|No such file)/i.test(stderr);
+}
+
 async function resolveBinary(): Promise<{ bin: string; extra: string[] }> {
   // OpenSCAD is the renderer/export engine for BOTH authoring kernels; a
   // cadquery selection must not disable it. Only an unknown/unimplemented
@@ -421,7 +465,12 @@ export async function exportScad(scadPath: string, outPath: string, format: stri
   const r = process.platform === 'linux'
     ? await spawnOpenscad('xvfb-run', ['-a', 'openscad', ...full], process.cwd())
     : await spawnOpenscad(bin, full, process.cwd(), binaryEnv ?? process.env);
-  if (r.code !== 0) throw new Error(`export ${format} failed`);
+  if (r.code !== 0) {
+    if (spawnFailedToStart(r.code, r.stderr)) {
+      throw new Error(`[openscad_bin_missing] export ${format} failed: OpenSCAD was not found. ${OPENSCAD_MISSING_FIX}`);
+    }
+    throw new Error(`export ${format} failed`);
+  }
   return new Uint8Array(await readFile(outPath));
 }
 
@@ -491,12 +540,16 @@ export async function compileOpenScad(scadCode: string, opts: { render?: boolean
     const { errors, warnings, datumSet } = await scadParseOutput(rawOutput);
     const datums = datumSet.points;
     if (compile.code !== 0) {
+      const missing = spawnFailedToStart(compile.code, compile.stderr);
       return {
         success: false,
-        errors: errors.length > 0 ? errors : [`openscad exited with code ${compile.code}`],
+        errors: missing
+          ? ['OpenSCAD was not found, so the compile could not start.']
+          : errors.length > 0 ? errors : [`openscad exited with code ${compile.code}`],
         warnings,
         datums,
         datumSet,
+        ...(missing ? { errorCode: 'openscad_bin_missing', fix: OPENSCAD_MISSING_FIX } : {}),
         durationMs: Date.now() - started,
       };
     }

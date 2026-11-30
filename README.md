@@ -148,7 +148,7 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 
 ## 快速开始
 
-`setup --openscad=auto` 会准备 OpenSCAD（2021.01 可运行但 `doctor` 报 degraded；推荐 2025.06+ / Manifold）。已有 2025.06+ 系统版本则直接使用；否则优先下载官方快照，官方源不可达或持续低于 256 KB/s 时才切换到 OSS 镜像。
+`setup` 会准备 OpenSCAD（2021.01 可运行但 `doctor` 报 degraded；推荐 2025.06+ / Manifold）。已有 2025.06+ 系统版本则直接使用；否则优先下载官方快照，官方源不可达或持续低于 256 KB/s 时才切换到 OSS 镜像。Python 运行时也在同一步准备。
 
 **版本不是偏好，是能力**：同一个 `plate.scad`，2021.01（CGAL）实测 **2467 ms**，带 Manifold 的构建 **69 ms**——差 36 倍，模型越复杂差距越大。低于 2025.06 时 `doctor` 会给出这条实测数据，`compile.ts` 也会在首次解析到旧版时提示一次。
 
@@ -162,7 +162,7 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 
 `LICENSE.GPL-2.0`、`SOURCE-OFFER.md`（GPL-2.0 §3(b) 源码书面要约）和 `manifest.json`（逐文件 sha256）随二进制发布在同一镜像前缀下；仓库里只保留后两者，避免第二个许可证文件干扰 SPDX 识别，见 [dsh-cad-harness/mirror/](dsh-cad-harness/mirror/)。
 
-> OpenSCAD 在 `setup` 时准备；Python 运行时约 400MB，在首次计算（含 datum 解析）时安装；CadQuery pack 约 1.6 GiB，需显式安装。三者都不随 tarball 分发。
+> `setup` 会准备内置 Python 运行时（约 350MB，国内走 npmmirror）和 OpenSCAD；CadQuery pack 约 1.6 GiB，属于后装。两者都不随 tarball 分发。
 
 ### 安装（推荐：npm）
 
@@ -172,15 +172,20 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 
 > 离线 / 内网安装用 GitHub Release tarball（`dsh plugin add -w`），步骤见 [安装与首次准备](docs/user/install.md)。
 
-装完后跑一次准备，把预设和 OpenSCAD 就位：
+装完后跑一次准备，把预设、Python 运行时和 OpenSCAD 就位：
 
 ```bash
-npx dsh-cad-setup --openscad=auto   # 交互式会询问内核；非交互默认 openscad
-## 或显式选择：npx dsh-cad-setup --openscad=auto --kernel cadquery
+npx dsh-cad-setup                   # 预设 + Python 运行时 + OpenSCAD；不提问
 npx dsh-cad-doctor                  # kind=ok，或有解释的 degraded
 ```
 
-内核选择写入 `$DSH_HOME/cad/backend.json`。 `setup`/`dsh-cad-provision` 和编译时的 OpenSCAD 选择都按**版本号最高者**：系统旧版本不会覆盖插件内的高版本快照。**CadQuery 需要单独安装约 1.6 GiB 的 pack，setup 不会自动下载**；OpenSCAD 仍是四视图渲染/网格导出的常驻依赖。
+`setup` 先写预设，再准备两件硬前提；任一件失败时插件仍然已安装，退出码为 `3`，修好后重跑即可。
+Python 默认用内置 CPython 3.13（`--python=system` 可复用系统 3.13，`--from-python` 支持离线归档，
+`--python=off` 明确跳过）。OpenSCAD 系统已有 2025.06+ 就直接用，否则下载固定版本。
+作者内核写入 `$DSH_HOME/cad/backend.json`，`--kernel` 只记录选择；**CadQuery pack 约 1.6 GiB，属于后装**：
+`npx dsh-cad-provision --cadquery`（加 `--select` 顺便切换内核）。OpenSCAD 仍是四视图渲染/网格导出的常驻依赖。
+
+
 
 CadQuery 作者契约、`result`/`show_object`、datum 顺序与错误码见 [CadQuery 指南](docs/llm/cadquery.md)；端到端示例在 [bracket.py](dsh-cad-harness/examples/cadquery/bracket.py)。
 
@@ -191,7 +196,8 @@ CadQuery 作者契约、`result`/`show_object`、datum 顺序与错误码见 [Ca
 
 > pnpm 12 首次安装会提示 `Agent skills awaiting approval: dsh-cad-harness`——这是它对包内 skills 的审批提示，不是安装失败；`pnpm approve` 可以查看。
 
-国内网络建议把 npm 源设为 npmmirror，安装会走镜像缓存；OpenSCAD 本身仍从官方快照或本项目镜像下载（见上文三个开关）。
+国内网络建议把 npm 源设为 npmmirror，安装会走镜像缓存；Python 运行时默认优先 npmmirror（官方 GitHub 兜底），
+OpenSCAD 仍从官方快照或本项目镜像下载（见上文开关）。
 
 ### 备选：源码 checkout（贡献者）
 
@@ -199,7 +205,7 @@ CadQuery 作者契约、`result`/`show_object`、datum 顺序与错误码见 [Ca
 git clone https://github.com/songsenand/yingzao.git
 cd yingzao/dsh-cad-harness && pnpm install && npm run build
 dsh plugin --profile <你的 profile> add -w "$PWD"
-node scripts/setup.mjs --openscad=auto
+node scripts/setup.mjs
 npx dsh-cad-doctor
 ```
 

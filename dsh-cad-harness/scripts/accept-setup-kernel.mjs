@@ -17,7 +17,7 @@ const check = (ok, label, detail = '') => {
 };
 
 const work = await mkdtemp(join(tmpdir(), 'setup-kernel-'));
-const run = (home, args) => spawnSync(process.execPath, [SETUP, '--openscad=off', '--json', '--out', join(work, 'preset.yml'), ...args], {
+const run = (home, args) => spawnSync(process.execPath, [SETUP, '--openscad=off', '--python=off', '--json', '--out', join(work, 'preset.yml'), ...args], {
   encoding: 'utf8', timeout: 30000, env: { ...process.env, DSH_HOME: home },
 });
 const parse = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };
