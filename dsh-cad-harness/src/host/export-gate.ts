@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { auditDelivery, type AuditFinding, type DeliveryAudit, type DeliveryClaim } from './delivery-audit.ts';
 import { verify, type VerifyResult } from './verify/index.ts';
 import { buildDeliveryPlan, type DeliveryPlan } from './deliver-plan.ts';
-import { computeDeliveryReadiness, type DeliveryReadiness } from './delivery-readiness.ts';
 import type { ProjectStores } from './project.ts';
 
 export type ExportVerdict = 'pass' | 'difficult' | 'blocked';
@@ -25,8 +24,6 @@ export type ExportVerdict = 'pass' | 'difficult' | 'blocked';
 export interface ExportGate {
   verdict: ExportVerdict;
   audit: DeliveryAudit;
-  /** Deterministic readiness (six dimensions + hard blockers), not the final word alone. */
-  readiness?: DeliveryReadiness;
   findings: AuditFinding[];
   claims: DeliveryClaim[];
   /** The verify policy that participated in the decision (C1 §3.1). */
@@ -128,31 +125,6 @@ export function processGateFindings(plan: DeliveryPlan): AuditFinding[] {
   return findings;
 }
 
-/**
- * Readiness findings for the export gate. Hard blockers are already findings; the
- * score is the second gate (threshold 70). A score may never lift a blocked corpus:
- * `hold` is reported as blocked too, because a hold is not a delivery.
- */
-export function readinessGateFindings(readiness: DeliveryReadiness): AuditFinding[] {
-  const out: AuditFinding[] = [];
-  if (readiness.blockers.length > 0) {
-    out.push({
-      severity: 'blocked',
-      code: 'readiness.blocked',
-      detail: `${readiness.blockers.length} hard blocker(s): ` +
-        readiness.blockers.slice(0, 3).map((b) => `${b.id}: ${b.why}`).join('; '),
-    });
-  } else if (readiness.score < readiness.threshold) {
-    out.push({
-      severity: 'blocked',
-      code: 'readiness.score',
-      detail: `readiness ${readiness.score}/100 is below ${readiness.threshold}: ` +
-        readiness.dimensions.map((d) => `${d.id}=${Math.round((d.value ?? 1) * 100)}`).join(', '),
-    });
-  }
-  return out;
-}
-
 /** Pure classification so the route, tests, and any future CLI agree. */
 export function classifyExport(
   findings: readonly AuditFinding[],
@@ -180,18 +152,10 @@ export async function auditExport(project: ProjectStores): Promise<ExportGate> {
   } catch {
     // A plan that cannot be built is already reported by verify/audit findings.
   }
-  let readiness: DeliveryReadiness | undefined;
-  try {
-    readiness = await computeDeliveryReadiness(project.cwd);
-    findings.push(...readinessGateFindings(readiness));
-  } catch {
-    // Readiness is an additive gate; a missing plan is already a blocked finding.
-  }
   const verdict = classifyExport(findings, verified.report.verdict);
   return {
     verdict,
     audit,
-    ...(readiness ? { readiness } : {}),
     findings,
     claims,
     policy: verified.report.policy,

@@ -7,15 +7,15 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  computeDeliveryReadiness, formatReadinessReport, writeDeliveryStatus, type DeliveryReadiness,
-} from './delivery-readiness.ts';
+  computeDeliveryState, formatDeliveryReport, writeDeliveryReceiptForState, type DeliveryState,
+} from './delivery-state.ts';
 import { resolveProjectCwd } from './project.ts';
 import type { LegacyTool } from './surface.ts';
 
 interface PresentFile { path: string; description?: string }
 
 export interface PresentDeliveryDeps {
-  readiness?: (projectRoot: string) => Promise<DeliveryReadiness>;
+  state?: (projectRoot: string) => Promise<DeliveryState>;
   dispatch?: (ctx: any, files: PresentFile[], exec: any) => Promise<any>;
 }
 
@@ -37,7 +37,7 @@ async function defaultDispatch(ctx: any, files: PresentFile[], exec: any): Promi
 }
 
 export function createPresentDeliveryTool(ctx: any, deps: PresentDeliveryDeps = {}): LegacyTool {
-  const readinessOf = deps.readiness ?? computeDeliveryReadiness;
+  const stateOf = deps.state ?? computeDeliveryState;
   const dispatch = deps.dispatch ?? defaultDispatch;
   return {
     name: 'present_delivery',
@@ -71,13 +71,13 @@ export function createPresentDeliveryTool(ctx: any, deps: PresentDeliveryDeps = 
       if (normalized.some((f) => !f.path.trim())) throw new Error('cad_deliver present: every file needs a path');
 
       const { cwd } = await resolveProjectCwd(exec, { requireSelection: true });
-      const readiness = await readinessOf(cwd);
-      if (readiness.verdict !== 'ready') {
-        await writeDeliveryStatus(cwd, readiness, { used: 0, max: 1 });
-        throw new Error(formatReadinessReport(readiness));
-      }
-      await writeDeliveryStatus(cwd, readiness, { used: 0, max: 1 });
-      return dispatch(ctx, normalized, exec);
+      const state = await stateOf(cwd);
+      if (state.verdict !== 'ready') throw new Error(formatDeliveryReport(state));
+      const value = await dispatch(ctx, normalized, exec);
+      // The nested core `present` also records a receipt through tools/result;
+      // this write names the CAD channel and is idempotent for the same revision.
+      await writeDeliveryReceiptForState(state, 'cad_deliver', { files: normalized.map((file) => file.path) });
+      return value;
     },
   };
 }

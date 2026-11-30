@@ -110,6 +110,10 @@ check('real corpus gate returns a verdict', ['pass', 'difficult', 'blocked'].inc
 check('real corpus is not silently pass (no claims / stale evidence)', real.verdict !== 'pass', real.verdict);
 check('real corpus findings are present', real.findings.length > 0);
 check('real corpus findings include blocked codes', real.findings.some((f) => f.severity === 'blocked'));
+check('the export gate has no second readiness verdict', real.readiness === undefined
+  && !real.findings.some((f) => f.code === 'readiness.blocked' || f.code === 'readiness.score'));
+check('a plan gap appears once, under its own code',
+  real.findings.filter((f) => f.code === 'plan.M:policy').length <= 1);
 
 // Policy is part of the gate, not a separate authority.
 const policyDir = mkdtempSync(join(tmpdir(), 'cad-policy-'));

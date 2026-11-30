@@ -2,7 +2,7 @@
 
 > `node scripts/audit-tool-surface.mjs --write`
 >
-> **Frozen** 2026-11-26, revision 1 (2026-11-26).
+> **Frozen** 2026-11-26, revision 4 (2026-11-30).
 > Under the 0.2.0 contract the nine surface names and every action name below are
 > **frozen: add only**. `docs/TOOL-SURFACE-V1.json` is the machine copy this page is
 > rendered from; `accept-tool-surface` and `accept-cad-all-surfaces` compare the live
@@ -47,6 +47,7 @@ Call the surface/action on the right, not the tool on the left.
 | `check_sweep` | `cad_check` action `sweep` |
 | `check_turning` | `cad_check` action `turning` |
 | `create_part` | `cad_part` action `create` |
+| `defer_delivery` | `cad_deliver` action `defer` |
 | `deliver` | `cad_deliver` action `plan` |
 | `delivery_audit` | `cad_deliver` action `audit` |
 | `generate_part` | `cad_part` action `generate` |
@@ -57,11 +58,13 @@ Call the surface/action on the right, not the tool on the left.
 | `merge_parts` | `cad_part` action `merge` |
 | `pearl_run` | `cad_deliver` action `pearl` |
 | `preflight` | `cad_deliver` action `preflight` |
+| `present_delivery` | `cad_deliver` action `present` |
 | `project_info` | `cad_session` action `info` |
 | `python_runtime` | `cad_python` action `runtime` |
 | `recall_reference_image` | `cad_see` action `reference` |
 | `render_part` | `cad_see` action `render` |
 | `request_review` | `cad_session` action `review` |
+| `retire_part` | `cad_part` action `retire` |
 | `retire_run` | `cad_deliver` action `retire` |
 | `review_visual` | `cad_see` action `review` |
 | `run_python` | `cad_python` action `run` |
@@ -85,9 +88,9 @@ Call the surface/action on the right, not the tool on the left.
 |---|---|---|
 | `cad_assembly` | 5 | `check`, `datums`, `suggest`, `validate`, `write` |
 | `cad_check` | 8 | `appearance`, `cnc`, `edm`, `parts`, `printability`, `sheet2d`, `sweep`, `turning` |
-| `cad_deliver` | 6 | `affected`, `audit`, `pearl`, `plan`, `preflight`, `retire` |
+| `cad_deliver` | 8 | `affected`, `audit`, `defer`, `pearl`, `plan`, `preflight`, `present`, `retire` |
 | `cad_inspect` | 4 | `analyze`, `attention`, `features`, `measure` |
-| `cad_part` | 6 | `appearance`, `create`, `generate`, `import`, `merge`, `role` |
+| `cad_part` | 7 | `appearance`, `create`, `generate`, `import`, `merge`, `retire`, `role` |
 | `cad_python` | 2 | `run`, `runtime` |
 | `cad_see` | 3 | `reference`, `render`, `review` |
 | `cad_session` | 5 | `bind`, `info`, `init`, `kernel`, `review` |

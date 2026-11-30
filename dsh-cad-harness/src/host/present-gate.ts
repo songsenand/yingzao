@@ -2,12 +2,16 @@
 //
 // `present` is a DSH core tool, so the CAD plugin cannot rely on the model
 // choosing `cad_deliver`. The tools service exposes a pre-execute waterfall with
-// allow/deny; this gate denies a CAD file attachment until readiness is `ready`.
-// Non-CAD files and unbound sessions pass through.
+// allow/deny; this gate denies a CAD file attachment until the delivery plan has
+// no blockers. Non-CAD files and unbound sessions pass through.
+//
+// The same module records the delivery receipt on a successful CAD presentation:
+// `tools/result` is the hook that observes the committed outcome, so a receipt is
+// written only when the file actually went out.
 
 import { open } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { computeDeliveryReadiness, formatReadinessReport } from './delivery-readiness.ts';
+import { computeDeliveryState, formatDeliveryReport, writeDeliveryReceiptForState } from './delivery-state.ts';
 import { resolveProjectCwd } from './project.ts';
 
 const CAD_FILE_RE = /\.(stl|step|stp|3mf|dxf|obj|gcode|zip)$/i;
@@ -77,10 +81,29 @@ async function anyLooksCad(files: readonly { path: string }[], roots: readonly s
   return false;
 }
 
+async function looksCad(args: unknown, cwd: string, sessionCwd: string): Promise<boolean> {
+  return isCadDelivery(args, cwd) || (await anyLooksCad(filesOf(args), [cwd, sessionCwd]));
+}
+
+/** Record the proof of a successful CAD presentation; never let it break the turn. */
+async function recordPresentReceipt(exec: any, result: any): Promise<void> {
+  if (exec?.name !== 'present' || result?.isError) return;
+  try {
+    const { cwd } = await resolveProjectCwd({ agent: exec.agent }, { requireSelection: true });
+    const sessionCwd = String(exec.agent?.session?.header?.cwd ?? cwd);
+    if (!(await looksCad(exec.arguments, cwd, sessionCwd))) return;
+    const state = await computeDeliveryState(cwd);
+    if (state.verdict !== 'ready') return;
+    await writeDeliveryReceiptForState(state, 'present', { files: filesOf(exec.arguments).map((file) => file.path) });
+  } catch {
+    // A receipt is an audit aid; a failed write must not change the tool outcome.
+  }
+}
+
 /**
- * Register the veto. A non-CAD presentation, an unbound session, or a readiness
+ * Register the veto. A non-CAD presentation, an unbound session, or a state
  * computation failure falls through to the normal approval policy; a CAD file
- * with a not-ready project is denied with the report the model must answer.
+ * with a blocked project is denied with the report the model must answer.
  */
 export function applyPresentGate(ctx: any): void {
   if (typeof ctx?.on !== 'function') return;
@@ -89,18 +112,21 @@ export function applyPresentGate(ctx: any): void {
     try {
       const { cwd } = await resolveProjectCwd({ agent: exec.agent }, { requireSelection: true });
       const sessionCwd = String(exec.agent?.session?.header?.cwd ?? cwd);
-      const files = filesOf(exec.arguments);
-      if (!isCadDelivery(exec.arguments, cwd) && !(await anyLooksCad(files, [cwd, sessionCwd]))) return next();
-      const readiness = await computeDeliveryReadiness(cwd);
-      if (readiness.verdict === 'ready') return next();
+      if (!(await looksCad(exec.arguments, cwd, sessionCwd))) return next();
+      const state = await computeDeliveryState(cwd);
+      if (state.verdict === 'ready') return next();
       return {
         kind: 'deny',
-        reason: formatReadinessReport(readiness),
+        reason: formatDeliveryReport(state),
         info: { name: 'cad-delivery-gate', code: 'DELIVERY_NOT_READY' },
       };
     } catch {
       // No selected project / unreadable project: not a CAD delivery this gate owns.
       return next();
     }
+  });
+  // A successful CAD present becomes the delivery receipt for this revision.
+  ctx.on('tools/result', (exec: any, result: any) => {
+    void recordPresentReceipt(exec, result);
   });
 }

@@ -291,7 +291,7 @@ returns: `versionId`, `spindleAxis`, `verdict`, `witnesses`, `findings`, `uneval
 
 Model-facing call: `cad_part` action `create` (this section documents the internal op).
 
-Name a part before any geometry exists; idempotent. generate_part creates a part automatically, so call this only to open a subject the user has merely talked about.
+Name a part before any geometry exists; idempotent. generate_part creates a part automatically, so call this only to open a subject the user has merely talked about. A retired name is refused (it is reserved history): un-retire it with retire_part undo, or pick a new name.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
@@ -648,6 +648,29 @@ cad_session({ action: "review", args: { items: [] } })
 returns: `queued`, `merged`, `dropped`, `unread`, `rateLimited`
 
 
+## `retire_part`
+
+Model-facing call: `cad_part` action `retire` (this section documents the internal op).
+
+Retire (or un-retire) one or more parts: the part leaves the CURRENT design while every version, STL, run and its name stay. Use it when a direction is abandoned — not for a temporary view filter. reason is mandatory; undo:true restores. Default contract:"cascade" removes the assembly nodes that pin the retired parts (and the root interfaces whose endpoints name them) through ONE sealed contract revision, with the same reason in assembly/changes/ — never by editing assembly.json. contract:"keep" is the explicit exception: retire now, leave the nodes, and delivery_audit stays blocked until they are cleaned. A retired part cannot receive a new version or a new contract node until it is un-retired; un-retire does NOT re-add removed nodes. Retirement is reversible and keeps the name reserved, so a replacement gets "name 2" rather than silently inheriting the history.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `parts` | array | — | Part names (as shown by the picker) or ids, e.g. ["主轴", "p012"]. Use this to retire a whole abandoned half in one call. |
+| `part` | string | — | Single part name or id; shorthand for parts:[part]. |
+| `reason` | string | — | Why this part left the design. Required to retire; recorded in the parts manifest and in the contract change reason. |
+| `undo` | boolean | — | true = clear an existing retirement. The contract is NOT changed: removed nodes are not re-added automatically. |
+| `contract` | string (cascade \| keep) | `"cascade"` | cascade (default) = remove the assembly nodes of the part in one sealed revision. keep = leave them and accept a blocked audit until cleaned. |
+| `manifestPath` | string | — | Assembly manifest path; default assembly/assembly.json. |
+| `by` | string | — | Who/what approved the retirement (default: the calling session). |
+
+```js
+cad_part({ action: "retire", args: { parts: [] } })
+```
+
+returns: `effect`, `retired`, `restored`, `pending`, `contract`, `impact`
+
+
 ## `retire_run`
 
 Model-facing call: `cad_deliver` action `retire` (this section documents the internal op).
@@ -976,7 +999,7 @@ returns: `overallStatus`, `judgement`, `judgedBy`, `parts`, `pairs`
 
 Model-facing call: `cad_assembly` action `write` (this section documents the internal op).
 
-Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version's datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, and every assumption) — delivery_audit prints the assumed ones.
+Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version's datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, and every assumption) — delivery_audit prints the assumed ones. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.
 
 | parameter | type | default | meaning |
 |---|---|---|---|

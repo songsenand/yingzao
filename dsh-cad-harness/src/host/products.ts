@@ -125,6 +125,7 @@ export function buildProductsWire(
     lastActiveAt: p.lastActiveAt,
     versions: newestFirst(versionsOfPart.get(p.id) ?? []),
     runIds: newestIdOrder(runIdsOfPart.get(p.id) ?? []),
+    ...(p.retiredAt ? { retiredAt: p.retiredAt, retiredReason: p.retiredReason } : {}),
   }));
 
   // Versions whose partId has no part entry (legacy corpus, older callers).

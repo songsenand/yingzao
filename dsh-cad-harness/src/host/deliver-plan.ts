@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CLAIM_EVIDENCE, type DeliveryClaim } from './delivery-audit.ts';
 import { flattenParts, type AssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
-import { listParts, partRoleOf, type PartEntry } from './parts.ts';
+import { listActiveParts, partRoleOf, type PartEntry } from './parts.ts';
 import { processCapability } from './process-catalog.ts';
 import { listRuns, type RunEntry } from './runs.ts';
 import { readVisualReview, reviewCoversRequiredViews, reviewIsFresh } from './visual-review.ts';
@@ -167,7 +167,8 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
 
   const stores = project.stores;
   const runs = stores ? await listRuns(stores.runStore) : [];
-  const parts = stores ? await listParts(stores.partStore) : [];
+  // Retired parts are out of the design: a plan that still asks to print them is noise.
+  const parts = stores ? await listActiveParts(stores.partStore) : [];
   const assembly = project.assembly;
   const manufacturing = assembly?.manufacturing;
   const policyApproved = !!manufacturing?.approvedBy || !!manufacturing?.approvedAt;

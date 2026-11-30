@@ -10,7 +10,7 @@ dsh 的机械 CAD 插件：Agent 写参数化代码做设计，插件用一组 C
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.1.2--preview.1-orange.svg)](docs/user/preview.md)
+[![Status](https://img.shields.io/badge/status-0.2.0--preparing-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [English](README.en.md) · [快速开始](#快速开始) · [验证](#验证) · [文档](#文档)
 
@@ -34,7 +34,7 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 - [快速开始](#快速开始)
 - [用法](#用法)
 - [验证](#验证)
-- [本版变化](#本版变化020-preview1)
+- [本版变化](#本版变化020)
 - [已知边界](#已知边界)
 - [文档](#文档)
 - [参与贡献](#参与贡献)
@@ -140,7 +140,7 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 | 层 | 使用 |
 |---|---|
 | 几何内核 | **OpenSCAD** + **Manifold** 后端；可选 **CadQuery**（B-rep，单独 pack）；BOSL2 是可选 **OpenSCAD 建模库**（螺纹/齿轮/螺丝），不是标准件目录 |
-| 标准件目录 | **99 specs / 14 families** 随包分发，预生成 STEP/STL（fit/visual）；当前预览版 **尚无工具入口**，见 [library/README](dsh-cad-harness/library/README.md) |
+| 标准件目录 | **99 specs / 14 families** 随包分发，预生成 STEP/STL（fit/visual）；0.2.0 **尚无工具入口**，见 [library/README](dsh-cad-harness/library/README.md) |
 | 数值检查 | Python、trimesh、manifold3d、numpy、shapely |
 | 宿主 | **DeepSeek Harness** 插件；Node.js ≥ 20、TypeScript |
 | 面板 | React + WebGL 视口，随 DSH Web GUI 运行 |
@@ -184,8 +184,6 @@ Python 默认用内置 CPython 3.13（`--python=system` 可复用系统 3.13，`
 `--python=off` 明确跳过）。OpenSCAD 系统已有 2025.06+ 就直接用，否则下载固定版本。
 作者内核写入 `$DSH_HOME/cad/backend.json`，`--kernel` 只记录选择；**CadQuery pack 约 1.6 GiB，属于后装**：
 `npx dsh-cad-provision --cadquery`（加 `--select` 顺便切换内核）。OpenSCAD 仍是四视图渲染/网格导出的常驻依赖。
-
-
 
 CadQuery 作者契约、`result`/`show_object`、datum 顺序与错误码见 [CadQuery 指南](docs/llm/cadquery.md)；端到端示例在 [bracket.py](dsh-cad-harness/examples/cadquery/bracket.py)。
 
@@ -274,7 +272,7 @@ node scripts/verify.mjs /path/to/project --advisory
 ### DSH 版本兼容（本地容器矩阵）
 
 支持的 DSH 范围写在 `dsh-cad-harness/package.json` 的 `engines.dsh`：
-`>=0.2.1-rc.2 <0.3.0`。范围内 13 个版本已用 **0.2.0-preview.1** 在 kern 容器里逐个实测（2026-11-28，12 PASS + 1 上游阻塞，见 [DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)），可以直接照下表挑版本：
+`>=0.2.1-rc.2 <0.3.0`。范围内 13 个版本已用 **0.2.0 候选构建**（2026-11-28，当时标记为 `0.2.0-preview.1`）在 kern 容器里逐个实测（12 PASS + 1 上游阻塞，见 [DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)）；正式 0.2.0 发布前由 Q4 用最终包复跑，下表可直接用来挑版本：
 
 | 状态 | DSH 版本 |
 |---|---|
@@ -319,9 +317,11 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 
 > 必须在普通终端里跑：kern 需要 systemd 用户总线，不能嵌套在 DSH 自己的 bwrap 沙箱里。
 
-## 本版变化（0.2.0-preview.1）
+## 本版变化（0.2.0）
 
-> 仓库当前版本是 0.2.0-preview.1（未发布）；npm 最新已发布版本是 0.1.2-preview.1。装已发布版时按 `dsh plugin add dsh-cad-harness` 即可，tarball 文件名以发布页为准。
+> 仓库当前版本是 **0.2.0（未发布，准备中）**；npm 最新已发布版本仍是 0.1.2-preview.1。装已发布版时按 `dsh plugin add dsh-cad-harness` 即可，tarball 文件名以发布页为准。
+>
+> **0.2.0 取消了原计划的 `0.2.0-preview.1` 预发布，直接按完整门禁准备正式版。**
 
 - **测量四族 + 测量历史**：距离、三点角度（量中间点）、剖面面积、孔径；量过的条目可改名、可删除，随截图说明带走。
 - **视口导航**：「视图」菜单给前/后/左/右/顶/底 + 等轴，透视↔正交，复原/Home；**装配逐件显隐 / 隔离 / 高亮**。
@@ -331,11 +331,17 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 - **检查可重跑**：`run.json` 记请求，制造/装配一键重跑、应力可重放（版本重新钉住），
   缺参数的旧运行会**如实拒绝并列出缺什么**。
 - **BOM CSV 导出**：七列（零件名/版本/数量/材料/工艺/来源/库存编号），未确认的工艺会标出来。
-- 完整说明、证据与已知问题见 [0.2.0-preview.1 发布说明](docs/dev/RELEASE-NOTES-0.2.0-preview.1.md)。
+- **零件注销**：废弃的一半可以注销（第三态，可恢复）；默认一次密封契约 revision 清掉对应装配节点，面板折叠「已注销」，preflight/审计不再要求它。
+- **交付门控**：CAD 文件只能从三个出口出去（`present`、导出、`cad_deliver` 的 `present`）；当前 revision 有任一 plan 缺口就拒绝，不评分、不挂文件；通过时留下交付凭证。
+- **开工闸门**：空白项目要先在装配清单根节点写 `brief`（`processes` / `verify` / `buyVsMake`），缺了设计/检查/仿真工具会被拒绝；旧项目需要补一次 brief。
+- **交付提醒（agent 先）**：每个用户回合只要做过设计/验证工具就检查，用户没说“交付”也照样（四连杆案例）；普通迭代只把缺口注入上下文，声称完成或尝试交付才补一次提醒，提醒无效才在面板标「已提醒一次」。`cad_deliver` 的 `defer` 可声明“暂时不交付”。
+- 完整说明、证据与已知问题见 [0.2.0 发布说明（草稿）](docs/dev/RELEASE-NOTES-0.2.0.md)。
 
-> 本版是 **preview**：13 项门禁中 **11 项收口**，2 项（Q1 token A/B、U21 真机切标签页）标记为
-> **「已实现 · 未签收」**——机器侧证据齐全且可复跑，但缺一次只有人能做的观察；本版按 **11/13**
-> 发布，不把它们写成"已完成"。补做步骤见发布说明 §1/§4 与签收清单。
+> **0.2.0 按 17 项门禁准备，17/17 之前不发布。** 其中 13 项功能门禁 **11 项收口**，2 项
+> （Q1 token A/B、U21 真机切标签页）是 **「已实现 · 未签收」**——机器侧证据齐全且可复跑，
+> 但缺一次只有人能做的观察；Q3–Q6（兼容契约、干净安装/升级、文档 parity、发布工程）仍在进行。
+> 剩余项的补做步骤与判定见 [0.2.0 发布计划](docs/dev/RELEASE-0.2.0.md) 与
+> [签收清单](docs/dev/CHECKLIST-0.2.0-signoff.md)。
 
 ## 已知边界
 
@@ -345,7 +351,7 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 - **工具成熟度不齐**：打印性检查 / 装配检查相对成熟，CNC、EDM、钣金、车削、压铸等仍是 `partial`，动态仿真受求解器限制。
 - **示例不能全部一键复跑**：`examples/*/cad-data/` 被 gitignore，历史示例只保留文档、源码和渲染。
 - **当前示例按“进新退旧”维护**：新示例进入当前表时，等量或更老的示例移到历史表；目录、语料与证据不删除，只是不再作为当前示例展示。
-- **长任务**：后台 job 仍只覆盖 OpenSCAD 编译；渲染、仿真仍同步（0.1.2 未变）。
+- **长任务**：后台 job 仍只覆盖 OpenSCAD 编译；渲染、仿真仍同步（0.2.0 未变）。
 - **英文是机器翻译**：英文用户文档、`docs/en/llm`、`HARNESS.en.md` 未经人工润色；客户端 UI 已英文化，模型侧输出仍可能为中文。
 - **成本不低**：那一轮探索消耗 81.41M tokens；长任务的上下文成本是真实成本。
 

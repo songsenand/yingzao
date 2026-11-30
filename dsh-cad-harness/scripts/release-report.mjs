@@ -71,7 +71,7 @@ const baseline = (() => {
 })();
 
 const lines = [];
-lines.push(`# 0.2.0-preview.1 发布候选报告（生成）`);
+lines.push(`# ${version} 发布候选报告（生成）`);
 lines.push('');
 lines.push('> 本文件由 `node scripts/release-report.mjs --write` 生成，内容取自**当时的仓库**；');
 lines.push('> 手改会被下一次生成覆盖。门禁表读自发布说明，不重新打字。');
@@ -83,10 +83,10 @@ lines.push(`- 构建产物：\`lib/index.js\` ${bundleKb} KB`);
 if (baseline) {
   lines.push(`- 固定前缀基线（${baseline.recordedAt ?? '?'}）：**${baseline.fixedPrefixChars} chars**`
     + `（9 面 schema ${baseline.surfaceSchemaChars}，预算 ${baseline.surfaceBudgetChars}；`
-    + `skill 目录 ${baseline.skillCatalogChars}；对照 45 旧工具 ${baseline.legacySchemaChars}）`);
+    + `skill 目录 ${baseline.skillCatalogChars}；对照 45 旧工具 ${baseline.legacySchemaChars}（基线时））`);
 }
 lines.push('');
-lines.push(`## 门禁（${closed.length} 收口 / ${waiting.length} 待签收，共 ${gates.length}）`);
+lines.push(`## 门禁（${closed.length} 收口 / ${waiting.length} 未收口，共 ${gates.length}）`);
 lines.push('');
 lines.push('| 项 | 状态 | 证据（来自发布说明） |');
 lines.push('|---|---|---|');
@@ -101,7 +101,7 @@ if (waiting.length > 0) {
     lines.push(`- **${gate.id}** ${gate.title} — ${gate.status}`);
   }
   lines.push('');
-  lines.push('签收步骤见 `docs/dev/CHECKLIST-preview.1-signoff.md`；三项都是"人眼/真机/真会话"，');
+  lines.push('Q1/U21 的签收步骤见 `docs/dev/CHECKLIST-0.2.0-signoff.md`（人眼/真机/真会话）；Q3–Q6 的出口见 `docs/dev/RELEASE-0.2.0.md`。');
   lines.push('机器侧证据已在上面每一行里。');
   lines.push('');
 }

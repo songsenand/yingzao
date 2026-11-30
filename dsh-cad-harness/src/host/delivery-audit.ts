@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { writeJsonAtomic } from './file-lock.ts';
 import { loadAssemblyManifest, resolveAssemblyManifestPath } from './manifest.ts';
-import { listParts, partRoleOf } from './parts.ts';
+import { listParts, normalizeName, partRoleOf } from './parts.ts';
 import { listRuns, type RunEntry } from './runs.ts';
 import { datumNames, listVersions, readVersionDatums, type VersionManifestEntry } from './version.ts';
 import { mergedInputVersionIds, newestVersionPerPart, supersededVersionIds } from './latest.ts';
@@ -96,7 +96,7 @@ export interface DeliveryAudit {
     newest: string | null;
     newestTimestamp: string | null;
   };
-  parts: { total: number; newestNeverValidated: string[] };
+  parts: { total: number; retired: number; newestNeverValidated: string[] };
   runs: {
     total: number;
     /** Retired runs are kept as history and deliberately excluded from every verdict. */
@@ -134,6 +134,8 @@ export interface DeliveryAudit {
     byCheck: Record<string, number>;
     /** Manifest part nodes pointing at a version that is no longer the newest. */
     staleNodes: { name: string; version: string; newest: string; newestDatums?: number }[];
+    /** Nodes still pointing at a retired part: a ghost the contract must clean. */
+    retiredNodes: { id: string; name: string; version: string | null }[];
     /** True when the newest version is POSTERIOR to the newest contract check. */
     geometryNewerThanCheck: boolean;
     /** Current sealed contract identity (0/null for a legacy contract). */
@@ -185,6 +187,15 @@ export async function auditDelivery(
   const versionById = new Map(versions.map((v) => [v.id, v]));
   const versionList = versions.map((v) => ({ ...v })) as VersionManifestEntry[];
 
+  // A retired part is out of the current design but still evidence: its versions
+  // and runs stay, and the contract may still name it until the cascade lands.
+  // The audit keeps it visible (info) and stops demanding a fresh check for it —
+  // exactly the run-retirement rule, one level up.
+  const retiredParts = parts.filter((p) => p.retiredAt);
+  const retiredPartIds = new Set(retiredParts.map((p) => p.id));
+  const retiredVersionIds = new Set(retiredParts.flatMap((p) => p.versionIds));
+  const retiredPartNames = new Set(retiredParts.map((p) => normalizeName(p.name)));
+
   // Newest version per part — the shared rule (src/host/latest.ts).
   const newestOfPart = newestVersionPerPart(versionList);
   const superseded = (ids: readonly string[]): string[] => supersededVersionIds(versionList, ids);
@@ -196,7 +207,11 @@ export async function auditDelivery(
   // superseded draft or a derived parent is history: it is not in the BOM/ICD,
   // and listing it beside the current version made v021 (the newest 90° flow
   // domain) read as "old" and the whole warning readable as historical noise.
-  const currentVersionIds = new Set(newestOfPart.values());
+  // A retired part's newest version is not "current" any more: it belongs to the
+  // history pool, so "nobody cited it" is not a delivery gap. Filtering the SET
+  // (not only the warning list) keeps the partition below exact — the two halves
+  // must still add up to neverCited.
+  const currentVersionIds = new Set([...newestOfPart.values()].filter((id) => !retiredVersionIds.has(id)));
   const currentUncited = neverCited.filter((id) => currentVersionIds.has(id));
   const supersededUncited = neverCited.filter((id) => !currentVersionIds.has(id));
 
@@ -206,13 +221,14 @@ export async function auditDelivery(
   // never a silent shrink of what the audit demands (roberval r025–r036 was 12
   // ceremony printability runs on merged bodies and M3 models because role did
   // not exist).
-  const roleExempt = parts.filter((p) => partRoleOf(p) !== 'printed');
+  const roleExempt = parts.filter((p) => !p.retiredAt && partRoleOf(p) !== 'printed');
   const roleExemptIds = new Set(roleExempt.map((p) => p.id));
 
   // Parts whose NEWEST version nobody validated: the sharpest form of "you
   // changed it and never re-checked".
   const newestNeverValidated: string[] = [];
   for (const [partId, newestId] of newestOfPart) {
+    if (retiredPartIds.has(partId)) continue;
     if (cited.has(newestId)) continue;
     if (roleExemptIds.has(partId)) continue;
     const part = parts.find((p) => p.id === partId);
@@ -263,7 +279,10 @@ export async function auditDelivery(
     // version is superseded, the run cannot be current evidence.
     const cited = run.sourceVersionIds ?? [];
     const allCitedStale = cited.length > 0 && superseded(cited).length === cited.length;
-    return { ...r, current: !run.supersededBy && !run.retiredAt && !allCitedStale && !newer };
+    // A failure about geometry whose part has been retired is history too: the
+    // part is out of the design, so the failure cannot ask for a fix any more.
+    const allCitedRetired = cited.length > 0 && cited.every((id) => retiredVersionIds.has(id));
+    return { ...r, current: !run.supersededBy && !run.retiredAt && !allCitedStale && !allCitedRetired && !newer };
   });
 
   // Duplicate work: same kind, same geometry/parameters, same outcome. The
@@ -315,7 +334,8 @@ export async function auditDelivery(
 
   // ── the contract, when there is one ────────────────────────────────────────
   const contract: DeliveryAudit['contract'] = {
-    name: null, interfaces: 0, kinematicInterfaces: 0, byCheck: {}, staleNodes: [], geometryNewerThanCheck: false,
+    name: null, interfaces: 0, kinematicInterfaces: 0, byCheck: {}, staleNodes: [], retiredNodes: [],
+    geometryNewerThanCheck: false,
     revision: 0, hash: null, changedSinceCheck: false,
   };
   let contractPath: string | null = null;
@@ -345,11 +365,23 @@ export async function auditDelivery(
       }
       if (node?.kind === 'part' && typeof node.version === 'string') {
         manifestVersions.set(node.version, String(node.name ?? node.id ?? node.version));
-        const v = versionById.get(node.version);
-        const cur = v?.partId ? newestOfPart.get(v.partId) : undefined;
-        if (cur && cur !== node.version) {
-          contract.staleNodes.push({ name: String(node.name ?? node.id), version: node.version, newest: cur });
+        const declared = typeof node.part === 'string' && node.part.trim() ? node.part.trim() : String(node.name ?? node.id ?? '');
+        if (retiredVersionIds.has(node.version) || retiredPartNames.has(normalizeName(declared))) {
+          contract.retiredNodes.push({
+            id: String(node.id ?? node.version),
+            name: String(node.name ?? node.id ?? node.version),
+            version: node.version,
+          });
+        } else {
+          const v = versionById.get(node.version);
+          const cur = v?.partId ? newestOfPart.get(v.partId) : undefined;
+          if (cur && cur !== node.version) {
+            contract.staleNodes.push({ name: String(node.name ?? node.id), version: node.version, newest: cur });
+          }
         }
+      } else if (node?.kind === 'part' && retiredPartNames.has(normalizeName(String(node.part ?? node.name ?? node.id ?? '')))) {
+        // BOM-only stock nodes have no version; the name is the only signal.
+        contract.retiredNodes.push({ id: String(node.id ?? ''), name: String(node.name ?? node.id ?? ''), version: null });
       }
       for (const child of node?.children ?? []) walk(child);
     };
@@ -828,6 +860,20 @@ export async function auditDelivery(
     push('info', 'unregistered-exempt',
       `${scan.exempt.length} file(s) declared exempt: ${scan.exempt.slice(0, 5).map((e) => `${e.path} (${e.reason})`).join(', ')}`);
   }
+  if (retiredParts.length > 0) {
+    push('info', 'retired-parts',
+      `${retiredParts.length} part(s) are retired (out of the current design, kept as history): ` +
+      `${retiredParts.slice(0, 8).map((p) => `${p.name}${p.retiredReason ? ` — ${p.retiredReason}` : ''}`).join(', ')}` +
+      `${retiredParts.length > 8 ? ` … (+${retiredParts.length - 8})` : ''} — un-retire a part rather than recreating its name`);
+  }
+  if (contract.retiredNodes.length > 0) {
+    push('blocked', 'contract-retired-nodes',
+      `${contract.retiredNodes.length} manifest node(s) still point at a RETIRED part: ` +
+      `${contract.retiredNodes.slice(0, 8).map((n) => `${n.name}${n.version ? ` ${n.version}` : ''}`).join(', ')}` +
+      `${contract.retiredNodes.length > 8 ? ` … (+${contract.retiredNodes.length - 8})` : ''} — ` +
+      'the contract still describes a machine that no longer exists. Remove them with write_assembly ' +
+      '(or re-run retire_part with contract:"cascade") before delivery; preview and checks count them until then');
+  }
   if (roleExempt.length > 0) {
     push('info', 'role-exempt-parts',
       `${roleExempt.length} part(s) declared stock/research and exempt from the printability and ` +
@@ -886,7 +932,7 @@ export async function auditDelivery(
       newest: newestOf(versionList)?.id ?? null,
       newestTimestamp: newestOf(versionList)?.timestamp ?? null,
     },
-    parts: { total: parts.length, newestNeverValidated },
+    parts: { total: parts.length, retired: retiredParts.length, newestNeverValidated },
     runs: {
       total: runs.length,
       retired: retiredRuns.map((r) => ({
@@ -954,9 +1000,11 @@ export async function affectedChecks(
   const newest = newestVersionPerPart(versions);
   const versionById = new Map(versions.map((v) => [v.id, v]));
   const partById = new Map(parts.map((p) => [p.id, p]));
+  const activePartIds = new Set(parts.filter((p) => !p.retiredAt).map((p) => p.id));
   const changed = opts.changed?.length ? new Set(opts.changed) : new Set(newest.values());
   const rows: AffectedCheck[] = [];
   for (const [partId, versionId] of newest) {
+    if (!activePartIds.has(partId)) continue;
     if (!changed.has(versionId)) continue;
     const part = partById.get(partId);
     const fresh = new Set<string>();

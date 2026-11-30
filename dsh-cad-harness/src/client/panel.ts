@@ -1028,9 +1028,7 @@ export function CadPanel(): React.ReactElement {
   const [audit, setAudit] = useState<AuditValue | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
-  const [deliveryStatus, setDeliveryStatus] = useState<any>(null);
-  const [deliveryMax, setDeliveryMax] = useState<1 | 2 | 3>(1);
-  const deliveryStatusKey = useRef('');
+  const [deliveryState, setDeliveryState] = useState<any>(null);
   const [fileSubject, setFileSubject] = useState<string>('');
   const [fileMeta, setFileMeta] = useState<FileMeta | null>(null);
   // The 未登记 import form (inline, not a modal): the file is already chosen, so
@@ -3629,45 +3627,18 @@ export function CadPanel(): React.ReactElement {
    * through the same HTTP gate from its footer. This is the button the user
    * asked for; it does not invent a second judgement, it shows the host's.
    */
-  const refreshDelivery = async (statusOnly = false) => {
+  const refreshDelivery = async () => {
     try {
-      const statusRes = await fetch(withProject('/api/cad/deliver/status'));
-      if (statusRes.ok) {
-        const text = await statusRes.text();
-        // Polling must not re-render the panel every 3 s for an unchanged file.
-        if (text !== deliveryStatusKey.current) {
-          deliveryStatusKey.current = text;
-          setDeliveryStatus(JSON.parse(text));
-        }
-      }
-      if (!statusOnly) {
-        const settingsRes = await fetch(withProject('/api/cad/deliver/settings'));
-        if (settingsRes.ok) {
-          const v = await settingsRes.json() as { maxFollowups?: number };
-          if (v.maxFollowups === 1 || v.maxFollowups === 2 || v.maxFollowups === 3) setDeliveryMax(v.maxFollowups);
-        }
-      }
+      const res = await fetch(withProject('/api/cad/deliver/state'));
+      if (res.ok) setDeliveryState(await res.json());
     } catch { /* the overlay still shows the audit */ }
-  };
-  const saveDeliveryMax = async (value: 1 | 2 | 3) => {
-    setDeliveryMax(value);
-    try {
-      await fetch(withProject('/api/cad/deliver/settings'), {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ maxFollowups: value }),
-      });
-    } catch { /* keep the local value; the server default is still 1 */ }
   };
   const openDelivery = () => { setAuditOpen(true); void refreshAudit(); void refreshDelivery(); };
 
-  // Poll the durable status while the delivery overlay is open: the post-turn
-  // gate writes it asynchronously, so an open overlay must not show a stale
-  // verdict. Closed overlay = no timer.
+  // One fetch per open. The host computes the revision and the plan; there is no
+  // score to poll and no N setting any more (DECISION-LOG 2026-11-30 evening).
   useEffect(() => {
-    if (!auditOpen) return;
-    void refreshDelivery(true);
-    const timer = setInterval(() => { void refreshDelivery(true); }, 3000);
-    return () => clearInterval(timer);
+    if (auditOpen) void refreshDelivery();
   }, [auditOpen]);
   const deliveryButton = () => React.createElement('button', {
     type: 'button', onClick: openDelivery,
@@ -4858,21 +4829,30 @@ export function CadPanel(): React.ReactElement {
           style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', padding: '8px 10px', borderTop: `1px solid ${T.divider}` },
         },
           React.createElement('span', {
-            'data-delivery-status': deliveryStatus?.verdict ?? 'none',
-            style: { ...S.hint, fontWeight: 600, color: deliveryStatus && deliveryStatus.verdict !== 'ready' ? T.dangerInk : T.soft },
-          }, deliveryStatus?.verdict
-            ? t('ui.deliver.status', { verdict: String(deliveryStatus.verdict), score: String(deliveryStatus.score ?? '?') })
-            : t('ui.deliver.noStatus')),
-          React.createElement('label', { style: { ...S.hint, display: 'flex', alignItems: 'center', gap: 4 } },
-            t('ui.deliver.max'),
-            React.createElement('select', {
-              value: deliveryMax,
-              'data-delivery-max': '1',
-              onChange: (e: any) => { void saveDeliveryMax(Number(e.target.value) as 1 | 2 | 3); },
-              style: { ...fieldStyle, width: 52, padding: '1px 4px' },
+            'data-delivery-state': deliveryState?.receipt
+              ? 'delivered'
+              : deliveryState?.defer ? 'deferred'
+                : deliveryState?.reminder?.escalatedAt ? 'escalated'
+                  : deliveryState?.verdict === 'ready' ? 'ready' : deliveryState?.present ? 'blocked' : 'none',
+            title: deliveryState?.revision ? `revision ${deliveryState.revision}` : undefined,
+            style: {
+              ...S.hint, fontWeight: 600,
+              color: deliveryState?.receipt ? T.soft
+                : deliveryState?.reminder?.escalatedAt ? T.dangerInk
+                  : deliveryState?.defer ? T.warnInk
+                    : deliveryState?.verdict === 'ready' ? T.soft : T.dangerInk,
             },
-              [1, 2, 3].map((n) => React.createElement('option', { key: n, value: n }, String(n)))),
-          ),
+          }, !deliveryState?.present
+            ? t('ui.deliver.noStatus')
+            : deliveryState?.receipt
+              ? t('ui.deliver.delivered', { time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' ') })
+              : deliveryState?.defer
+                ? t('ui.deliver.deferred', { reason: String(deliveryState.defer.reason ?? '').slice(0, 48) })
+                : deliveryState?.reminder?.escalatedAt
+                  ? t('ui.deliver.escalated')
+                  : deliveryState?.verdict === 'ready'
+                    ? t('ui.deliver.readyNotDelivered')
+                    : t('ui.deliver.notDelivered', { gaps: String(deliveryState.gaps?.length ?? 0) })),
           React.createElement('button', {
             type: 'button', 'data-deliver-export': 'zip', style: { ...S.smallBtn, fontWeight: 600 },
             onClick: () => { void downloadExport(withProject('/api/cad/project/export?format=zip')); },

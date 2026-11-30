@@ -5,41 +5,45 @@
 > 长解释参考；短规则在 `skills/cad-toolbox/SKILL.md`。
 
 
-## Readiness gate (launch defaults, 2026-11-30)
+## Deliverable state (binary, no score)
 
-`computeDeliveryReadiness` turns the delivery plan into a deterministic vector,
-then a score. The hard blockers stay separate: a high score never lifts a blocked
-corpus.
+`computeDeliveryState` reads the delivery plan and returns `blocked` or `ready`:
+any `P:` / `M:` / `V:` / `C:` row that is `unobserved` / `fail`, or any plan gap,
+is a blocker; otherwise the state is ready. There is no 0-100 score, no threshold
+and no `hold` — the gaps are the plan's own rows. A ready state is not a delivery:
+it only says the corpus has no blocker.
 
-| dimension | weight |
-|---|---:|
-| process evidence | 25 |
-| visual review | 15 |
-| claims | 15 |
-| evidence freshness | 15 |
-| warning resolution | 15 |
-| exception quality | 15 |
+**Receipt**: a successful delivery act — `present` of a CAD file, an export whose
+verdict is `pass`, or `cad_deliver` (`present`) — writes
+`cad-data/delivery-receipt.json` with the revision hash. The panel reads that
+receipt; changing the assembly, the claims or the exceptions changes the revision
+and makes the old receipt stale.
 
-- **Verdict**: any `P:`/`M:`/`V:`/`C:` row `unobserved`/`fail`, or any plan gap → `blocked`; otherwise score `>= 70` → `ready`, else `hold`.
-- **Threshold 70** and the weights are launch defaults; re-fit from real delivery outcomes.
-- **Automatic repair**: after a completed turn that claims delivery, the host runs the gate. `N=1` (default) automatic repair turn; N may be set to 2 or 3 by deployment config. N bounds repair turns only — it never disables the gate.
-- After N, write `cad-data/delivery-status.json`, stop waking the model, and keep **export** blocked. The status file is the durable `NOT DELIVERED` report; the gate also injects the report for the next turn, and the export gate re-derives readiness so a stale status cannot open the door. `present` is a trigger signal only: it is a core tool the plugin cannot veto; blocking it needs a DSH-level tool veto.
-- Any new version/BOM/claims revision invalidates readiness; the export gate recomputes.
-- **`present` is vetoed** through DSH `tools/pre-execute` for CAD artifacts — by extension/path and by content sniffing (binary/ASCII STL, STEP, 3MF/ZIP, DXF, G-code) — until readiness is `ready`; a renamed `.dat` STL is still caught. `present` remains the core tool, the veto only denies it. The CAD delivery button + export route are the human channel.
-- The panel reads `cad-data/delivery-status.json` through `/api/cad/deliver/status` and writes the project's N through `/api/cad/deliver/settings` (1..3). While the delivery overlay is open it polls every 3 s; closing it clears the timer. The poll only re-renders when the status text changes; it reads one JSON file and does not scan parts.
+**Reminder ladder (agent first; the user only if the reminder is ineffective)**:
 
-### The CAD-owned model channel
+- Every completed **user** turn with design/verification tool calls and a delivery
+  subject (a printed part or a claim) is evaluated. The user does **not** have to
+  say "deliver": a four-bar linkage that was drawn and simulated is enough.
+- Still blocked, ordinary iteration: `inject` the gaps into the next context, once
+  per revision. No extra turn wakes the agent.
+- Still blocked, but the turn claims completion or attempts delivery: one
+  `followup` reminder (one new turn), with the gap report.
+- If that follow-up turn still ends without a receipt and without a defer, the
+  panel shows `escalated` to the user. There is no second follow-up and no N.
+- `cad_deliver({action:"defer", reason:"..."})` stops the ladder for the current
+  revision; the next revision must defer again.
 
-`cad_deliver({ action: "present", args: { files: [...] } })` is the model-facing
-counterpart of core `present`. It checks readiness first:
+**Present/export gate**: `present` of a CAD file is vetoed through DSH
+`tools/pre-execute` while the state is blocked — by extension/path and by magic
+bytes (binary/ASCII STL, STEP, 3MF/ZIP, DXF, G-code), so a renamed `.dat` STL is
+still caught. Export uses the same plan through `auditExport`. `cad_deliver`
+(`present`) is the model-facing channel: it checks the state first and dispatches
+core `present` only when ready.
 
-- not ready → returns the `NOT DELIVERED` report and attaches nothing;
-- ready → dispatches core `present` as a nested tool call, so the normal
-  `deliverables/presented` record and the readiness veto both still apply.
-
-It is exposed as a surface op only; `present_delivery` is deliberately not a
-global legacy tool, so it cannot be called outside `cad_deliver`. The core
-`present` veto remains the backstop for any other path.
+**Panel**: `/api/cad/deliver/state` returns the live state plus the
+revision-scoped receipt / defer / reminder; the delivery overlay shows delivered,
+ready-not-delivered, blocked, deferred or escalated. There is no N setting and no
+polling.
 
 ## Delivery discipline (non-negotiable, learned the hard way)
 

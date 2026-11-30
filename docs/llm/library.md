@@ -39,10 +39,10 @@
 
 ## 现在 agent 能做什么
 
-当前生产调用面有 9 个 surface / 45 个 op；`cad_part` 是：
+当前生产调用面有 9 个 surface / 48 个 op；`cad_part` 是：
 
 ```text
-create · generate · import · merge · role · appearance
+create · generate · import · merge · role · appearance · retire
 ```
 
 没有 `library` / `catalog` / `standardPart` action，也没有 `libRef` 字段或

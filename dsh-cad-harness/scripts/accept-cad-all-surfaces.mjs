@@ -97,6 +97,10 @@ for (const definition of base.values()) {
   const surface = definition.surface?.id;
   if (declared.has(surface)) declared.get(surface).push(definition.surface.action);
 }
+// `present_delivery` is surface-only (added after the legacy registration pass),
+// so it is not in `base`; the deliver catalog still exposes it.
+declared.get('cad_deliver')?.push('present');
+declared.get('cad_deliver')?.push('defer');
 for (const [name, actions] of declared) {
   const definition = cutover.get(name);
   let catalog = null;

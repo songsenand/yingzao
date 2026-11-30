@@ -1,15 +1,15 @@
-# 0.2.0-preview.1 preview notes
+# 0.2.0 release notes
 
-> **Unreleased**: the latest published npm version is 0.1.2-preview.1; this page describes the repository version 0.2.0-preview.1. Install the published version through the npm path; use the release page for the exact tarball name.
+> **Unreleased (preparing)**: the latest published npm version is 0.1.2-preview.1; this page describes the repository version 0.2.0. Install the published version through the npm path; use the release page for the exact tarball name.
 
 [中文](../../user/preview.md) | English
 
-> **This is a preview, not a production release gate.** It installs, diagnoses itself, verifies and delivers, but it does not promise industrial tolerances, certified accuracy or long-term support. Treat it as a usable instrument, not a certificate.
+> **This is a near-production baseline, not a certification or release gate.** It installs, diagnoses itself, verifies and delivers, but it does not promise industrial tolerances, certified accuracy or long-term support. Treat it as a usable instrument, not a certificate.
 
 ## What is in this release
 
 - Natural language → OpenSCAD or CadQuery part → compile, render, version store;
-- The model-facing catalog is compressed from 45 legacy tools to **9 job surfaces**
+- The model-facing catalog is compressed from 46 legacy tools to **9 job surfaces**
   (`cad_session`/`cad_part`/`cad_assembly`/`cad_check`/`cad_simulate`/`cad_inspect`/
   `cad_see`/`cad_python`/`cad_deliver`), with arguments under `action`;
 - Standard-parts catalogue v0: 99 catalogue items with pre-generated STEP/STL
@@ -27,6 +27,8 @@
 - **Checks can be re-run**: manufacturing/assembly in one click, stress replayed (version re-pinned); a run that never saved its request is refused with the missing list;
 - **Fluid progress and cancel**: a long run shows steps done / total and Cancel stops the solver process; the flow axis of a stubby part now comes from its cavity;
 - **BOM CSV**: seven columns (part / version / qty / material / process / source / stock id), unconfirmed processes marked;
+- **Part retirement**: an abandoned half can be retired (a reversible third state); the default is one sealed contract revision that removes its assembly nodes, the navigator folds it away, and preflight/audit stop demanding checks for it;
+- **Delivery gate**: a CAD file can leave only through `present`, export, or `cad_deliver` `present`; any plan gap blocks it (no score). A successful delivery writes a receipt;
 - **Examples**: sewing rotary hook and 3-speed derailleur, each with a CadQuery variant; per "new in, old out", 3 older examples moved to the history table while keeping their directories and corpora;
 - Assembly contract (BOM + executable ICD), delivery audit, evidence CLI;
 - Risk-annotated export: a blocked delivery can still be exported, but the panel asks for confirmation, the filename carries `_UNVERIFIED`, and the project `exports/<id>/` keeps a manifest and the findings;
@@ -57,14 +59,14 @@ npx dsh-cad-verify <project> --advisory
 - **Kernel**: OpenSCAD plus optional CadQuery; one authoring kernel per project, old versions keep their pin. OpenSCAD remains the rendering/export dependency.
 - **Long tasks**: background **compile** jobs have submit/status/cancel/timeout/restart recovery; rendering and simulation are still synchronous. A timeout is reported, never treated as a pass.
 - **English UI**: all client-visible strings go through i18n (same keys in zh/en;
-  `accept:ui-i18n` scans literals), and the deep panel is English too as of preview.2.
+  `accept:ui-i18n` scans literals), and the deep panel is English too as of 0.2.0.
   Host-side model-facing tool output/diagnostics remain Chinese.
 - **English docs**: the complete English user set is available under `docs/en/user/`; HARNESS also has an English version. `docs/llm` has an English version too; `docs/dev` stays Chinese for now.
 - **Export**: `_UNVERIFIED` is a warning, not a security boundary; renaming the file does not change the manifest verdict. A `difficult` export shows one warning before the download but keeps the original filename.
 - **Schema/migration**: old projects open; an unknown newer `schemaVersion` is refused by `doctor`; there is no automatic migrator, so back up before migrating.
 - **CI**: GitHub Actions now runs in tiers (fast / nightly full / tag release gate); a tag runs the Ubuntu + macOS full matrix, Windows smoke and the CadQuery pack. This machine runs Linux only.
 - **Example display**: current examples follow "new in, old out"; a moved example keeps its directory, corpus and evidence and is only no longer shown as current.
-- **Carried over from the 0.1.2 line, not in this release**: visual sign-off, recorded clean-environment example runs, the full STEP path, async render/simulation jobs and the catalogue tool entry; viewport picking is deferred.
+- **Not in 0.2.0** (outside this gate, later releases): visual sign-off, recorded clean-environment example runs, the full STEP path, async render/simulation jobs and the catalogue tool entry; viewport picking is deferred.
 
 ## Reporting a problem
 

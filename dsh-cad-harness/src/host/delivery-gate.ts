@@ -1,51 +1,68 @@
-// The mandatory post-turn delivery gate.
+// The delivery reminder ladder. The gate itself is the artifact gate (present /
+// export); this module only decides whether the agent has gone quiet with an
+// unverified design, and how loudly to say so.
 //
-// A turn that claims delivery (or calls the delivery surface) is evaluated on the
-// host with computeDeliveryReadiness. Not ready → one automatic follow-up by
-// default (N=1, user may raise to 3). After N, the gate stops waking the model,
-// writes a NOT DELIVERED status and injects the report for the next turn. The
-// gate itself is never optional; N only limits automatic repair turns.
+// Order of escalation (user 2026-11-30):
+//   1. the agent is told first — `inject` by default, `followup` when the turn
+//      claims completion or attempts delivery;
+//   2. only after that reminder is ineffective does the problem go to the user
+//      (the panel reads delivery-reminder.json's `escalatedAt`).
 //
-// turn/end fires after the assistant message is committed, so this cannot erase
-// the text already shown. It can force a correction turn and it keeps the
-// export channel closed through the readiness findings. `present` is a trigger
-// signal only: it is a core tool this plugin cannot veto; blocking it needs a
-// DSH-level tool veto.
+// There is no score and no N: the plan's gaps are the judgement, the reminder is
+// once per revision, and the agent can stop it cleanly with `cad_deliver defer`.
 
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import {
-  computeDeliveryReadiness, formatReadinessReport, writeDeliveryStatus, type DeliveryReadiness,
-} from './delivery-readiness.ts';
+import { isCadDelivery } from './present-gate.ts';
 import { resolveProjectCwd } from './project.ts';
+import {
+  computeDeliveryState,
+  deliveryRevision,
+  formatDeliveryReport,
+  hasDeliverySubject,
+  readDeliveryDefer,
+  readDeliveryReceipt,
+  readDeliveryReminder,
+  writeDeliveryReminder,
+  type DeliveryState,
+} from './delivery-state.ts';
 
-export interface DeliveryGateConfig {
-  /** Automatic repair turns after the initial failed gate; 1 (default) .. 3. */
-  maxFollowups?: 1 | 2 | 3;
+const REMINDER_SOURCE = 'cad-delivery-gate';
+const DELIVERY_WORDS = /交付|导出|发货|验收|完成了吗|可以打印|deliver|ship|export|done|ready/i;
+const COMPLETION_WORDS = /完成|做好了|画好了|搞定|可以打印|可交付|交付|deliver(?:ed)?|done|ready|finished/i;
+
+const DESIGN_SURFACES = new Set(['cad_part', 'cad_assembly', 'cad_check', 'cad_simulate', 'cad_see', 'cad_deliver']);
+const LEGACY_DESIGN = /^(?:generate_part|import_part|merge_parts|create_part|set_part_role|write_assembly|check_assembly|validate_assembly|check_|simulate_|render_part|review_visual|delivery_audit|deliver|preflight|measure(?:_|$)|scan_|analyze_|request_review|set_datums)/;
+
+interface ToolCallView {
+  name: string;
+  action: string;
+  args: unknown;
 }
 
-export function normalizeMaxFollowups(value: unknown): 1 | 2 | 3 {
-  const n = typeof value === 'number' ? Math.floor(value) : 1;
-  if (n >= 3) return 3;
-  if (n === 2) return 2;
-  return 1;
+interface TurnView {
+  source: string;
+  userText: string;
+  assistantText: string;
+  toolCalls: ToolCallView[];
 }
 
-export function shouldAutoFollowUp(readiness: DeliveryReadiness, attempts: number, max: number): boolean {
-  return readiness.verdict !== 'ready' && attempts < max;
-}
-
-interface GateState {
-  attempts: number;
-  lastUserSeq: number;
-}
-
-function textOf(message: any): string {
-  return (message?.content ?? [])
-    .filter((b: any) => b?.type === 'text')
-    .map((b: any) => String(b.text ?? ''))
+function textOf(data: any): string {
+  const content = data?.message?.content ?? data?.content ?? [];
+  return (Array.isArray(content) ? content : [])
+    .filter((block: any) => block?.type === 'text')
+    .map((block: any) => String(block.text ?? ''))
     .join('\n');
+}
+
+function parsedArgs(raw: unknown): any {
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  return raw ?? {};
 }
 
 function eventsOf(agent: any): any[] {
@@ -56,108 +73,172 @@ function eventsOf(agent: any): any[] {
   }
 }
 
-function deliveryIntent(events: readonly any[]): boolean {
-  const lastUser = [...events].reverse().find((e) => e?.type === 'user/message');
-  const lastAssistant = [...events].reverse().find((e) => e?.type === 'assistant/message');
-  const words = /交付|导出|发货|验收|完成|可以打印|deliver|ship|export|done|ready/i;
-  if (words.test(textOf(lastUser?.data))) return true;
-  if (words.test(textOf(lastAssistant?.data))) return true;
-  return events.some((e) => {
-    if (e?.type !== 'tool/call') return false;
-    const name = String(e?.data?.name ?? '');
-    if (name === 'present') return true;
-    if (name !== 'cad_deliver') return false;
-    const raw = String(e?.data?.arguments ?? '');
-    // `plan`/`info` are design-time reads; only audit/preflight claim delivery.
-    return /"action"\s*:\s*"(audit|preflight)"/.test(raw);
-  });
-}
-
-async function readGateMax(projectRoot: string, fallback: 1 | 2 | 3): Promise<1 | 2 | 3> {
-  try {
-    const raw = JSON.parse(await readFile(join(projectRoot, 'cad-data', 'delivery-gate.json'), 'utf8')) as { maxFollowups?: unknown };
-    const n = Number(raw?.maxFollowups);
-    return n === 2 ? 2 : n === 3 ? 3 : 1;
-  } catch {
-    return fallback;
-  }
-}
-
-function gateUserMessage(readiness: DeliveryReadiness, used: number, max: number): any {
+/** Events belonging to the turn that just closed, with the direct input source. */
+function turnView(events: readonly any[], end: any): TurnView | null {
+  const turn = end?.data?.turn;
+  const endSeq = Number(end?.seq ?? Number.POSITIVE_INFINITY);
+  const start = [...events].reverse().find((event) => event?.type === 'turn/start' && event?.data?.turn === turn);
+  if (!start) return null;
+  const startSeq = Number(start.seq ?? -1);
+  const inTurn = events.filter((event) => Number(event?.seq ?? -1) > startSeq && Number(event?.seq ?? -1) < endSeq);
+  const input = inTurn.find((event) => event?.type === 'user/message'
+    && (event?.data?.source?.kind === 'user' || event?.data?.source?.kind === REMINDER_SOURCE));
+  const assistant = [...inTurn].reverse().find((event) => event?.type === 'assistant/message');
+  const toolCalls: ToolCallView[] = inTurn
+    .filter((event) => event?.type === 'tool/call')
+    .map((event) => {
+      const args = parsedArgs(event?.data?.arguments);
+      return {
+        name: String(event?.data?.name ?? ''),
+        action: typeof args?.action === 'string' ? args.action : '',
+        args,
+      };
+    });
   return {
-    id: randomUUID(),
-    role: 'user',
-    content: [{
-      type: 'text',
-      text: `[cad-delivery-gate]\n${formatReadinessReport(readiness, { used, max })}\n\n` +
-        'This is an automatic delivery gate, not a user request. Fix the gaps and re-run the relevant checks. ' +
-        'If an item cannot be fixed, state why it is an exception, what evidence supports it, and when it stops holding. ' +
-        'Do not claim delivery while the status says NOT DELIVERED.',
-    }],
-    source: { kind: 'user' },
+    source: String(input?.data?.source?.kind ?? ''),
+    userText: inTurn
+      .filter((event) => event?.type === 'user/message' && event?.data?.source?.kind === 'user')
+      .map((event) => textOf(event?.data))
+      .join('\n'),
+    assistantText: textOf(assistant?.data),
+    toolCalls,
   };
 }
 
+function isDesignTool(call: ToolCallView): boolean {
+  if (call.name === 'cad_deliver') {
+    return ['plan', 'audit', 'preflight', 'present', 'deliver', 'retire'].includes(call.action);
+  }
+  if (call.name === 'cad_see') return call.action === 'render' || call.action === 'review';
+  if (DESIGN_SURFACES.has(call.name)) return true;
+  return LEGACY_DESIGN.test(call.name);
+}
+
+function isDeliveryAttempt(call: ToolCallView, projectRoot: string): boolean {
+  if (call.name === 'present') return isCadDelivery(call.args, projectRoot);
+  return call.name === 'cad_deliver' && ['audit', 'preflight', 'present', 'deliver'].includes(call.action);
+}
+
+function isDefer(call: ToolCallView): boolean {
+  return call.name === 'cad_deliver' && call.action === 'defer';
+}
+
+function gateSource(summary: string): any {
+  return { kind: REMINDER_SOURCE, form: 'notice', summary: summary.slice(0, 120) };
+}
+
+function gateText(state: DeliveryState, kind: 'reminder' | 'context'): string {
+  const head = kind === 'reminder'
+    ? `Delivery gate is not complete for revision ${state.revision}.`
+    : `Delivery state for revision ${state.revision}: not delivered.`;
+  const tail = kind === 'reminder'
+    ? 'Fix the gaps and deliver through the CAD delivery gate. If you are still iterating and not delivering, call cad_deliver({action:"defer", reason:"..."}) so the gate stops reminding you for this revision.'
+    : 'This is context for your next step; if you are still iterating, call cad_deliver({action:"defer", reason:"..."}).';
+  return `[${REMINDER_SOURCE}] ${head}\n\n${formatDeliveryReport(state)}\n\n${tail}`;
+}
+
+function gateMessage(state: DeliveryState, kind: 'reminder' | 'context'): any {
+  return {
+    id: randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text: gateText(state, kind) }],
+    source: gateSource(`delivery gate: ${state.gaps.length} gap(s), revision ${state.revision}`),
+  };
+}
+
+async function projectOf(agent: any): Promise<string | null> {
+  try {
+    return (await resolveProjectCwd({ agent }, { requireSelection: true })).cwd;
+  } catch {
+    return null;
+  }
+}
+
+async function afterReminder(agent: any): Promise<void> {
+  const cwd = await projectOf(agent);
+  if (!cwd) return;
+  if (!(await hasDeliverySubject(cwd))) return;
+  const revision = await deliveryRevision(cwd);
+  if ((await readDeliveryReceipt(cwd))?.revision === revision) return;
+  if ((await readDeliveryDefer(cwd))?.revision === revision) return;
+  const state = await computeDeliveryState(cwd);
+  if (state.verdict === 'ready') return;
+  const reminder = await readDeliveryReminder(cwd);
+  if (reminder?.revision !== revision || reminder.escalatedAt) return;
+  // The one follow-up turn ended without a receipt, a defer, or a ready state:
+  // the reminder was ineffective. Surface it to the user (the panel reads this).
+  await writeDeliveryReminder(cwd, revision, { escalatedAt: new Date().toISOString() });
+}
+
+async function onUserTurn(agent: any, view: TurnView): Promise<void> {
+  const cwd = await projectOf(agent);
+  if (!cwd) return;
+  const hasDeliveryCall = view.toolCalls.some((call) => isDeliveryAttempt(call, cwd));
+  const hasDesignCall = view.toolCalls.some(isDesignTool);
+  if (!hasDesignCall && !hasDeliveryCall) return;
+  if (!(await hasDeliverySubject(cwd))) return;
+
+  const revision = await deliveryRevision(cwd);
+  if ((await readDeliveryReceipt(cwd))?.revision === revision) return;
+  if ((await readDeliveryDefer(cwd))?.revision === revision) return;
+  if (view.toolCalls.some(isDefer)) return;
+
+  const state = await computeDeliveryState(cwd);
+  // If the design is verified there is nothing for this gate to ask: delivery is
+  // a separate act, and the panel shows "ready, not delivered" until it happens.
+  if (state.verdict === 'ready') return;
+
+  const reminder = await readDeliveryReminder(cwd);
+  const sameRevision = reminder?.revision === revision ? reminder : null;
+  if (sameRevision?.remindedAt) {
+    // One active reminder was already sent; this turn did not deliver either.
+    if (!sameRevision.escalatedAt) {
+      await writeDeliveryReminder(cwd, revision, { escalatedAt: new Date().toISOString() });
+    }
+    return;
+  }
+
+  const active = hasDeliveryCall
+    || DELIVERY_WORDS.test(view.userText)
+    || COMPLETION_WORDS.test(view.assistantText);
+  if (active) {
+    await writeDeliveryReminder(cwd, revision, { remindedAt: new Date().toISOString() });
+    if (typeof agent.followup === 'function') agent.followup(gateMessage(state, 'reminder'));
+    return;
+  }
+
+  // Silent rung: put the gaps in the next context once per revision, without
+  // waking the agent. This is the default for ordinary iteration turns.
+  if (!sameRevision?.injectedAt) {
+    await writeDeliveryReminder(cwd, revision, { injectedAt: new Date().toISOString() });
+    if (typeof agent.inject === 'function') agent.inject(gateMessage(state, 'context'));
+  }
+}
+
 /**
- * Register the gate on every agent. A session without a selected project, or a host
- * without per-agent turn events, is left untouched.
+ * Watch completed turns. A direct user turn is evaluated; the gate's own
+ * follow-up turn is evaluated only to decide whether the reminder worked.
+ * Other synthetic turns (goal continuation, injected context batches) are left
+ * alone: they are not a human request.
  */
-export function applyDeliveryGate(ctx: any, config: DeliveryGateConfig = {}): void {
-  const maxFollowups = normalizeMaxFollowups(config?.maxFollowups);
+export function applyDeliveryGate(ctx: any): void {
   if (typeof ctx?.on !== 'function') return;
 
   ctx.on('agent/created', ({ agent }: any) => {
-    if (!agent?.ctx?.on || typeof agent.followup !== 'function') return;
-    const state: GateState = { attempts: 0, lastUserSeq: -1 };
-
+    if (!agent?.ctx?.on) return;
     agent.ctx.on('session/event', async (_session: unknown, event: any) => {
       if (event?.type !== 'turn/end' || event?.data?.reason?.kind !== 'completed') return;
-      const payload = event.data;
       try {
-        const events = eventsOf(agent);
-        const lastUser = [...events].reverse().find((e) => e?.type === 'user/message');
-        const userSource = String(lastUser?.data?.source?.kind ?? '');
-        const isGateTurn = userSource === 'cad-delivery-gate' || textOf(lastUser?.data).startsWith('[cad-delivery-gate]');
-        const userSeq = Number(lastUser?.seq ?? -1);
-        // A fresh user message starts a new delivery cycle. The gate's own repair
-        // turn continues the current cycle.
-        if (!isGateTurn && userSeq >= 0 && userSeq !== state.lastUserSeq) {
-          state.attempts = 0;
-          state.lastUserSeq = userSeq;
-        }
-        if (!deliveryIntent(events)) return;
-
-        const { cwd } = await resolveProjectCwd({ agent }, { requireSelection: true });
-        const readiness = await computeDeliveryReadiness(cwd);
-        const max = await readGateMax(cwd, maxFollowups);
-
-        if (readiness.verdict === 'ready') {
-          await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max });
-          state.attempts = 0;
+        const view = turnView(eventsOf(agent), event);
+        if (!view) return;
+        if (view.source === REMINDER_SOURCE) {
+          await afterReminder(agent);
           return;
         }
-
-        if (shouldAutoFollowUp(readiness, state.attempts, max)) {
-          state.attempts++;
-          await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max });
-          agent.followup(gateUserMessage(readiness, state.attempts, max));
-          return;
-        }
-
-        await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max });
-        const report = formatReadinessReport(readiness, { used: state.attempts, max });
-        // Do not start another repair turn after N. Leave the report for the next
-        // user turn; export stays closed. `present` was only the trigger.
-        if (typeof agent.inject === 'function') {
-          agent.inject({
-            id: randomUUID(),
-            role: 'user',
-            content: [{ type: 'text', text: `[cad-delivery-gate]\n${report}` }],
-            source: { kind: 'user' },
-          });
-        }
+        if (view.source !== 'user') return;
+        await onUserTurn(agent, view);
       } catch {
-        // A gate failure must not break the session; the export gate still blocks.
+        // A gate failure must never break the session; the artifact gate still blocks.
       }
     });
   });

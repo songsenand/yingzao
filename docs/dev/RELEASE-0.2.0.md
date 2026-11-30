@@ -1,11 +1,12 @@
 # 0.2.0 版本目标：准生产基线
 
-> **状态**：实施中。**preview.1 的 13 项：11 项已收口**（Q2、U12、U11、U22、U19、U15、F2、N15、U20、F1、U14），
-> **2 项「已实现 · 未签收」**（Q1 差真会话 A/B、U21 差真机切标签页）；维护者 2026-11-28 决定本版不做这两项签收，按 11/13 发布。
+> **状态**：实施中。**0.2.0 直接准备，取消 `0.2.0-preview.1` 预发布**（2026-11-30 用户拍板）。
+> 17 项门禁中：13 项功能门禁 **11 项已收口**（Q2、U12、U11、U22、U19、U15、F2、N15、U20、F1、U14），
+> **2 项「已实现 · 未签收」**（Q1 差真会话 A/B、U21 差真机切标签页），**Q3–Q6 进行中**。
 > 本文只写**目标、范围、验收、顺序**；逐项状态与排序以 [TODO.md](TODO.md) §0.1 为准。
 >
 > **基线**：`0.1.2-preview.1`（2026-11-26 发布）。
-> **发布形态**：先 `0.2.0-preview.1`，再 `0.2.0`；是否加 `preview.2` 由 Q6 按风险决定。
+> **发布形态**：直接 `0.2.0`；17/17 之前不打 tag。
 > **非目标**：第三引擎、社区/用户自行接入、插件市场、云/多用户。
 
 ---
@@ -38,7 +39,7 @@
 
 ### 1.2 工具编组基本稳定
 
-- 模型面**恰好 9 个 surface**，surface 名与 action 名冻结；不再同时存在 39/45 两套名字。
+- 模型面**恰好 9 个 surface**，surface 名与 action 名冻结；不再同时存在 39/48 两套名字。
 - 每个 action 有 catalog 条目、help、输出契约和一条可粘贴的 `example`；旧名迁移表在
   `dsh-cad-harness/docs/TOOL-SURFACE-MAP.md`，机器副本是 `TOOL-SURFACE-V1.json`。
 - token 预算脚本进 CI：9 面 schema ≤ 6 KB；CAD 请求固定前缀有基线、不回归。
@@ -75,8 +76,8 @@
 
 | ID | 事项 | 为什么是门禁 | 估时 |
 |---|---|---|---|
-| Q2 | 工具面 v1 冻结 + 验收修复 | “工具编组稳定”不是口号：现有名字/action 要冻结（改/删走弃用，新增允许），冻结计数要改成元数据推导。<br>**已收口 2026-11-26**：ledger `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`（9 面 × 45 action）+ 迁移表/弃用策略 `TOOL-SURFACE-MAP.md`；`accept-cad-all-surfaces` 由 7 项红转全 PASS；`accept-tool-surface` 加 ledger 同步门禁并进 `accept:preview` | 2–3d |
-| Q1 | 上下文 / 工具面 token 预算（节约 token） | 用户明确要求；9 面已把 105,154 chars 降到 4,065 chars（预算线 6 KB 已达标），剩下的是预算脚本 + 固定前缀基线 + 3 任务 A/B，否则“降了”没有不回归的保证 | 3–5d |
+| Q2 | 工具面 v1 冻结 + 验收修复 | “工具编组稳定”不是口号：现有名字/action 要冻结（改/删走弃用，新增允许），冻结计数要改成元数据推导。<br>**已收口 2026-11-26；2026-11-29 增 `cad_part retire`，2026-11-30 增 surface-only `cad_deliver present`，同日晚增 `cad_deliver defer`**：ledger `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`（9 面 × 48 action）+ 迁移表/弃用策略 `TOOL-SURFACE-MAP.md`；`accept-cad-all-surfaces` 由 7 项红转全 PASS；`accept-tool-surface` 加 ledger 同步门禁并进 `accept:preview` | 2–3d |
+| Q1 | 上下文 / 工具面 token 预算（节约 token） | 用户明确要求；9 面 + surface-only `present` 的固定前缀为 5,889 chars（对照 46 个 legacy 工具 110,484 chars，降 94.7%；预算线 6 KB 已达标），剩下的是 3 任务 A/B，否则“降了”没有不回归的保证 | 3–5d |
 
 ### B. 视口与装配（“看得好”）
 
@@ -175,13 +176,8 @@
 
 - Q1 与 Q5 可以在主线期间并行启动，但**完成**必须在 M4 前。
 - 每个里程碑结束跑一次 `accept:preview`，不留“最后一起修”。
-- M2 结束若 U17 等争取项已完成，可搭 `0.2.0-preview.1`；否则 preview 不带它们。
-
-**预览节奏**：
-
-- `0.2.0-preview.1`：M1 + M2 完成（功能面齐，文档先用“草稿版”）。
-- `0.2.0-preview.2`（可选）：M3 完成（兼容/安装证据齐）。
-- `0.2.0`：M4 完成（文档/parity/发布门禁全绿）。
+- **不设预览版**：M1/M2 的功能面直接进 0.2.0；M3（兼容/安装）与 M4（文档/发布）收口后一次发正式版。
+- `0.2.0`：17 项门禁全绿才打 tag；任何一项未收口就继续准备，不用 preview 代替。
 
 ---
 
@@ -191,7 +187,7 @@
 |---|---|---|
 | 全量回归 | `cd dsh-cad-harness && npm run accept:preview`；`npm run accept` | 全绿；新增脚本进聚合 |
 | 工具面 | `npm run accept:tool-surface`、`accept:cad-all-surfaces`、`accept:surface-cutover`、`accept:surface-meta`（四个都已进 `accept:preview`） | 9 面、action 无重复、计数从元数据推导、旧名不泄漏、ledger 无冻结项被删 |
-| token | `npm run accept:token-budget`；基线 `dsh-cad-harness/docs/TOKEN-BASELINE.json`；报告 [experiments/20261127_0.2.0_token.md](../../experiments/20261127_0.2.0_token.md) | 9 面 ≤6 KB（现 4,065）；固定前缀 ≤基线 +10%（现 5,930 chars ≈1,483 tok）；3 任务 A/B pass 不变、token −20%（**未完成**，需真实会话） |
+| token | `npm run accept:token-budget`；基线 `dsh-cad-harness/docs/TOKEN-BASELINE.json`；报告 [experiments/20261127_0.2.0_token.md](../../experiments/20261127_0.2.0_token.md) | 9 面 ≤6 KB；固定前缀 ≤基线 +10%（当前 5,879 chars ≈1,470 tok）；3 任务 A/B pass 不变、token −20%（**未完成**，需真实会话） |
 | 兼容 | `accept-compat.mjs`（新增） | 0.1.2 golden 可开；契约快照只增；未知 schemaVersion 拒绝 |
 | 安装 | CI `preview.yml` 的 clean install + Windows smoke；`accept-install-e2e.mjs`（新增）；`DSH-MATRIX.md` | 3 OS 安装/升级通过；doctor 0 fail；13 版本回填 |
 | 文档 | `accept-docs-parity.mjs`（新增） | 中英文件集/标题/版本一致；覆盖矩阵无空缺 |
@@ -233,7 +229,8 @@
 - **2026-11-26**：初稿。用户定 0.2.0 为“准生产”版本，要求主功能可用、工具编组稳定、
   向前兼容、安装容易、文档中英完整；新增 Q1（节约 token）、Q2（工具面冻结）、
   Q3（兼容契约）、Q4（安装 E2E）、Q5（文档 parity）、Q6（发布工程）。
-- **2026-11-26（复核 + preview.1 定范围）**：实测 45 工具（非 44）、`accept-cad-all-surfaces`
+- **2026-11-26（复核）**：实测 45 工具（非 44）、`accept-cad-all-surfaces`
   7 项红（非 6 项）、9 面 4,065 chars（非 4,070）；Q2 已收口并留下 ledger + 迁移表 + 弃用策略。
-  用户拍板 **`0.2.0-preview.1` = M1 + M2（13 项）**，Q3–Q6 进 `0.2.0`，U17/U16/U10 等争取项
-  不进 preview.1（U17 起于 0.2.1 开头）。见 `DECISION-LOG.md` 同日第二条。
+  当时拍板 `0.2.0-preview.1` = M1 + M2（13 项）；U17/U16/U10 等争取项不进 preview.1。
+- **2026-11-30**：用户拍板**取消 `0.2.0-preview.1`**，直接准备 0.2.0；13 项功能门禁不变，
+  Q3–Q6 作为 0.2.0 的剩余门禁，17/17 才发布。见 `DECISION-LOG.md` 同日条目。

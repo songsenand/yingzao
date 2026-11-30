@@ -16,7 +16,7 @@
 //      claimed, not verified — the notes say so; this step only reports the numbers
 //      so a drift is visible when someone re-reads.
 //
-//   node scripts/audit-release-evidence.mjs                 # audit the preview.1 notes
+//   node scripts/audit-release-evidence.mjs                 # audit the 0.2.0 notes
 //   node scripts/audit-release-evidence.mjs --notes <file>
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -32,7 +32,7 @@ const notesOf = (flag) => {
   return index >= 0 ? args[index + 1] : null;
 };
 
-const NOTES = resolve(REPO, notesOf('--notes') ?? 'docs/dev/RELEASE-NOTES-0.2.0-preview.1.md');
+const NOTES = resolve(REPO, notesOf('--notes') ?? 'docs/dev/RELEASE-NOTES-0.2.0.md');
 if (!existsSync(NOTES)) {
   console.error(`no release notes at ${NOTES}`);
   process.exit(2);
@@ -84,20 +84,23 @@ check(unreached.length === 0,
   unreached.length ? `not in the chain: ${unreached.join(', ')}` : `${named.length} reachable`);
 
 // ── 3. the status table exists and its counts add up ───────────────────────
-const gateRows = [...text.matchAll(/^\| \*\*([A-Z]{1,2}\d+)\*\*(.*)$/gm)].map((match) => ({
-  id: match[1],
-  rest: match[2],
-  // The status word sits in the SECOND column (`| **F1** … | ✅ 收口 | …`), so the
-  // whole row is the correct test target — reading only the first cell reported
-  // every gate as partial.
-  closed: /收口/.test(match[2]),
-}));
-const expected = ['Q2', 'Q1', 'U20', 'U21', 'U12', 'U11', 'U19', 'U15', 'F1', 'F2', 'N15', 'U14', 'U22'];
+const gateRows = [...text.matchAll(/^\| \*\*([A-Z]{1,2}\d+)\*\*(.*)$/gm)].map((match) => {
+  // The status word sits in the SECOND cell. Testing the whole row made an
+  // evidence phrase like "问题收口" (Q4's title) count as closed — the status
+  // cell is the only place a verdict may live.
+  const cells = match[2].split('|');
+  return {
+    id: match[1],
+    rest: match[2],
+    closed: /收口/.test(cells[1] ?? ''),
+  };
+});
+const expected = ['Q2', 'Q1', 'U20', 'U21', 'U12', 'U11', 'U19', 'U15', 'F1', 'F2', 'N15', 'U14', 'U22', 'Q3', 'Q4', 'Q5', 'Q6'];
 const listed = gateRows.map((row) => row.id);
 const missingRows = expected.filter((id) => !listed.includes(id));
 const extraRows = listed.filter((id) => !expected.includes(id));
-check(missingRows.length === 0, 'the status table lists all 13 gates', missingRows.length ? `missing: ${missingRows.join(', ')}` : '13 rows');
-check(extraRows.length === 0, 'and nothing outside the 13', extraRows.length ? `extra: ${extraRows.join(', ')}` : 'none');
+check(missingRows.length === 0, 'the status table lists all 17 gates', missingRows.length ? `missing: ${missingRows.join(', ')}` : '17 rows');
+check(extraRows.length === 0, 'and nothing outside the 17', extraRows.length ? `extra: ${extraRows.join(', ')}` : 'none');
 const closedCount = gateRows.filter((row) => row.closed).length;
 const summary = text.match(/(\d+) 项收口/);
 check(Boolean(summary), 'the notes state a closing count');

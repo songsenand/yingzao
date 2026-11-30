@@ -18,6 +18,7 @@ import { buildCadSimulateSurface } from './surface-simulate.ts';
 import type { LegacyTool } from './surface.ts';
 import { withOutputContract } from './tool-contract.ts';
 import { registerPresentDelivery } from './deliver-present.ts';
+import { registerDeferDelivery } from './deliver-defer.ts';
 
 export interface SurfaceRegisterScope {
   toolScope?: string;
@@ -53,6 +54,7 @@ export function registerCadToolsWithSurfaces(ctx: any, scope?: SurfaceRegisterSc
   // Add it AFTER the global registration pass so `present_delivery` never leaks
   // into the model-facing catalog; the deliver surface reads it from the map.
   registerPresentDelivery(captured, ctx);
+  registerDeferDelivery(captured, ctx);
   const enabled = new Set(scope?.toolSurfaces ?? []);
   const surfaces = [
     enabled.has('session') ? buildCadSessionSurface(captured) : null,

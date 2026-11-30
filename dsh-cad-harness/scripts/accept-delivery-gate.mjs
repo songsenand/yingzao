@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+// Acceptance: binary delivery state + the agent-first reminder ladder.
+//
+//   - no score, no 70, no N: the plan's gaps are the judgement;
+//   - a user turn with design/verification activity is evaluated even when the
+//     user never mentioned delivery (the four-bar case);
+//   - the agent is reminded first (inject by default, followup on a completion
+//     claim / delivery attempt), and only an ineffective reminder escalates;
+//   - `cad_deliver defer` stops the ladder for that revision.
+import { cpSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const HOME = mkdtempSync(join(tmpdir(), 'cad-delivery-home-'));
+process.env.DSH_HOME = HOME;
+
+const {
+  computeDeliveryState, formatDeliveryReport, hasDeliverySubject, deliveryRevision,
+  readDeliveryDefer, readDeliveryReceipt, readDeliveryReminder,
+  writeDeliveryDefer, writeDeliveryReceipt,
+} = await import('../src/host/delivery-state.ts');
+const { applyDeliveryGate } = await import('../src/host/delivery-gate.ts');
+const { createDeferDeliveryTool } = await import('../src/host/deliver-defer.ts');
+const { createProjectMarker, bindSessionToProject } = await import('../src/host/project.ts');
+
+let passed = 0;
+let failed = 0;
+const check = (ok, label, detail = '') => {
+  if (ok) { passed++; console.log(`  PASS ${label}`); }
+  else { failed++; console.error(`  FAIL ${label}${detail ? ` — ${detail}` : ''}`); }
+};
+
+let sessionNo = 0;
+async function freshProject() {
+  const dir = mkdtempSync(join(tmpdir(), 'cad-delivery-proj-'));
+  cpSync(join(process.cwd(), '..', 'examples', 'rocket-3part'), dir, { recursive: true });
+  await createProjectMarker(dir, 'delivery fixture');
+  return dir;
+}
+
+let seq = 0;
+async function makeAgent(project) {
+  const agent = {
+    session: { header: { id: `delivery-gate-${++sessionNo}` }, events: [], snapshotEvents() { return this.events; } },
+    ctx: { on: (_name, fn) => { agent.sessionHandler = fn; } },
+    followups: [],
+    injects: [],
+    followup(message) { this.followups.push(message); },
+    inject(message) { this.injects.push(message); },
+  };
+  await bindSessionToProject({ agent }, project);
+  const handlers = {};
+  applyDeliveryGate({ on: (_name, fn) => { handlers.created = fn; } });
+  handlers.created({ agent });
+  return agent;
+}
+
+async function runTurn(agent, turn, {
+  text = '画一个四连杆，仿真，FDM 打印',
+  sourceKind = 'user',
+  tools = [],
+  assistant = '画好了，仿真通过',
+} = {}) {
+  const base = ++seq;
+  agent.session.events.push({ type: 'turn/start', seq: base, data: { turn } });
+  agent.session.events.push({
+    type: 'user/message', seq: base + 1,
+    data: { content: [{ type: 'text', text }], source: { kind: sourceKind } },
+  });
+  for (const [index, tool] of tools.entries()) {
+    agent.session.events.push({
+      type: 'tool/call', seq: base + 2 + index,
+      data: { turn, step: 1, name: tool.name, arguments: JSON.stringify(tool.args ?? {}) },
+    });
+  }
+  agent.session.events.push({
+    type: 'assistant/message', seq: base + 2 + tools.length,
+    data: { turn, step: 2, message: { content: [{ type: 'text', text: assistant }] } },
+  });
+  const end = {
+    type: 'turn/end', seq: base + 3 + tools.length,
+    data: { turn, reason: { kind: 'completed' } },
+  };
+  agent.session.events.push(end);
+  await agent.sessionHandler(agent.session, end);
+}
+
+const PROJ = await freshProject();
+const state = await computeDeliveryState(PROJ);
+check(state.verdict === 'blocked', 'a corpus with gaps is blocked', state.verdict);
+check(state.gaps.length > 0 && state.blockers.length > 0, 'gaps and blockers are the report', String(state.gaps.length));
+check(!Object.hasOwn(state, 'score') && !Object.hasOwn(state, 'threshold'), 'the state has no score or threshold');
+check(!/Score:/.test(formatDeliveryReport(state)), 'the report carries no score line');
+check(/NOT DELIVERED/.test(formatDeliveryReport(state)), 'the report says NOT DELIVERED');
+check(typeof state.revision === 'string' && state.revision.length === 16, 'the revision is a stable 16-char hash', state.revision);
+
+check(await hasDeliverySubject(PROJ), 'a project with printed parts has a delivery subject');
+const EMPTY = mkdtempSync(join(tmpdir(), 'cad-delivery-empty-'));
+check(!(await hasDeliverySubject(EMPTY)), 'an empty project has no delivery subject');
+
+// A receipt is the proof of a delivery act; a second revision invalidates it.
+const receipt = await writeDeliveryReceipt(PROJ, state.revision, 'present', { files: ['part.stl'] });
+check((await readDeliveryReceipt(PROJ))?.revision === state.revision, 'the receipt records the revision');
+check(receipt.channel === 'present', 'the receipt records the channel');
+check((await readDeliveryReminder(PROJ)) === null, 'a receipt clears the reminder ladder');
+
+// Defer: reason is mandatory and the record is revision-scoped.
+const deferTool = createDeferDeliveryTool({}, { revision: async () => 'abc123' });
+let deferError = '';
+try { await deferTool.execute({}, { agent: { session: { header: { id: 'defer' } } } }); } catch (e) { deferError = String(e?.message ?? e); }
+check(/reason/.test(deferError), 'defer refuses a missing reason', deferError);
+await writeDeliveryDefer(PROJ, state.revision, 'still iterating');
+check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer records the reason');
+
+// The four-bar case: user never said "deliver", but the turn generated and
+// simulated a printed part and the assistant claimed completion.
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project);
+  await runTurn(agent, 1, {
+    tools: [
+      { name: 'cad_part', args: { action: 'generate', args: { part: 'link' } } },
+      { name: 'cad_simulate', args: { action: 'motion', args: {} } },
+    ],
+    assistant: '画好了，仿真通过。',
+  });
+  check(agent.followups.length === 1, 'a completion claim on a design turn gets one followup', String(agent.followups.length));
+  check(agent.injects.length === 0, 'the active reminder does not also inject');
+  check(agent.followups[0]?.source?.kind === 'cad-delivery-gate', 'the followup is not attributed to the user');
+  check(agent.followups[0]?.source?.form === 'notice', 'the followup is a notice-form context');
+  check((await readDeliveryReminder(project))?.remindedAt !== undefined, 'the reminder is recorded');
+
+  await runTurn(agent, 2, {
+    text: String(agent.followups[0]?.content?.[0]?.text ?? ''),
+    sourceKind: 'cad-delivery-gate',
+    tools: [],
+    assistant: '知道了。',
+  });
+  check(agent.followups.length === 1, 'an ineffective reminder does not start a second followup');
+  check((await readDeliveryReminder(project))?.escalatedAt !== undefined, 'an ineffective reminder escalates to the user');
+}
+
+// Ordinary iteration: design activity, no completion claim -> inject only.
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project);
+  await runTurn(agent, 1, {
+    text: '把孔再调大 0.2',
+    tools: [{ name: 'cad_part', args: { action: 'generate', args: { part: 'link' } } }],
+    assistant: '已改，继续看下一处。',
+  });
+  check(agent.followups.length === 0, 'an ordinary design turn does not get a followup');
+  check(agent.injects.length === 1, 'an ordinary design turn gets one injected context');
+  check((await readDeliveryReminder(project))?.injectedAt !== undefined, 'the injected context is recorded');
+}
+
+// A fresh receipt or a fresh defer means the ladder is over for this revision.
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project);
+  const revision = await deliveryRevision(project);
+  await writeDeliveryReceipt(project, revision, 'present');
+  await runTurn(agent, 1, { tools: [{ name: 'cad_part', args: { action: 'generate', args: {} } }] });
+  check(agent.followups.length === 0 && agent.injects.length === 0, 'a fresh receipt stops the gate');
+}
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project);
+  const revision = await deliveryRevision(project);
+  await writeDeliveryDefer(project, revision, 'still iterating');
+  await runTurn(agent, 1, { tools: [{ name: 'cad_part', args: { action: 'generate', args: {} } }] });
+  check(agent.followups.length === 0 && agent.injects.length === 0, 'a fresh defer stops the gate');
+}
+
+// No design/verification activity, or a synthetic non-user turn: nothing.
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project);
+  await runTurn(agent, 1, { text: '这个机构的规格是什么？', tools: [], assistant: '这是规格说明。' });
+  check(agent.followups.length === 0 && agent.injects.length === 0, 'a read-only user turn is ignored');
+  await runTurn(agent, 2, {
+    sourceKind: 'goal',
+    tools: [{ name: 'cad_part', args: { action: 'generate', args: {} } }],
+    assistant: '画好了。',
+  });
+  check(agent.followups.length === 0 && agent.injects.length === 0, 'a synthetic non-user turn is ignored');
+}
+
+console.log(`\naccept-delivery-gate: ${passed} passed, ${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

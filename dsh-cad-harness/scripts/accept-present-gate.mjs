@@ -43,27 +43,28 @@ const agent = { session: { header: { id: 'present-gate' } } };
 await bindSessionToProject({ agent }, PROJ);
 
 const handlers = {};
-applyPresentGate({ on: (_name, fn) => { handlers.pre = fn; } });
+applyPresentGate({ on: (name, fn) => { handlers[name] = fn; } });
+const pre = handlers['tools/pre-execute'];
 const next = async () => ({ kind: 'allow' });
 
-const cad = await handlers.pre({
+const cad = await pre({
   name: 'present', agent,
   arguments: { files: [{ path: renamed }] },
 }, next);
 check(cad.kind === 'deny', 'an unready CAD file is denied', JSON.stringify(cad));
 check(/NOT DELIVERED/.test(cad.reason ?? ''), 'the denial carries the NOT DELIVERED report');
 
-const pdf = await handlers.pre({
+const pdf = await pre({
   name: 'present', agent,
   arguments: { files: [{ path: join(PROJ, 'report.pdf') }] },
 }, next);
 check(pdf.kind === 'allow', 'a non-CAD file passes through');
 
-const otherTool = await handlers.pre({ name: 'read', agent, arguments: {} }, next);
+const otherTool = await pre({ name: 'read', agent, arguments: {} }, next);
 check(otherTool.kind === 'allow', 'other tools are not touched');
 
 const unbound = { session: { header: { id: 'unbound-present' } } };
-const unboundResult = await handlers.pre({
+const unboundResult = await pre({
   name: 'present', agent: unbound,
   arguments: { files: [{ path: join(PROJ, 'part.stl') }] },
 }, next);

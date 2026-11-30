@@ -2,11 +2,11 @@
 
 [中文](../../user/README.md) | English
 
-This is the English entry point for the 0.2.0-preview.1 preview (unreleased). It covers the complete preview user surface: install, preview scope, limits, workflow, verification, configuration, troubleshooting and advanced usage. Agent reference is available in English at [docs/en/llm/](../llm/README.md).
+This is the English entry point for 0.2.0 (unreleased). It covers the complete user surface: install, scope, limits, workflow, verification, configuration, troubleshooting and advanced usage. Agent reference is available in English at [docs/en/llm/](../llm/README.md).
 
 ## Read in this order
 
-0. [0.2.0-preview.1 preview notes (unreleased)](preview.md) — what this release does and what it does not.
+0. [0.2.0 release notes (unreleased)](preview.md) — what this release does and what it does not.
 1. [Install and first run](install.md) — install the plugin, prepare OpenSCAD, start a session.
 2. [What it is, and what it is not](what-is-yingzao.md) — set the right expectation.
 3. [From description to delivery](workflow.md) — the full loop and the decisions you own.

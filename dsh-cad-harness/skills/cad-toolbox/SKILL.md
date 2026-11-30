@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (47 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (48 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -32,6 +32,8 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 ## Before delivery
 
 Deliver only when every check has no `block`; read and explain each `warning` / `difficult`; for each exception, state why it is an exception, what evidence supports it, and when it stops holding. Otherwise, do not deliver.
+
+Delivery acts: `cad_deliver` (`present`) hands a verified CAD file to the user; `cad_deliver` (`defer`) says "not delivering yet" for the current revision and stops the reminder. The gate is on the artifact: a blocked design cannot be presented or exported, and the panel shows undelivered / deferred / escalated.
 
 ## Project selection
 

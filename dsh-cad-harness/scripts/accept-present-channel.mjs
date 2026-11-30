@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Acceptance: the CAD-owned model present channel (cad_deliver present).
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -21,10 +21,11 @@ const check = (ok, label, detail = '') => {
   else { failed++; console.error(`  FAIL ${label}${detail ? ` — ${detail}` : ''}`); }
 };
 
-const readiness = (verdict) => ({
-  verdict, score: verdict === 'ready' ? 88 : 42, threshold: 70,
-  blockers: verdict === 'ready' ? [] : ['no claims'], gaps: verdict === 'ready' ? [] : ['no claims'],
-  dimensions: [], revision: 'rev', planVerdict: verdict, corpusVerdict: verdict,
+const state = (verdict) => ({
+  project: PROJ, verdict, revision: 'rev123',
+  blockers: verdict === 'ready' ? [] : [{ id: 'M:policy', target: 'M:policy', check: 'plan', why: 'no policy' }],
+  gaps: verdict === 'ready' ? [] : [{ id: 'M:policy', target: 'M:policy', check: 'plan', why: 'no policy' }],
+  planVerdict: verdict, rows: 1,
 });
 
 await createProjectMarker(PROJ, 'present channel fixture');
@@ -34,21 +35,27 @@ const exec = { agent, signal: new AbortController().signal };
 
 let dispatched = 0;
 const tool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } }, {
-  readiness: async () => readiness('blocked'),
+  state: async () => state('blocked'),
   dispatch: async () => { dispatched++; return {}; },
 });
 let blockedError = '';
 try { await tool.execute({ files: [{ path: 'part.stl' }] }, exec); } catch (e) { blockedError = String(e?.message ?? e); }
-check(blockedError.includes('NOT DELIVERED'), 'blocked readiness returns NOT DELIVERED', blockedError);
-check(dispatched === 0, 'blocked readiness never dispatches the core present tool');
+check(blockedError.includes('NOT DELIVERED'), 'blocked state returns NOT DELIVERED', blockedError);
+check(dispatched === 0, 'blocked state never dispatches the core present tool');
 
 const files = [{ path: 'part.stl', description: 'final' }];
 const readyTool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } }, {
-  readiness: async () => readiness('ready'),
+  state: async () => state('ready'),
   dispatch: async (_ctx, got) => { dispatched++; return { turn: 1, files: got }; },
 });
 const value = await readyTool.execute({ files }, exec);
-check(dispatched === 1, 'ready readiness dispatches the core present tool once');
+check(dispatched === 1, 'ready state dispatches the core present tool once');
+const receiptPath = join(PROJ, 'cad-data', 'delivery-receipt.json');
+check(existsSync(receiptPath), 'a successful CAD present writes a delivery receipt');
+if (existsSync(receiptPath)) {
+  const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+  check(receipt.revision === 'rev123' && receipt.channel === 'cad_deliver', 'the receipt names the revision and channel', JSON.stringify(receipt));
+}
 check(value.turn === 1 && value.files.length === 1, 'the nested present value is returned');
 
 const surface = buildCadDeliverSurface(new Map([['present_delivery', readyTool]]));

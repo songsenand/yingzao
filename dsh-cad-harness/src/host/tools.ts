@@ -7,9 +7,11 @@ import { cadqueryPackStatus } from './cadquery-pack.ts';
 import { datumDriftForPart, datumNames, listVersions, readVersionDatums, readVersionDatumPoints, readVersionEntry, readVersionSource, saveVersion, unionDatumSets, versionExists, writeVersionDatums } from './version.ts';
 import {
   attachVersion, createUniquePart, derivePartName, ensurePart, findPartById, findPartByName,
-  listParts, partRoleOf, setPartRole, PART_ROLES, type PartEntry, type PartRole,
+  isPartRetired, listActiveParts, listParts, partRoleOf, retirePart, setPartRole, unretirePart,
+  PART_ROLES, type PartEntry, type PartRole,
 } from './parts.ts';
 import { buildProductsWire } from './products.ts';
+import { cascadeRetireContract } from './retire.ts';
 import { storeFor } from './store.ts';
 import { contentDisposition, downloadName } from '../shared/download-name.ts';
 import { revertVersion as revertVersionHelper } from './version.ts';
@@ -558,6 +560,7 @@ export const CAD_TOOL_TIMEOUTS: Record<string, number> = {
   request_review: 15_000,
   set_datums: 60_000,
   set_part_role: 15_000,
+  retire_part: 60_000,
   simulate_physics: 600_000,
   simulate_motion: 600_000,
   'gap-closest-points': 180_000,
@@ -697,6 +700,13 @@ export function registerCadTools(
 
     if (a.part?.trim()) {
       const target = await ensurePart(partStore, a.part, 'agent');
+      if (isPartRetired(target)) {
+        throw new Error(
+          `part "${target.name}" (${target.id}) is retired — it is out of the current design. ` +
+          'Un-retire it first (retire_part { parts: ["' + target.name + '"], undo: true }), ' +
+          'or give this design a new part name.',
+        );
+      }
       if (parent && parent.partId && parent.partId !== target.id) {
         const owner = await findPartById(partStore, parent.partId);
         throw new Error(
@@ -711,7 +721,15 @@ export function registerCadTools(
 
     if (parent?.partId) {
       const owner = await findPartById(partStore, parent.partId);
-      if (owner) return owner;
+      if (owner) {
+        if (isPartRetired(owner)) {
+          throw new Error(
+            `parentVersion ${a.parentVersion} belongs to retired part "${owner.name}" (${owner.id}). ` +
+            'Un-retire it first, or start a new part (part:"<new name>") — a new revision of an abandoned part is how retired history sneaks back in.',
+          );
+        }
+        return owner;
+      }
     }
     // An import WITHOUT `part`/`name` is an iteration of the file it came from,
     // not a new subject: reuse the part whose name equals the file-derived name
@@ -739,12 +757,14 @@ export function registerCadTools(
         reuseFallback: false,
       }, project);
     }
-    const parts = await listParts(project.partStore);
+    // Only ACTIVE parts: an ambiguous prompt that lists abandoned ones teaches
+    // the caller to reuse a retired part by mistake.
+    const parts = await listActiveParts(project.partStore);
     if (parts.length === 1) return parts[0];
     if (parts.length > 1) {
       const choices = parts.map((p) => `"${p.name}" (${p.versionIds.at(-1) ?? 'no version'})`).join(', ');
       throw new Error(
-        `generate_part: no part given and the project has ${parts.length} parts: ${choices}. ` +
+        `generate_part: no part given and the project has ${parts.length} active parts: ${choices}. ` +
         'Pass part to iterate one, or newPart: true to create a new part.',
       );
     }
@@ -1751,7 +1771,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'create_part',
     description:
-      'Name a part before any geometry exists; idempotent. generate_part creates a part automatically, so call this only to open a subject the user has merely talked about.',
+      'Name a part before any geometry exists; idempotent. generate_part creates a part automatically, so call this only to open a subject the user has merely talked about. A retired name is refused (it is reserved history): un-retire it with retire_part undo, or pick a new name.',
     parameters: {
       name: {
         type: 'string',
@@ -1777,7 +1797,15 @@ export function registerCadTools(
       if (!a?.name?.trim()) throw argError('create_part', 'name', 'is required (a non-empty string)', 'a display name, e.g. "吊盘架" — it becomes the part name everywhere',
           { example: 'create_part({ name: "吊盘架" })', received: a?.name });
       const existing = await findPartByName(partStore, a.name);
-      if (existing) return { partId: existing.id, name: existing.name, created: false };
+      if (existing) {
+        if (isPartRetired(existing)) {
+          throw new Error(
+            `create_part: "${existing.name}" (${existing.id}) is retired — its name stays reserved. ` +
+            'Un-retire it (retire_part { undo: true }), or pick a different name.',
+          );
+        }
+        return { partId: existing.id, name: existing.name, created: false };
+      }
       const part = await createUniquePart(partStore, a.name, 'agent');
       return { partId: part.id, name: part.name, created: true };
     },
@@ -1977,8 +2005,14 @@ export function registerCadTools(
 
     const declaredPart = a.part?.trim() || a.name?.trim();
     const fallbackName = deriveNameFromFile(a.file);
-    const parts = await listParts(partStore);
+    const parts = await listActiveParts(partStore);
     const existingPart = a.newPart ? undefined : await findPartByName(partStore, declaredPart || fallbackName);
+    if (existingPart && isPartRetired(existingPart)) {
+      throw new Error(
+        `import_part: part "${existingPart.name}" (${existingPart.id}) is retired — ` +
+        'un-retire it first, or pass newPart: true for a new design.',
+      );
+    }
     // LAZY PATH: a project with exactly one part and no `part` argument is an
     // iteration of that part; with several parts, guessing would attach a
     // corrected export to the wrong version chain (the 14-parts dog run), so
@@ -2754,11 +2788,164 @@ export function registerCadTools(
     },
   }), { id: 'cad_part', action: 'role' });
 
+  // --- retire_part: the third state (out of the design, kept as evidence) ---
+  //
+  // WHY: parts were append-only, so abandoning half a design left the old half in
+  // the navigator, the whole-machine preview, generate_part's ambiguity prompt and
+  // preflight forever. A plain delete is not the fix: versions keep `partId` (they
+  // would resurface under `p000`), assembly nodes still pin versions, and deleting
+  // versions turns their STLs into unregistered-geometry findings. This is the same
+  // shape as retire_run: a state, a mandatory reason, no deletion, reversible.
+  registerTool(defineTool({
+    name: 'retire_part',
+    description:
+      'Retire (or un-retire) one or more parts: the part leaves the CURRENT design while every version, STL, run and its name stay. ' +
+      'Use it when a direction is abandoned — not for a temporary view filter. reason is mandatory; undo:true restores. ' +
+      'Default contract:"cascade" removes the assembly nodes that pin the retired parts (and the root interfaces whose endpoints name them) ' +
+      'through ONE sealed contract revision, with the same reason in assembly/changes/ — never by editing assembly.json. ' +
+      'contract:"keep" is the explicit exception: retire now, leave the nodes, and delivery_audit stays blocked until they are cleaned. ' +
+      'A retired part cannot receive a new version or a new contract node until it is un-retired; un-retire does NOT re-add removed nodes. ' +
+      'Retirement is reversible and keeps the name reserved, so a replacement gets "name 2" rather than silently inheriting the history.',
+    parameters: {
+      parts: { type: 'array', items: { type: 'string' }, description: 'Part names (as shown by the picker) or ids, e.g. ["主轴", "p012"]. Use this to retire a whole abandoned half in one call.' },
+      part: { type: 'string', description: 'Single part name or id; shorthand for parts:[part].' },
+      reason: { type: 'string', description: 'Why this part left the design. Required to retire; recorded in the parts manifest and in the contract change reason.' },
+      undo: { type: 'boolean', description: 'true = clear an existing retirement. The contract is NOT changed: removed nodes are not re-added automatically.' },
+      contract: { type: 'string', enum: ['cascade', 'keep'], default: 'cascade', description: 'cascade (default) = remove the assembly nodes of the part in one sealed revision. keep = leave them and accept a blocked audit until cleaned.' },
+      manifestPath: { type: 'string', description: 'Assembly manifest path; default assembly/assembly.json.' },
+      by: { type: 'string', description: 'Who/what approved the retirement (default: the calling session).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          effect: { type: 'string', required: true, description: 'What changed, in one sentence.' },
+          retired: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { id: { type: 'string', required: true }, name: { type: 'string', required: true } } } },
+          restored: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { id: { type: 'string', required: true }, name: { type: 'string', required: true } } } },
+          pending: { type: 'boolean', description: 'true when contract:"keep" left nodes behind; delivery_audit is blocked until they are removed.' },
+          contract: { type: 'object', additionalProperties: false, properties: {
+            revision: { type: 'integer', required: true },
+            changeId: { type: 'string' },
+            changed: { type: 'boolean', required: true },
+            removedNodes: { type: 'array', items: { type: 'string' }, required: true },
+            removedInterfaces: { type: 'array', items: { type: 'string' }, required: true },
+          } },
+          impact: { type: 'object', additionalProperties: false, properties: {
+            nodes: { type: 'integer', required: true },
+            interfaces: { type: 'integer', required: true },
+            nested: { type: 'integer', required: true },
+          } },
+        },
+      },
+      render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
+    async execute(args: unknown, exec: unknown) {
+      const a = args as { part?: string; parts?: string[]; reason?: string; undo?: boolean; contract?: string; manifestPath?: string; by?: string };
+      const project = await allStores(exec);
+      const { partStore } = project;
+      const refs = [...(Array.isArray(a.parts) ? a.parts : []), a.part ?? '']
+        .map((s) => String(s ?? '').trim()).filter(Boolean);
+      if (refs.length === 0) {
+        throw argError('retire_part', 'parts', 'is required (one or more part names or ids)',
+          'a part name from the picker, e.g. ["主轴"] — retire a whole abandoned half in one call',
+          { example: 'retire_part({ parts: ["主轴", "曲柄"], reason: "改成内置三档，这半台推倒" })', received: a?.parts });
+      }
+      const known = await listParts(partStore);
+      const entries: PartEntry[] = [];
+      for (const ref of refs) {
+        const entry = (await findPartByName(partStore, ref)) ?? (await findPartById(partStore, ref));
+        if (!entry) {
+          throw argError('retire_part', 'parts', 'does not match any part',
+            'a part name from the picker / parts manifest (retired parts are still resolvable by name)',
+            { example: `retire_part({ parts: ["${known[0]?.name ?? 'bracket'}"], reason: "方向作废" }) — known: ${known.slice(0, 8).map((p) => p.name).join(' / ')}`, received: ref });
+        }
+        if (!entries.some((e) => e.id === entry.id)) entries.push(entry);
+      }
+
+      if (a.undo) {
+        // Check them ALL first: un-retiring three of five and then failing would
+        // leave the caller with a half-restored set and no record of which half.
+        const notRetired = entries.filter((entry) => !entry.retiredAt);
+        if (notRetired.length > 0) {
+          throw new Error(
+            `retire_part: ${notRetired.map((e) => `"${e.name}" (${e.id})`).join(', ')} ${notRetired.length === 1 ? 'is' : 'are'} not retired; ` +
+            'undo only applies to retired parts.',
+          );
+        }
+        const restored = [];
+        for (const entry of entries) {
+          const p = await unretirePart(partStore, entry.id);
+          restored.push({ id: p.id, name: p.name });
+        }
+        return {
+          effect: `restored ${restored.length} part(s) to the design; the contract was not changed (removed nodes are not re-added automatically)`,
+          restored,
+        };
+      }
+
+      const reason = String(a.reason ?? '').trim();
+      if (!reason) {
+        throw argError('retire_part', 'reason', 'is required to retire',
+          'a sentence saying why the part leaves the design — the same reason is written to assembly/changes/',
+          { example: 'retire_part({ parts: ["主轴"], reason: "主轴 Ø10→Ø14，旧的一组全部作废" })', received: a?.reason });
+      }
+      for (const entry of entries) {
+        if (entry.retiredAt) {
+          throw new Error(
+            `retire_part: "${entry.name}" (${entry.id}) is already retired (${entry.retiredAt}: ${entry.retiredReason ?? 'no reason'}). ` +
+            'Pass undo:true to restore it, or omit it from this call.',
+          );
+        }
+      }
+
+      const mode = a.contract === 'keep' ? 'keep' : 'cascade';
+      // Contract FIRST: if the sealed write refuses (stale revision, nested node),
+      // nothing is retired and the corpus is unchanged.
+      const outcome = await cascadeRetireContract(project, entries, {
+        reason, contract: mode, manifestPath: a.manifestPath,
+      });
+      const retired = [];
+      for (const entry of entries) {
+        const p = await retirePart(partStore, entry.id, { reason, by: a.by });
+        retired.push({ id: p.id, name: p.name });
+      }
+
+      const impact = {
+        nodes: outcome.impact.nodes.length,
+        interfaces: outcome.impact.interfaces.length,
+        nested: outcome.impact.nodes.filter((n) => n.nested).length,
+      };
+      if (outcome.contract) {
+        const { changeId, ...contractRest } = outcome.contract;
+        return {
+          effect: `retired ${retired.length} part(s); contract revision ${outcome.contract.revision} removed ` +
+            `${outcome.contract.removedNodes.length} node(s) and ${outcome.contract.removedInterfaces.length} interface(s)`,
+          retired, impact,
+          // A null is not an own property: the output guard and the lossless-JSON
+          // check both reject `changeId: undefined` (the kernel `previous` bug).
+          contract: { ...contractRest, ...(changeId ? { changeId } : {}) },
+        };
+      }
+      if (outcome.pending) {
+        return {
+          effect: `retired ${retired.length} part(s); ${impact.nodes} contract node(s) were kept on purpose — ` +
+            'delivery_audit is blocked until they are removed (contract:"cascade" or write_assembly)',
+          retired, impact, pending: true,
+        };
+      }
+      return {
+        effect: `retired ${retired.length} part(s); the contract had no nodes for them`,
+        retired, impact,
+      };
+    },
+  }), { id: 'cad_part', action: 'retire' });
+
   // --- write_assembly: typed assembly-manifest writer ---
   registerTool(defineTool({
     name: 'write_assembly',
     description:
-      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, and every assumption) — delivery_audit prints the assumed ones.',
+      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, and every assumption) — delivery_audit prints the assumed ones. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
     parameters: {
       manifestPath: { type: 'string', description: 'Workspace-relative manifest path; default assembly/assembly.json. Must stay inside the project workspace.' },
       mode: { type: 'string', enum: ['create', 'merge', 'replace'], description: 'Default merge. merge/replace require expectedRevision (from the last write/check).' },
@@ -9112,7 +9299,7 @@ export function registerCadTools(
         exempt?: { path: string; reason: string }[];
       };
       const project = await allStores(exec);
-      const parts = await listParts(project.partStore);
+      const parts = await listActiveParts(project.partStore);
       const versions = await listVersions(project.store);
       const newest = new Map<string, string>();
       for (const v of versions) {

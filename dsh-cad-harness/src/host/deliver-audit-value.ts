@@ -42,7 +42,8 @@ export async function deliveryAuditValue(project: Parameters<typeof auditDeliver
     // green while `difficult` is the actual answer.
     summary: `${report.verdict.toUpperCase()} · ${blocked} blocked · ${warn} warn · ${info} info · ` +
       `${currentFailing} current failing · ${report.versions.currentUncited.length} current uncited · ` +
-      `${report.versions.total} versions / ${report.parts.total} parts / ${report.runs.total} runs · ` +
+      `${report.versions.total} versions / ${report.parts.total} parts` +
+      `${report.parts.retired ? ` (${report.parts.retired} retired)` : ''} / ${report.runs.total} runs · ` +
       `stale runs ${report.runs.stale.length}` +
       (report.unregistered.files.length ? ` · unregistered files ${report.unregistered.files.length}` : ''),
   };

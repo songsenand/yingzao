@@ -1,8 +1,9 @@
 # DSH 版本矩阵（本地）
 
-最后完整运行：**2026-11-28** · Linux x64 · `node:22-bookworm` · kern 0.56.0 · 插件 `0.2.0-preview.1`
+最后完整运行：**2026-11-28** · Linux x64 · `node:22-bookworm` · kern 0.56.0 · 插件 `0.2.0` 候选构建（2026-11-28 时标记为 `0.2.0-preview.1`）
 
-> **0.2.0-preview.1 的状态（2026-11-28）**：13 版全矩阵已用当前插件在 kern 里重跑；
+> **0.2.0 候选构建的状态（2026-11-28）**：13 版全矩阵已用当前插件在 kern 里重跑；
+> 正式 0.2.0 发布前由 Q4 用最终包复跑本矩阵。
 > **12 PASS + 1 BLOCKED，整体 exit 0**。唯一 BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败，
 > 与插件无关。上次 `0.1.1-preview.1` 的运行保留在 git 历史与本机 `.tmp-matrix/sweep-all/`，
 > 本次原始结果在 `.tmp-matrix/sweep-current/2026-11-28T09-16-25-014Z.{json,md}`（均 gitignored）。

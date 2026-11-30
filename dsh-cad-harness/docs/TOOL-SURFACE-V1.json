@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-11-26",
-  "revision": 1,
+  "updatedAt": "2026-11-30",
+  "revision": 4,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -25,9 +25,11 @@
     "cad_deliver": [
       "affected",
       "audit",
+      "defer",
       "pearl",
       "plan",
       "preflight",
+      "present",
       "retire"
     ],
     "cad_inspect": [
@@ -42,6 +44,7 @@
       "generate",
       "import",
       "merge",
+      "retire",
       "role"
     ],
     "cad_python": [
@@ -126,6 +129,10 @@
       "surface": "cad_part",
       "action": "create"
     },
+    "defer_delivery": {
+      "surface": "cad_deliver",
+      "action": "defer"
+    },
     "deliver": {
       "surface": "cad_deliver",
       "action": "plan"
@@ -166,6 +173,10 @@
       "surface": "cad_deliver",
       "action": "preflight"
     },
+    "present_delivery": {
+      "surface": "cad_deliver",
+      "action": "present"
+    },
     "project_info": {
       "surface": "cad_session",
       "action": "info"
@@ -185,6 +196,10 @@
     "request_review": {
       "surface": "cad_session",
       "action": "review"
+    },
+    "retire_part": {
+      "surface": "cad_part",
+      "action": "retire"
     },
     "retire_run": {
       "surface": "cad_deliver",

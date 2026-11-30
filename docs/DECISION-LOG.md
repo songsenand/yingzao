@@ -7462,6 +7462,85 @@ UI 需要大改，最好在放在 0.3 发布版里面"）；TODO §0 的 0.3 线
 （18 项）、`sandbox/preview/entry.tsx` + README（新增 `?explodepct=` 截图参数）、
 `DESIGN.md` §41。控件与交互不变（开关 + 滑块、视口内联）。
 
+## 2026-11-29：零件注销 = 第三态，契约默认级联清理
+
+**触发条件：** 第 1 条（用户拍板）；第 3 条（数据模型与 `write_assembly` 契约语义）；
+第 4 条（面板、preflight、审计、契约写入）。
+
+**要解决的问题：** 零件只有"创建 + 累加版本"，没有"退出当前设计"的表达。设计推翻一半后，
+废弃件永久留在面板导航和整机预览里；`generate_part` 的歧义提示、`preflight`（无版本零件
+判 difficult）、`delivery_audit`（零件数 / 最新版未验证）继续被它拖着。run 已有
+`retiredAt / retiredReason`，part 没有。若直接删零件，版本会掉进 `p000 未归类`、
+`assembly.json` 节点仍画、删版本则 STL 变 `unregistered-geometry` blocked。
+
+**决策内容：**
+1. `PartEntry` 增加 `retiredAt / retiredReason / retiredBy`；新增 `retire_part`（可 `undo`），
+   `reason` 必填。注销 ≠ 删除：版本、STL、run 原地保留，可恢复；名字保持占用。
+2. **默认级联契约清理**（用户拍板）：`retire_part` 计算 impact（钉住已注销零件版本的节点 +
+   端点依赖这些节点的接口 + 嵌套路径），通过 `writeAssemblyContract` 以 merge + `remove`
+   写一个 revision（reason 同源，进 `assembly/changes/`），不直接改 `assembly.json`。
+3. `contract: "keep"` 是显式例外：允许先注销、契约暂留；`delivery_audit` 判 blocked，
+   面板常驻「N 个节点待清理」，交付门不放行。
+4. 拦截点：`write_assembly` 拒绝**新增**指向已注销零件的节点；`check_assembly` /
+   `delivery_audit` 对任何残留注销节点判 blocked；`preflight` / `generate_part` 跳过或
+   拒绝已注销零件；面板默认隐藏、折叠「已注销 (N)」，整机预览跳过并注明。
+5. 审计口径：已注销零件的失败 run 不再算 current（与 run 退役同理），以 info 记录。
+
+**理由：** 项目原则是"不删证据"，run 退役已证明第三态可行。契约不能静默改（密封 +
+changes 账本），但"只报一条 finding"会让幽灵节点随轮次累积：它仍通过 schema 与端点校验，
+继续被 `flattenParts` 收进装配检查（20 件 190 对，30 件 435 对）、计入 BOM 与接口计数；
+现有 `staleNodes` 只是 warn，再加幽灵会让警告彻底常态化。所以注销必须在同一动作里把契约
+清干净，而不是拖到交付前。
+
+**依据：** 用户 2026-11-29 明确选择 cascade，其余无异议。代码事实：`PartEntry` 无状态字段；
+面板 `parts` 全量渲染；`MachineSpecs` 只读 assembly 节点；`generate_part` / `preflight`
+遍历全部零件；`staleNodes` 仅 warn。证伪方式（实现后跑）：新增
+`scripts/accept-parts-retire.mjs` —— 注销后导航/整机件数下降、契约 revision+1 且
+nodes/interfaces 减少、未登记扫描 0 blocked、注销/恢复幂等、对已注销件写版本被拒、
+连续 3 轮注销后活契约残留节点数 = 0。
+
+**影响：** `src/host/parts.ts`、`src/host/products.ts` + `src/shared/products-wire.ts` +
+`src/shared/types.ts`、`src/host/tools.ts`、`src/host/write-assembly.ts`、
+`src/host/delivery-audit.ts`、`src/client/panel.ts`、`src/client/i18n.ts`、
+`docs/TOOL-CONTRACTS.md`、`DESIGN.md`、`scripts/accept-parts-retire.mjs`。
+
+## 2026-11-30：放弃 0.2.0-preview.1，直接准备 0.2.0 正式版
+
+**触发条件：** 第 1 条（用户拍板）；第 4 条（版本节奏、发布门禁与全仓库版本口径）。
+
+**要解决的问题：** 原计划先发 `0.2.0-preview.1`（M1+M2 的 13 项门禁），再发 `0.2.0`（17 项，
+含 Q3–Q6）。用户 2026-11-30 决定取消预发布，直接准备 0.2.0 正式版——这样 0.2.0 的门禁定义、
+README、发布说明、用户文档和版本号必须一次对齐，不能一边说"preview.1 未发布"一边准备 0.2.0。
+
+**决策内容：**
+1. **取消 `0.2.0-preview.1`**：不 tag、不发布；`0.2.0` 直接按完整 17 项门禁准备，17/17 之前不发布。
+2. **版本号改为 `0.2.0`**：`dsh-cad-harness/package.json`、根 `package.json`（含依赖）、README、
+   DESIGN、用户文档、harness README 同步；npm 最新已发布版本仍是 `0.1.2-preview.1`。
+3. **README 的"本版变化"改为 0.2.0**，如实写：13 项功能门禁 11 收口、Q1/U21 已实现未签收、
+   Q3–Q6 进行中；不再用 preview 口径。
+4. **新建 `docs/dev/RELEASE-NOTES-0.2.0.md`**（草案），17 行门禁表 + 0.2.0 功能 + 升级/限制/发布清单；
+   `RELEASE-NOTES-0.2.0-preview.1.md` 保留为历史草案并加"已取消"横幅。
+5. **0.2.0 纳入零件注销**（2026-11-29 的第三态 + 契约级联），作为本版用户可见能力写进 README/说明。
+6. 签收清单更名 `CHECKLIST-0.2.0-signoff.md`；旧路径留 stub，历史链接不碎。
+
+**理由：** preview 的价值是"先给一小块可用的"，但当前 13 项功能面已经齐、剩余的是兼容/安装/文档/
+发布工程这类"正式版才需要完整"的门禁。再发一个 preview 只会让版本号、说明和用户文档多一套口径；
+直接准备 0.2.0 能让"发布条件"只有一个答案：17 项全绿。代价是 0.2.0 的发布更晚，因此 README 必须
+如实标"准备中"，不能把 11/13 写成已发布。
+
+**依据：** 用户 2026-11-30 原话"放弃0.2.0-preview.1发布，直接准备0.2.0发版本"，并在选项中选择
+"按完整 0.2.0 门禁准备" + "新建 0.2.0 发布说明草稿"。当前证据：13 项功能门禁 11 收口、Q1/U21
+未签收、Q3–Q6 进行中；`accept-docs-consistency` 86/0（版本串、工具面 46 action、文档链接）、
+`accept-parts-retire` 37/37、`npm run build` 通过。证伪方式：README/用户文档里不再出现
+"0.2.0-preview.1 发布"的口径；`accept-docs-consistency` 要求 6 处版本串等于 `package.json`；
+`audit-release-evidence` 对 17 行门禁表与"11 项收口"做算术核对。
+
+**影响：** `package.json`、`dsh-cad-harness/package.json`、`README.md` / `README.en.md`、
+`dsh-cad-harness/README.md` / `README.en.md`、`docs/user/{README,preview,install}.md` 与英文镜像、
+`DESIGN.md` §7、`docs/dev/{RELEASE-0.2.0,TODO,DSH-MATRIX,RELEASE-NOTES-0.2.0,CHECKLIST-0.2.0-signoff}.md`、
+`scripts/{accept-docs-consistency,audit-release-evidence,release-report,verify-notes-counts}.mjs`。
+不改变 0.2.0 的 17 项范围，也不把 Q3–Q6 标成已完成。
+
 ## 2026-11-30：Python 只锁 3.13 + 安装即备齐 Python/OpenSCAD，其他内核后装
 
 **触发条件：** 第 1 条（用户拍板）+ 第 4 条（影响安装流程、文档、错误契约与后续内核扩展）。
@@ -7506,3 +7585,117 @@ setup 把「写预设」和「下载内核」绑在一起，一次网络抖动�
 
 **非目标：** 不做多版本 Python 锁；不做应用内下载/安装 UI；不做 system-first 自动回退；不把 CadQuery pack
 随包分发；不改变「OpenSCAD 是共享渲染/导出引擎」的定位。
+
+## 2026-11-28：BOM/ICD 开工前必须完整——brief 成为设计/证据工具的硬前置
+
+**触发条件：** 第 1 条（用户拍板）；第 4 条（工具前置条件、旧项目兼容、文档与验收）。
+
+**要解决的问题：** 小狗存钱罐会话"不走流程"（用户 2026-11-27 23:15 原话，seq 1405："检查 @小狗存钱罐打印方案 为啥会出现不走流程的问题？这个就有点可怕了"）：模型只做了 `import → render → review → present`，没有写 BOM/ICD 的开工对齐，也没有跑交付检查。用户在 08:39 追问"在设计开始前 BOM/ICD 是否已经标注清楚工艺？"，08:47 定下原则："第一是 BOM/ICD，开工前要检查，交付前也要检查，开工前检查很简单，调用任意工具前都检查一下 BOM/ICD 是否完整，是否有必填项缺失，如果有就报错，拒绝执行工具。"
+
+同一轮用户给出根因（09:45 原话）："在我们的项目示例中很好，但是在出了插件代码库，就各种问题频发，这些问题我觉得根源在于 skill 和插件工具侧的权责不对——skill 是地图，干的是指引的活，却要求他当起了巡检。"并点明行为特点："agent 既然喜欢偷懒，那么我们要利用好这个特点。"
+
+**决策内容：** session 绑定的 `cad_part`、`cad_check`、`cad_simulate`、`cad_assembly`（`write`/`info` 除外）在根节点 `brief` 缺 `processes`（非空）、`verify`（非空）、`buyVsMake`（数组存在，`[]` 合法）时拒绝执行，错误码 `[brief-gate]`（文案 "BOM gate"），并给出一条最小 `cad_assembly write` 调用；创建 brief 的 `cad_assembly write`/`info`、只读的 `cad_inspect`/`cad_see`、`cad_session`、`cad_python` 放行；`DSH_CAD_BRIEF_GATE=off` 为紧急旁路。审计侧口径不变：缺 `brief` 仍是 `info/brief-missing`；交付检查由 `deliver-plan` / `delivery_audit` 承担，不在开工闸门里。
+
+**理由：** 现实依据是"示例里规划完整、脱离仓库就频发"的落差，以及小狗会话的实际跳过；根因不是模型不听话，而是流程只写在 skill 里（§6.2：删掉 skill，流程仍不能被跳过）。开工前的 BOM/ICD 完整性是可证明的事实，适合做前置条件；交付门当时还没想清楚（用户同句："但是交付门如何处理，我还没有想清楚"），所以本决定只覆盖开工侧。
+
+**依据：** 会话「检查工具调用失败原因」（`session-6fac55bd-52dd-4396-9d42-1595a4de9e4d`）的 seq 3012（08:39）、3068（08:47）、3421（09:45）原话；实现提交 `c36da68`；`accept-brief-gate` 12/12（无 brief 拒绝、write 自举后放行、删 verify 后重新拒绝、紧急旁路、未绑定 session 走选择错误）。2026-11-30 复核：`examples/rocket-3part`、`examples/windup-frog` 的 `assembly.json` 没有 `brief`，直调 `assertBriefReady` 被拒；`examples/ice-castle-winder`、`examples/ball-valve-dn100` 有 brief，放行。证伪方式：缺 `processes`/`verify`/`buyVsMake` 时工具必须拒绝；有完整 brief 时不得拒绝。
+
+**影响：** `src/host/brief-gate.ts`、`src/host/surface.ts`、`src/shared/error-envelope.ts`、`schemas/assembly-manifest.schema.json`（描述由 "Not a gate" 改为强制）、`docs/llm/assembly.md`、`scripts/accept-brief-gate.mjs`、`package.json`；旧项目需补一次 brief；HTTP 导入路由与无 session 的 headless 调用不经过此闸门。
+
+**非目标与已知边界：** 不改审计的 `info` 口径；不约束提问次数（2026-11-14 的"准入规则而非次数配额"不变）；不做"无 brief 也能猜工艺"的回退；错误文案仍叫 "BOM gate"（历史命名，实际检查 brief）。**与 2026-11-14 条目"不把 brief 做成门禁（不 block）"的关系：本条明确推翻该非目标**，理由是示例外流程被跳过；留这条记录就是为了让后来的 agent 不再按旧条目把闸门改回去。
+
+**补记说明：** 本条 2026-11-30 补记；原实现提交 `c36da68` 未留档。DESIGN §5.3 的旧句"缺失的 brief 只作 `info`"已同步为"审计 `info`、工具硬前置"。
+
+## 2026-11-30：交付必须由宿主钩子兜底（mandatory gate，N=1，70 分起）
+
+**触发条件：** 第 1 条（用户拍板）；第 4 条（跨 host/面板/文档，并改变"交付"的必经路径）。
+
+**要解决的问题：** 交付检查"可调用但不是必经"：小狗会话只做了 import → render → review → present；skill 把交付计划、工艺分配、present 当巡检，模型不加载就跳过。用户 2026-11-30 08:19 提出钩子思路："我们提前挂一个钩子，对话结束后主动拉起，要求 agent 跑一次验收门……因为我发现，dsh 有时候会触发连续对话。"08:31 追问脚本能否不拉起对话、直接在 turn 结束后评分（seq 4469）。
+
+**决策内容（逐条为用户 2026-11-30 的原话/选择）：**
+
+1. **强制门，不是用户开关。** seq 4478（08:34）："我不赞成，验收门必须是强制的，不能变成用户要求才验收，而且宁愿浪费，也不能让未验收的模型交付。"
+2. **触发与评分。** seq 4486（09:05）："触发范围，能不能看 BOM/ICD 完成度？然后交给一个复杂量表，最终获得一个评分？根据评分来？"
+3. **阈值/权重 / hold。** seq 4495（09:40）：阈值"这个要测试，别凭着印象判断"；权重"一样的，没有数据，我判断不了"；hold"我觉得应该强制补，宁愿浪费一点，但是不能漏掉。"
+4. **N。** seq 4575（09:47）："一般情况下，我认为 N 为 1，但是结束后必须说明白未达到交付标准，缺口在哪，用户可以改为 3。"
+5. **上线默认。** seq 4583（09:58）："先实现，分数按照 70 分，权重具体先就用这 6 项，上线后根据真实数据再调整。"
+
+实现：post-turn `turn/end` 钩子 + `computeDeliveryReadiness`（六维 process 25 / review 15 / claims 15 / freshness 15 / warnings 15 / exceptions 15；阈值 70；blockers 独立，分数不抬升 blocked；无 blocker 且 <70 → hold，按第 3 条强制补）+ N=1..3 + `cad-data/delivery-status.json` + NOT DELIVERED + 导出/`present` 关闭 + surface-only `cad_deliver present` + 面板 status/N。
+
+**理由：** 用户要的是"未验收的模型不能交付"；示例外流程会跳过（seq 3421），所以门必须在宿主，不在 skill 或模型自觉。N 次有限自动补跑是"宁愿浪费也不能漏"的落地，但 N 只限补跑次数，不能关掉门。**70 分与六项权重是用户拍板的临时起点，不是 agent 自己发明的数**；当时明确没有拟合数据，上线后按真实数据再调。
+
+**与 2026-11-06 "V5（自动修复/迭代）不做"的关系：** 本条恢复了有限自动补跑（默认 1 次、上限 3 次，只补证据、不改设计），责任主体是用户 2026-11-30 的选择；不是恢复珍珠执行器，也不把 N 变成"自动放行"。
+
+**依据：** 会话「检查工具调用失败原因」的上述 seq 原话；`accept-readiness` 19/19、`accept-present-gate` 11/11、`accept-present-channel` 5/5（fake agent/session，**无 live DSH turn**）、`accept-export-gate` PASS。证伪方式：未 ready 时 followup/status/导出/present 必须被拒；ready 时必须放行；N 用尽后不得自动放行。
+
+**已知实现债（不改变上面的决定）：**
+
+- 触发器实现与本轮提议的"本 turn"不一致：当前扫全会话事件找 `present`/`audit`，历史调用会粘住后续普通回合；交付词正则也会把"完成了吗"当交付声明。
+- N 有三处口径（插件配置 / 项目 `delivery-gate.json` / 面板 GET），present 通道还写死 `max:1`。
+- 导出 findings 里同一条 plan gap 会以 `plan.X` 与 `readiness.blocked` 各出现一次。
+- readiness 的 `blocked/hold/ready` 是第 5 套状态词，未与 verify/plan/audit 统一；`hold` 在面板原样显示。
+- `accept-readiness`/`accept-present-gate` 未进 `package.json`，不在 `accept`/`accept:preview` 聚合里。
+- 阈值/权重没有真实语料拟合（`examples/` 下 27 个目录全部 blocked、分数 46–85，`ready` 分支只在 fake 测试里出现）；这是用户已知并接受的临时状态，**不等于可以把 70 当成校准结果**。
+
+**影响：** `src/host/{delivery-readiness,delivery-gate,export-gate,present-gate,deliver-present,delivery-routes}.ts`、`src/host/{index,tool-scope}.ts`、`src/client/{panel,i18n}.ts`、`docs/llm/delivery.md`、`scripts/accept-{readiness,present-gate,present-channel}.mjs`。`present` 仍是 DSH 核心工具，插件只拒绝、不替换。
+
+**非目标：** 不把 `present` 完全接管（非 CAD 附件照常）；不做后台常驻轮询（面板只在交付 overlay 打开时 3 s 轮询）；不设 owner/审批流；不用分数替代 blockers；不因为分数低而回改设计。
+
+**补记说明：** 本条 2026-11-30 补记；实现提交为 `781d45a`、`76507aa`、`628e3f3`、`bd8c89d`、`da2076f`。原实现未留决策记录，本条按会话原话补齐。
+
+## 2026-11-30（晚）：交付门改为产物门 + agent 优先提醒，取消 70 分/六项/N
+
+**触发条件：** 第 1 条（用户拍板）；第 3/4 条（改变交付门的判据、消息路径与工具面）。
+
+**要解决的问题：**
+
+1. 同日早些时候的"70 分 / 六维权重 / N=1 自动补跑"是把"未验收的交付"做成"回合结束后的评分 + 自动补跑"。
+   用户明确不喜欢钩子评分；而且 `examples/` 的语料全部 blocked（分数 46–85），`ready` 只在 fake 测试里出现，
+   这个分数没有可拟合的正样本。
+2. 更关键的真实案例：用户只要求"画一个四连杆并仿真，FDM 打印"。agent 画完、仿真完就结束，**没有跑可生产性
+   检查**，出现大量薄壁；用户不知道，以为完成了。交付门如果只在用户说"交付"时触发，就抓不到这个案例。
+3. 用户定下顺序："不需要拦住 agent 的话，需要拦住的是交付"；"优先提醒 agent 尚未完成交付门，只有提示无效
+   的情况下才会有这个问题抛给用户"。
+
+**决策内容：**
+
+1. **硬门只在产物出口**：`present` 的 CAD 附件、导出 route、`cad_deliver` (`present`) 同步跑
+   `buildDeliveryPlan`；任一 `unobserved` / `fail` 行或 plan gap 即 `blocked`。**没有 70 分、没有六维权重、
+   没有 `hold`、没有 `score`**。通过时写 `cad-data/delivery-receipt.json`（revision + channel + files + at）；
+   旧 revision 的凭证失效。
+2. **触发按产物/活动，不看用户措辞**：每个完成的**用户回合**，只要调过设计/验证工具
+   （`cad_part` / `cad_assembly` / `cad_check` / `cad_simulate` / `cad_see` / `cad_deliver`），项目有制造件或
+   claims，当前 revision 无凭证、无 defer，就跑门。四连杆案例因此覆盖。
+3. **提醒阶梯（agent 先）**：普通迭代默认 `inject` 缺口（不开新回合）；本回合声称完成或尝试交付才
+   `followup` 一次；follow-up 回合仍无凭证、无 defer → `delivery-reminder.json` 记 `escalatedAt`，面板升级给
+   用户，不再第二次 follow-up。
+4. **`cad_deliver` (`defer`)**：agent 可以用 `reason` 声明"当前 revision 暂不交付"，停止该 revision 的提醒；
+   新 revision 必须重新 defer。它不是交付，也不标记任何验证。
+5. **消息身份**：提醒消息的 source 改为 `cad-delivery-gate` + `form:'notice'`，不再冒充 `user`，也不靠文本
+   前缀识别自己的回合。
+6. **删除**：`delivery-readiness` 的分数/权重/`hold`、`delivery-status.json`、`maxFollowups`、3 s status 轮询、
+   `/api/cad/deliver/status|settings`；新增 surface-only `cad_deliver` (`defer`)（47 → 48 op）。
+
+**理由：** 交付的真值是产物，不是一句话。用户不需要拦话，所以不需要文本门。评分把"缺口在不在"变成"分数够不够"，
+而分数没有数据；plan 的每一行本身就是判据。提醒先给 agent 是顺着懒性设计：agent 有机会自己补，无效才占用人；
+`defer` 让"还在迭代"成为一次工具调用，而不是靠猜。
+
+**依据：** 用户本轮（2026-11-30 下午）原话："我不需要拦住 agent 的话，我需要拦住的是交付"；"优先提醒 agent
+尚未完成交付门，只有提示无效的情况下才会有这个问题抛给用户"；四连杆真实案例（用户只要求画+仿真+FDM，
+agent 做完即结束，薄壁未验证）。实现证据：`accept-delivery-gate` 27/27（含四连杆式触发、普通迭代只 inject、
+follow-up 无效才 escalated、receipt/defer 停止阶梯）、`accept-present-gate` 11/11、`accept-present-channel` 7/7、
+`accept-export-gate` 36/36、`accept-tool-surface` PASS、`accept-docs-consistency` 86/0。证伪方式：四连杆式完成回合
+必须触发；普通迭代只 inject；follow-up 无效必须 escalated 且不再 followup；defer 必须停止提醒；receipt 必须让
+旧 revision 失效；导出 findings 不得再出现 `readiness.blocked`。
+
+**影响：** `src/host/delivery-state.ts`（替换 `delivery-readiness.ts`）、`delivery-gate.ts`、`deliver-present.ts`、
+`deliver-defer.ts`（新）、`present-gate.ts`、`export-gate.ts`、`delivery-routes.ts`、`tools.ts`（导出成功写凭证）、
+`src/client/{panel,i18n}.ts`、`package.json`、`TOOL-SURFACE-V1.json` / `TOOL-SURFACE-MAP.md`、
+`skills/cad-toolbox/SKILL.md`、`docs/llm/{delivery,README,library}.md` 与英文镜像、`DESIGN.md` §23.6、
+`README(.en).md`、`dsh-cad-harness/README(.en).md`、`docs/dev/RELEASE-NOTES-0.2.0.md`。
+
+**关系：** 本条**取代**本文件同日"交付必须由宿主钩子兜底（mandatory gate，N=1，70 分起）"的判据部分；钩子保留，
+但只做提醒，不做判决。2026-11-28 的 brief 硬前置不变（它管开始，本条管结束）。
+
+**已知边界：** 模型仍可以在文本里说"完成"而不交付；文件出不去，面板显示未交付。要拦"话"需要 DSH
+pre-finalization，不在本条范围。`turn/end` 仍在文本之后，所以提醒也不能撤回已发出的那句话。

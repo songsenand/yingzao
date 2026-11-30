@@ -5,6 +5,46 @@
 > Long-form reference; short rules live in `skills/cad-toolbox/SKILL.md`.
 
 
+## Deliverable state (binary, no score)
+
+`computeDeliveryState` reads the delivery plan and returns `blocked` or `ready`:
+any `P:` / `M:` / `V:` / `C:` row that is `unobserved` / `fail`, or any plan gap,
+is a blocker; otherwise the state is ready. There is no 0-100 score, no threshold
+and no `hold` — the gaps are the plan's own rows. A ready state is not a delivery:
+it only says the corpus has no blocker.
+
+**Receipt**: a successful delivery act — `present` of a CAD file, an export whose
+verdict is `pass`, or `cad_deliver` (`present`) — writes
+`cad-data/delivery-receipt.json` with the revision hash. The panel reads that
+receipt; changing the assembly, the claims or the exceptions changes the revision
+and makes the old receipt stale.
+
+**Reminder ladder (agent first; the user only if the reminder is ineffective)**:
+
+- Every completed **user** turn with design/verification tool calls and a delivery
+  subject (a printed part or a claim) is evaluated. The user does **not** have to
+  say "deliver": a four-bar linkage that was drawn and simulated is enough.
+- Still blocked, ordinary iteration: `inject` the gaps into the next context, once
+  per revision. No extra turn wakes the agent.
+- Still blocked, but the turn claims completion or attempts delivery: one
+  `followup` reminder (one new turn), with the gap report.
+- If that follow-up turn still ends without a receipt and without a defer, the
+  panel shows `escalated` to the user. There is no second follow-up and no N.
+- `cad_deliver({action:"defer", reason:"..."})` stops the ladder for the current
+  revision; the next revision must defer again.
+
+**Present/export gate**: `present` of a CAD file is vetoed through DSH
+`tools/pre-execute` while the state is blocked — by extension/path and by magic
+bytes (binary/ASCII STL, STEP, 3MF/ZIP, DXF, G-code), so a renamed `.dat` STL is
+still caught. Export uses the same plan through `auditExport`. `cad_deliver`
+(`present`) is the model-facing channel: it checks the state first and dispatches
+core `present` only when ready.
+
+**Panel**: `/api/cad/deliver/state` returns the live state plus the
+revision-scoped receipt / defer / reminder; the delivery overlay shows delivered,
+ready-not-delivered, blocked, deferred or escalated. There is no N setting and no
+polling.
+
 ## Delivery discipline (non-negotiable, learned the hard way)
 
 1. **Never deliver on green numbers alone.** Before you tell the user a design

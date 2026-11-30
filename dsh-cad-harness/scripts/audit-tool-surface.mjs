@@ -33,6 +33,8 @@ process.env.DSH_HOME = home;
 process.env.DSH_CAD_PYTHON = process.env.DSH_CAD_PYTHON || 'off';
 
 const { registerCadTools } = await import('../src/host/tools.ts');
+const { createPresentDeliveryTool } = await import('../src/host/deliver-present.ts');
+const { createDeferDeliveryTool } = await import('../src/host/deliver-defer.ts');
 const tools = new Map();
 const ctx = {
   tools: { register: (definition) => { tools.set(definition.name, definition); return () => {}; } },
@@ -45,6 +47,12 @@ const ctx = {
 };
 try {
   registerCadTools(ctx);
+  // `present_delivery` is surface-only by design: register-with-surfaces adds it
+  // AFTER the legacy pass so it never leaks into the global tool list. The ledger
+  // still has to carry its (cad_deliver, present) pair, or the freeze would look
+  // like an action was removed every time the surface catalog is measured.
+  tools.set('present_delivery', createPresentDeliveryTool(ctx));
+  tools.set('defer_delivery', createDeferDeliveryTool(ctx));
 } catch (error) {
   console.error(`tool-surface: registration failed: ${error?.stack ?? error}`);
   rmSync(home, { recursive: true, force: true });

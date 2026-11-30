@@ -35,7 +35,7 @@ const flagValue = (flag) => {
 const dry = args.includes('--dry');
 const only = (flagValue('--only') ?? '').split(',').map((part) => part.trim()).filter(Boolean);
 
-const NOTES = resolve(REPO, flagValue('--notes') ?? 'docs/dev/RELEASE-NOTES-0.2.0-preview.1.md');
+const NOTES = resolve(REPO, flagValue('--notes') ?? 'docs/dev/RELEASE-NOTES-0.2.0.md');
 const text = readFileSync(NOTES, 'utf8');
 
 /**

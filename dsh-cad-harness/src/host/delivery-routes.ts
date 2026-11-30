@@ -1,57 +1,52 @@
-// Delivery gate routes: the panel's read-only status and the user's N setting.
+// Delivery state route: the panel's read-only view of the ladder.
 //
-// Kept out of tools.ts so the CAD tool registrar stays one concern and parallel
-// work on the tool catalog does not collide with two small HTTP routes.
+// One request returns the live plan state plus the revision-scoped records
+// (receipt / defer / reminder). There is no user setting here: the old N knob
+// was removed with the 70-point score (DECISION-LOG 2026-11-30 evening).
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import {
+  computeDeliveryState,
+  readDeliveryDefer,
+  readDeliveryReceipt,
+  readDeliveryReminder,
+} from './delivery-state.ts';
 import { requestStores } from './project.ts';
 
 export function registerDeliveryRoutes(connection: any): void {
   if (typeof connection?.fetch?.register !== 'function') return;
 
   connection.fetch.register({
-    path: '/api/cad/deliver/status',
+    path: '/api/cad/deliver/state',
     methods: ['GET'],
     requestBody: 'buffered',
     fetch: async (request: Request) => {
-      const { cwd } = requestStores(request);
       try {
-        const raw = await readFile(join(cwd, 'cad-data', 'delivery-status.json'), 'utf8');
-        return new Response(raw, { status: 200, headers: { 'content-type': 'application/json' } });
+        const { cwd } = requestStores(request);
+        const state = await computeDeliveryState(cwd);
+        const [receipt, defer, reminder] = await Promise.all([
+          readDeliveryReceipt(cwd),
+          readDeliveryDefer(cwd),
+          readDeliveryReminder(cwd),
+        ]);
+        const current = <T extends { revision: string }>(value: T | null): T | null =>
+          value && value.revision === state.revision ? value : null;
+        return new Response(JSON.stringify({
+          present: true,
+          revision: state.revision,
+          verdict: state.verdict,
+          planVerdict: state.planVerdict,
+          rows: state.rows,
+          gaps: state.gaps,
+          blockers: state.blockers,
+          receipt: current(receipt),
+          defer: current(defer),
+          reminder: current(reminder),
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
       } catch {
-        return new Response(JSON.stringify({ present: false }), { status: 200, headers: { 'content-type': 'application/json' } });
-      }
-    },
-  });
-
-  connection.fetch.register({
-    path: '/api/cad/deliver/settings',
-    methods: ['GET', 'POST'],
-    requestBody: 'buffered',
-    fetch: async (request: Request) => {
-      const { cwd } = requestStores(request);
-      const path = join(cwd, 'cad-data', 'delivery-gate.json');
-      if (request.method === 'POST') {
-        try {
-          const body = await request.json() as { maxFollowups?: unknown };
-          const raw = Number(body?.maxFollowups);
-          if (![1, 2, 3].includes(raw)) return new Response('maxFollowups must be 1, 2 or 3', { status: 400 });
-          await mkdir(join(cwd, 'cad-data'), { recursive: true });
-          await writeFile(path, `${JSON.stringify({ maxFollowups: raw }, null, 2)}\n`, 'utf8');
-          return new Response(JSON.stringify({ maxFollowups: raw }), { status: 200, headers: { 'content-type': 'application/json' } });
-        } catch (error) {
-          return new Response(String((error as Error)?.message ?? error), { status: 400 });
-        }
-      }
-      try {
-        const raw = JSON.parse(await readFile(path, 'utf8')) as { maxFollowups?: unknown };
-        const n = Number(raw?.maxFollowups);
-        return new Response(JSON.stringify({ maxFollowups: [1, 2, 3].includes(n) ? n : 1 }), {
-          status: 200, headers: { 'content-type': 'application/json' },
+        return new Response(JSON.stringify({ present: false }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
         });
-      } catch {
-        return new Response(JSON.stringify({ maxFollowups: 1 }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
     },
   });

@@ -64,7 +64,7 @@ export function apply(ctx: any, config: ToolScopeConfig = {}) {
   // the tools so write/edit/apply_patch cannot produce an unsealed contract.
   applyCadFsPolicy(ctx);
   const cadTools = [...registerCadToolsWithSurfaces(ctx, config)];
-  applyDeliveryGate(ctx, config?.deliveryGate);
+  applyDeliveryGate(ctx);
   applyPresentGate(ctx);
   registerDeliveryRoutes(ctx.connection);
   warnIfSkillRootIsStale(ctx);

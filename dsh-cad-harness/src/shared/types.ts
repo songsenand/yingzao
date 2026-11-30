@@ -153,6 +153,9 @@ export interface PartProduct {
   versions: VersionProduct[];
   /** Runs whose geometry touches this part, newest first. */
   runs: RunProduct[];
+  /** Out of the current design but kept as history (2026-11-29). */
+  retiredAt?: string;
+  retiredReason?: string;
 }
 
 export interface ProductsResponse {

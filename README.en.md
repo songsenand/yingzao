@@ -10,7 +10,7 @@ A dsh plugin for mechanical CAD: the agent writes parametric code to design, the
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/en/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/en/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.1.2--preview.1-orange.svg)](docs/en/user/preview.md)
+[![Status](https://img.shields.io/badge/status-0.2.0--preparing-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [中文](README.md) · [Quick start](#quick-start) · [Verification](#verification) · [Documentation](#documentation)
 
@@ -34,7 +34,7 @@ dsh plugin --profile <your-profile> add dsh-cad-harness
 - [Quick start](#quick-start)
 - [Usage](#usage)
 - [Verification](#verification)
-- [What's new](#whats-new-020-preview1)
+- [What's new](#whats-new-020)
 - [Known limits](#known-limits)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -140,7 +140,7 @@ The motion check answers whether it moves, collides or runs out of stroke; it do
 | Layer | Used |
 |---|---|
 | Geometry kernel | **OpenSCAD** + **Manifold** backend; optional **CadQuery** (B-rep, separate pack); BOSL2 is an optional **OpenSCAD modelling library** (threads/gears/screws), not the standard-parts catalogue |
-| Standard-parts catalogue | **99 specs / 14 families** shipped, pre-generated STEP/STL (fit/visual); **no tool entry in the current preview** — see [library/README](dsh-cad-harness/library/README.md) |
+| Standard-parts catalogue | **99 specs / 14 families** shipped, pre-generated STEP/STL (fit/visual); **no tool entry in 0.2.0** — see [library/README](dsh-cad-harness/library/README.md) |
 | Numerical checks | Python, trimesh, manifold3d, numpy, shapely |
 | Host | **DeepSeek Harness** plugin; Node.js ≥ 20, TypeScript |
 | Panel | React + WebGL viewport, running inside the DSH Web GUI |
@@ -162,7 +162,7 @@ Network and offline (three switches; none of them changes how the package is dis
 
 `LICENSE.GPL-2.0`, `SOURCE-OFFER.md` (GPL-2.0 §3(b) written offer) and `manifest.json` (per-file SHA-256) are published next to the binaries under the same mirror prefix; only the latter two are tracked here, so the repository keeps a single license file and automated SPDX detection stays unambiguous. See [dsh-cad-harness/mirror/](dsh-cad-harness/mirror/).
 
-> OpenSCAD is prepared during `setup`; the Python runtime is about 400 MB and is installed on first calculation. Neither is shipped in the tarball.
+> `setup` prepares the private Python runtime (about 350 MB; npmmirror first in CN) and OpenSCAD. The CadQuery pack (~1.6 GiB) is a post-install step. None are shipped in the tarball.
 
 ### Install (recommended: npm)
 
@@ -184,8 +184,6 @@ still installed and the command exits `3`; fix the network/source and re-run it.
 an existing CPython 3.13, `--from-python` installs from a local archive (offline), and `--python=off`
 skips it. `--kernel` only records the authoring kernel; the CadQuery pack is installed later with
 `npx dsh-cad-provision --cadquery`.
-
-
 
 > pnpm 12 prints `Agent skills awaiting approval: dsh-cad-harness` on first install. That is its approval prompt for the skills shipped in the package, not a failure; `pnpm approve` reviews them.
 
@@ -265,9 +263,10 @@ node scripts/verify.mjs /path/to/project --advisory
 
 The supported DSH range is declared in `dsh-cad-harness/package.json` under
 `engines.dsh`: `>=0.2.1-rc.2 <0.3.0`. All 13 versions inside that range have been
-tested one by one with **0.2.0-preview.1** in kern containers (2026-11-28: 12 PASS +
-1 upstream block, see [DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)), so you can pick from
-this table directly:
+tested one by one with a **0.2.0 candidate build** (2026-11-28, then labelled
+`0.2.0-preview.1`) in kern containers (12 PASS + 1 upstream block, see
+[DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)). Q4 re-runs the matrix with the final package
+before the 0.2.0 tag; the table below is the current guide:
 
 | Status | DSH version |
 |---|---|
@@ -321,9 +320,11 @@ by CI.
 > Run this from a normal terminal: kern needs the systemd user bus and cannot
 > start inside DSH's own bwrap sandbox.
 
-## What's new (0.2.0-preview.1)
+## What's new (0.2.0)
 
-> The repository is at 0.2.0-preview.1 (unreleased); the latest published npm version is 0.1.2-preview.1. `dsh plugin add dsh-cad-harness` installs the published version; use the release page for the exact tarball name.
+> The repository is at **0.2.0 (unreleased, preparing)**; the latest published npm version is still 0.1.2-preview.1. `dsh plugin add dsh-cad-harness` installs the published version; use the release page for the exact tarball name.
+>
+> **0.2.0 drops the planned `0.2.0-preview.1` pre-release and prepares the final release against the complete gate.**
 
 - **Four measurement families + history**: distance, three-point angle (measured AT the middle point), section area, and bore diameter; entries can be renamed, deleted, and travel with the screenshot caption.
 - **Viewport navigation**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; **per-part hide / isolate / highlight** in the assembly preview.
@@ -331,9 +332,13 @@ by CI.
 - **Fluid**: the flow axis comes from the cavity (a stubby part is no longer driven across its own wall); a long run shows "steps done / total" and can be cancelled (cancelling stops the solver process); a wall under two cells is refined or refused; particles that cross the wall are held at it (penetration 7,098 → 0).
 - **Checks can be re-run**: `run.json` now records the request, so manufacturing/assembly re-run in one click and stress can be replayed with the version re-pinned; runs that never saved their inputs are **refused with the missing list**, not re-run on defaults.
 - **BOM CSV export**: seven columns (part, version, qty, material, process, source, stock id), with unconfirmed processes marked.
-- Full details, evidence and known issues: [0.2.0-preview.1 release notes](docs/dev/RELEASE-NOTES-0.2.0-preview.1.md).
+- **Part retirement**: an abandoned half can be retired (a reversible third state); the default is one sealed contract revision that removes its assembly nodes, the navigator folds it away, and preflight/audit stop demanding checks for it.
+- **Delivery gate**: a CAD file can leave only through `present`, export, or `cad_deliver` `present`; any plan gap on the current revision blocks it (no score, no attachment). A successful delivery writes a receipt.
+- **Kickoff gate**: a blank project must write its `brief` on the assembly root first (`processes` / `verify` / `buyVsMake`); without it the design/check/simulate tools are refused. Existing projects need one brief.
+- **Delivery reminder (agent first)**: every user turn that used a design/verification tool is checked, even when the user never said "deliver" (the four-bar case); ordinary iteration only injects the gaps into context, a completion claim or delivery attempt gets one follow-up, and only an ineffective reminder is escalated in the panel. `cad_deliver` `defer` says "not delivering yet".
+- Full details, evidence and known issues: [0.2.0 release notes (draft)](docs/dev/RELEASE-NOTES-0.2.0.md).
 
-> This is a **preview**: **11 of the 13 gate items are closed**. The remaining two (Q1's token A/B, U21's tab switch on a real machine) are marked **"implemented, not signed off"**: the machine-side evidence is complete and re-runnable, but each needs one human observation. This version ships as **11/13** and does not present them as done; the sign-off steps are in the release notes §1/§4 and the checklist.
+> **0.2.0 is being prepared against 17 gate items; it does not ship before 17/17.** Of the 13 functional gates, **11 are closed** and two (Q1's token A/B, U21's tab switch on a real machine) are **"implemented, not signed off"**: the machine-side evidence is complete and re-runnable, but each needs one human observation. Q3–Q6 (compatibility contract, clean install/upgrade, documentation parity, release engineering) are still in progress. The remaining steps are in the [0.2.0 release plan](docs/dev/RELEASE-0.2.0.md) and the [sign-off checklist](docs/dev/CHECKLIST-0.2.0-signoff.md).
 
 ## Known limits
 
@@ -343,7 +348,7 @@ by CI.
 - **Uneven tool maturity**: printability and assembly checks are relatively mature; CNC, EDM, sheet metal, turning and die casting remain `partial`; dynamic simulation is limited by the solver.
 - **Not every example is one-command rerunnable**: `examples/*/cad-data/` is gitignored; historical examples keep only documentation, source and renders.
 - **Current examples follow "new in, old out"**: when new examples enter the current table, an equal number of older ones move to the history table; directories, corpora and evidence are never deleted, only no longer shown as current.
-- **Long tasks**: background jobs still cover OpenSCAD compilation only; rendering and simulation remain synchronous (unchanged in 0.1.2).
+- **Long tasks**: background jobs still cover OpenSCAD compilation only; rendering and simulation remain synchronous (unchanged in 0.2.0).
 - **English is machine-translated**: the English user docs, `docs/en/llm` and `HARNESS.en.md` have not been human-polished; the client UI is in English, but model-side output may still be Chinese.
 - **Not cheap**: that exploratory run consumed 81.41M tokens; the context cost of long tasks is real.
 
@@ -359,7 +364,7 @@ by CI.
 | [DESIGN.md](DESIGN.md) | Current design: architecture, modules, interfaces, full environment-variable list (Chinese) |
 | [docs/README.md](docs/README.md) | Documentation map and "one authority per fact" (Chinese) |
 
-The English **user** and **agent** documentation is complete for this preview. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese until preview.2. The Chinese [README.md](README.md) is the authoritative entry point.
+The English **user** and **agent** documentation is complete for 0.2.0. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese for 0.2.0. The Chinese [README.md](README.md) is the authoritative entry point.
 
 ## Contributing
 

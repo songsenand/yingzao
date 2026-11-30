@@ -8,7 +8,7 @@
 > 是按发生时的事实留档的，其中出现的 `DESGIGN.md` 一律指本文件，**不回改**。
 > 活文档与代码里的引用已全部更新。
 
-**版本**：v2.34（2026-11-13；2026-11-28 回填 0.2.0-preview.1 现状，逐版变更看 git log）
+**版本**：v2.34（2026-11-13；2026-11-30 回填 0.2.0 准备现状，逐版变更看 git log）
 > **版本记录 = git log（用户拍板 2026-10-23）。** §11 的逐版清单冻结于 v2.15：它写多读少，且
 > 每轮都滞后。此后"这一版改了什么"看 `git log --oneline -- DESIGN.md`，取舍看 `DECISION-LOG.md`。
 **目标读者**：编码 Agent
@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 45 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 48 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -335,7 +335,7 @@ validateAssembly(parts, thresholdMm = 0.75): Promise<AssemblyReport>
 
 #### 6.4.1 装配清单检查（v1，2026-09-28 新增）
 
-**职责**：BOM + 可执行 ICD —— 把「谁和谁配合、什么类型、名义值、容差」写成 `assembly.json`，由引擎逐条核对，并反向发现未声明的邻近零件对。（2026-11-14 补：根节点可带 `brief` —— 建模**之前**的开工对齐记录：buyVsMake 逐项 `by: user|assumed`、允许的工艺**集合**、`verify`（装配/运动/强度）、以及所有假设。`assumed` 条目与缺失的 `brief` 只作 `info`；但 **`verify` 是硬要求**（2026-11-15）：声明 `motion`/`strength` 而缺新鲜 run 即 `blocked`，且**未声明时**只要 ICD 有 `转动副`/`滑动副`/`弹簧` 就按 `motion` 要求——用户要缩小范围必须显式写 `verify`，审计打印 `verify-waived`。）设计见 `docs/archive/ASSEMBLY-SCHEMA-PROPOSAL.md`，交付记录见 v2.7。
+**职责**：BOM + 可执行 ICD —— 把「谁和谁配合、什么类型、名义值、容差」写成 `assembly.json`，由引擎逐条核对，并反向发现未声明的邻近零件对。（2026-11-14 补：根节点可带 `brief` —— 建模**之前**的开工对齐记录：buyVsMake 逐项 `by: user|assumed`、允许的工艺**集合**、`verify`（装配/运动/强度）、以及所有假设。`assumed` 条目与缺失的 `brief` 在审计里只作 `info`；但 **`verify` 是硬要求**（2026-11-15）：声明 `motion`/`strength` 而缺新鲜 run 即 `blocked`，且**未声明时**只要 ICD 有 `转动副`/`滑动副`/`弹簧` 就按 `motion` 要求——用户要缩小范围必须显式写 `verify`，审计打印 `verify-waived`。2026-11-28 补：`brief` 同时是**设计/证据工具的硬前置**——缺 `processes` / `verify` / `buyVsMake` 时 `cad_part` / `cad_check` / `cad_simulate` / `cad_assembly` 被拒绝，审计口径不变（仍是 `info`）。见 DECISION-LOG 2026-11-28 补记与 `src/host/brief-gate.ts`。）设计见 `docs/archive/ASSEMBLY-SCHEMA-PROPOSAL.md`，交付记录见 v2.7。
 
 - 实作：`manifest.ts`（清单读写/校验/遍历）+ `assembly-check.ts`（L0 算子 `distance` / `diameter-match`、hard/intent 双通道、邻接发现）
 - 工具 `check_assembly`；路由 `GET /api/cad/assembly/manifest`、`POST /api/cad/assembly/run`（人工发起②）、`GET /api/cad/assembly/check`
@@ -1171,7 +1171,7 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 
 **迁移**（`scripts/migrate-parts.mjs`）：只按 `userIntent` 原文分桶，**不用 `parentVersion`**（那条唯一的链是错的）；33 版 → 13 个零件，5 组各 ×5，其余 8 个单例。所有迁移零件标 `nameSource:'intent'`，面板如实显示"零件名由 userIntent 推导"。已知缺陷：**分不清"同零件不同参数"与"不同零件"**——「调焦轴 Ø8」与「负样本: 轴 Ø9.2」被拆成两个零件，尽管后者是前者的变体。这正是身份改为"显式声明"的原因。
 
-**待办（诚实标注）**：HEAD / 回滚 / 审批标签未做——目前"当前版本"由时间戳推得，面板的「跟随最新 / 已钉住」只是**视图偏好**（关掉页面即失），不是模型状态；零件也还不能删除/重命名（`renamePart` 已备但无入口）。
+**待办（诚实标注）**：HEAD / 回滚 / 审批标签未做——目前"当前版本"由时间戳推得，面板的「跟随最新 / 已钉住」只是**视图偏好**（关掉页面即失），不是模型状态；零件不能删除，但可以**注销**（第三态，见 §6.10b，可恢复）；`renamePart` 已备但无入口。
 
 **版式收口（同日追问：把零件、记录、跟随最新放一行）**：零件与记录的选择器合并成一行，去掉两个文字标签，跟随按钮缩成 `●`/`○` 图标（语义进 tooltip），零件选项只留 `名字 · N版`（验证次数与名字来源进 tooltip）。**两个下拉等宽**（`flex:1 1 0`）——零件与它的记录是同一层级的两种选择，不该由内容长度决定谁占宽；零件名短时空出的宽度归记录，320px 下两者各 ≈118px。理由：省下的竖向空间归视口（当时视口是 `aspect-ratio:1` 的方框、宽度定高，见下方 v2.14b 的修正——**"突出视图"靠减 chrome，不靠改方框**）。截断顺序也设计过：记录标签把可识别信息放前面（`v030 · 最新 · 09-28…`），窄到 320px 也只截掉描述，不会截成 `v030 · 版4` 这种歧义串。实测见 `docs/images/design/row-{320,380,520}.png`。
 
@@ -1192,11 +1192,25 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 
 ---
 
+### 6.10b 零件注销：第三态（2026-11-29）
+
+**来源**：用户实测——「已经画的零件不能注销……设计一个模型要一半内容推翻重来，那一半零件还留在模型预览视图里」。诊断：零件只有"创建 + 累加版本"，没有"退出当前设计"的表达；run 已有 `retiredAt/retiredReason`，part 没有。直接删更糟：版本仍带 `partId`，会掉进 `p000「未归类」`；`assembly.json` 节点仍钉着版本，整机预览照画；删版本则 STL 变成 `unregistered-geometry` blocked。
+
+**状态与写入**：`PartEntry` 增加 `retiredAt / retiredReason / retiredBy`；新增 `retire_part`（`undo` 可恢复，`reason` 必填）。注销 ≠ 删除：版本、STL、run 原地保留，名字保持占用（替换件得「名字 2」）。`listActiveParts` 是"当前设计"的唯一口径；对注销件写新版本、导入或新建同名零件都会被拒绝，必须先 `undo`。
+
+**契约是注销动作的一部分**：默认 `contract:"cascade"`——先算 impact（钉住该零件版本的节点 + 端点依赖这些节点的根接口），再通过 `writeAssemblyContract` 写**一个** revision（reason 同源进 `assembly/changes/`）；密封写入失败则什么都不注销。`contract:"keep"` 是显式例外：节点留下，`delivery_audit` 判 blocked，面板显示待清理。为什么不能"只报一条 finding"：幽灵节点仍通过 schema/端点校验，继续被 `flattenParts` 载入并参与两两检查（20 件 190 对 → 30 件 435 对），还计入 BOM/接口计数；拖到交付前就必然腐烂。为什么不能静默改 JSON：契约是密封的，`changes/` 是账本，静默改等于伪造历史。
+
+**拦截点**：`write_assembly` 拒绝**新增**指向注销零件的节点（`keep` 状态下其它编辑仍可进行）；`preflight` 只遍历 active 零件；审计不再要求注销件的最新版验证、不再把它的失败 run 算 current，并把契约里残留的注销节点判 blocked；面板导航折叠「已注销 (N)」、整机预览跳过并注明、零件页显示徽标；`unretire` 只清状态，**不**把节点塞回契约。
+
+**边界**：`write_assembly remove` 目前只清根的直接子节点，子装配里的注销节点会明确报错并要求先手工清（当前示例都没有子装配）；`claims` 是自由文本，不自动改；语义上"关于这半台机器"但端点不指向注销件的接口，工具识别不了，必须看 cascade 的 diff。
+
+**证据**：`node scripts/accept-parts-retire.mjs` 37/37（原因必填、重复注销拒绝、恢复清状态不清产物、名字保留、wire 字段、impact 按版本与名字两条信号、嵌套标记、审计把残留节点判 blocked 且不再要求注销件验证、级联 revision+1、`changes/` 两条、guard 拒新幽灵、连续 3 轮注销后活契约 0 幽灵、`retire_part` 工具注册与 undo 全链路）；`accept-delivery-audit`、`accept-products-wire`、`accept-browse-categories`、`accept-tool-surface`、`accept-cad-all-surfaces`、`accept-docs-consistency` 全绿。
+
 ## 7. 安装与共享
 
-> **当前实作（仓库 0.2.0-preview.1；npm 已发布线为 0.1.2-preview.1）**：npm 包 `dsh-cad-harness` 已发布，`dsh plugin add dsh-cad-harness` 是推荐路径；同时保留 GitHub Release tarball（离线/内网）与本地源码 `-w` 链接（虚拟 DSH 沙箱即此法）。定位见 HARNESS.md §1/§10。
+> **当前实作（仓库 0.2.0 准备中；npm 已发布线为 0.1.2-preview.1）**：npm 包 `dsh-cad-harness` 已发布，`dsh plugin add dsh-cad-harness` 是推荐路径；同时保留 GitHub Release tarball（离线/内网）与本地源码 `-w` 链接（虚拟 DSH 沙箱即此法）。定位见 HARNESS.md §1/§10。
 
-### 7.1 安装方式（0.2.0-preview.1）
+### 7.1 安装方式（0.2.0）
 
 **npm（推荐）**：
 
@@ -1231,9 +1245,9 @@ node scripts/setup.mjs --openscad=auto
 其中 `customSkillDirs` 是**安装机绝对路径**。`sync-cad-preset.mjs` 仍保留为手动/旧流程入口，
 用户路径统一走 `setup.mjs`；`--check` 在路径过期或缺 skill 时退出 1。
 
-### 7.2 版本约定（0.2.0-preview.1）
+### 7.2 版本约定（0.2.0）
 
-- `package.json` version 为 `0.2.0-preview.1`（仓库待发布版本；npm 最新已发布为 `0.1.2-preview.1`）；npm 公开发布，tarball 作为离线/内网备选。
+- `package.json` version 为 `0.2.0`（仓库待发布版本；npm 最新已发布为 `0.1.2-preview.1`）；npm 公开发布，tarball 作为离线/内网备选。
 - 发布 tag 与 npm 版本一致；`0.1.0-preview.1` 起的发布记录见 git tag 与 npm registry time。
 - 版本可追溯性靠 git 提交（DCO）+ 插件自身版本库（`versions/vNNN` + manifest）+ 验收脚本。
 - 本地提交使用 `git commit -s`；发布前检查 `accept:preview` / `rehearse:preview`。
@@ -2695,6 +2709,22 @@ microscope5 复盘时，"cad 图片窗口到底有没有跑"这个问题**无法
   断言 jsonl 里出现 `applied`/`preset-not-cad`/`under-window`/`aux-purpose`/
   `no-session` 与 applied 记录的 window/pruned 字段。
 
+### 23.6 交付门控：产物门 + agent 优先提醒（2026-11-30）
+
+**为什么是产物门**：用户要拦的是"未验收的交付"，不是"agent 说了什么"。硬门只装在出口：`present` 的 CAD 附件、导出 route、`cad_deliver` (`present`)；三者同步跑 `buildDeliveryPlan`，任一 `unobserved` / `fail` 行或 plan gap 即 `blocked`。**没有 70 分、没有六维权重、没有 `hold`**；通过时写 `cad-data/delivery-receipt.json`（revision + channel + files + at），旧 revision 的凭证自动失效。
+
+**提醒阶梯（agent 先，用户只在提醒无效后）**：
+
+- **触发**：每个完成的**用户回合**，只要调过设计/验证工具（`cad_part` / `cad_assembly` / `cad_check` / `cad_simulate` / `cad_see` / `cad_deliver`），且项目有制造件或 claims，且当前 revision 无凭证、无 defer。用户没说"交付"也照样评估（四连杆案例：画完 + 仿真 + 完成声明 → 门在回合结束时就跑）。
+- **静默**：普通迭代 → `inject` 一次缺口，不开新回合。
+- **主动**：本回合声称完成或尝试交付 → `followup` 一次缺口。
+- **升级**：follow-up 回合仍无凭证、无 defer → `delivery-reminder.json` 记 `escalatedAt`，面板显示"已提醒一次"；不再 follow-up。
+- **出口**：`cad_deliver` (`defer`) 写 `delivery-defer.json`（revision 作用域），停止该 revision 的提醒；新 revision 必须重新 defer。
+
+**记录与身份**：`cad-data/delivery-receipt.json` / `delivery-defer.json` / `delivery-reminder.json` 都带 `revision`，读取方先比 revision。提醒消息的 source 是 `cad-delivery-gate` + `form:'notice'`，不再冒充 `user`，也不靠文本前缀识别自己的回合。`/api/cad/deliver/state` 返回现场 state + 这三条记录；面板不再轮询、不再有 N 设置。
+
+**边界**：提醒不是门。模型仍可以在文本里说"完成"而不交付；文件出不去，面板显示未交付。如果以后要拦"话"，那是 DSH pre-finalization 的事，不在本条。
+
 ## 24. 流体 SDF 的符号与种子掩码（v2.28，2026-10-08）
 
 **背景。** `02-steam-engine` 首轮评测的 `c-fluid-arrival` 判 FAIL（到达率 0.3554，
@@ -3200,21 +3230,22 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > 2026-11-16 再合并：`measure_part` / `measure_gap` / `measure_thickness` / `measure_section` /
 > `measure_angle` → 单个 **`measure(kind=…)`**（43 → 39 个 op），并把生产工具面切到 9 个 surface。
 > 2026-11-25 再增 6 个 action（`cad_session kernel`、`cad_assembly suggest`、`cad_check sweep`、
-> `cad_simulate hotspots`、`cad_deliver affected/retire`），当前是 **9 个 surface / 45 个 op**；
+> `cad_simulate hotspots`、`cad_deliver affected/retire`）；2026-11-29 再增 `cad_part retire`（零件注销）；
+> 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控），当前是 **9 个 surface / 48 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
 > | surface | actions |
 > |---|---|
 > | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
-> | `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` |
+> | `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` |
 > | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` |
 > | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `stress` · `hotspots` |
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` |
 > | `cad_see` | `render` · `review` · `reference` |
 > | `cad_python` | `run` · `runtime` |
-> | `cad_deliver` | `plan` · `preflight` · `audit` · `pearl`（已弃用） · `affected` · `retire` |
+> | `cad_deliver` | `plan` · `preflight` · `audit` · `pearl`（已弃用） · `affected` · `retire` · `present` · `defer` |
 >
 > 每个工具在注册处自带 `surface: { id, action }`；`buildSurfaceFromToolMeta` 据此生成 surface，
 > 删除手写 9×members 表。`hideLegacy: all` 后旧名不进入模型 catalog，但仍是内部委托目标；

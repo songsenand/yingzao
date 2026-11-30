@@ -6,19 +6,19 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 45 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 48 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
 | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
-| `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` |
+| `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` |
 | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` |
 | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `stress` · `hotspots` |
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` |
 | `cad_see` | `render` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `pearl` (deprecated) · `affected` · `retire` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `pearl` (deprecated) · `affected` · `retire` · `present` · `defer` |
 
 `catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters.
 

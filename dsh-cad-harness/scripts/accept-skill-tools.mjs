@@ -65,7 +65,9 @@ const defs = new Map();
 // model-facing op and must be counted where the surfaces expose it.
 const { createPresentDeliveryTool } = await import('../src/host/deliver-present.ts');
 defs.set('present_delivery', createPresentDeliveryTool({ tools: { execute: async () => ({}) } }));
-const surfaceOnly = new Set(['present_delivery']);
+const { createDeferDeliveryTool } = await import('../src/host/deliver-defer.ts');
+defs.set('defer_delivery', createDeferDeliveryTool({}));
+const surfaceOnly = new Set(['present_delivery', 'defer_delivery']);
 const registry = new Set(defs.keys());
 // No typed total: this line said 39 while the registry had 45, which is the same
 // drift the surface counts had. What matters is that the sheet and the skills

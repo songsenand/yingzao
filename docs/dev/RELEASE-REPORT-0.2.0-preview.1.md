@@ -1,3 +1,6 @@
+> **2026-11-30：本报告对应的 `0.2.0-preview.1` 预发布已取消。** 0.2.0 的说明见
+> [RELEASE-NOTES-0.2.0.md](RELEASE-NOTES-0.2.0.md)；本文件保留为历史快照。
+
 # 0.2.0-preview.1 发布候选报告（生成）
 
 > 本文件由 `node scripts/release-report.mjs --write` 生成，内容取自**当时的仓库**；

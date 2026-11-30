@@ -20,6 +20,9 @@ export interface PartWire {
   versions: VersionProduct[];
   /** Runs shown under this part, newest first. Ids only — the objects are in `runs`. */
   runIds: string[];
+  /** Out of the current design (2026-11-29). Carried on the wire, hidden by default. */
+  retiredAt?: string;
+  retiredReason?: string;
 }
 
 export interface ProductsWire {
@@ -52,6 +55,7 @@ export function inflateProducts(wire: ProductsWire): ProductsResponse {
     lastActiveAt: p.lastActiveAt,
     versions: p.versions,
     runs: take(p.runIds),
+    ...(p.retiredAt ? { retiredAt: p.retiredAt, retiredReason: p.retiredReason } : {}),
   }));
   const scene = take(wire.sceneRunIds);
   return {

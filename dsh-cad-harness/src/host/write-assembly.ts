@@ -10,6 +10,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, dirname } from 'node:path';
 import type { ProjectStores } from './project.ts';
 import { versionExists, readVersionDatums } from './version.ts';
+import { isPartRetired, listParts, normalizeName } from './parts.ts';
 import {
   validateManifest,
   loadAssemblyManifest,
@@ -396,6 +397,7 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
       ? { claims: input.claims }
       : top?.claims !== undefined ? { claims: top.claims } : {}),
   };
+  await assertNoNewRetiredNodes(project, existing, next);
   const issues = validateManifest(next);
   if (issues.length) {
     throw new Error(`schema validation failed:\n${issues.map((i) => `- ${i.path}: expected ${i.expected}, got ${i.got}`).join('\n')}`);
@@ -417,6 +419,53 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
     existing,
     existingText,
   };
+}
+
+/**
+ * A retired part must not re-enter the contract as a NEW node.
+ *
+ * `retire_part` with contract:'cascade' removes the existing nodes; allowing a
+ * later write to add one back would silently undo that decision. The check is
+ * deliberately limited to NEW node ids: a `contract:'keep'` retirement leaves
+ * existing ghosts in place, and every other contract edit must still be able to
+ * run while the project is in that explicitly-red state.
+ */
+async function assertNoNewRetiredNodes(
+  project: ProjectStores,
+  existing: AssemblyManifest | null,
+  next: AssemblyManifest,
+): Promise<void> {
+  const retired = (await listParts(project.partStore)).filter((p) => isPartRetired(p));
+  if (retired.length === 0) return;
+  const versionIds = new Set(retired.flatMap((p) => p.versionIds));
+  const names = new Set(retired.map((p) => normalizeName(p.name)));
+  const known = new Set<string>();
+  const collect = (node: ManifestNode): void => {
+    known.add(node.id);
+    for (const child of node.children ?? []) collect(child);
+  };
+  if (existing) collect(existing.root);
+
+  const offenders: string[] = [];
+  const walk = (node: ManifestNode): void => {
+    if (node.kind === 'part' && !known.has(node.id)) {
+      const declared = (node as unknown as { part?: unknown }).part;
+      const ref = typeof declared === 'string' && declared.trim() ? declared.trim() : String(node.name ?? node.id);
+      const version = typeof node.version === 'string' ? node.version : '';
+      if ((version && versionIds.has(version)) || names.has(normalizeName(ref))) {
+        offenders.push(`${node.id} (${ref}${version ? ` ${version}` : ''})`);
+      }
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(next.root);
+  if (offenders.length > 0) {
+    throw new Error(
+      `write_assembly: ${offenders.length} new node(s) point at retired part(s): ${offenders.slice(0, 6).join(', ')}. ` +
+      'A retired part cannot re-enter the contract until it is un-retired (retire_part { undo: true }); ' +
+      'if this is a different design, give it a new part name.',
+    );
+  }
 }
 
 /** Write one assembly manifest under the project workspace (unsealed). */

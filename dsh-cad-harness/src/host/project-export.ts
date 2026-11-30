@@ -264,6 +264,10 @@ export async function planProjectExport(project: ProjectStores): Promise<Project
   // an assembly yet): include their newest revision so nothing is silently lost.
   for (const part of parts) {
     if (coveredPartIds.has(part.id)) continue;
+    if (part.retiredAt) {
+      skipped.push({ label: part.name, reason: '已注销（不属于当前设计；历史版本仍留在语料里）' });
+      continue;
+    }
     const versionId = newest.get(part.id);
     if (!versionId) {
       skipped.push({ label: part.name, reason: '这个零件还没有版本' });

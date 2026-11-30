@@ -40,6 +40,23 @@ export interface PartEntry {
   lastActiveAt: string;
   /** Version ids in creation order. */
   versionIds: string[];
+  /**
+   * Lifecycle third state (2026-11-29): the part is no longer part of the
+   * design, but nothing is deleted. Versions, STLs and runs stay; the name stays
+   * reserved; the panel hides it by default and the audit stops demanding checks
+   * for it. Absent = active. Reversible with {@link unretirePart}.
+   *
+   * WHY a state and not a delete: versions keep their `partId`, so removing the
+   * entry would make every version resurface under `p000 未归类`; assembly nodes
+   * still pin versions, so the whole-machine preview would keep drawing it; and
+   * deleting versions would turn their STLs into `unregistered-geometry` blocked
+   * findings. Run retirement (`runs.ts`) is the same third state, for the same
+   * reason — "a retirement without a reason is indistinguishable from hiding
+   * evidence".
+   */
+  retiredAt?: string;
+  retiredReason?: string;
+  retiredBy?: string;
 }
 
 export const PART_ROLES: readonly PartRole[] = ['printed', 'stock', 'research'];
@@ -237,5 +254,66 @@ export async function setPartRole(store: PartStore, partId: string, role: PartRo
     part.lastActiveAt = new Date().toISOString();
     await writeManifest(store, manifest);
     return { entry: part, previous };
+  });
+}
+
+/** Is this part out of the design? Absent `retiredAt` is the normal, active state. */
+export function isPartRetired(entry: { retiredAt?: string } | null | undefined): boolean {
+  return Boolean(entry?.retiredAt);
+}
+
+/** Active parts only — the list every "what is the current design?" consumer wants. */
+export async function listActiveParts(store: PartStore): Promise<PartEntry[]> {
+  return (await listParts(store)).filter((p) => !isPartRetired(p));
+}
+
+/**
+ * Retire a part: keep every version, STL and run, but stop counting the part as
+ * part of the current design. Reversible; the reason is mandatory.
+ *
+ * This is the part-level twin of {@link retireRun}: no file is moved or deleted,
+ * the index carries the state, and "why" is never optional. The caller is
+ * responsible for the contract (see `cascadeRetireContract`), because a
+ * retired part whose nodes stay in `assembly.json` is a ghost the audit must see.
+ */
+export async function retirePart(
+  store: PartStore,
+  partId: string,
+  input: { reason: string; by?: string },
+): Promise<PartEntry> {
+  const reason = String(input.reason ?? '').trim();
+  if (!reason) {
+    throw new Error('retire_part: reason is required — a retirement without a reason is indistinguishable from hiding evidence');
+  }
+  return withFileLock(manifestPath(store), async () => {
+    const manifest = await readPartManifest(store);
+    const part = manifest.parts.find((p) => p.id === partId);
+    if (!part) throw new Error(`retire_part: no such part: ${partId}`);
+    if (part.retiredAt) {
+      throw new Error(`retire_part: part "${part.name}" (${part.id}) is already retired (${part.retiredAt}: ${part.retiredReason ?? 'no reason'})`);
+    }
+    const now = new Date().toISOString();
+    part.retiredAt = now;
+    part.retiredReason = reason;
+    if (input.by?.trim()) part.retiredBy = input.by.trim();
+    // Deliberately do NOT touch lastActiveAt: a retirement must not jump the
+    // picker's "most recent activity" order.
+    await writeManifest(store, manifest);
+    return part;
+  });
+}
+
+/** Undo a retirement. The artifacts were never touched, so this only clears the state. */
+export async function unretirePart(store: PartStore, partId: string): Promise<PartEntry> {
+  return withFileLock(manifestPath(store), async () => {
+    const manifest = await readPartManifest(store);
+    const part = manifest.parts.find((p) => p.id === partId);
+    if (!part) throw new Error(`unretire_part: no such part: ${partId}`);
+    if (!part.retiredAt) throw new Error(`unretire_part: part "${part.name}" (${part.id}) is not retired`);
+    delete part.retiredAt;
+    delete part.retiredReason;
+    delete part.retiredBy;
+    await writeManifest(store, manifest);
+    return part;
   });
 }

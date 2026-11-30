@@ -46,15 +46,19 @@ does not appear at all — no error, just a missing mode. `npx dsh-cad-doctor` r
 - CadQuery pack optional, ~1.6 GiB, post-install: `npx dsh-cad-provision --cadquery`
 - BOSL2 optional, under `lib/BOSL2/` in the source checkout
 
-## What's new in 0.2.0-preview.1 (unreleased)
+## What's new in 0.2.0 (unreleased)
 
 - **Measurement**: distance, three-point angle, section area and hole diameter, with a renameable/deletable measurement history that travels with the screenshot.
 - **Viewport**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; per-part hide/isolate/highlight.
 - **Checks**: `run.json` records the request, so manufacturing/assembly can re-run and stress can replay on the current version; missing inputs are refused by name.
 - **Fluid**: the flow axis follows the cavity; long runs show progress and can be cancelled; plaster/outside particles are pushed back (penetration 7,098→0).
 - **Delivery**: audit view in the panel, BOM CSV export, and the risk-annotated export gate.
+- **Part retirement**: an abandoned half is retired (reversible), not deleted; the default removes its assembly nodes in one sealed contract revision and the navigator folds it away.
+- **Delivery gate**: a CAD file can leave only through `present`, export, or `cad_deliver` `present`; any plan gap blocks it (no score). A successful delivery writes a receipt.
+- **Kickoff gate**: a blank project must write its `brief` on the assembly root first (`processes` / `verify` / `buyVsMake`); without it the design/check/simulate tools are refused, and old projects need one brief.
+- **Delivery reminder (agent first)**: every user turn that used a design/verification tool is checked; ordinary iteration injects the gaps, a completion claim/delivery attempt gets one follow-up, and only an ineffective reminder reaches the panel. `cad_deliver` `defer` stops the reminder for a revision.
 - `generate` still takes `dryRun` / `preflight`; `cad_check` `sweep` screens a joint range before a motion run; motion supports a `gear` ratio.
-- Full notes, evidence and known issues: `docs/dev/RELEASE-NOTES-0.2.0-preview.1.md` in the source repository.
+- Full notes, evidence and known issues: `docs/dev/RELEASE-NOTES-0.2.0.md` in the source repository.
 
 ## Documentation
 
