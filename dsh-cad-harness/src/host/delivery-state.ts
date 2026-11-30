@@ -33,6 +33,8 @@ export interface DeliveryGap {
   check: string;
   why: string;
   next?: string;
+  /** Set when an evidence-exceptions entry explains this warning. */
+  exceptionId?: string;
 }
 
 export interface DeliveryState {
@@ -161,7 +163,12 @@ export function formatDeliveryReport(state: DeliveryState): string {
     `Revision: ${state.revision}`,
     `Blockers: ${state.blockers.length}; warnings: ${state.warnings.length}`,
     ...gapLines('', state.blockers, 'Blockers:'),
-    ...gapLines('warning ', state.warnings, 'Warnings (recorded with a ready delivery):'),
+    ...(state.warnings.length
+      ? ['Warnings:', ...state.warnings.slice(0, 8).map((warning) => `- warning ${warning.id}${warning.exceptionId ? ` [exception ${warning.exceptionId}]` : ' [UNEXPLAINED — add evidence-exceptions.json (finding + reason + expiresAt)]'}: ${warning.why}`)]
+      : []),
+    ...(state.warnings.some((warning) => !warning.exceptionId)
+      ? ['Unexplained warnings block delivery until each has an evidence-exceptions.json entry.']
+      : []),
   ].join('\n');
 }
 

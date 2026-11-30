@@ -89,7 +89,9 @@ export function createPresentDeliveryTool(ctx: any, deps: PresentDeliveryDeps = 
       const { cwd } = await resolveProjectCwd(exec, { requireSelection: true });
 
       const state = await stateOf(cwd);
-      if (state.verdict !== 'ready') throw new Error(formatDeliveryReport(state));
+      if (state.verdict !== 'ready' || state.warnings.some((warning) => !warning.exceptionId)) {
+        throw new Error(formatDeliveryReport(state));
+      }
       if (!(await versionInProject(cwd, versionId))) {
         throw new Error(`cad_deliver present: version ${versionId} is not in the current assembly; `
           + 'present the pinned version, or write the new version into the assembly and re-run the gate.');

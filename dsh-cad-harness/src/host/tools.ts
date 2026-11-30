@@ -11275,6 +11275,13 @@ export function registerCadTools(
         }
         const confirmed = url.searchParams.get('confirm') === '1';
         const reason = (url.searchParams.get('reason') ?? '').trim();
+        if (gate.unexplained.length > 0) {
+          return new Response(JSON.stringify({
+            code: 'warnings-unexplained',
+            message: 'warnings must be explained in evidence-exceptions.json (finding + reason + expiresAt) before any delivery',
+            warnings: gate.unexplained,
+          }, null, 2), { status: 409, headers: { 'content-type': 'application/json' } });
+        }
         if (gate.verdict === 'blocked' && !confirmed) {
           return new Response(JSON.stringify({
             kind: 'export-blocked',
@@ -11365,6 +11372,13 @@ export function registerCadTools(
         const gate = await auditExport(project);
         const confirmed = url.searchParams.get('confirm') === '1';
         const reason = (url.searchParams.get('reason') ?? '').trim();
+        if (gate.unexplained.length > 0) {
+          return new Response(JSON.stringify({
+            code: 'warnings-unexplained',
+            message: 'warnings must be explained in evidence-exceptions.json (finding + reason + expiresAt) before any delivery',
+            warnings: gate.unexplained,
+          }, null, 2), { status: 409, headers: { 'content-type': 'application/json' } });
+        }
         if (gate.verdict === 'blocked' && !confirmed) {
           return new Response(JSON.stringify({
             kind: 'export-blocked',

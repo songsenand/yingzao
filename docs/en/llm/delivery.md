@@ -9,14 +9,30 @@
 
 `computeDeliveryState` uses the same `auditExport` findings as present and
 export: any finding with severity `blocked` (a `P:` / `M:` / `V:` / `C:` row that
-is `unobserved` / `fail`, or a plan gap) makes the state `blocked`; otherwise it
-is `ready`. `warnings` carry the soft findings. **`difficult` is not a third
+is `unobserved` / `fail`, or a plan gap), or any warning with no live exception,
+makes the state `blocked`; otherwise it is `ready`. `warnings` carry the soft
+findings with their `exceptionId` when explained. **`difficult` is not a third
 state** — it is only the label for "ready with warnings". There is no 0-100
 score, no threshold and no `hold`.
 
 A ready state is not a delivery: it only says there is no hard blocker. Warnings
-travel with the delivery and are recorded in the receipt; they are still expected
-to be explained in the agent's message.
+travel with the delivery and are recorded in the receipt. **A warning is not free:
+if one exists, delivery is blocked until it is explained.** The explanation is an
+entry in `evidence-exceptions.json` whose `finding` is the warning code, with a
+non-empty `reason` and a future `expiresAt`:
+
+```json
+{ "schemaVersion": 1, "exceptions": [
+  { "id": "ex-1", "finding": "printability-thin-wall",
+    "reason": "0.8 mm rib at the clamp; load is compressive and the printed test passed",
+    "expiresAt": "2026-12-31" }
+] }
+```
+
+The warning then carries `exceptionId` and is recorded in the receipt. A missing,
+expired or malformed explanation is an **unexplained warning**: the state stays
+blocked, `present`/export refuse, and the panel shows it. `difficult` is still
+only the label for "ready with explained warnings", never a third state.
 
 **Receipt**: a successful delivery act — an export whose verdict is `pass` or
 `difficult`, or `cad_deliver ({action:"present", args:{versionId, format}})` —

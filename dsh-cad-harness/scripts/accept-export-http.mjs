@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { apply } from '../src/host/index.ts';
 import { projectStores } from '../src/host/project.ts';
+import { auditExport } from '../src/host/export-gate.ts';
 import { listVersions, openVersionStore, saveVersion } from '../src/host/version.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -72,6 +73,26 @@ try {
     interfaces: [],
   }, null, 2));
   const project = projectStores(tmp);
+  // The delivery gate now requires every warning to be explained before any
+  // export. Explain the fixture's warnings so this test keeps exercising the
+  // hard-blocked / confirm path (not the unexplained-warning refusal).
+  const beforeExceptions = await auditExport(project);
+  const warningCodes = [...new Set(beforeExceptions.findings
+    .filter((finding) => finding.severity === 'warn')
+    .map((finding) => finding.code))];
+  if (warningCodes.length > 0) {
+    writeFileSync(join(tmp, 'evidence-exceptions.json'), JSON.stringify({
+      schemaVersion: 1,
+      exceptions: warningCodes.map((code, index) => ({
+        id: `fixture-ex-${index + 1}`,
+        finding: code,
+        reason: 'acceptance fixture: warning is known and accepted for this route test',
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      })),
+    }, null, 2));
+  }
+  const afterExceptions = await auditExport(project);
+  check('fixture warnings are explained by the exception file', afterExceptions.unexplained.length === 0, JSON.stringify(afterExceptions.unexplained));
   const versions = await listVersions(project.store);
   const version = versions.find((v) => existsSync(join(project.store.root, 'versions', v.id, 'model.stl')));
   check('test corpus has an exportable version', Boolean(version), `${versions.length} versions`);

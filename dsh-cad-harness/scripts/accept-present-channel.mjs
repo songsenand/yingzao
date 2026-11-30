@@ -60,6 +60,16 @@ let draftError = '';
 try { await draftTool.execute({ versionId: 'v999', format: 'stl' }, exec); } catch (e) { draftError = String(e?.message ?? e); }
 check(/not in the current assembly/.test(draftError), 'a version outside the assembly is refused', draftError);
 check(dispatched === 1, 'a draft version never dispatches');
+const unexplainedTool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } }, {
+  state: async () => ({ ...state('ready'), warnings: [{ id: 'thin-wall', target: 'thin-wall', check: 'delivery', why: '0.8mm' }] }),
+  versionInProject: async () => true,
+  exportVersion: async () => { throw new Error('must not export with unexplained warnings'); },
+  dispatch: async () => { dispatched++; return {}; },
+});
+let unexplainedError = '';
+try { await unexplainedTool.execute({ versionId: 'v001', format: 'stl' }, exec); } catch (e) { unexplainedError = String(e?.message ?? e); }
+check(/UNEXPLAINED|Unexplained/.test(unexplainedError), 'a ready state with an unexplained warning is refused', unexplainedError);
+check(dispatched === 1, 'an unexplained warning never dispatches');
 check(membershipChecked === 1, 'the ready path checks the version is in the current assembly');
 check(dispatched === 1, 'ready state dispatches the core present tool once');
 const receiptPath = join(PROJ, 'cad-data', 'delivery-receipt.json');

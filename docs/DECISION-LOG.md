@@ -7727,8 +7727,8 @@ cheap prefilter，真正的保证是"插件生成 + 一次性 handoff + 凭证 h
 
 **依据：** 用户本轮原话："应该是当初我没讲清楚，我的想法里面 difficult 也是 warnings 的一种，不是
 独立的"；"A 和 B 方案本身没有区别哈，除非 B 是挂了钩子，纯由脚本生成"；"1、确认 2、走方案 1"。
-实现证据见本轮验收：`accept-delivery-gate`（35 项）、`accept-present-gate`（14 项，含一次性
-handoff 重放拒绝）、`accept-present-channel`（12 项，含 receipt sha256 与版本成员检查）、`accept-export-http`
+实现证据见本轮验收：`accept-delivery-gate`（36 项）、`accept-present-gate`（14 项，含一次性
+handoff 重放拒绝）、`accept-present-channel`（14 项，含 receipt sha256、版本成员检查与未解释警告拒绝）、`accept-export-http`
 （26 项）、`accept-export-gate`（36 项）。证伪方式：同一语料 present/export 的 verdict 必须一致；
 `difficult` 不得再作为第三种 state；`/tmp` 或未标记 CAD 路径必须被拒；handoff 只能用一次；
 `difficult` 导出必须留下带 warnings 的凭证。
@@ -7747,3 +7747,49 @@ verdict 细节；提醒阶梯（inject / followup / escalated / defer）不变�
 
 **已知边界：** `warnings` 仍不强制解释，只是随 ready 记录并在面板显示；若要把"warning 必须解释"
 变成硬门，需要单独设计解释工件。core `present` 对非 CAD 文件不设来源限制。
+
+## 2026-11-30（晚三）：warning 必须解释后才能交付（复用 evidence-exceptions.json）
+
+**触发条件：** 用户拍板（第 1 条）；交付门/API 行为变更（第 3 条）；影响 present、export、panel 多个模块（第 4 条）。
+
+**要解决的问题：** 上一版把 warning 只记录在 state/receipt 里，present/export 仍然放行；用户指出这不是
+"soft" 的正确含义：只要存在 warning，要交付就必须解释说明，这是引导注意力、让 agent 真正看一遍的
+机制，不是可选文案。
+
+**决策内容：**
+1. 复用现有 `evidence-exceptions.json` 作为解释工件，不新建第二份 schema。每条 warning 需要一个
+   `finding` = warning code、非空 `reason`、未来 `expiresAt` 的条目；`applyExceptions` 会给该 finding
+   带上 `exceptionId`。
+2. `auditExport` 把没有 `exceptionId` 的 warn finding 收进 `unexplained`，并把 `gate.verdict` 判为
+   `blocked`；`DeliveryState` 保持 `blocked`，`warnings` 仍列出并标 `[UNEXPLAINED]`。
+3. `cad_deliver present` / 单版本导出 / 项目导出都拒绝 unexplained warning；导出走
+   `409 warnings-unexplained`，**不能被 confirm 绕过**；解释后可正常交付（warning 仍进 receipt）。
+4. `difficult` 仍是 "ready with explained warnings" 的标签，不是第三种 state；explained warning 可以
+   交付并写进 receipt。
+5. 过期、缺失、格式错误的解释都按 unexplained 处理；`expiresAt` 必须存在，过期后 warning 重新阻塞。
+
+**理由：** 用户明确要求 "如果存在 warnings，仍然要交付，必须进行解释说明"；现有
+`evidence-exceptions.json` 已有 `finding/reason/expiresAt` 且已参与 revision hash，复用它避免第二事实；
+`expiresAt` 让解释有有效期，设计变化后不会永久背书。把 `unexplained` 判成 blocked，而不是新增第三种
+state，保持 present/export/panel 的统一 verdict。
+
+**依据：** 用户本轮原话："不对哈，如果存在warnings，仍然要交付，必须进行解释说明，这个必须的哈，
+也是引导注意力的重要机制之一哈"。实现证据：`accept-delivery-gate` 36/36（含 unexplained report 标签）、
+`accept-present-channel` 14/14（含 ready + unexplained warning 拒绝）、`accept-export-http` 27/27（fixture
+用 exception 解释 warning 后仍能测试 hard-block confirm 路径；新增 exception 覆盖断言）。证伪方式：
+warning 无 exception 时 present/export 必须拒绝且 confirm 不能绕过；有有效 exception 时 warning 带
+`exceptionId` 并可交付；过期 exception 必须重新阻塞；`difficult` 不得作为第三种 state。
+
+**影响：** `delivery-audit.ts`（`AuditFinding.exceptionId`）、`export-gate.ts`（`unexplained` + verdict）、
+`delivery-state.ts`（`DeliveryGap.exceptionId`、unexplained 报告）、`deliver-present.ts`（unexplained 拒绝）、
+`tools.ts`（导出 `warnings-unexplained` 409）、验收脚本、`docs/llm/delivery.md` 与英文镜像、`DESIGN.md`
+§23.6、`README(.en).md`、`dsh-cad-harness/README(.en).md`、`docs/user/preview(.en).md`、
+`skills/cad-toolbox/SKILL.md`、`docs/dev/RELEASE-NOTES-0.2.0.md`。
+
+**关系：** 细化同日"交付 verdict 收敛为 blocked/ready + warnings"：warning 仍不是 hard finding，但
+"要交付"必须解释；不解释时 state 仍 blocked。提醒阶梯不变。
+
+**已知边界：** 解释是 code 级（同一个 warning code 的一条 exception 覆盖所有实例），不是 per-part；
+agent 可以通过文件工具写 exception，尚无专用 CAD action；exception 也能把 blocked finding 降为 warn
+（既有例外机制），这是既有信任边界，若要把"warning 解释"和"硬阻断例外"分开，需要再引入
+`approvedBy`/人工审批或独立工件。

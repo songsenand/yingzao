@@ -34,6 +34,8 @@ export interface AuditFinding {
   severity: AuditSeverity;
   code: string;
   detail: string;
+  /** The evidence-exceptions entry that explains this finding, if any. */
+  exceptionId?: string;
 }
 
 /**

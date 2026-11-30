@@ -25,6 +25,8 @@ export interface ExportGate {
   verdict: ExportVerdict;
   audit: DeliveryAudit;
   findings: AuditFinding[];
+  /** Warnings with no live exception: delivery is blocked until each is explained. */
+  unexplained: AuditFinding[];
   claims: DeliveryClaim[];
   /** The verify policy that participated in the decision (C1 §3.1). */
   policy: VerifyResult['report']['policy'];
@@ -143,7 +145,12 @@ export async function auditExport(project: ProjectStores): Promise<ExportGate> {
   const audit = verified.audit ?? await auditDelivery(project, { claims });
   const findings: AuditFinding[] = verified.report.findings
     .filter((f) => f.severity !== 'info')
-    .map((f) => ({ severity: f.severity, code: f.code, detail: `${f.what}${f.why?.length ? ` — ${f.why.join('; ')}` : ''}` }));
+    .map((f) => ({
+      severity: f.severity,
+      code: f.code,
+      detail: `${f.what}${f.why?.length ? ` — ${f.why.join('; ')}` : ''}`,
+      ...(f.exceptionId ? { exceptionId: f.exceptionId } : {}),
+    }));
   // Process assignment + the process's own evaluator are part of the gate, not
   // just the read-only plan. A missing process is not "difficult": nobody has
   // declared how this part is made, so no manufacturing claim can be checked.
@@ -166,11 +173,16 @@ export async function auditExport(project: ProjectStores): Promise<ExportGate> {
   } catch {
     // A plan that cannot be built is already reported by verify/audit findings.
   }
-  const verdict = classifyExport(findings, verified.report.verdict);
+  // A warning without an exception is not a soft finding: the user requires an
+  // explanation before anything is delivered. It is classified as blocked so
+  // every route (present/export/panel) refuses until the exception exists.
+  const unexplained = findings.filter((finding) => finding.severity === 'warn' && !finding.exceptionId);
+  const verdict = unexplained.length > 0 ? 'blocked' : classifyExport(findings, verified.report.verdict);
   return {
     verdict,
     audit,
     findings,
+    unexplained,
     claims,
     policy: verified.report.policy,
     notCovered: verified.report.coverage.missing,

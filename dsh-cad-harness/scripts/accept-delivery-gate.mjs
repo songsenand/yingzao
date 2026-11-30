@@ -95,6 +95,15 @@ check(Array.isArray(state.warnings), 'soft findings travel as warnings');
 check(!/Score:/.test(formatDeliveryReport(state)), 'the report carries no score line');
 check(/NOT DELIVERED/.test(formatDeliveryReport(state)), 'the report says NOT DELIVERED');
 check(/Warnings/.test(formatDeliveryReport(state)), 'the report separates warnings from blockers');
+const synthetic = {
+  project: PROJ, revision: 'rev', verdict: 'blocked', blockers: [],
+  warnings: [
+    { id: 'thin-wall', target: 'thin-wall', check: 'delivery', why: '0.8mm' },
+    { id: 'draft-angle', target: 'draft-angle', check: 'delivery', why: '1deg', exceptionId: 'ex-1' },
+  ],
+};
+const syntheticReport = formatDeliveryReport(synthetic);
+check(/UNEXPLAINED/.test(syntheticReport) && /exception ex-1/.test(syntheticReport), 'warnings report explained vs unexplained', syntheticReport);
 check(typeof state.revision === 'string' && state.revision.length === 16, 'the revision is a stable 16-char hash', state.revision);
 
 check(await hasDeliverySubject(PROJ), 'a project with printed parts has a delivery subject');
