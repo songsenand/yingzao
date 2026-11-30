@@ -157,7 +157,11 @@ for (const [name, def] of surfaceTools) {
     // Wiring stays auditable through the symbol, NOT through the reply: the model
     // must not see `tool: "run_python"` (a call it cannot make) in help output.
     const route = (surfaceTools.get(name)?.[SURFACE_OPS] ?? []).find((entry) => entry.op === op.op);
-    check(Boolean(route && tools.has(route.tool)), `${name}.${op.op}: routed to a registered legacy tool`, route?.tool);
+    // `present_delivery` is registered by the surface layer, not the legacy catalog
+    // (it must not leak into the model's global tool list); every other route must
+    // still resolve to a legacy tool.
+    const surfaceOnly = route?.tool === 'present_delivery';
+    check(Boolean(route && (surfaceOnly || tools.has(route.tool))), `${name}.${op.op}: routed to a registered legacy tool`, route?.tool);
     const required = Array.isArray(op.required) ? op.required : [];
     if (!required.length) continue;
     const refused = await attemptSurface(name, { action: op.op, args: {} });
@@ -168,7 +172,7 @@ for (const [name, def] of surfaceTools) {
     if (!refused.ok && missing.length === 0) wired++;
   }
 }
-check(opCount === 39, 'the surfaces expose all 39 ops (no orphan tool)', `${opCount}`);
+check(opCount === 47, 'the surfaces expose all 47 ops (no orphan tool)', `${opCount}`);
 check(wired > 0, 'the wired-op check looked at something', `${wired} op(s) with required fields`);
 
 // ---------------------------------------------------------------- 2. fixture

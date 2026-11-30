@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (45 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (47 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -27,6 +27,7 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 4. **Use detection to aim attention.** A location in `attention` or `nextLook` is where to look next; record what you saw there and let the check decide the verdict.
 5. **Declare the load case.** Stress needs material, supports and loads; motion needs joints and drive; fluid needs the medium and boundaries. Read directional trends and reliability, not a safety factor.
 6. **Register geometry that a human or a tool must see.** `cad_part` (`generate`) and `cad_part` (`import`) create versions; the panel and every geometric tool read versions, not loose STL files. Batch experiments may stay on disk when you state the path and reason; `cad_deliver` (`audit`) lists unregistered geometry.
+7. **Retire, don't delete.** When a part leaves the design, use `cad_part` (`retire`) with a reason. The default `contract:"cascade"` removes its assembly nodes in ONE sealed revision, versions/STLs/runs stay, the name stays reserved, and `undo:true` restores it. A retired part cannot receive a new version or a new contract node until it is un-retired; never rename it to fake a new identity.
 
 ## Before delivery
 

@@ -28,6 +28,19 @@ corpus.
 - **`present` is vetoed** through DSH `tools/pre-execute` for CAD artifacts — by extension/path and by content sniffing (binary/ASCII STL, STEP, 3MF/ZIP, DXF, G-code) — until readiness is `ready`; a renamed `.dat` STL is still caught. `present` remains the core tool, the veto only denies it. The CAD delivery button + export route are the human channel.
 - The panel reads `cad-data/delivery-status.json` through `/api/cad/deliver/status` and writes the project's N through `/api/cad/deliver/settings` (1..3). While the delivery overlay is open it polls every 3 s; closing it clears the timer. The poll only re-renders when the status text changes; it reads one JSON file and does not scan parts.
 
+### The CAD-owned model channel
+
+`cad_deliver({ action: "present", args: { files: [...] } })` is the model-facing
+counterpart of core `present`. It checks readiness first:
+
+- not ready → returns the `NOT DELIVERED` report and attaches nothing;
+- ready → dispatches core `present` as a nested tool call, so the normal
+  `deliverables/presented` record and the readiness veto both still apply.
+
+It is exposed as a surface op only; `present_delivery` is deliberately not a
+global legacy tool, so it cannot be called outside `cad_deliver`. The core
+`present` veto remains the backstop for any other path.
+
 ## Delivery discipline (non-negotiable, learned the hard way)
 
 1. **Never deliver on green numbers alone.** Before you tell the user a design

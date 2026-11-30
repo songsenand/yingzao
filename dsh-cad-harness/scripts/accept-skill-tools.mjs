@@ -61,14 +61,19 @@ const defs = new Map();
     on: () => {},
   });
 }
+// Surface-only delivery gate tool: it is not a legacy contract row, but it is a
+// model-facing op and must be counted where the surfaces expose it.
+const { createPresentDeliveryTool } = await import('../src/host/deliver-present.ts');
+defs.set('present_delivery', createPresentDeliveryTool({ tools: { execute: async () => ({}) } }));
+const surfaceOnly = new Set(['present_delivery']);
 const registry = new Set(defs.keys());
 // No typed total: this line said 39 while the registry had 45, which is the same
 // drift the surface counts had. What matters is that the sheet and the skills
 // agree with whatever the registry is — checked on the next lines.
 check(registry.size > 0, 'the registry exposes ops', String(registry.size));
-check(toolNames.size === registry.size && [...registry].every((n) => toolNames.has(n)),
-  'the contract sheet lists exactly the registered ops',
-  `${toolNames.size} sheet vs ${registry.size} registered`);
+check(toolNames.size + surfaceOnly.size === registry.size && [...registry].every((n) => toolNames.has(n) || surfaceOnly.has(n)),
+  'the contract sheet plus surface-only ops cover the registry',
+  `${toolNames.size} sheet + ${surfaceOnly.size} surface-only vs ${registry.size} registered`);
 const surfaceOf = (name) => defs.get(name)?.surface;
 const missingSurface = [...registry].filter((n) => !surfaceOf(n)?.id || !surfaceOf(n)?.action);
 check(missingSurface.length === 0, 'every op declares the surface that exposes it',

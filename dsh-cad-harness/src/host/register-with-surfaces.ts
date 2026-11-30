@@ -17,6 +17,7 @@ import { buildCadDeliverSurface } from './surface-deliver.ts';
 import { buildCadSimulateSurface } from './surface-simulate.ts';
 import type { LegacyTool } from './surface.ts';
 import { withOutputContract } from './tool-contract.ts';
+import { registerPresentDelivery } from './deliver-present.ts';
 
 export interface SurfaceRegisterScope {
   toolScope?: string;
@@ -41,7 +42,6 @@ export function registerCadToolsWithSurfaces(ctx: any, scope?: SurfaceRegisterSc
     captured.set((definition as { name: string }).name, definition as LegacyTool);
     return () => {};
   });
-
   const hidden = scope?.hideLegacy === 'all'
     ? new Set(captured.keys())
     : new Set(scope?.hideLegacy ?? []);
@@ -49,6 +49,10 @@ export function registerCadToolsWithSurfaces(ctx: any, scope?: SurfaceRegisterSc
   for (const [name, definition] of captured) {
     if (!hidden.has(name)) ctx.tools.register(definition);
   }
+  // The CAD-owned delivery channel: a surface action, not a global legacy tool.
+  // Add it AFTER the global registration pass so `present_delivery` never leaks
+  // into the model-facing catalog; the deliver surface reads it from the map.
+  registerPresentDelivery(captured, ctx);
   const enabled = new Set(scope?.toolSurfaces ?? []);
   const surfaces = [
     enabled.has('session') ? buildCadSessionSurface(captured) : null,
