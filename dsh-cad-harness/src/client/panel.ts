@@ -849,6 +849,9 @@ export function CadPanel(): React.ReactElement {
   // Which part's version list is expanded past the recent window. Keyed by part
   // id, so switching parts collapses it without an effect to reset it.
   const [expandedVersionsFor, setExpandedVersionsFor] = useState<string | null>(null);
+  // Retired parts are kept addressable but folded away: an abandoned half must
+  // not keep occupying the default surface (2026-11-29).
+  const [retiredExpanded, setRetiredExpanded] = useState(false);
 
   // The review queue (T4.2): the badge and the overlay read ONE snapshot, so they
   // cannot disagree about how many things are waiting.
@@ -1025,6 +1028,8 @@ export function CadPanel(): React.ReactElement {
   const [audit, setAudit] = useState<AuditValue | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [deliveryStatus, setDeliveryStatus] = useState<any>(null);
+  const [deliveryMax, setDeliveryMax] = useState<1 | 2 | 3>(1);
   const [fileSubject, setFileSubject] = useState<string>('');
   const [fileMeta, setFileMeta] = useState<FileMeta | null>(null);
   // The 未登记 import form (inline, not a modal): the file is already chosen, so
@@ -1038,12 +1043,16 @@ export function CadPanel(): React.ReactElement {
   const currentPart = kind === 'part' && subjectId && subjectId !== SCENE
     ? parts.find((p) => p.id === subjectId) ?? null
     : null;
+  const activeParts = parts.filter((p) => !p.retiredAt);
+  const retiredParts = parts.filter((p) => p.retiredAt);
   const latestVersionId = currentPart?.versions[0]?.id ?? null;
 
   // Flat run pool across every part + the scene bucket, newest first.
   // Category lists live in ./browse so the de-duplication and the category
   // boundaries are testable without a DOM (accept-browse-categories.mjs).
-  const { sim: simRuns, assembly: assemblyRuns, contract: contractRuns, check: checkRuns, all: allRuns } = browseCategories(parts, scene);
+  // Retired parts are history: their runs stay reachable from the part page and
+  // the run address, but they no longer populate the default category lists.
+  const { sim: simRuns, assembly: assemblyRuns, contract: contractRuns, check: checkRuns, all: allRuns } = browseCategories(activeParts, scene);
 
   // Which part each revision belongs to, and which parts a run's revisions span.
   // A run is MACHINE-level when it cites two or more parts: that is the machine's
@@ -1156,14 +1165,17 @@ export function CadPanel(): React.ReactElement {
     const wanted = currentProject();
     if (wanted && d.project !== undefined && d.project !== wanted) return;
     const list = d.parts ?? [];
+    // A retired part is still addressable (history), but it is not the default
+    // surface: never open the panel on one just because it sorts first.
+    const active = list.filter((p) => !p.retiredAt);
     setParts(list);
     setScene(d.scene ?? []);
     // A transient failure (a host restart, say) must not leave a permanent red
     // row that also shifts the whole layout down.
     setError(null);
     setSubjectId((cur) => {
-      if (cur === SCENE) return (d.scene ?? []).length ? SCENE : (list[0]?.id ?? '');
-      return list.some((p) => p.id === cur) ? cur : (list[0]?.id ?? '');
+      if (cur === SCENE) return (d.scene ?? []).length ? SCENE : (active[0]?.id ?? list[0]?.id ?? '');
+      return list.some((p) => p.id === cur) ? cur : (active[0]?.id ?? list[0]?.id ?? '');
     });
     // A human import returns a versionId before this poll; select the part
     // that owns it, and PIN it (the import is a deliberate act, not "follow
@@ -3142,7 +3154,7 @@ export function CadPanel(): React.ReactElement {
   const statusIdentity = record
     ? [record.id, run ? RUN_KIND_LABEL[run.kind] : t('ui.nav.versions'), revText, fmtTime(record.timestamp)]
       .filter(Boolean).join(' · ')
-    : (parts.length === 0 ? tr('ui.status.noParts') : tr('ui.status.noRecords'));  // The description is the elidable tail: identity and revision come first.
+    : (parts.length === 0 ? tr('ui.status.noParts') : activeParts.length === 0 ? tr('ui.status.onlyRetired') : tr('ui.status.noRecords'));  // The description is the elidable tail: identity and revision come first.
   const statusDetail = record ? (run ? run.summary || runTitle(run) : version?.title ?? '') : '';
   const statusTooltip = record
     ? [
@@ -3527,9 +3539,13 @@ export function CadPanel(): React.ReactElement {
   };
 
   // One spec per pinned node; unpinned nodes cannot be resolved to an STL here,
-  // so they are counted and reported rather than silently dropped.
+  // so they are counted and reported rather than silently dropped. Retired
+  // parts are skipped: they are out of the design, and drawing them again would
+  // undo the retirement in the one view the user checks it in.
+  const retiredPartNames = new Set(retiredParts.map((p) => p.name));
+  const machineRetired = (machine?.nodes ?? []).filter((n) => retiredPartNames.has(n.part)).length;
   const machineSpecs: PartSpec[] = (machine?.nodes ?? [])
-    .filter((n) => n.version)
+    .filter((n) => n.version && !retiredPartNames.has(n.part))
     .map((n) => ({
       name: n.part,
       url: withProject(`/api/cad/stl?v=${encodeURIComponent(n.version!)}`),
@@ -3537,7 +3553,7 @@ export function CadPanel(): React.ReactElement {
       rotate: n.rotate,
       color: n.color,
     }));
-  const machineUnpinned = (machine?.nodes ?? []).length - machineSpecs.length;
+  const machineUnpinned = (machine?.nodes ?? []).length - machineSpecs.length - machineRetired;
 
   // U11: Home restores the initial framing, the way every CAD viewport does.
   // Not stolen from a field the user is typing in.
@@ -3612,7 +3628,29 @@ export function CadPanel(): React.ReactElement {
    * through the same HTTP gate from its footer. This is the button the user
    * asked for; it does not invent a second judgement, it shows the host's.
    */
-  const openDelivery = () => { setAuditOpen(true); void refreshAudit(); };
+  const refreshDelivery = async () => {
+    try {
+      const [statusRes, settingsRes] = await Promise.all([
+        fetch(withProject('/api/cad/deliver/status')),
+        fetch(withProject('/api/cad/deliver/settings')),
+      ]);
+      setDeliveryStatus(statusRes.ok ? await statusRes.json() : null);
+      if (settingsRes.ok) {
+        const v = await settingsRes.json() as { maxFollowups?: number };
+        if (v.maxFollowups === 1 || v.maxFollowups === 2 || v.maxFollowups === 3) setDeliveryMax(v.maxFollowups);
+      }
+    } catch { /* the overlay still shows the audit */ }
+  };
+  const saveDeliveryMax = async (value: 1 | 2 | 3) => {
+    setDeliveryMax(value);
+    try {
+      await fetch(withProject('/api/cad/deliver/settings'), {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ maxFollowups: value }),
+      });
+    } catch { /* keep the local value; the server default is still 1 */ }
+  };
+  const openDelivery = () => { setAuditOpen(true); void refreshAudit(); void refreshDelivery(); };
   const deliveryButton = () => React.createElement('button', {
     type: 'button', onClick: openDelivery,
     style: { ...S.smallBtn, fontWeight: 600 },
@@ -4346,12 +4384,27 @@ export function CadPanel(): React.ReactElement {
 
   const navOverlay = () => {
     const q = navQuery.trim();
-    const partRows = parts
+    const partRows = activeParts
       .filter((p) => navFilter(p.name) || p.versions.some((v) => navFilter(v.id)))
       // `∗` keeps the honesty marker the old row carried: a name derived from
       // userIntent is not a name the agent declared.
       .map((p) => navRow(`p:${p.id}`, `${p.name}${p.nameSource === 'intent' ? ' ∗' : ''}`,
         tr('ui.nav.versionMeta', { count: p.versions.length }), () => navPickPart(p.id), kind === 'part' && subjectId === p.id));
+    // Retired parts stay one deliberate step away: still addressable (a deep
+    // link or a recent record can open one), never on the default surface.
+    const retiredPartRows = retiredParts
+      .filter((p) => navFilter(p.name) || p.versions.some((v) => navFilter(v.id)))
+      .map((p) => navRow(`p:${p.id}`, `${p.name}${p.nameSource === 'intent' ? ' ∗' : ''}`,
+        tr('ui.nav.retiredBadge'), () => navPickPart(p.id), kind === 'part' && subjectId === p.id, true));
+    const retiredSection = retiredParts.length === 0 ? null : navSection(
+      t('ui.nav.retired', { count: retiredParts.length }),
+      [
+        navRow('retired-toggle',
+          retiredExpanded ? t('ui.nav.retiredHide') : t('ui.nav.retiredShow', { count: retiredParts.length }),
+          null, () => setRetiredExpanded((v) => !v)),
+        ...(retiredExpanded || q ? retiredPartRows : []),
+      ],
+    );
     // A 50-version part must not push every other section off the screen: the list
     // is capped and says so, with search as the way to reach older revisions.
     const versionsAll = currentPart
@@ -4413,7 +4466,7 @@ export function CadPanel(): React.ReactElement {
     // long section is capped, with search as the way to reach the rest).
     const body = q
       ? [navSection(t('ui.nav.results', { q }), [
-        ...versionRows, ...partRows, ...fileRows,
+        ...versionRows, ...partRows, ...retiredPartRows, ...fileRows,
         ...runRows(simRuns), ...runRows(checkRuns), ...runRows(assemblyRuns), ...runRows(contractRuns),
       ])]
       : [
@@ -4441,7 +4494,8 @@ export function CadPanel(): React.ReactElement {
           ? navSection(t('ui.nav.machineOne'), [navRow('machine', machine.name,
             t('ui.nav.machineMeta', { nodes: machine.nodes.length, runs: machineRuns.length }), navPickMachine, kind === 'machine')])
           : null,
-        navSection(t('ui.nav.parts', { count: parts.length }), partRows),
+        navSection(t('ui.nav.parts', { count: activeParts.length }), partRows),
+        retiredSection,
         ...(machine ? [] : [
           navSection(t('ui.nav.sims', { count: simRuns.length }), runRows(simRuns)),
           navSection(t('ui.nav.checks', { count: checkRuns.length }), runRows(checkRuns)),
@@ -4606,7 +4660,9 @@ export function CadPanel(): React.ReactElement {
   /** Where you are, in one line: the breadcrumb IS the answer, not a chooser. */
   const crumb = (() => {
     if (kind === 'machine') return machine ? machine.name : t('ui.crumb.whole');
-    if (kind === 'part') return currentPart ? `${currentPart.name}${version ? ` · ${version.id}` : ''}` : t('ui.crumb.selectPart');
+    if (kind === 'part') return currentPart
+      ? `${currentPart.name}${currentPart.retiredAt ? ` · ${t('ui.nav.retiredBadge')}` : ''}${version ? ` · ${version.id}` : ''}`
+      : t('ui.crumb.selectPart');
     if (kind === 'unregistered') return fileSubject || t('ui.crumb.unregistered');
     if (run) return `${run.id} · ${runTitle(run)}`;
     return kind === 'sim' ? t('ui.crumb.sim') : kind === 'check' ? t('ui.crumb.check') : kind === 'assembly' ? t('ui.crumb.assembly') : t('ui.crumb.contract');
@@ -4783,6 +4839,22 @@ export function CadPanel(): React.ReactElement {
         React.createElement('div', {
           style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', padding: '8px 10px', borderTop: `1px solid ${T.divider}` },
         },
+          React.createElement('span', {
+            'data-delivery-status': deliveryStatus?.verdict ?? 'none',
+            style: { ...S.hint, fontWeight: 600, color: deliveryStatus && deliveryStatus.verdict !== 'ready' ? T.dangerInk : T.soft },
+          }, deliveryStatus?.verdict
+            ? t('ui.deliver.status', { verdict: String(deliveryStatus.verdict), score: String(deliveryStatus.score ?? '?') })
+            : t('ui.deliver.noStatus')),
+          React.createElement('label', { style: { ...S.hint, display: 'flex', alignItems: 'center', gap: 4 } },
+            t('ui.deliver.max'),
+            React.createElement('select', {
+              value: deliveryMax,
+              'data-delivery-max': '1',
+              onChange: (e: any) => { void saveDeliveryMax(Number(e.target.value) as 1 | 2 | 3); },
+              style: { ...fieldStyle, width: 52, padding: '1px 4px' },
+            },
+              [1, 2, 3].map((n) => React.createElement('option', { key: n, value: n }, String(n)))),
+          ),
           React.createElement('button', {
             type: 'button', 'data-deliver-export': 'zip', style: { ...S.smallBtn, fontWeight: 600 },
             onClick: () => { void downloadExport(withProject('/api/cad/project/export?format=zip')); },
@@ -4884,6 +4956,13 @@ export function CadPanel(): React.ReactElement {
         }, crumb),
         React.createElement('span', { style: { color: T.muted, flex: 'none' } }, '▾'),
       ),
+      kind === 'part' && currentPart?.retiredAt && React.createElement('span', {
+        title: tr('ui.part.retiredBanner', { reason: currentPart.retiredReason ?? '—' }),
+        style: {
+          flex: 'none', fontSize: 10, color: T.muted, background: T.plate,
+          border: `1px solid ${T.line}`, borderRadius: 4, padding: '1px 5px',
+        },
+      }, tr('ui.nav.retiredBadge')),
       kind === 'part' && record && statusGlyph(record.status),
       React.createElement('button', {
         type: 'button',
@@ -5208,6 +5287,13 @@ export function CadPanel(): React.ReactElement {
           border: `1px solid ${T.warnLine}`, borderRadius: 4, padding: '1px 5px',
         },
       }, tr('ui.machine.previewUnpinned', { count: machineUnpinned })),
+      machineRetired > 0 && React.createElement('div', {
+        style: {
+          position: 'absolute', left: 8, top: machineUnpinned > 0 ? 26 : 8, zIndex: 3, pointerEvents: 'none',
+          fontSize: 10, color: T.muted, background: T.plate,
+          border: `1px solid ${T.line}`, borderRadius: 4, padding: '1px 5px',
+        },
+      }, tr('ui.machine.retiredNodes', { count: machineRetired })),
     ),
   ),            // closes the panel's createElement (children resume below)
 

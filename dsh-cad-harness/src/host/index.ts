@@ -11,6 +11,8 @@ import { applyCadFsPolicy } from './fs-policy.ts';
 import { applyPresetToolScope, type ToolScopeConfig } from './tool-scope.ts';
 import { registerKernelPrompt } from './kernel-context.ts';
 import { applyDeliveryGate } from './delivery-gate.ts';
+import { applyPresentGate } from './present-gate.ts';
+import { registerDeliveryRoutes } from './delivery-routes.ts';
 import { configureWorkingDirectoryService } from './project.ts';
 import { configurePythonRuntime, ensurePythonRuntime, pythonRuntimeMode, recordRuntimeFailure } from './python-runtime.ts';
 import { resetPythonWorker } from './python-worker.ts';
@@ -63,6 +65,8 @@ export function apply(ctx: any, config: ToolScopeConfig = {}) {
   applyCadFsPolicy(ctx);
   const cadTools = [...registerCadToolsWithSurfaces(ctx, config)];
   applyDeliveryGate(ctx, config?.deliveryGate);
+  applyPresentGate(ctx);
+  registerDeliveryRoutes(ctx.connection);
   warnIfSkillRootIsStale(ctx);
 
   // The bundled Python runtime (DECISION-LOG 2026-10-08). The mode comes from

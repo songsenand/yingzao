@@ -13,6 +13,8 @@
 // DSH-level tool veto.
 
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   computeDeliveryReadiness, formatReadinessReport, writeDeliveryStatus, type DeliveryReadiness,
 } from './delivery-readiness.ts';
@@ -71,6 +73,16 @@ function deliveryIntent(events: readonly any[]): boolean {
   });
 }
 
+async function readGateMax(projectRoot: string, fallback: 1 | 2 | 3): Promise<1 | 2 | 3> {
+  try {
+    const raw = JSON.parse(await readFile(join(projectRoot, 'cad-data', 'delivery-gate.json'), 'utf8')) as { maxFollowups?: unknown };
+    const n = Number(raw?.maxFollowups);
+    return n === 2 ? 2 : n === 3 ? 3 : 1;
+  } catch {
+    return fallback;
+  }
+}
+
 function gateUserMessage(readiness: DeliveryReadiness, used: number, max: number): any {
   return {
     id: randomUUID(),
@@ -117,22 +129,23 @@ export function applyDeliveryGate(ctx: any, config: DeliveryGateConfig = {}): vo
 
         const { cwd } = await resolveProjectCwd({ agent }, { requireSelection: true });
         const readiness = await computeDeliveryReadiness(cwd);
+        const max = await readGateMax(cwd, maxFollowups);
 
         if (readiness.verdict === 'ready') {
-          await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max: maxFollowups });
+          await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max });
           state.attempts = 0;
           return;
         }
 
-        if (shouldAutoFollowUp(readiness, state.attempts, maxFollowups)) {
+        if (shouldAutoFollowUp(readiness, state.attempts, max)) {
           state.attempts++;
-          await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max: maxFollowups });
-          agent.followup(gateUserMessage(readiness, state.attempts, maxFollowups));
+          await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max });
+          agent.followup(gateUserMessage(readiness, state.attempts, max));
           return;
         }
 
-        await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max: maxFollowups });
-        const report = formatReadinessReport(readiness, { used: state.attempts, max: maxFollowups });
+        await writeDeliveryStatus(cwd, readiness, { used: state.attempts, max });
+        const report = formatReadinessReport(readiness, { used: state.attempts, max });
         // Do not start another repair turn after N. Leave the report for the next
         // user turn; export stays closed. `present` was only the trigger.
         if (typeof agent.inject === 'function') {
