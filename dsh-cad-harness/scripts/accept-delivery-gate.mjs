@@ -88,10 +88,13 @@ async function runTurn(agent, turn, {
 const PROJ = await freshProject();
 const state = await computeDeliveryState(PROJ);
 check(state.verdict === 'blocked', 'a corpus with gaps is blocked', state.verdict);
-check(state.gaps.length > 0 && state.blockers.length > 0, 'gaps and blockers are the report', String(state.gaps.length));
+check(state.warnings.length > 0 && state.blockers.length > 0, 'warnings and blockers are the report', `${state.blockers.length}+${state.warnings.length}`);
 check(!Object.hasOwn(state, 'score') && !Object.hasOwn(state, 'threshold'), 'the state has no score or threshold');
+check(!Object.hasOwn(state, 'planVerdict') && !Object.hasOwn(state, 'difficult'), 'difficult is not a third state');
+check(Array.isArray(state.warnings), 'soft findings travel as warnings');
 check(!/Score:/.test(formatDeliveryReport(state)), 'the report carries no score line');
 check(/NOT DELIVERED/.test(formatDeliveryReport(state)), 'the report says NOT DELIVERED');
+check(/Warnings/.test(formatDeliveryReport(state)), 'the report separates warnings from blockers');
 check(typeof state.revision === 'string' && state.revision.length === 16, 'the revision is a stable 16-char hash', state.revision);
 
 check(await hasDeliverySubject(PROJ), 'a project with printed parts has a delivery subject');
@@ -99,9 +102,14 @@ const EMPTY = mkdtempSync(join(tmpdir(), 'cad-delivery-empty-'));
 check(!(await hasDeliverySubject(EMPTY)), 'an empty project has no delivery subject');
 
 // A receipt is the proof of a delivery act; a second revision invalidates it.
-const receipt = await writeDeliveryReceipt(PROJ, state.revision, 'present', { files: ['part.stl'] });
+const receipt = await writeDeliveryReceipt(PROJ, state.revision, 'present', { files: [{ path: 'part.stl', sha256: 'abc123' }] });
 check((await readDeliveryReceipt(PROJ))?.revision === state.revision, 'the receipt records the revision');
 check(receipt.channel === 'present', 'the receipt records the channel');
+const warnReceipt = await writeDeliveryReceipt(PROJ, state.revision, 'export', {
+  files: [{ path: 'part.stl', sha256: 'abc123' }],
+  warnings: state.warnings.slice(0, 1),
+});
+check(warnReceipt.warnings?.[0]?.id === state.warnings[0]?.id, 'warnings are recorded in the receipt');
 check((await readDeliveryReminder(PROJ)) === null, 'a receipt clears the reminder ladder');
 
 // Defer: reason is mandatory and the record is revision-scoped.

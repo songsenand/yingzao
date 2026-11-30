@@ -1,6 +1,7 @@
 // Delivery state route: the panel's read-only view of the ladder.
 //
-// One request returns the live plan state plus the revision-scoped records
+// One request returns the live audit state (blocked / ready + warnings) plus the
+// revision-scoped records
 // (receipt / defer / reminder). There is no user setting here: the old N knob
 // was removed with the 70-point score (DECISION-LOG 2026-11-30 evening).
 
@@ -34,10 +35,8 @@ export function registerDeliveryRoutes(connection: any): void {
           present: true,
           revision: state.revision,
           verdict: state.verdict,
-          planVerdict: state.planVerdict,
-          rows: state.rows,
-          gaps: state.gaps,
           blockers: state.blockers,
+          warnings: state.warnings,
           receipt: current(receipt),
           defer: current(defer),
           reminder: current(reminder),

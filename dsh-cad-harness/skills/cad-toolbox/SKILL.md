@@ -31,9 +31,9 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 
 ## Before delivery
 
-Deliver only when every check has no `block`; read and explain each `warning` / `difficult`; for each exception, state why it is an exception, what evidence supports it, and when it stops holding. Otherwise, do not deliver.
+Deliver only when every check has no `block`; read and explain each `warning` (the `difficult` label just means the ready corpus has warnings); for each exception, state why it is an exception, what evidence supports it, and when it stops holding. Otherwise, do not deliver.
 
-Delivery acts: `cad_deliver` (`present`) hands a verified CAD file to the user; `cad_deliver` (`defer`) says "not delivering yet" for the current revision and stops the reminder. The gate is on the artifact: a blocked design cannot be presented or exported, and the panel shows undelivered / deferred / escalated.
+Delivery acts: `cad_deliver` (`present`) takes `{versionId, format}`, generates the file through the gate and hands it to the user; `cad_deliver` (`defer`) says "not delivering yet" for the current revision and stops the reminder. Core `present` of a CAD path is rejected unless it is the plugin's one-shot handoff. A single-version export of a version outside the current assembly is unverified: it needs confirm and carries the unverified mark. The gate is on the artifact: a blocked design cannot be presented or exported; `warnings` travel with a ready delivery and are recorded, but `difficult` is not a separate state. The panel shows undelivered / deferred / escalated.
 
 ## Project selection
 

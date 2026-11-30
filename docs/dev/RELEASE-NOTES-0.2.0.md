@@ -69,11 +69,9 @@
 
 ### 2.5 交付通道由 CAD 门控
 
-- **`cad_deliver` (`present`)**：先查交付状态（plan 行，二值），未就绪返回 NOT DELIVERED 且**不挂文件**；
-  就绪才派发核心 `present`，成功写 `cad-data/delivery-receipt.json`。它是 surface-only action（不进全局
-  旧工具表），证据：`accept-present-channel`（7 项）。
+- **`cad_deliver` (`present`)**：参数是 `{versionId, format}`；先查交付状态（blocked / ready + warnings）并确认该版本在当前装配里，未就绪返回 NOT DELIVERED 且**不生成、不挂文件**；就绪才由插件生成字节、算 sha256、一次性交接给 core `present`，成功后写 `cad-data/delivery-receipt.json`。core `present` 的任意 CAD 路径会被拒绝；单版本导出草稿/旧版本也按 blocked 处理（confirm + 未验证标记）。它是 surface-only action（不进全局旧工具表），证据：`accept-present-channel`（12 项）、`accept-present-gate`（14 项）。
 - **`cad_deliver` (`defer`)**：当前 revision 暂不交付时，agent 必须给理由；它停止该 revision 的提醒，
-  新 revision 需要重新 defer。证据：`accept-delivery-gate`（31 项）。
+  新 revision 需要重新 defer。证据：`accept-delivery-gate`（35 项）。
 - **开工闸门（brief）**：空白项目、以及没有 `brief` 的旧项目，`cad_part` / `cad_check` / `cad_simulate`
   / `cad_assembly`（`write`/`info` 除外）会被拒绝，直到在装配清单根节点写 `brief`
   （`processes` / `verify` / `buyVsMake`）。审计仍把缺失 `brief` 记为 `info`；闸门是执行口径。
@@ -81,8 +79,10 @@
 - **交付提醒（agent 先）**：每个完成的用户回合只要调过设计/验证工具、项目有制造件或 claims、当前
   revision 无凭证，就评估交付状态；**用户没说“交付”也照样**（四连杆案例）。普通迭代只 `inject` 缺口，
   声称完成或尝试交付才 `followup` 一次；follow-up 后仍无凭证、无 defer，才在面板升级给用户，不再
-  第二次 follow-up。导出与 CAD `present` 始终走产物门。证据：`accept-delivery-gate`（31 项）、
-  `accept-present-gate`（11 项；fake agent，尚无 live DSH turn）。
+  第二次 follow-up。交付状态只有 `blocked` / `ready`；`warnings` 跟着 ready 走并写进凭证，`difficult`
+  只是 warning 标签，不是第三种状态。导出与 CAD `present` 是仅有的两个出口（core `present` 只收插件
+  一次性交接）。证据：`accept-delivery-gate`（35 项）、`accept-present-gate`（14 项；fake agent，尚无
+  live DSH turn）。
 
 ---
 
@@ -113,9 +113,10 @@
 4. **U21 需要真机签收**：切标签页（WebGL 真实丢失）。U20 的目视签收已于 2026-11-27 完成。
 5. **契约清理的边界**：`write_assembly remove` 目前只清根的直接子节点；注销件在子装配里会明确
    报错并要求先手工清（当前示例都没有子装配）。
-6. **交付状态是二值的，没有 70 分/六维权重**：plan 有任一 `unobserved`/`fail` 行或 gap 即 blocked；
-   能否交付只看 blockers 是否清零。`examples/` 的语料目前仍全 blocked，这是设计状态，不是分数。
-   提醒先给 agent（普通迭代 `inject`，完成声明/交付尝试 `followup` 一次），无效才升级到面板。
+6. **交付状态是 `blocked` / `ready`（+ `warnings`）**：任一 `blocked` finding（含 plan gap）即 blocked；
+   `warnings` 随 ready 记录在凭证和面板，`difficult` 不是第三种状态。没有 70 分/六维权重/`hold`。
+   `examples/` 的语料目前仍全 blocked，这是设计状态，不是分数。提醒先给 agent（普通迭代 `inject`，
+   完成声明/交付尝试 `followup` 一次），无效才升级到面板。
 
 ---
 

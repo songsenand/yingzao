@@ -8,7 +8,7 @@
 //   2. only after that reminder is ineffective does the problem go to the user
 //      (the panel reads delivery-reminder.json's `escalatedAt`).
 //
-// There is no score and no N: the plan's gaps are the judgement, the reminder is
+// There is no score and no N: the shared audit findings are the judgement, the reminder is
 // once per revision, and the agent can stop it cleanly with `cad_deliver defer`.
 
 import { randomUUID } from 'node:crypto';
@@ -144,7 +144,7 @@ function gateMessage(state: DeliveryState, kind: 'reminder' | 'context'): any {
     id: randomUUID(),
     role: 'user',
     content: [{ type: 'text', text: gateText(state, kind) }],
-    source: gateSource(`delivery gate: ${state.gaps.length} gap(s), revision ${state.revision}`),
+    source: gateSource(`delivery gate: ${state.blockers.length + state.warnings.length} gap(s), revision ${state.revision}`),
   };
 }
 

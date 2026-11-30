@@ -1,22 +1,36 @@
 // CAD-owned model delivery channel.
 //
-// `cad_deliver({ action: "present" })` is the model-facing counterpart of the
-// core `present`: it checks readiness FIRST, then dispatches the core tool as a
-// nested call. The core present still delivers the files; the veto on
-// `tools/pre-execute` remains the backstop if some other path calls it.
+// The model names a version and a format; the plugin generates the bytes, marks
+// the exact path for a one-shot handoff, dispatches core `present`, and writes a
+// receipt only after the presentation succeeded. The model never supplies a
+// file path, so a `/tmp/*.stl` (or a stale project file) cannot claim delivery.
 
 import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
-  computeDeliveryState, formatDeliveryReport, writeDeliveryReceiptForState, type DeliveryState,
+  computeDeliveryState, formatDeliveryReport, writeDeliveryReceiptForState,
+  type DeliveryFile, type DeliveryState,
 } from './delivery-state.ts';
-import { resolveProjectCwd } from './project.ts';
+import { consumeGeneratedDelivery, markGeneratedDelivery } from './delivery-handoff.ts';
+import { projectStores, resolveProjectCwd, type ProjectStores } from './project.ts';
+import { loadVerifyProject } from './verify/project.ts';
+import { exportVersionBytes, type VersionExport } from './version-export.ts';
 import type { LegacyTool } from './surface.ts';
 
 interface PresentFile { path: string; description?: string }
 
 export interface PresentDeliveryDeps {
   state?: (projectRoot: string) => Promise<DeliveryState>;
+  exportVersion?: (project: ProjectStores, versionId: string, format: string) => Promise<VersionExport>;
+  /** The version must be the one the current assembly pins (not a fresh draft). */
+  versionInProject?: (projectRoot: string, versionId: string) => Promise<boolean>;
   dispatch?: (ctx: any, files: PresentFile[], exec: any) => Promise<any>;
+}
+
+async function defaultVersionInProject(projectRoot: string, versionId: string): Promise<boolean> {
+  const project = await loadVerifyProject(projectRoot);
+  return project.currentVersionSet.includes(versionId);
 }
 
 async function defaultDispatch(ctx: any, files: PresentFile[], exec: any): Promise<any> {
@@ -38,49 +52,77 @@ async function defaultDispatch(ctx: any, files: PresentFile[], exec: any): Promi
 
 export function createPresentDeliveryTool(ctx: any, deps: PresentDeliveryDeps = {}): LegacyTool {
   const stateOf = deps.state ?? computeDeliveryState;
+  const exportVersion = deps.exportVersion ?? exportVersionBytes;
+  const versionInProject = deps.versionInProject ?? defaultVersionInProject;
   const dispatch = deps.dispatch ?? defaultDispatch;
   return {
     name: 'present_delivery',
     description:
-      'Present CAD files through the delivery gate. Checks readiness first; when the project is not ready it returns the NOT DELIVERED report and attaches nothing. When ready it dispatches the core present tool. Use this instead of calling present directly for CAD artifacts.',
+      'Deliver a project version through the CAD delivery gate. The plugin generates the file ' +
+      '(version + format), checks the delivery state, and only then presents it. Use this instead of ' +
+      'calling core `present` for CAD artifacts; bare present of a CAD path is rejected because it ' +
+      'cannot prove the file was gate-generated.',
     parameters: {
-      files: {
-        type: 'array', required: true,
-        description: 'Files to present, 1-4. Same shape as the core present tool: {path, description?}.',
-        items: {
-          type: 'object', additionalProperties: false,
-          properties: {
-            path: { type: 'string', required: true, description: 'Path of an existing regular file.' },
-            description: { type: 'string', description: 'Brief description for the user.' },
-          },
-        },
+      versionId: {
+        type: 'string', required: true,
+        description: 'Version id to deliver (e.g. "v012").',
+      },
+      format: {
+        type: 'string',
+        description: 'File format: stl (default), step, 3mf, obj, off or wrl.',
+      },
+      description: {
+        type: 'string',
+        description: 'Brief description for the user.',
       },
     },
     surface: {
       id: 'cad_deliver',
       action: 'present',
-      summary: 'Gate + present CAD files; blocked until readiness is ready.',
+      summary: 'Generate a version file through the gate and present it; blocked until ready.',
     },
     async execute(rawArgs: unknown, exec: any): Promise<any> {
-      const files = (rawArgs as { files?: unknown })?.files;
-      if (!Array.isArray(files) || files.length === 0) throw new Error('cad_deliver present: missing required property "files"');
-      const normalized: PresentFile[] = files.map((f: any) => ({
-        path: String(f?.path ?? ''),
-        ...(typeof f?.description === 'string' ? { description: f.description } : {}),
-      }));
-      if (normalized.some((f) => !f.path.trim())) throw new Error('cad_deliver present: every file needs a path');
-
+      const args = (rawArgs ?? {}) as { versionId?: unknown; format?: unknown; description?: unknown };
+      const versionId = String(args.versionId ?? '').trim();
+      if (!versionId) throw new Error('cad_deliver present: missing required property "versionId"');
+      const format = String(args.format ?? 'stl').trim().toLowerCase() || 'stl';
       const { cwd } = await resolveProjectCwd(exec, { requireSelection: true });
+
       const state = await stateOf(cwd);
       if (state.verdict !== 'ready') throw new Error(formatDeliveryReport(state));
-      const value = await dispatch(ctx, normalized, exec);
-      // The nested core `present` also records a receipt through tools/result;
-      // this write names the CAD channel and is idempotent for the same revision.
-      // A receipt is an audit aid: a failed write must not turn a delivered file
-      // into a tool error after the attachment already happened.
+      if (!(await versionInProject(cwd, versionId))) {
+        throw new Error(`cad_deliver present: version ${versionId} is not in the current assembly; `
+          + 'present the pinned version, or write the new version into the assembly and re-run the gate.');
+      }
+
+      const project = projectStores(cwd);
+      const exported = await exportVersion(project, versionId, format);
+      const directory = join(cwd, 'cad-data', 'deliveries', randomUUID());
+      await mkdir(directory, { recursive: true });
+      const path = join(directory, exported.name);
+      await writeFile(path, exported.bytes);
+
+      const file: DeliveryFile = { path, sha256: exported.sha256, bytes: exported.bytes.length };
+      markGeneratedDelivery(path);
+      let value: any;
       try {
-        await writeDeliveryReceiptForState(state, 'cad_deliver', { files: normalized.map((file) => file.path) });
-      } catch { /* keep the delivered value */ }
+        value = await dispatch(ctx, [{
+          path,
+          ...(typeof args.description === 'string' && args.description.trim() ? { description: args.description } : {}),
+        }], exec);
+      } catch (error) {
+        // The mark is one-shot; a failed presentation must not leave a live
+        // handoff for a later bare `present`.
+        consumeGeneratedDelivery(path);
+        throw error;
+      }
+      // Receipt after the successful presentation; it is the durable proof.
+      try {
+        await writeDeliveryReceiptForState(state, 'cad_deliver', { files: [file] });
+      } catch {
+        // The file is already delivered; a receipt write failure is an audit gap,
+        // not a reason to make the tool look failed.
+      }
       return value;
     },
   };

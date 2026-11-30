@@ -1,11 +1,12 @@
-// Delivery state: a binary gate derived from the delivery plan, plus the small
-// revision-scoped records that carry "delivered / deferred / reminded" between
+// Delivery state: the shared audit verdict (blocked / ready + warnings), plus the
+// small revision-scoped records that carry "delivered / deferred / reminded" between
 // turns.
 //
-// WHY there is no score: the plan already names every gap. A weighted 0-100
-// score could only add a second judge with no evidence behind it (and the
-// 2026-11-30 70-point launch default was never fitted to real data). Readiness is
-// binary — blocked / ready — and the report is the plan's own gaps.
+// WHY there is no score: auditExport already names every blocker and warning. A
+// weighted 0-100 score could only add a second judge with no evidence behind it
+// (and the 2026-11-30 70-point launch default was never fitted to real data).
+// Readiness is binary — blocked / ready — and warnings travel as data, not as a
+// third state.
 //
 // The records are deliberately separate files:
 //   delivery-receipt.json   a successful delivery act (present/export), revision-scoped
@@ -17,7 +18,8 @@
 import { createHash } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { buildDeliveryPlan, type DeliveryPlan } from './deliver-plan.ts';
+import { auditExport } from './export-gate.ts';
+import { projectStores } from './project.ts';
 import { writeJsonAtomic } from './file-lock.ts';
 import { listActiveParts, partRoleOf } from './parts.ts';
 import { loadClaims } from './verify/claims.ts';
@@ -36,11 +38,18 @@ export interface DeliveryGap {
 export interface DeliveryState {
   project: string;
   revision: string;
+  /** Hard blockers: the artifact cannot leave. */
   blockers: DeliveryGap[];
-  gaps: DeliveryGap[];
+  /** Soft findings: they travel with a ready delivery and are recorded in the receipt. */
+  warnings: DeliveryGap[];
+  /** blocked = any hard blocker; ready = deliverable, possibly with warnings. */
   verdict: DeliveryVerdict;
-  planVerdict: DeliveryPlan['planVerdict'];
-  rows: number;
+}
+
+export interface DeliveryFile {
+  path: string;
+  sha256: string;
+  bytes?: number;
 }
 
 export interface DeliveryReceipt {
@@ -48,8 +57,9 @@ export interface DeliveryReceipt {
   revision: string;
   at: string;
   channel: 'present' | 'export' | 'cad_deliver';
-  files?: string[];
+  files?: DeliveryFile[];
   exportId?: string;
+  warnings?: DeliveryGap[];
 }
 
 export interface DeliveryDefer {
@@ -112,44 +122,47 @@ export async function hasDeliverySubject(projectRoot: string): Promise<boolean> 
 }
 
 export async function computeDeliveryState(projectRoot: string): Promise<DeliveryState> {
-  const plan = await buildDeliveryPlan(projectRoot, { checks: false });
-  const rows = plan.rows;
-
-  const blockers: DeliveryGap[] = rows
-    .filter((row) => row.status === 'unobserved' || row.status === 'fail')
-    .map((row) => ({ id: row.id, target: row.target, check: row.check, why: row.why, ...(row.next ? { next: row.next } : {}) }));
-  const planGaps: DeliveryGap[] = plan.gaps.map((gap) => ({
-    id: gap.code,
-    target: gap.code,
-    check: 'plan',
-    why: gap.what,
-    ...(gap.next ? { next: gap.next } : {}),
-  }));
-  const gaps = [...blockers, ...planGaps];
-
+  // One judge for present/export/panel: the export gate already composes the
+  // plan and the verify findings. `difficult` is not a third state here; it is
+  // just "ready with warnings".
+  const project = projectStores(projectRoot);
+  const gate = await auditExport(project);
+  const blockers: DeliveryGap[] = gate.findings
+    .filter((finding) => finding.severity === 'blocked')
+    .map((finding) => ({ id: finding.code, target: finding.code, check: 'delivery', why: finding.detail }));
+  const warnings: DeliveryGap[] = gate.findings
+    .filter((finding) => finding.severity === 'warn')
+    .map((finding) => ({ id: finding.code, target: finding.code, check: 'delivery', why: finding.detail }));
+  // `classifyExport` can block on the audit verdict alone (excluded/blocked/fail)
+  // or call a corpus difficult without a matching finding. Keep the state and the
+  // report honest: every non-ready verdict has at least one named row.
+  if (gate.verdict === 'blocked' && blockers.length === 0) {
+    blockers.push({ id: 'delivery.blocked', target: 'delivery', check: 'delivery', why: 'the audit verdict is blocked/excluded; see the audit report' });
+  }
+  if (gate.verdict !== 'blocked' && gate.verdict !== 'pass' && warnings.length === 0) {
+    warnings.push({ id: 'delivery.difficult', target: 'delivery', check: 'delivery', why: 'the audit verdict is difficult; see the audit report' });
+  }
   return {
-    project: plan.project,
-    revision: await deliveryRevision(plan.project),
+    project: project.cwd,
+    revision: await deliveryRevision(project.cwd),
     blockers,
-    gaps,
-    verdict: gaps.length > 0 ? 'blocked' : 'ready',
-    planVerdict: plan.planVerdict,
-    rows: rows.length,
+    warnings,
+    verdict: gate.verdict === 'blocked' ? 'blocked' : 'ready',
   };
 }
 
 /** The one report the tool, the turn gate and the panel all quote. */
 export function formatDeliveryReport(state: DeliveryState): string {
-  const lines = [
+  const gapLines = (label: string, gaps: readonly DeliveryGap[], head: string) => gaps.length
+    ? [head, ...gaps.slice(0, 8).map((gap) => `- ${label}${gap.id}: ${gap.why}${gap.next ? ` → ${gap.next}` : ''}`)]
+    : [];
+  return [
     `Delivery status: ${state.verdict === 'ready' ? 'READY' : 'NOT DELIVERED'}`,
-    'Standard: every check has no block; warnings/difficult are explained; exceptions state why, evidence, and when they stop holding.',
-    `Plan verdict: ${state.planVerdict}; revision: ${state.revision}`,
-    ...(state.gaps.length
-      ? ['Gaps:', ...state.gaps.slice(0, 12).map((gap) => `- ${gap.id}: ${gap.why}${gap.next ? ` → ${gap.next}` : ''}`)]
-      : []),
-    ...(state.gaps.length > 12 ? [`- … ${state.gaps.length - 12} more`] : []),
-  ];
-  return lines.join('\n');
+    `Revision: ${state.revision}`,
+    `Blockers: ${state.blockers.length}; warnings: ${state.warnings.length}`,
+    ...gapLines('', state.blockers, 'Blockers:'),
+    ...gapLines('warning ', state.warnings, 'Warnings (recorded with a ready delivery):'),
+  ].join('\n');
 }
 
 async function readJson<T>(path: string): Promise<T | null> {
@@ -182,7 +195,7 @@ export async function writeDeliveryReceipt(
   projectRoot: string,
   revision: string,
   channel: DeliveryReceipt['channel'],
-  extra: { files?: string[]; exportId?: string } = {},
+  extra: { files?: DeliveryFile[]; exportId?: string; warnings?: DeliveryGap[] } = {},
 ): Promise<DeliveryReceipt> {
   const receipt: DeliveryReceipt = {
     schemaVersion: 1,
@@ -191,6 +204,7 @@ export async function writeDeliveryReceipt(
     channel,
     ...(extra.files?.length ? { files: extra.files } : {}),
     ...(extra.exportId ? { exportId: extra.exportId } : {}),
+    ...(extra.warnings?.length ? { warnings: extra.warnings } : {}),
   };
   await writeJsonAtomic(deliveryRecordPath(projectRoot, DELIVERY_RECEIPT_FILE), receipt);
   await clearDeliveryLadder(projectRoot);
@@ -200,9 +214,12 @@ export async function writeDeliveryReceipt(
 export async function writeDeliveryReceiptForState(
   state: DeliveryState,
   channel: DeliveryReceipt['channel'],
-  extra: { files?: string[]; exportId?: string } = {},
+  extra: { files?: DeliveryFile[]; exportId?: string; warnings?: DeliveryGap[] } = {},
 ): Promise<DeliveryReceipt> {
-  return writeDeliveryReceipt(state.project, state.revision, channel, extra);
+  return writeDeliveryReceipt(state.project, state.revision, channel, {
+    ...extra,
+    warnings: extra.warnings ?? state.warnings,
+  });
 }
 
 export async function writeDeliveryDefer(projectRoot: string, revision: string, reason: string): Promise<DeliveryDefer> {

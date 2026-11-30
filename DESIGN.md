@@ -2711,7 +2711,7 @@ microscope5 复盘时，"cad 图片窗口到底有没有跑"这个问题**无法
 
 ### 23.6 交付门控：产物门 + agent 优先提醒（2026-11-30）
 
-**为什么是产物门**：用户要拦的是"未验收的交付"，不是"agent 说了什么"。硬门只装在出口：`present` 的 CAD 附件、导出 route、`cad_deliver` (`present`)；三者同步跑 `buildDeliveryPlan`，任一 `unobserved` / `fail` 行或 plan gap 即 `blocked`。**没有 70 分、没有六维权重、没有 `hold`**；通过时写 `cad-data/delivery-receipt.json`（revision + channel + files + at），旧 revision 的凭证自动失效。
+**为什么是产物门**：用户要拦的是"未验收的交付"，不是"agent 说了什么"。硬门只装在两个交付出口：导出 route 和 `cad_deliver` (`present`)；core `present` 的 CAD 附件只接受插件刚生成的一次性交接路径（模型不能给任意 path）。单版本导出还要求该版本在当前装配里；草稿/旧版本按 blocked 处理（需 confirm，文件标为未验证）。`computeDeliveryState` 与导出共用 `auditExport` 的 findings：任一 `blocked` finding 即 `blocked`，否则 `ready`，软项进 `warnings`。**`difficult` 不是第三种状态，只是 ready 的 warning 标签**；没有 70 分、没有六维权重、没有 `hold`。通过（`pass` / `difficult`）时写 `cad-data/delivery-receipt.json`（revision + channel + files 的 sha256 + warnings），旧 revision 的凭证自动失效。
 
 **提醒阶梯（agent 先，用户只在提醒无效后）**：
 

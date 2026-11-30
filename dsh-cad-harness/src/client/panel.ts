@@ -4845,14 +4845,23 @@ export function CadPanel(): React.ReactElement {
           }, !deliveryState?.present
             ? t('ui.deliver.noStatus')
             : deliveryState?.receipt
-              ? t('ui.deliver.delivered', { time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' ') })
+              ? (deliveryState.receipt.warnings?.length
+                ? t('ui.deliver.deliveredWarnings', {
+                  time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' '),
+                  warnings: String(deliveryState.receipt.warnings.length),
+                })
+                : t('ui.deliver.delivered', { time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' ') }))
               : deliveryState?.defer
                 ? t('ui.deliver.deferred', { reason: String(deliveryState.defer.reason ?? '').slice(0, 48) })
                 : deliveryState?.reminder?.escalatedAt
                   ? t('ui.deliver.escalated')
                   : deliveryState?.verdict === 'ready'
-                    ? t('ui.deliver.readyNotDelivered')
-                    : t('ui.deliver.notDelivered', { gaps: String(deliveryState.gaps?.length ?? 0) })),
+                    ? (deliveryState.warnings?.length
+                      ? t('ui.deliver.readyWarnings', { warnings: String(deliveryState.warnings.length) })
+                      : t('ui.deliver.readyNotDelivered'))
+                    : t('ui.deliver.notDelivered', {
+                      gaps: String((deliveryState.blockers?.length ?? 0) + (deliveryState.warnings?.length ?? 0)),
+                    })),
           React.createElement('button', {
             type: 'button', 'data-deliver-export': 'zip', style: { ...S.smallBtn, fontWeight: 600 },
             onClick: () => { void downloadExport(withProject('/api/cad/project/export?format=zip')); },

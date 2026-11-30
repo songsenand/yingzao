@@ -93,7 +93,7 @@ the package is linked into a profile/tool installation. From an unpacked tarball
 - **Fluid**: the flow axis follows the cavity; long runs show progress and can be cancelled; outside particles are pushed back (penetration 7,098→0).
 - **Delivery**: audit view in the panel, BOM CSV export, and the risk-annotated export gate.
 - **Part retirement**: an abandoned half is retired (reversible), not deleted; the default removes its assembly nodes in one sealed contract revision and the navigator folds it away.
-- **Delivery gate**: a CAD file can leave only through `present`, export, or `cad_deliver` `present`; any plan gap blocks it (no score). A successful delivery writes a receipt.
+- **Delivery gate**: a CAD file can leave only through export or `cad_deliver` `present` (the latter takes `{versionId, format}` and the plugin generates the file and its sha256 receipt); bare `present` of an arbitrary CAD path is rejected. Hard blockers make the state `blocked`; soft findings are `warnings` (`difficult` is only a warning label, not a third state). A successful delivery writes a receipt.
 - **Kickoff gate**: a blank project must write its `brief` on the assembly root first (`processes` / `verify` / `buyVsMake`); without it the design/check/simulate tools are refused, and old projects need one brief.
 - **Delivery reminder (agent first)**: every user turn that used a design/verification tool is checked; ordinary iteration injects the gaps, a completion claim/delivery attempt gets one follow-up, and only an ineffective reminder reaches the panel. `cad_deliver` `defer` stops the reminder for a revision.
 - `generate` still takes `dryRun` / `preflight`; `cad_check` `sweep` screens a joint range before a motion run; motion supports a `gear` ratio.

@@ -14,6 +14,7 @@ cpSync(join(process.cwd(), '..', 'examples', 'rocket-3part'), PROJ, { recursive:
 const { applyPresentGate, isCadDelivery, sniffCadFile } = await import('../src/host/present-gate.ts');
 const { writeBinaryStl } = await import('../src/host/mesh.ts');
 const { createProjectMarker, bindSessionToProject } = await import('../src/host/project.ts');
+const { markGeneratedDelivery } = await import('../src/host/delivery-handoff.ts');
 
 let passed = 0;
 let failed = 0;
@@ -53,6 +54,20 @@ const cad = await pre({
 }, next);
 check(cad.kind === 'deny', 'an unready CAD file is denied', JSON.stringify(cad));
 check(/NOT DELIVERED/.test(cad.reason ?? ''), 'the denial carries the NOT DELIVERED report');
+check(/cad_deliver/.test(cad.reason ?? ''), 'the denial points at the gate-owned present channel');
+
+// A plugin-generated path is allowed exactly once, then the handoff is dead.
+markGeneratedDelivery(renamed);
+const handoff = await pre({
+  name: 'present', agent,
+  arguments: { files: [{ path: renamed }] },
+}, next);
+check(handoff.kind === 'allow', 'a one-shot gate-generated path passes');
+const replay = await pre({
+  name: 'present', agent,
+  arguments: { files: [{ path: renamed }] },
+}, next);
+check(replay.kind === 'deny', 'the same path is not eligible again');
 
 const pdf = await pre({
   name: 'present', agent,

@@ -332,7 +332,7 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
   缺参数的旧运行会**如实拒绝并列出缺什么**。
 - **BOM CSV 导出**：七列（零件名/版本/数量/材料/工艺/来源/库存编号），未确认的工艺会标出来。
 - **零件注销**：废弃的一半可以注销（第三态，可恢复）；默认一次密封契约 revision 清掉对应装配节点，面板折叠「已注销」，preflight/审计不再要求它。
-- **交付门控**：CAD 文件只能从三个出口出去（`present`、导出、`cad_deliver` 的 `present`）；当前 revision 有任一 plan 缺口就拒绝，不评分、不挂文件；通过时留下交付凭证。
+- **交付门控**：CAD 文件只能从两个出口出去（导出、`cad_deliver` 的 `present`；后者按 `{versionId, format}` 由插件生成文件并写 sha256 凭证）；core `present` 的任意 CAD 路径会被拒绝。硬阻断是 `blocked`，软项进 `warnings`（`difficult` 只是 warning 标签，不是第三种状态）；通过时留下交付凭证。
 - **开工闸门**：空白项目要先在装配清单根节点写 `brief`（`processes` / `verify` / `buyVsMake`），缺了设计/检查/仿真工具会被拒绝；旧项目需要补一次 brief。
 - **交付提醒（agent 先）**：每个用户回合只要做过设计/验证工具就检查，用户没说“交付”也照样（四连杆案例）；普通迭代只把缺口注入上下文，声称完成或尝试交付才补一次提醒，提醒无效才在面板标「已提醒一次」。`cad_deliver` 的 `defer` 可声明“暂时不交付”。
 - 完整说明、证据与已知问题见 [0.2.0 发布说明（草稿）](docs/dev/RELEASE-NOTES-0.2.0.md)。

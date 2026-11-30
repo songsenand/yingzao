@@ -5,19 +5,25 @@
 > 长解释参考；短规则在 `skills/cad-toolbox/SKILL.md`。
 
 
-## Deliverable state (binary, no score)
+## Deliverable state (blocked | ready, with warnings)
 
-`computeDeliveryState` reads the delivery plan and returns `blocked` or `ready`:
-any `P:` / `M:` / `V:` / `C:` row that is `unobserved` / `fail`, or any plan gap,
-is a blocker; otherwise the state is ready. There is no 0-100 score, no threshold
-and no `hold` — the gaps are the plan's own rows. A ready state is not a delivery:
-it only says the corpus has no blocker.
+`computeDeliveryState` uses the same `auditExport` findings as present and
+export: any finding with severity `blocked` (a `P:` / `M:` / `V:` / `C:` row that
+is `unobserved` / `fail`, or a plan gap) makes the state `blocked`; otherwise it
+is `ready`. `warnings` carry the soft findings. **`difficult` is not a third
+state** — it is only the label for "ready with warnings". There is no 0-100
+score, no threshold and no `hold`.
 
-**Receipt**: a successful delivery act — `present` of a CAD file, an export whose
-verdict is `pass`, or `cad_deliver` (`present`) — writes
-`cad-data/delivery-receipt.json` with the revision hash. The panel reads that
-receipt; changing the assembly, the claims or the exceptions changes the revision
-and makes the old receipt stale.
+A ready state is not a delivery: it only says there is no hard blocker. Warnings
+travel with the delivery and are recorded in the receipt; they are still expected
+to be explained in the agent's message.
+
+**Receipt**: a successful delivery act — an export whose verdict is `pass` or
+`difficult`, or `cad_deliver ({action:"present", args:{versionId, format}})` —
+writes `cad-data/delivery-receipt.json` with the revision, the gate-generated
+file `sha256` and the warnings. Changing the assembly, the claims or the
+exceptions changes the revision and makes the old receipt stale. A bare `present`
+of a CAD path does not write a receipt.
 
 **Reminder ladder (agent first; the user only if the reminder is ineffective)**:
 
@@ -33,17 +39,20 @@ and makes the old receipt stale.
 - `cad_deliver({action:"defer", reason:"..."})` stops the ladder for the current
   revision; the next revision must defer again.
 
-**Present/export gate**: `present` of a CAD file is vetoed through DSH
-`tools/pre-execute` while the state is blocked — by extension/path and by magic
-bytes (binary/ASCII STL, STEP, 3MF/ZIP, DXF, G-code), so a renamed `.dat` STL is
-still caught. Export uses the same plan through `auditExport`. `cad_deliver`
-(`present`) is the model-facing channel: it checks the state first and dispatches
-core `present` only when ready.
+**Present/export gate**: `cad_deliver` (`present`) takes `{versionId, format}`,
+checks the state first, generates the bytes and `sha256` itself, dispatches core
+`present` with a one-shot handoff, then writes the receipt. Core `present` of any
+other CAD path is denied: it cannot prove the file is a gate-generated project
+artifact. Extension/path and magic-byte detection (binary/ASCII STL, STEP,
+3MF/ZIP, DXF, G-code) still run, so a renamed `.dat` STL gets the same useful
+denial. Export uses the same `auditExport` verdict. A single-version export also
+requires the version to be in the current assembly; a draft/old version is treated
+as blocked (confirm is required and the file is marked unverified).
 
-**Panel**: `/api/cad/deliver/state` returns the live state plus the
-revision-scoped receipt / defer / reminder; the delivery overlay shows delivered,
-ready-not-delivered, blocked, deferred or escalated. There is no N setting and no
-polling.
+**Panel**: `/api/cad/deliver/state` returns the live state, warnings, and the
+revision-scoped receipt / defer / reminder; the delivery overlay shows delivered
+(with warning count), ready-not-delivered, blocked, deferred or escalated. There
+is no N setting and no polling.
 
 ## Delivery discipline (non-negotiable, learned the hard way)
 

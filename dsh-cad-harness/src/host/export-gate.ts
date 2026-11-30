@@ -148,7 +148,21 @@ export async function auditExport(project: ProjectStores): Promise<ExportGate> {
   // just the read-only plan. A missing process is not "difficult": nobody has
   // declared how this part is made, so no manufacturing claim can be checked.
   try {
-    findings.push(...processGateFindings(await buildDeliveryPlan(project.cwd, { checks: false })));
+    const plan = await buildDeliveryPlan(project.cwd, { checks: false });
+    findings.push(...processGateFindings(plan));
+    // The plan's own corpus gaps are as hard as a failed row: they are why the
+    // plan cannot claim a deliverable. Add the ones no verify/process finding
+    // already names.
+    for (const gap of plan.gaps) {
+      const code = `plan.${gap.code}`;
+      if (!findings.some((finding) => finding.code === code)) {
+        findings.push({
+          severity: 'blocked',
+          code,
+          detail: `${gap.what}${gap.next ? ` — next: ${gap.next}` : ''}`,
+        });
+      }
+    }
   } catch {
     // A plan that cannot be built is already reported by verify/audit findings.
   }

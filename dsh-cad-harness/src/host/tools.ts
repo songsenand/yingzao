@@ -71,10 +71,12 @@ import { runSubject } from '../shared/labels.ts';
 import { preflightSummary, type PreflightStep } from './preflight.ts';
 import { deliveryRevision, writeDeliveryReceipt } from './delivery-state.ts';
 import { buildDeliveryPlan } from './deliver-plan.ts';
+import { exportVersionBytes, VersionExportError } from './version-export.ts';
 import {
   annotateDownloadName, auditExport, buildExportManifest, buildUnverifiedReadme, newExportId, writeExportRecord,
 } from './export-gate.ts';
 import { withDeadline } from './deadline.ts';
+import { loadVerifyProject } from './verify/project.ts';
 import { argError } from './arg-error.ts';
 import { withOutputContract } from './tool-contract.ts';
 import type { SurfaceMeta } from './surface.ts';
@@ -596,6 +598,17 @@ async function preflightWallFromStl(stl: Uint8Array): Promise<{ minWallMm?: numb
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** Receipt payload shared by all three export routes: gate-generated hash + warnings. */
+function exportReceiptExtra(gate: any, exportId: string, name: string, bytes: Uint8Array) {
+  return {
+    exportId,
+    files: [{ path: name, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length }],
+    warnings: gate.findings
+      .filter((finding: any) => finding.severity === 'warn')
+      .map((finding: any) => ({ id: finding.code, target: finding.code, check: 'export', why: finding.detail })),
+  };
 }
 
 export function registerCadTools(
@@ -11247,7 +11260,19 @@ export function registerCadTools(
         const known = await listVersions(store);
         if (!known.some((entry) => entry.id === v)) return new Response('unknown version', { status: 404 });
 
-        const gate = await auditExport(project);
+        let gate = await auditExport(project);
+        const verifiedProject = await loadVerifyProject(project.cwd).catch(() => null);
+        if (!verifiedProject?.currentVersionSet.includes(v)) {
+          gate = {
+            ...gate,
+            verdict: 'blocked',
+            findings: [...gate.findings, {
+              severity: 'blocked',
+              code: 'version.not-in-assembly',
+              detail: `version ${v} is not in the current assembly; exporting it requires confirm and is marked unverified`,
+            }],
+          };
+        }
         const confirmed = url.searchParams.get('confirm') === '1';
         const reason = (url.searchParams.get('reason') ?? '').trim();
         if (gate.verdict === 'blocked' && !confirmed) {
@@ -11266,74 +11291,23 @@ export function registerCadTools(
 
         // The saved file must name the part, not just `model_v031`: a download is
         // read out of context, and `v031` alone does not say "碳原子 C".
-        const resolved = await storeFor(project).resolve(v);
-        const partName = resolved?.kind === 'version' ? resolved.partName : null;
-        const versionDir = join(store.root, 'versions', v);
         try {
-          // STL is stored at creation; other formats convert once and cache.
-          let bytes: Uint8Array;
-          if (format === 'stl') {
-            bytes = await readFile(join(versionDir, 'model.stl'));
-          } else if (format === 'step') {
-            // STEP is a native artifact, not a conversion: never compile here.
-            try {
-              bytes = await readFile(join(versionDir, 'model.step'));
-              const entry = await readVersionEntry(store, v);
-              if (entry?.stepSha256) {
-                const expected = entry.stepSha256.replace(/^sha256:/i, '').toLowerCase();
-                const actual = createHash('sha256').update(bytes).digest('hex');
-                if (expected !== actual) {
-                  return new Response(JSON.stringify({
-                    code: 'step_hash_mismatch',
-                    message: `version ${v} records ${entry.stepSha256}, but model.step hashes to sha256:${actual}`,
-                    fix: 're-export the STEP from the same source revision; this route never serves an artifact that disagrees with its manifest',
-                  }, null, 2), { status: 409, headers: { 'content-type': 'application/json' } });
-                }
-              }
-            } catch {
-              return new Response(JSON.stringify({
-                code: 'step_missing',
-                message: `version ${v} has no model.step`,
-                fix: 'compile a CadQuery version with step:true; this route never invents a STEP',
-              }, null, 2), { status: 409, headers: { 'content-type': 'application/json' } });
-            }
-          } else {
-            const { exportScad } = await import('./compile.ts');
-            // An imported version has no model.scad, but the mesh is still the
-            // truth — wrap it in the smallest source that reproduces it. 3MF is
-            // the print-handoff format, so this path has to work for a partner's
-            // or a purchased part, not only for generated ones.
-            //
-            // Conversion happens entirely in a scratch directory: a GET must not
-            // write into the immutable version directory, and concurrent exports
-            // must never serve a partially written cache file.
-            const entry = await readVersionEntry(store, v);
-            const sourceFile = entry?.sourceFile
-              ?? (entry?.backend?.kernel === 'cadquery' ? 'model.py' : 'model.scad');
-            const scratch = await mkdtemp(join(tmpdir(), 'cad-export-'));
-            try {
-              let source = join(versionDir, sourceFile);
-              if (sourceFile.endsWith('.scad')) {
-                try {
-                  await readFile(source);
-                } catch { source = ''; }
-              } else {
-                source = '';
-              }
-              if (!source) {
-                source = join(scratch, 'source.scad');
-                await writeFile(source, `import("${join(versionDir, 'model.stl')}");\n`, 'utf8');
-              }
-              const out = join(scratch, `model.${format}`);
-              bytes = await exportScad(source, out, format);
-              if (!bytes) throw new Error(`export ${format} produced no bytes`);
-            } finally {
-              await rm(scratch, { recursive: true, force: true }).catch(() => {});
-            }
+        let exported;
+        try {
+          exported = await exportVersionBytes(project, v, format);
+        } catch (error) {
+          if (error instanceof VersionExportError) {
+            return new Response(JSON.stringify({
+              code: error.code,
+              message: error.message,
+              ...(error.fix ? { fix: error.fix } : {}),
+            }, null, 2), { status: 409, headers: { 'content-type': 'application/json' } });
           }
-
-          const exportId = newExportId();
-          const rawName = downloadName([partName, v], format, `model_${v}`);
+          throw error;
+        }
+        const bytes = exported.bytes;
+        const rawName = exported.name;
+        const exportId = newExportId();
           const name = gate.verdict === 'blocked' ? annotateDownloadName(rawName) : rawName;
           const manifest = buildExportManifest({
             exportId,
@@ -11346,9 +11320,10 @@ export function registerCadTools(
           });
           if (gate.verdict !== 'pass') {
             await writeExportRecord(project, manifest, gate.verdict === 'blocked' ? buildUnverifiedReadme(manifest) : undefined);
-          } else {
+          }
+          if (gate.verdict !== 'blocked') {
             try {
-              await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', { exportId, files: [name] });
+              await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', exportReceiptExtra(gate, exportId, name, bytes));
             } catch {
               // A receipt is an audit aid; a failed write must not fail a valid export.
             }
@@ -11432,9 +11407,10 @@ export function registerCadTools(
             const bytes = await buildProjectZip(plan, extras);
             if (gate.verdict !== 'pass') {
               await writeExportRecord(project, manifest, gate.verdict === 'blocked' ? buildUnverifiedReadme(manifest) : undefined);
-            } else {
+            }
+            if (gate.verdict !== 'blocked') {
               try {
-                await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', { exportId, files: [name] });
+                await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', exportReceiptExtra(gate, exportId, name, bytes));
               } catch {
                 // A receipt is an audit aid; a failed write must not fail a valid export.
               }
@@ -11465,9 +11441,10 @@ export function registerCadTools(
           });
           if (gate.verdict !== 'pass') {
             await writeExportRecord(project, manifest, gate.verdict === 'blocked' ? buildUnverifiedReadme(manifest) : undefined);
-          } else {
+          }
+          if (gate.verdict !== 'blocked') {
             try {
-              await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', { exportId, files: [name] });
+              await writeDeliveryReceipt(project.cwd, await deliveryRevision(project.cwd), 'export', exportReceiptExtra(gate, exportId, name, bytes));
             } catch {
               // A receipt is an audit aid; a failed write must not fail a valid export.
             }

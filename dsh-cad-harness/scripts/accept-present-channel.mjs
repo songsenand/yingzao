@@ -24,8 +24,7 @@ const check = (ok, label, detail = '') => {
 const state = (verdict) => ({
   project: PROJ, verdict, revision: 'rev123',
   blockers: verdict === 'ready' ? [] : [{ id: 'M:policy', target: 'M:policy', check: 'plan', why: 'no policy' }],
-  gaps: verdict === 'ready' ? [] : [{ id: 'M:policy', target: 'M:policy', check: 'plan', why: 'no policy' }],
-  planVerdict: verdict, rows: 1,
+  warnings: verdict === 'ready' ? [] : [],
 });
 
 await createProjectMarker(PROJ, 'present channel fixture');
@@ -39,22 +38,37 @@ const tool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } },
   dispatch: async () => { dispatched++; return {}; },
 });
 let blockedError = '';
-try { await tool.execute({ files: [{ path: 'part.stl' }] }, exec); } catch (e) { blockedError = String(e?.message ?? e); }
+try { await tool.execute({ versionId: 'v001', format: 'stl' }, exec); } catch (e) { blockedError = String(e?.message ?? e); }
 check(blockedError.includes('NOT DELIVERED'), 'blocked state returns NOT DELIVERED', blockedError);
 check(dispatched === 0, 'blocked state never dispatches the core present tool');
 
-const files = [{ path: 'part.stl', description: 'final' }];
+let membershipChecked = 0;
 const readyTool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } }, {
   state: async () => state('ready'),
+  versionInProject: async (_root, id) => { membershipChecked++; return id === 'v001'; },
+  exportVersion: async () => ({ bytes: new TextEncoder().encode('solid v001'), name: 'part_v001.stl', sha256: 'abc123' }),
   dispatch: async (_ctx, got) => { dispatched++; return { turn: 1, files: got }; },
 });
-const value = await readyTool.execute({ files }, exec);
+const value = await readyTool.execute({ versionId: 'v001', format: 'stl', description: 'final' }, exec);
+const draftTool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } }, {
+  state: async () => state('ready'),
+  versionInProject: async () => false,
+  exportVersion: async () => { throw new Error('must not export a draft'); },
+  dispatch: async () => { dispatched++; return {}; },
+});
+let draftError = '';
+try { await draftTool.execute({ versionId: 'v999', format: 'stl' }, exec); } catch (e) { draftError = String(e?.message ?? e); }
+check(/not in the current assembly/.test(draftError), 'a version outside the assembly is refused', draftError);
+check(dispatched === 1, 'a draft version never dispatches');
+check(membershipChecked === 1, 'the ready path checks the version is in the current assembly');
 check(dispatched === 1, 'ready state dispatches the core present tool once');
 const receiptPath = join(PROJ, 'cad-data', 'delivery-receipt.json');
 check(existsSync(receiptPath), 'a successful CAD present writes a delivery receipt');
 if (existsSync(receiptPath)) {
   const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
   check(receipt.revision === 'rev123' && receipt.channel === 'cad_deliver', 'the receipt names the revision and channel', JSON.stringify(receipt));
+  check(receipt.files?.[0]?.sha256 === 'abc123', 'the receipt records the generated file hash', JSON.stringify(receipt.files));
+  check(String(receipt.files?.[0]?.path ?? '').includes('/cad-data/deliveries/'), 'the receipt points at the gate-generated delivery path', JSON.stringify(receipt.files));
 }
 check(value.turn === 1 && value.files.length === 1, 'the nested present value is returned');
 
