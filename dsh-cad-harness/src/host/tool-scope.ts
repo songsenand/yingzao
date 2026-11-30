@@ -81,6 +81,8 @@ export interface ToolScopeConfig {
   /** Declaration source ② (the useful one): preset id → the groups THAT preset works in.
    *  Per-session by construction — a session that switches preset switches its roster. */
   presetGroups?: Record<string, readonly CadToolGroup[]>;
+  /** Mandatory post-turn delivery gate. N limits automatic repair turns; it never disables the gate. */
+  deliveryGate?: { maxFollowups?: 1 | 2 | 3 };
 }
 
 /** What the scope decided for one agent, for logging and for the acceptance test. */

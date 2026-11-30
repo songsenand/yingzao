@@ -10,6 +10,7 @@ import { applyProtectedImageOffload } from './image-offload.ts';
 import { applyCadFsPolicy } from './fs-policy.ts';
 import { applyPresetToolScope, type ToolScopeConfig } from './tool-scope.ts';
 import { registerKernelPrompt } from './kernel-context.ts';
+import { applyDeliveryGate } from './delivery-gate.ts';
 import { configureWorkingDirectoryService } from './project.ts';
 import { configurePythonRuntime, ensurePythonRuntime, pythonRuntimeMode, recordRuntimeFailure } from './python-runtime.ts';
 import { resetPythonWorker } from './python-worker.ts';
@@ -61,6 +62,7 @@ export function apply(ctx: any, config: ToolScopeConfig = {}) {
   // the tools so write/edit/apply_patch cannot produce an unsealed contract.
   applyCadFsPolicy(ctx);
   const cadTools = [...registerCadToolsWithSurfaces(ctx, config)];
+  applyDeliveryGate(ctx, config?.deliveryGate);
   warnIfSkillRootIsStale(ctx);
 
   // The bundled Python runtime (DECISION-LOG 2026-10-08). The mode comes from

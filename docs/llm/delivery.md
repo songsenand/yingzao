@@ -5,6 +5,27 @@
 > 长解释参考；短规则在 `skills/cad-toolbox/SKILL.md`。
 
 
+## Readiness gate (launch defaults, 2026-11-30)
+
+`computeDeliveryReadiness` turns the delivery plan into a deterministic vector,
+then a score. The hard blockers stay separate: a high score never lifts a blocked
+corpus.
+
+| dimension | weight |
+|---|---:|
+| process evidence | 25 |
+| visual review | 15 |
+| claims | 15 |
+| evidence freshness | 15 |
+| warning resolution | 15 |
+| exception quality | 15 |
+
+- **Verdict**: any `P:`/`M:`/`V:`/`C:` row `unobserved`/`fail`, or any plan gap → `blocked`; otherwise score `>= 70` → `ready`, else `hold`.
+- **Threshold 70** and the weights are launch defaults; re-fit from real delivery outcomes.
+- **Automatic repair**: after a completed turn that claims delivery, the host runs the gate. `N=1` (default) automatic repair turn; N may be set to 2 or 3 by deployment config. N bounds repair turns only — it never disables the gate.
+- After N, write `cad-data/delivery-status.json`, stop waking the model, and keep **export** blocked. The status file is the durable `NOT DELIVERED` report; the gate also injects the report for the next turn, and the export gate re-derives readiness so a stale status cannot open the door. `present` is a trigger signal only: it is a core tool the plugin cannot veto; blocking it needs a DSH-level tool veto.
+- Any new version/BOM/claims revision invalidates readiness; the export gate recomputes.
+
 ## Delivery discipline (non-negotiable, learned the hard way)
 
 1. **Never deliver on green numbers alone.** Before you tell the user a design

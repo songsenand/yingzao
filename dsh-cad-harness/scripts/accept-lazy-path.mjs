@@ -71,7 +71,7 @@ check(g3.part !== g1.part, 'newPart creates a different part', `${g3.part} vs ${
 console.log('--- several parts, no `part`: refuse and list ---');
 let refused = null;
 try { await make(); } catch (error) { refused = String(error?.message ?? error); }
-check(Boolean(refused) && /generate_part: no part given/.test(refused) && /project has 2 parts/.test(refused),
+check(Boolean(refused) && /generate_part: no part given/.test(refused) && /has 2 (?:active )?parts/.test(refused),
   'the refusal names the project size', refused);
 check(/newPart: true/.test(refused ?? ''), 'and the explicit way forward', refused);
 
