@@ -7853,3 +7853,24 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **已知边界：** P0 的 exposure 对账按"组"聚合，组内单件的可见比例另报；可见比例按**锐边长度**加权、不是表面积（大而平的可见面若边被挡住会读数偏低）；冲突阈值（0.25/0.50）是沿用值，未标定；`internal` 组尚未从外观判决中剔除（Q4）；生成侧默认值与修复路径仍缺（Q5/Q6）。
 
 **状态：** P0 已施工（2026-12-01）；Q4–Q7 待签收。
+
+## 2026-12-01（补）：外观只做只读检查——不产生 warning、也不 block；生成侧仅保留 skill 两句
+
+**触发条件：** 第 1 条（用户拍板）+ 第 4 条（回退同日 P0 已提交的 warn 与命令式 skill 文案）。
+
+**要解决的问题：** 同日 P0 落了 `verify-appearance-unbacked` warn 和偏命令式的 skill 文案（R1–R3、默认替换基本体、成套声明、digest 背书）。用户对外观要求"宁缺毋滥、先最小实现"，并明确：外观不做 warnings 和 block；Q5 只用 skill；skill 也应克制，写入前需确认。
+
+**决策内容：**
+
+1. `brief.verify` 声明 `appearance` 只是**范围说明**：不加 warning、不加 info、不 block；`check_appearance` 按需跑，不进交付门。
+2. 删除 `verify-appearance-unbacked`；`verify.md` 中英两版、`cad-toolbox` 的交付背书段落同步删除。
+3. **Q5 仅 skill**：modeling skill 保留两句（可见外露棱按需倒角/圆角；`datum` 声明的配合面、基准面、热床接触面不动）；不做 `style.scad`、不做内核默认值；删除 toolbox rule 8 与 preset 的压力句。
+4. `exposure` 对账保留（只报告、不警告），作为"区分外观面/结构面"的最小可用入口。
+
+**理由：** 外观判断很容易过度约束；在真实效果出来前，任何强制（warn/block/默认几何）都会放大返工与误判。宁缺毋滥：先让"看见"可用，再按真实会话的效果逐条补。
+
+**依据：** 用户 2026-12-01 原话（外观不做 warnings 和 block；Q5 仅 skill；写 skill 前必须先确认）。同日 P0 的 warn 由本决定撤回；上一提交保留为历史，不回改。
+
+**影响：** `delivery-audit.ts`、`docs/llm/verify.md` / `docs/en/llm/verify.md`、`skills/cad-toolbox`、`skills/cad-modeling-measure`、`presets/cad/workflow.md`、`docs/APPEARANCE-FRONTLOAD-PLAN.md`、`DESIGN.md` §34.7、`docs/dev/TODO.md`。
+
+**已知边界：** 没有任何机制会提醒 agent 跑外观检查，skill 的两句是唯一杠杆；效果只能靠真实会话观察，验收脚本证明不了"agent 会看外观"。另外，**显式**声明 `appearance` claim 仍受既有 claim 机制约束（claim 是要证据的声明，不是自动门禁）；本决定只撤回"声明 verify 就自动 warn/block"。

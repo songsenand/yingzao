@@ -4099,13 +4099,13 @@ node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json
 `exterior` / `mixed` / `internal`，省略 = `mixed`）；声明是假设，可见性测量是检查，冲突必须上报。
 **P0 只报不改判决。**
 
-**P0（2026-12-01 已落）**：`check_appearance` 输出 `exposure` 对账（声明 vs 测得可见比例，冲突列表）；
-`delivery_audit` 对 `brief.verify` 含 `appearance` 但无新鲜 pass 证据给 **warn**（不 block）；
-技能与 preset 加入生成侧三条硬规则（可见棱默认倒角、功能面豁免、细长端收口）。
+**P0（2026-12-01 已落，同日回调）**：`check_appearance` 输出 `exposure` 对账（声明 vs 测得可见比例，
+冲突列表，只报告）；**外观不产生 warning、也不 block**——`brief.verify` 声明 `appearance` 只是范围
+说明，交付审计没有 appearance finding；生成侧只保留 modeling skill 两句（可见棱按需倒角、`datum`
+面不动），不做内核默认值。
 
-**仍未落**：生成侧默认值（SCAD `style.scad` 前导 / CQ fillet helper）、修复路径（style 注入 +
-同参数重生成）、`internal` 组的路由与剔除量、交付门 block。见
-`docs/APPEARANCE-FRONTLOAD-PLAN.md` Q4–Q7。
+**仍未落**：修复路径（style 注入 + 同参数重生成）、`internal` 组的路由与剔除量。生成侧默认值
+与交付门已拍板不做。见 `docs/APPEARANCE-FRONTLOAD-PLAN.md` Q4/Q6。
 
 ## 35. 珍珠执行层：双契约、step 输入、dispatch 与 repair 边界（2026-11-04）
 

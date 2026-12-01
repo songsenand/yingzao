@@ -45,7 +45,7 @@
 **J3 分类随装配版本重算，不贴在零件上。**
 加一块盖板，支架就从外部变内部。标签一旦贴死，会静默过期；这与"排除是声明，不是遗忘"同一条纪律。
 
-**J4 判定在成套、修复在零件、约束在生成前。**
+**J4 判定在成套、修复在零件、约束在生成前（当前生成侧只有 skill 指导）。**
 按返工成本从前到后：`brief` 声明 → 生成默认值 → 成套判定 → 交付门。判定仍然只在成套，不动 v1 的作用域。
 
 **J5 只有"人声明过的数"能阻断。**
@@ -86,9 +86,9 @@
 | **Q2** | 未声明时的默认？ | **`mixed`**：两者都判，不静默豁免 | **P0 已落** | 未声明语料的 judgement 数值与 v1 同；报告写"未声明 = mixed" |
 | **Q3** | 声明与测量的冲突阈值？ | 沿用可见性四档：`exterior` 且可见比例 <0.25 → 冲突；`internal` 且 >0.50 → 冲突 | **P0 已落**（只报，不改判决） | P1 凳：腿组声明 `internal` → 1 条 `internal-visible`（实测 91% 可见）；座面组 `exterior` → 无冲突；默认 `mixed` 的语料不报 |
 | **Q4** | `internal` 组是否从外观判决里剔除？ | **先不剔除**（P0 只报）。P1 再定"剔除多少、怎么报剔除量"，因为剔除即豁免，必须可审计 | 未做 | 若剔除：报告必须带剔除长度与比例，且 delivery audit 能看到 |
-| **Q5** | 生成侧默认值放哪：`style.scad` / 每内核 helper / 仅 skill 指导？ | **先 skill 指导 + SCAD `style.scad` 前导；CQ 的 fillet helper 后补**。15 行前导已在 v1 验证过（一轮、零返工、功能面差集 0） | 未做；P0 只加 skill 规则 | 用 toy-balance2 的一件重生成：包围盒不变、功能面差集 0、锐边总长降 ≥50% |
+| **Q5** | 生成侧默认值放哪：`style.scad` / 每内核 helper / 仅 skill 指导？ | **仅 skill**（用户 2026-12-01 拍板）：不做 `style.scad`、不做内核默认值；modeling skill 保留两句——可见外露棱按需倒角/圆角，`datum` 声明的配合/基准/热床面不动 | 已按拍板收敛（同日删掉偏命令式的长文案） | 不做几何回归（没有默认几何可测）；效果只能靠真实会话观察 |
 | **Q6** | 修复路径：注入 style 重生成 / 局部后处理 / 人工？ | **注入 style + 同 `PARAMS` 重生成**，局部棱边后处理作为补充 | 未做（最大空白） | 同一条 finding 的修复从"重写代码"变成"一个操作"；外观触发的重生成次数可数 |
-| **Q7** | 交付门什么时候从 warn 变 block？ | **P1**：示例语料补齐后，`brief.verify` 含 `appearance` 必须有新鲜 pass run；`check` 不算 pass | **P0 只 warn**（本批已落） | derailleur-cq 从 0 blocked 变 1 warn；补 run 或收窄 verify 后归零；再切 block |
+| **Q7** | 外观要不要 warn / block？ | **不做门禁**（用户 2026-12-01 拍板）：`brief.verify` 声明 `appearance` 只是范围说明，不产生 warning，也不 block；`check_appearance` 按需跑 | **已拍板并落地**：同日删掉 P0 的 `verify-appearance-unbacked` | derailleur-cq 不再出现任何 appearance 相关 finding；audit 的 findings 与未声明时一致 |
 
 **明确不做**：美丑评分；按零件二分外观件/结构件；P0 改任何判决。
 
@@ -102,16 +102,16 @@
 |---|---|---|
 | 文档纠偏 | 本文件；`APPEARANCE-PLAN.md` 状态头；`DECISION-LOG` 两条；`TODO` L11；DESIGN §34.7 | 状态头不再写"草案，未施工"；TODO 不再把已落地项放在"不排期" |
 | exposure 对账 | `budget.json` 的 `groups[].exposure`；`check_appearance` 输出 `exposure`（声明 vs 测得），冲突进报告 | `accept-appearance-exposure`（纯函数单测）+ 真实语料 smoke |
-| verify 断链 | `delivery_audit`：`brief.verify` 含 `appearance` 但无新鲜 pass 证据 → **warn**（不 block） | 用 derailleur-cq 语料实跑出 1 条 warn |
+| verify 断链 | 不做（同日拍板：外观不产生 warning、也不 block）；删除 `verify-appearance-unbacked` | derailleur-cq 无 appearance finding；`grep` 不到该 finding 名 |
 | 生成侧指导 | `skills/cad-toolbox`、`skills/cad-modeling-measure`、`presets/cad/workflow.md` | 三条硬规则在 agent 入口可见：可见棱默认倒角、功能面豁免、细长端收口 |
 | 注释纠偏 | `delivery-audit.ts` 的 "appearance has its own gate" 假注释 | 注释与现实一致 |
 
 ### P1（待签收）
 
-1. 生成侧默认值（Q5）：SCAD `style.scad` 前导 + CQ fillet helper，进 `generate_part` 预置。
+1. ~~生成侧默认值（Q5）~~：2026-12-01 拍板 **仅 skill**，不做 `style.scad` 与内核默认值。
 2. 修复路径（Q6）：style 注入 + 同参数重生成；报告带 `fixHint` 指向它。
 3. 内部组路由（Q4）：`internal` 组从可见锐边判决里剔除，带剔除量。
-4. 交付门（Q7）：`check` 不算 pass；verify 含 appearance 则 block。
+4. ~~交付门（Q7）~~：2026-12-01 拍板外观**不 warn、不 block**。
 
 ### P2
 
@@ -135,7 +135,7 @@ node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json /tmp/rep
 
 - **P0 不改变判决**：未声明 exposure 的语料，`verdict` 与 v1 相同。
 - **冲突可复现**：把 P1 凳的腿组声明为 `internal`，实测报"声明内部但 91% 可见"（2026-12-01 跑出，1 条冲突；座面组 `exterior` 无冲突）；声明为 `exterior` 且全部被遮挡时应报"声明外部但几乎不可见"。
-- **断链可复现**：derailleur-cq 的 `brief.verify` 含 `appearance`、无 appearance run，audit 必须出现 `verify-appearance-unbacked`。
+- **无告警可复现**：derailleur-cq 的 `brief.verify` 含 `appearance`、无 appearance run，audit 不得出现任何 appearance 相关 finding。
 
 ---
 
