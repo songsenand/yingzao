@@ -93,12 +93,13 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 > 证据：`accept-return-shape` **57 项 PASS**；12 个相关 acceptance 全 PASS；`typecheck` / `build` 绿。
 > **后续改动若触碰这五个 op 的默认返回，必须重跑 `accept-return-shape`。**
 
-> **C3.1（plan attention 按 check 分组）2026-12-01 用户同意并落地。** 原来的 20 行截断会整类隐藏：
+> **C3.1（plan attention 按 check 分组）2026-12-01 用户签收。** 原来的 20 行截断会整类隐藏：
 > 真实 75 行计划里 coaxial 25 / printability 16 / review_visual 16 / distance 8 / motion 2，
 > 前 20 行只覆盖 printability/review。现在保留全部 `fail` / `blocked`，`unobserved` / `warn`
 > 按 `(status, check)` 分组，`rowGroups` 给 `count` / `exampleIds` / `nextTemplate`，每组 2 个例子；
 > `includeDetails: true` 回全量，`maxExamples` 1–10。真实计划 **24,450 → 10,460 字符（−57.2%）**，
 > 75 行 → 13 行，8 个 check 组全部可见。证据：`accept-return-shape` **57 项 PASS**。
+> 签收不改变行为；后续改 plan 默认返回仍需重跑 `accept-return-shape`。
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
