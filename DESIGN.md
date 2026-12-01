@@ -3178,9 +3178,10 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 **立场**：场地是我们提供的，用户想拉几根线是他的权利——装 Python 包同理。**裁剪默认装载
 不等于限制用户**；缺的是"门"，不是"许可"。因此：
 
-- **目录**：`$DSH_HOME/cad/runtime/user-site/`（`DSH_CAD_USER_SITE` 可覆盖）。它是 `venv/`
-  的**兄弟**而不是子目录——`repair`/锁升级只 `rm -rf venv`，所以用户装的东西**不会被冲掉**
-  （验收直接断言这条路径关系，见 `accept-python-overlay.mjs`）。
+- **目录**：`$DSH_HOME/cad/user-site/`（`DSH_CAD_USER_SITE` 可覆盖）——用户**数据**目录，
+  与 runtime payload 分离。旧位置 `$DSH_HOME/cad/runtime/user-site/` 仍在读取时作为 fallback，
+  可写时一次性 `rename` 迁移（验收 `accept-python-overlay-move.mjs`）。`repair`/锁升级只
+  `rm -rf venv`，不碰这个目录。只读 runtime（打包应用/系统安装）也能持久装包。
 - **可见性不靠放松 `-I`**：worker 与一次性脚本都用 `pythonLaunchArgs()` 启动——`-I` 保留
   （`-I` 会忽略 PYTHONPATH 与 user site，那正是"这次跑的到底是什么"的保证），overlay 由
   bootstrap 里的 `site.addsitedir()` **显式**挂载。**worker 工具也能 import 它**（用户选择），
@@ -3188,7 +3189,9 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
   （空列表也写——"没有"是一个事实，不是未知）。
 - **门**：`python_runtime action=install packages=[...]` → pip `--target <overlay>`（**不带**
   `--require-hashes`：锁的哈希是为"我们分发的东西可验证"，用户自己的包是用户自己的）。
-  记录写进 `<overlay>/installed.json`（名字/版本/时间/谁要的），status 与工具输出都会列出。
+  记录写进 `<overlay>/installed.json`：包名/版本/时间 + `approvals[]`（`by` / `at` / `packages` /
+  可选 `note`）。**先问用户**，再带 `approvedBy: "user"`；没带就是 `unspecified`，status 会
+  如实显示。记录而不是门禁。
 - **两个目录、两条政策（用户拍板 2026-10-22 二次）**：
   - `user-site/` **加装**：追加到最后，锁里已有的包仍以**锁定版本**为准；安装结果显式报告
     `shadowed`。这样"加一个库"不会悄悄分叉 numpy。
@@ -3197,10 +3200,11 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
   - **默认不允许覆盖**；覆盖必须**声明**（`reason`），因为被替换的依赖是"这个数字从哪来"的
     一部分——它会写进该目录的 `installed.json`、status 的 `overrides` 行、以及每个 run 的
     `pythonOverlay.overrides`；`delivery_audit` 会为这类 run 出一条 info 点名。
-- **LLM 可以直接装**（用户拍板）：它是用户的代理，装了会被记录并在 status 里列出——**记录
-  而不是门禁**，与本项目"不禁止、但必须声明"的一贯立场一致。覆盖同样可以直接做，但**必须
-  带 reason**，并在交付时说明"这个结果依赖被替换的依赖"。
-- 验收：`accept-python-overlay.mjs` **22/22**，其中 worker 可见性是**实证**的——overlay 里放
+- **LLM 可以直接装**（用户拍板）：它是用户的代理；**第一次装新包前问用户一次**，拿到同意后
+  带 `approvedBy`，装了会被记录并在 status 里列出——**记录而不是门禁**，与本项目"不禁止、
+  但必须声明"的一贯立场一致。覆盖同样可以直接做，但**必须带 reason**，并在交付时说明
+  "这个结果依赖被替换的依赖"。
+- 验收：`accept-python-overlay.mjs` **22/22** + `accept-python-overlay-move.mjs`（迁移/fallback），其中 worker 可见性是**实证**的——overlay 里放
   一个 `.pth`，worker 进程启动时执行它并写下文件，Node 侧读到该文件才判定通过（进程边界无法
   从 Node 里窥视，所以用副作用证明，而不是读自己的源码）；覆盖链路用 `pyparsing` 实测：
   加装 3.1.2 后仍是锁定的 3.3.3，`override:true` 后才真变成 3.1.2，且 run 里出现
@@ -3208,6 +3212,9 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 
 - **wheel 缓存在 runtime root 内**（`cache/pip`，`--cache-dir` 显式指定；v2.33 起取代
   `--no-cache-dir`）：重装/升级只重下锁里变化的包，缓存在 runtime root 内随其生死，
+- **worker scratch 在 OS 临时目录**（`mkdtemp($TMPDIR/dsh-cad-worker-*)`，每进程 0700），不在
+  runtime root 内：只读安装也能跑 motion/assembly/fluid/import；`run_python` 的临时脚本同根。
+  旧实现写 `runtime/tmp/worker`，在只读安装/沙箱里直接 EROFS。
   不碰宿主 `~/.cache/pip`；`--require-hashes` 对缓存 wheel 逐个复验 hash，投毒过不了
   关。注意它**不加速单次冷装**（pip 无断点续传），救的是第二次以后。跨 HOME 共享缓存
   用 `DSH_CAD_PIP_CACHE_DIR`（验收脚本即指向仓库根被 ignore 的 `.tmp-pip-cache/`，

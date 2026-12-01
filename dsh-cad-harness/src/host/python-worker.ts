@@ -17,13 +17,14 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { PYTHON_LOCK_PROTOCOL } from './python-lock.ts';
 import {
-  ensurePythonRuntime, pythonLaunchArgs, pythonRuntimeRoot, pythonRuntimeStatus, runProcess,
+  ensurePythonRuntime, pythonLaunchArgs, pythonRuntimeStatus, runProcess,
   type PythonRuntimePaths,
 } from './python-runtime.ts';
 
@@ -149,7 +150,7 @@ export async function runPython(request: RunPythonRequest, onProgress?: (message
   if (request.script) {
     scriptPath = isAbsolute(request.script) ? request.script : resolve(cwd, request.script);
   } else if (request.code !== undefined) {
-    scriptPath = await writeScratchScript(runtime.root, request.code);
+    scriptPath = await writeScratchScript(await workerScratchDir(), request.code);
   } else {
     throw new Error('cad_python({ action: "run" }) needs either `code` or `script`');
   }
@@ -232,11 +233,18 @@ export function resolveWorkerScript(): string {
   throw new Error(`cad_worker/worker.py not found; looked in ${candidates.join(', ')}`);
 }
 
-/** Scratch directory for by-file payloads (STL bytes, point arrays, results). */
+/**
+ * Scratch directory for by-file payloads (STL bytes, point arrays, results).
+ *
+ * It lives in the OS temp directory, NOT under the runtime payload. A packaged
+ * or system-wide runtime can be read-only; scratch is not part of the install.
+ * One private `mkdtemp` per process (0700) also avoids sharing filenames with
+ * another worker on the same machine.
+ */
+let scratchDir: string | null = null;
 export async function workerScratchDir(): Promise<string> {
-  const dir = join(pythonRuntimeRoot(), 'tmp', 'worker');
-  await mkdir(dir, { recursive: true });
-  return dir;
+  if (!scratchDir) scratchDir = await mkdtemp(join(tmpdir(), 'dsh-cad-worker-'));
+  return scratchDir;
 }
 
 /**

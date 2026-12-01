@@ -24,6 +24,7 @@ import { Vector3 } from 'three';
 import { buildMeshBvh } from '../src/host/measure.ts';
 import { parseBinaryStl } from '../src/host/mesh.ts';
 import { ensurePythonWorker, resetPythonWorker, workerScratchDir } from '../src/host/python-worker.ts';
+import { pythonRuntimeRoot } from '../src/host/python-runtime.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -104,6 +105,11 @@ check(
 console.log('--- by-file payloads + agreement with the TS implementation ---');
 const scratch = KEEP ? join(REPO, '.tmp-worker-accept') : await workerScratchDir();
 mkdirSync(scratch, { recursive: true });
+if (!KEEP) {
+  check(!scratch.startsWith(pythonRuntimeRoot()),
+    'worker scratch is outside the runtime payload (a read-only runtime still works)',
+    `${scratch} vs ${pythonRuntimeRoot()}`);
+}
 
 const mesh = parseBinaryStl(new Uint8Array(readFileSync(STL)));
 const bounds = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };

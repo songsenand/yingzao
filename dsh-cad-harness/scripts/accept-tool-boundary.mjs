@@ -24,7 +24,7 @@
 // The fixture uses the same box STL helper as accept-tool-output.mjs, so building
 // it needs neither OpenSCAD nor the Python worker; render_part is the one row that
 // needs OpenSCAD once the fixture exists.
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -35,28 +35,8 @@ import { join } from 'node:path';
 const ORIGINAL_DSH_HOME = process.env.DSH_HOME;
 const HOME = mkdtempSync(join(tmpdir(), 'cad-tool-boundary-'));
 process.env.DSH_HOME = HOME;
-const realRuntime = process.env.DSH_CAD_PYTHON_ROOT
-  || join(ORIGINAL_DSH_HOME?.trim() || join(homedir(), '.dsh'), 'cad', 'runtime');
-if (existsSync(realRuntime)) {
-  // The runtime payload is shared and expensive, but its `tmp/worker` can live on
-  // a read-only install (the sandbox is exactly that). Overlay every entry with a
-  // symlink except `tmp`, which stays writable under the temp home. Same pattern
-  // as docs/dev/TEST-COVERAGE-2026-11-16.md §8 and the release notes.
-  const writableRuntime = join(HOME, 'runtime');
-  mkdirSync(writableRuntime, { recursive: true });
-  for (const entry of readdirSync(realRuntime)) {
-    if (entry === 'tmp') continue;
-    const target = join(realRuntime, entry);
-    // Windows needs an explicit link type; junctions work without admin rights.
-    const type = process.platform === 'win32'
-      ? (statSync(target).isDirectory() ? 'junction' : 'file')
-      : undefined;
-    symlinkSync(target, join(writableRuntime, entry), type);
-  }
-  mkdirSync(join(writableRuntime, 'tmp', 'worker'), { recursive: true });
-  process.env.DSH_CAD_PYTHON_ROOT = writableRuntime;
-} else {
-  process.env.DSH_CAD_PYTHON_ROOT = realRuntime;
+if (!process.env.DSH_CAD_PYTHON_ROOT) {
+  process.env.DSH_CAD_PYTHON_ROOT = join(ORIGINAL_DSH_HOME?.trim() || join(homedir(), '.dsh'), 'cad', 'runtime');
 }
 // This file tests surface wiring, not the pre-work gate; accept-brief-gate owns that.
 process.env.DSH_CAD_BRIEF_GATE = 'off';

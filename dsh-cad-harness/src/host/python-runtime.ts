@@ -1091,6 +1091,16 @@ export interface PythonOverlayPackage {
   override?: boolean;
 }
 
+export interface PythonOverlayApproval {
+  /** Who approved the install (usually "user"). Recorded, not verified. */
+  by: string;
+  /** ISO timestamp of the install. */
+  at: string;
+  /** The specs that install covered. */
+  packages: string[];
+  note?: string;
+}
+
 export interface PythonOverlay {
   /** The additive directory (appended). */
   dir: string;
@@ -1100,27 +1110,72 @@ export interface PythonOverlay {
   packages: PythonOverlayPackage[];
   /** Packages installed with an explicit override. */
   overrides: PythonOverlayPackage[];
+  /** Recorded install approvals, oldest first. */
+  approvals: PythonOverlayApproval[];
+  /** A pre-move overlay still visible through the read fallback (read-only runtime). */
+  legacyDir?: string;
   /** sha256 over the sorted `name==version` list (an override is marked `!`); '' when empty. */
   digest: string;
   bytes: number;
 }
 
-/** `$DSH_HOME/cad/runtime/user-site`; `DSH_CAD_USER_SITE` overrides (tests/ops). */
+/**
+ * `$DSH_HOME/cad/user-site` — user DATA, not the runtime payload.
+ *
+ * It used to live under `runtime/user-site`, which mixed user packages with the
+ * installed interpreter. A read-only runtime (packaged app, system install)
+ * then made `action=install` impossible. The overlay is now a sibling of
+ * `runtime/`, so provision/repair/upgrade never own it. `DSH_CAD_USER_SITE`
+ * still overrides it for tests/ops.
+ */
 export function pythonOverlayDir(): string {
   const override = envValue('DSH_CAD_USER_SITE');
-  return override ? resolve(override) : join(pythonRuntimeRoot(), 'user-site');
+  return override ? resolve(override) : join(projectsHome(), 'user-site');
 }
 
 /**
  * `…/user-site-override` beside the additive dir; `DSH_CAD_OVERRIDE_SITE` overrides.
  * Derived from the overlay path so a test that redirects the overlay cannot
- * accidentally write overrides into the developer's real runtime.
+ * accidentally write overrides into the developer's real data dir.
  */
 export function pythonOverrideDir(): string {
   const explicit = envValue('DSH_CAD_OVERRIDE_SITE');
   if (explicit) return resolve(explicit);
   const base = pythonOverlayDir();
   return join(dirname(base), `${basename(base)}-override`);
+}
+
+/** The old location under the runtime payload; read as a fallback until migrated. */
+function legacyOverlayDirs(): { additive: string; override: string } | null {
+  if (envValue('DSH_CAD_USER_SITE')) return null;
+  const additive = join(pythonRuntimeRoot(), 'user-site');
+  const override = join(pythonRuntimeRoot(), 'user-site-override');
+  if (additive === pythonOverlayDir() && override === pythonOverrideDir()) return null;
+  return { additive, override };
+}
+
+/**
+ * Best-effort one-time move of the old runtime/user-site to the data dir.
+ *
+ * `rename` is atomic on the same filesystem and instant for the ~1 GiB overlay
+ * this repo actually has. If the runtime is read-only, it fails and the read
+ * fallback below keeps the packages visible; the next writable install can move
+ * them. Never throws.
+ */
+async function migrateLegacyOverlay(): Promise<void> {
+  const legacy = legacyOverlayDirs();
+  if (!legacy) return;
+  const pairs: [string, string][] = [
+    [legacy.additive, pythonOverlayDir()],
+    [legacy.override, pythonOverrideDir()],
+  ];
+  for (const [from, to] of pairs) {
+    if (from === to || !existsSync(from) || existsSync(to)) continue;
+    try {
+      await mkdir(dirname(to), { recursive: true });
+      await rename(from, to);
+    } catch { /* read fallback below keeps it visible */ }
+  }
 }
 
 /** Read one site dir's own `.dist-info` records — the packages ARE the record. */
@@ -1140,31 +1195,73 @@ async function readSiteDir(dir: string, override: boolean): Promise<PythonOverla
   return packages;
 }
 
+/** Read `installed.json` approvals from every overlay dir that exists. */
+async function readApprovals(dirs: readonly string[]): Promise<PythonOverlayApproval[]> {
+  const out: PythonOverlayApproval[] = [];
+  for (const dir of dirs) {
+    try {
+      const record = JSON.parse(await readFile(join(dir, 'installed.json'), 'utf8')) as {
+        approvals?: PythonOverlayApproval[];
+      };
+      if (Array.isArray(record.approvals)) {
+        out.push(...record.approvals.filter((entry) =>
+          entry && typeof entry.by === 'string' && typeof entry.at === 'string' && Array.isArray(entry.packages)));
+      }
+    } catch { /* no record is normal */ }
+  }
+  const seen = new Set<string>();
+  return out
+    .filter((entry) => {
+      const key = `${entry.by}\u0000${entry.at}\u0000${entry.packages.join(',')}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+
 /**
  * Read both site dirs. The effective set is the additive one plus the override
  * copy where both carry the same name — the override is what actually imports.
+ *
+ * The old `runtime/user-site` is merged in as a fallback so a read-only runtime
+ * does not make the user's packages disappear; migration happens best-effort.
  */
 export async function readPythonOverlay(): Promise<PythonOverlay> {
+  await migrateLegacyOverlay();
   const dir = pythonOverlayDir();
   const overrideDir = pythonOverrideDir();
+  const legacy = legacyOverlayDirs();
   const additive = await readSiteDir(dir, false);
-  const overrides = (await readSiteDir(overrideDir, true)).sort((a, b) => a.name.localeCompare(b.name));
+  const legacyAdditive = legacy ? await readSiteDir(legacy.additive, false) : [];
+  const currentOverrides = await readSiteDir(overrideDir, true);
+  const legacyOverrides = legacy ? await readSiteDir(legacy.override, true) : [];
+
   const effective = new Map<string, PythonOverlayPackage>();
-  for (const pkg of additive) effective.set(pkg.name.toLowerCase(), pkg);
-  for (const pkg of overrides) effective.set(pkg.name.toLowerCase(), pkg);
+  for (const pkg of [...legacyAdditive, ...additive]) effective.set(pkg.name.toLowerCase(), pkg);
+  for (const pkg of [...legacyOverrides, ...currentOverrides]) effective.set(pkg.name.toLowerCase(), pkg);
   const packages = [...effective.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const overrides = [...new Map([...legacyOverrides, ...currentOverrides]
+    .map((pkg) => [pkg.name.toLowerCase(), pkg])).values()]
+    .sort((a, b) => a.name.localeCompare(b.name));
   const digest = packages.length === 0
     ? ''
     : createHash('sha256')
       .update(packages.map((p) => `${p.name}==${p.version}${p.override ? '!' : ''}`).join('\n'))
       .digest('hex');
+  const dirs = [dir, overrideDir, ...(legacy ? [legacy.additive, legacy.override] : [])];
+  // `bytes` describes the NEW overlay; a legacy fallback can be a gigabyte and
+  // scanning it on every status/worker start is not worth the number.
+  const bytes = (await directorySize(dir)) + (await directorySize(overrideDir));
   return {
     dir,
     overrideDir,
     packages,
     overrides,
+    approvals: await readApprovals(dirs),
+    ...(legacy && existsSync(legacy.additive) ? { legacyDir: legacy.additive } : {}),
     digest,
-    bytes: (await directorySize(dir)) + (await directorySize(overrideDir)),
+    bytes,
   };
 }
 
@@ -1188,6 +1285,8 @@ export interface OverlayInstallResult {
   shadowed: PythonOverlayPackage[];
   /** Packages installed with an explicit override (they replace the locked copy). */
   overrides: PythonOverlayPackage[];
+  /** The approval record written to installed.json (by/at/packages/note). */
+  approval: PythonOverlayApproval;
   output: string;
 }
 
@@ -1215,6 +1314,10 @@ export async function installIntoPythonOverlay(
     override?: boolean;
     /** Why the override is needed; recorded next to the packages. */
     reason?: string;
+    /** Who approved the install (ask the user first); recorded, not verified. */
+    approvedBy?: string;
+    /** Optional note stored with the approval. */
+    approvalNote?: string;
   } = {},
 ): Promise<OverlayInstallResult> {
   const wanted = packages.map((p) => p.trim()).filter(Boolean);
@@ -1226,6 +1329,9 @@ export async function installIntoPythonOverlay(
       'Without override the package is only ADDED: the locked version keeps precedence.',
     );
   }
+  // Move the old runtime/user-site first when the data dir is writable; if it is
+  // not, the read fallback still keeps the packages visible.
+  await migrateLegacyOverlay();
   const runtime = await ensurePythonRuntime({ onProgress: options.onProgress });
   const dir = options.override ? pythonOverrideDir() : pythonOverlayDir();
   await mkdir(dir, { recursive: true });
@@ -1261,10 +1367,20 @@ export async function installIntoPythonOverlay(
   // Record when/why next to the packages themselves (the dist-info is the what).
   const recordPath = join(dir, 'installed.json');
   let record: {
-    packages: { name: string; version: string; at: string; requested: string[]; override?: boolean; reason?: string }[];
+    packages: { name: string; version: string; at: string; requested: string[]; override?: boolean; reason?: string; approvedBy?: string }[];
+    approvals?: PythonOverlayApproval[];
   } = { packages: [] };
   try { record = JSON.parse(await readFile(recordPath, 'utf8')); } catch { /* first install */ }
+  if (!Array.isArray(record.approvals)) record.approvals = [];
   const at = new Date().toISOString();
+  const approvedBy = options.approvedBy?.trim() || 'unspecified';
+  const approval: PythonOverlayApproval = {
+    by: approvedBy,
+    at,
+    packages: [...wanted],
+    ...(options.approvalNote?.trim() ? { note: options.approvalNote.trim() } : {}),
+  };
+  record.approvals.push(approval);
   const installedHere = await readSiteDir(dir, isOverride);
   for (const pkg of installedHere) {
     const existing = record.packages.find((p) => p.name === pkg.name);
@@ -1273,6 +1389,7 @@ export async function installIntoPythonOverlay(
       version: pkg.version,
       at,
       requested: [...new Set([...(existing?.requested ?? []), ...wanted])],
+      approvedBy,
       ...(isOverride ? { override: true, reason: options.reason?.trim() } : {}),
     };
     if (existing) Object.assign(existing, entry);
@@ -1289,6 +1406,7 @@ export async function installIntoPythonOverlay(
     packages: overlay.packages,
     shadowed,
     overrides: overlay.overrides,
+    approval,
     output: result.stdout.trim(),
   };
 }
@@ -1304,16 +1422,25 @@ export async function installIntoPythonOverlay(
 export function pythonLaunchArgs(scriptPath: string, args: readonly string[] = []): string[] {
   const overlay = pythonOverlayDir();
   const overrideDir = pythonOverrideDir();
+  const legacy = legacyOverlayDirs();
   const bootstrap = [
     'import os, runpy, site, sys',
     `overlay = ${JSON.stringify(overlay)}`,
+    `legacy_overlay = ${JSON.stringify(legacy?.additive ?? '')}`,
     `override = ${JSON.stringify(overrideDir)}`,
+    `legacy_override = ${JSON.stringify(legacy?.override ?? '')}`,
     'if overlay:',
     '    site.addsitedir(overlay)          # additive: appended, the locked set wins',
+    'if legacy_overlay and os.path.isdir(legacy_overlay):',
+    '    site.addsitedir(legacy_overlay)   # pre-move fallback; the new dir wins',
     'if override and os.path.isdir(override):',
     '    site.addsitedir(override)',
     '    sys.path.remove(override)',
     '    sys.path.insert(0, override)      # explicit override: really replaces the locked copy',
+    'if legacy_override and os.path.isdir(legacy_override):',
+    '    site.addsitedir(legacy_override)',
+    '    sys.path.remove(legacy_override)',
+    '    sys.path.insert(1, legacy_override)  # after the new override, before the locked set',
     'script = sys.argv[1]',
     'sys.argv = sys.argv[1:]',
     "runpy.run_path(script, run_name='__main__')",

@@ -68,11 +68,20 @@ check(!before.ok && /No module named 'six'/.test(before.stderr),
   before.ok ? 'unexpectedly importable' : before.stderr.split('\n').filter(Boolean).slice(-1)[0]);
 
 // ── 2. the door: install into the overlay ───────────────────────────────────
-const installed = await installIntoPythonOverlay(['six==1.17.0'], { onProgress: () => {} });
+const installed = await installIntoPythonOverlay(['six==1.17.0'], {
+  onProgress: () => {}, approvedBy: 'user', approvalNote: 'accept-python-overlay: six is the probe package',
+});
 check(installed.packages.some((p) => p.name === 'six' && p.version === '1.17.0'),
   'action=install lands six==1.17.0 in the user overlay',
   installed.packages.map((p) => `${p.name}==${p.version}`).join(', '));
 check(installed.shadowed.length === 0, 'six is not in the lock, so nothing is shadowed');
+check(installed.approval?.by === 'user' && installed.approval?.packages.includes('six==1.17.0'),
+  'action=install records who approved it and what it covered',
+  JSON.stringify(installed.approval));
+const overlayAfter = await readPythonOverlay();
+check(overlayAfter.approvals.some((entry) => entry.by === 'user' && entry.packages.includes('six==1.17.0')),
+  'the approval is visible through readPythonOverlay (status/provenance)',
+  JSON.stringify(overlayAfter.approvals));
 
 const overlayDir = pythonOverlayDir();
 check(overlayDir === OVERLAY, 'the overlay honours DSH_CAD_USER_SITE (this run owns it)', overlayDir);

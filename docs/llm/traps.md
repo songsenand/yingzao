@@ -54,11 +54,13 @@
   solver (distance / diameter-match / coaxial / motion-clearance / spring-preload / spring-behaviour / snap-fit)
   runs in the worker; only the manifest read and the adjacency geometry are local.
 
-- **Installing a package is allowed — do it when the task needs it.** This is the
-  user's own machine; `cad_python({ action: "runtime", args: { action: "install", packages: ["x==1.2"] } })` puts a
-  library in the USER OVERLAY, which the worker tools and `cad_python` (`action: "run"`) both see,
+- **Installing a package is allowed — ask once, then do it when the task needs it.** This is the
+  user's own machine; `cad_python({ action: "runtime", args: { action: "install", packages: ["x==1.2"], approvedBy: "user" } })` puts a
+  library in `$DSH_HOME/cad/user-site` (USER OVERLAY), which the worker tools and `cad_python` (`action: "run"`) both see,
   survives runtime updates, and is recorded in `status` and in every run's
-  `pythonOverlay` provenance. Two things to know before you reach for it:
+  `pythonOverlay` provenance. Ask the user before the first install of a new package and pass
+  `approvedBy`; without it the record says `unspecified`. The record is not a gate — it is what
+  lets a later reader see who approved what. Two things to know before you reach for it:
   **the default is add-only** (a package the lock already provides keeps the
   LOCKED version — the install reports it as `shadowed`); to actually REPLACE a
   locked dependency pass `override: true` **and a `reason`** — that is the

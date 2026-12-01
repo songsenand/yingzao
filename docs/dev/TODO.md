@@ -101,6 +101,15 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 > 75 行 → 13 行，8 个 check 组全部可见。证据：`accept-return-shape` **57 项 PASS**。
 > 签收不改变行为；后续改 plan 默认返回仍需重跑 `accept-return-shape`。
 
+> **Python 用户包 / scratch（2026-12-01 用户拍板并落地）。** overlay 从
+> `$DSH_HOME/cad/runtime/user-site` 移到 `$DSH_HOME/cad/user-site`（旧目录读取 fallback，
+> 可写时一次性 `rename`）；`install` 记录 `approvedBy` / `approvalNote`（记录式，不硬拦）；
+> worker scratch 与 `run_python` 临时脚本移到 OS 临时目录（`mkdtemp`，每进程 0700）。
+> 证据：`accept-python-overlay` OK、`accept-python-overlay-move` **6/6**、
+> `accept-tool-boundary` **256 PASS**、`accept-motion-nodrive` OK；`typecheck` / `build` 绿。
+> 已知：`accept-python-worker` 的 2s 冷启动预算在本机实测 2.2–2.4s（环境/既有，不是
+> scratch 路径导致），该项仍红。
+
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
 | C2 | P0 | **已实现 · 未签收** | `cad_inspect versions` | **已落**：`list_versions` + `src/host/versions-index.ts`；每件一行（含零版本件），counts 取自 version manifest 的 `partId`，**不读** `parts[].versionIds`；不含 verdict；经 `resolveProjectCwd + projectStores` 读取，不调 `ensureProjectDir`，不落盘。证据：`accept-versions-index` **22 项 PASS**（含真实临时项目的读取路径与“不落盘”断言）；冰雪城堡语料 **24 件 / 76 版 / 680 字符**（≈170 token）。**签收状态**：未签收（需在真实项目里看一次）。 | — |

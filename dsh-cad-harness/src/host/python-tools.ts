@@ -47,6 +47,10 @@ interface RuntimeToolArgs {
   override?: boolean;
   /** action=install + override: why the locked version cannot be used (recorded). */
   reason?: string;
+  /** action=install: who approved the install (ask the user first; recorded). */
+  approvedBy?: string;
+  /** action=install: optional note stored with the approval. */
+  approvalNote?: string;
 }
 
 interface RunPythonValue {
@@ -105,6 +109,8 @@ function statusFields(status: PythonRuntimeStatus) {
       overrideDir: status.overlay.overrideDir,
       packages: status.overlay.packages.map((p) => `${p.name}==${p.version}`),
       overrides: status.overlay.overrides.map((p) => `${p.name}==${p.version}`),
+      approvals: status.overlay.approvals,
+      ...(status.overlay.legacyDir ? { legacyDir: status.overlay.legacyDir } : {}),
       digest: status.overlay.digest,
       bytes: status.overlay.bytes,
     },
@@ -180,6 +186,19 @@ function renderRuntimeStatus(status: PythonRuntimeStatus): string {
       `overrides (explicit, replacing locked packages): ${forced.map((p) => `${p.name}==${p.version}`).join(', ')} ` +
       `in ${status.overlay.overrideDir} — runs record them in pythonOverlay.overrides; ` +
       'if a tool now fails on import, this is the first thing to suspect',
+    );
+  }
+  if (status.overlay.approvals.length > 0) {
+    const latest = status.overlay.approvals[status.overlay.approvals.length - 1]!;
+    lines.push(
+      `install approvals: ${status.overlay.approvals.length} recorded; latest ${latest.by} at ${latest.at} ` +
+      `for ${latest.packages.join(', ')}${latest.note ? ` — ${latest.note}` : ''}`,
+    );
+  }
+  if (status.overlay.legacyDir) {
+    lines.push(
+      `legacy overlay still visible at ${status.overlay.legacyDir} (the runtime is read-only?); ` +
+      `move it to ${status.overlay.dir} when writable`,
     );
   }
   const skip = skipSummary(status);
@@ -352,6 +371,14 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
         type: 'string',
         description: 'action=install + override: why the locked version cannot be used. Recorded with the install and carried into run provenance — this is the declaration, not ceremony.',
       },
+      approvedBy: {
+        type: 'string',
+        description: 'action=install: who approved this install. Ask the user first, then pass e.g. "user". Recorded in installed.json and status; optional, but "unspecified" means no approval is on record.',
+      },
+      approvalNote: {
+        type: 'string',
+        description: 'action=install: optional note stored with the approval (e.g. what the package is for).',
+      },
     },
     output: {
       schema: {
@@ -391,6 +418,20 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
               overrideDir: { type: 'string', required: true, description: 'The explicit-override dir (front of sys.path).' },
               packages: { type: 'array', items: { type: 'string' }, required: true, description: 'name==version in the user overlay; empty means none.' },
               overrides: { type: 'array', items: { type: 'string' }, required: true, description: 'name==version installed with an explicit override — these REPLACE the locked copies.' },
+              approvals: {
+                type: 'array', required: true,
+                description: 'Recorded install approvals: {by, at, packages[], note?}. Empty means no approval is on record.',
+                items: {
+                  type: 'object', additionalProperties: false,
+                  properties: {
+                    by: { type: 'string', required: true },
+                    at: { type: 'string', required: true },
+                    packages: { type: 'array', items: { type: 'string' }, required: true },
+                    note: { type: 'string' },
+                  },
+                },
+              },
+              legacyDir: { type: 'string', description: 'A pre-move runtime/user-site still visible through the read fallback.' },
               digest: { type: 'string', required: true, description: 'sha256 over the sorted package list (an override is marked !); \'\' when empty. Recorded in run provenance.' },
               bytes: { type: 'integer', required: true },
             },
@@ -406,6 +447,16 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
           shadowed: {
             type: 'array', items: { type: 'string' },
             description: 'action=install: overlay packages the locked venv also provides — the LOCKED version wins (adding is not overriding).',
+          },
+          approval: {
+            type: 'object', additionalProperties: false,
+            description: 'action=install: the approval record written to installed.json ({by, at, packages[], note?}).',
+            properties: {
+              by: { type: 'string', required: true },
+              at: { type: 'string', required: true },
+              packages: { type: 'array', items: { type: 'string' }, required: true },
+              note: { type: 'string' },
+            },
           },
           provisionLog: { type: 'array', items: { type: 'string' } },
           summary: { type: 'string', required: true, description: 'Human-readable rendering of the same facts.' },
@@ -435,6 +486,8 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
             onProgress,
             override: parsed.override === true,
             reason: parsed.reason,
+            approvedBy: parsed.approvedBy,
+            approvalNote: parsed.approvalNote,
           });
           const status = await pythonRuntimeStatus();
           const summary = [
@@ -446,6 +499,7 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
             ...(result.shadowed.length
               ? [`note: the lock also provides ${result.shadowed.map((p) => p.name).join(', ')} — the LOCKED version wins (add override:true + reason to replace it)`]
               : []),
+            `approved by: ${result.approval.by} at ${result.approval.at}${result.approval.note ? ` — ${result.approval.note}` : ''}`,
             `visible to the worker and to cad_python; recorded in run provenance (digest ${status.overlay.digest.slice(0, 12) || '—'})`,
           ].join('\n');
           return {
@@ -454,6 +508,7 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
             installed: result.packages.map((p) => `${p.name}==${p.version}`),
             overrides: result.overrides.map((p) => `${p.name}==${p.version}`),
             shadowed: result.shadowed.map((p) => `${p.name}==${p.version}`),
+            approval: result.approval,
             provisionLog: progress.slice(-10),
             summary,
           };

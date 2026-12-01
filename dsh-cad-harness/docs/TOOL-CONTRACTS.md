@@ -604,12 +604,14 @@ Status, repair and EXTENSION for the plugin's bundled Python runtime (CPython 3.
 | `packages` | array | — | action=install only: package specs for pip, e.g. ["six==1.17.0", "svgpathtools"]. They go into the user overlay (not the locked venv), so a runtime update cannot erase them. |
 | `override` | boolean | — | action=install only: explicitly REPLACE a package the lock pins. Default false = the copy is additive and the locked version keeps precedence. Requires reason. |
 | `reason` | string | — | action=install + override: why the locked version cannot be used. Recorded with the install and carried into run provenance — this is the declaration, not ceremony. |
+| `approvedBy` | string | — | action=install: who approved this install. Ask the user first, then pass e.g. "user". Recorded in installed.json and status; optional, but "unspecified" means no approval is on record. |
+| `approvalNote` | string | — | action=install: optional note stored with the approval (e.g. what the package is for). |
 
 ```js
 cad_python({ action: "runtime", args: { action: "status" } })
 ```
 
-returns: `action`, `state`, `root`, `target`, `pythonVersion`, `mode`, `source`, `interpreter`, `venvPython`, `installedAt`, `phase`, `error`, `occupiedBytes`, `occupied`, `skipped`, `missingPackages`, `overlay`, `installed`, `overrides`, `shadowed`, `provisionLog`, `summary`
+returns: `action`, `state`, `root`, `target`, `pythonVersion`, `mode`, `source`, `interpreter`, `venvPython`, `installedAt`, `phase`, `error`, `occupiedBytes`, `occupied`, `skipped`, `missingPackages`, `overlay`, `installed`, `overrides`, `shadowed`, `approval`, `provisionLog`, `summary`
 
 
 ## `recall_reference_image`

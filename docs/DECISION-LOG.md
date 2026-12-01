@@ -7948,3 +7948,24 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `src/host/surface-trim.ts`（`trimDeliveryPlan`）、`src/host/tools.ts`（`maxRows` → `maxExamples`，description）、`scripts/accept-return-shape.mjs`（57 项）、`docs/llm/delivery.md` 与英文镜像、`skills/cad-toolbox`、`docs/dev/TODO.md` C3.1。`cad_deliver.plan` 仍是交付证据清单，不是项目执行计划（后者在 `cad_session plan`）。
 
 **状态：** 已实现（2026-12-01）；C3.1 待用户签收。
+
+## 2026-12-01：用户包 overlay 移出 runtime；安装记录 approvedBy；scratch 移到 OS 临时目录
+
+**触发条件：** 第 1 条（用户拍板）+ 第 4 条（改 Python runtime 的路径与安装契约）。
+
+**要解决的问题：** 用户包 overlay 原先在 `$DSH_HOME/cad/runtime/user-site`，与只读的 runtime payload 混在一起：打包/系统安装或本沙箱的只读 runtime 下，`action=install` 直接 EROFS；测试只能用临时 `.tmp-pyroot` 绕过。另有两个缺口：安装没有“用户同意”的记录；worker 与 `run_python` 的 scratch 写在 runtime/tmp，只读安装下 motion/assembly/fluid/import 全部失败。
+
+**决策内容：**
+
+1. **overlay 移到 `$DSH_HOME/cad/user-site`**（用户数据目录，`DSH_CAD_USER_SITE` 仍可覆盖）；旧 `runtime/user-site` 作为读取 fallback，可写时一次性 `rename` 迁移，迁移失败不丢包。
+2. **安装记录同意**：`python_runtime action=install` 增加 `approvedBy` / `approvalNote`；写入 `installed.json` 的 `approvals[]`（by/at/packages/note），`status` 与安装输出展示。**记录式，不硬拦**；未带时记为 `unspecified`。skill/文档要求第一次装新包前问用户一次。
+3. **scratch 移到 OS 临时目录**：`workerScratchDir()` 用每进程 `mkdtemp($TMPDIR/dsh-cad-worker-*)`（0700）；`run_python` 的临时脚本同根。runtime payload 不再被写。
+4. CadQuery 的 `packs/cadquery` 不变（它是独立的持久 pack，不是 overlay）；临时 venv 不是交付路径。
+
+**理由：** `runtime/` 是“装好的程序”，`$DSH_HOME/cad/` 是“用户数据”；用户包与 scratch 都不该写进程序目录。这样只读 runtime 也能装包、跑 motion/assembly/fluid；升级/repair 也不会碰用户包。同意记录让“谁批准了什么”可追溯，同时保持“不禁止、但必须声明”的既有立场。
+
+**依据：** 本机 `runtime/user-site` 实测约 1 GiB；只读沙箱下 `runtime/tmp/worker` 触发 EROFS（`accept-tool-boundary`、`accept-motion-nodrive`）；`accept-python-overlay` 实测 additive/override/worker 可见性；`accept-python-overlay-move` 6/6 验证迁移与 fallback；`accept-tool-boundary` 去掉临时 overlay 后 256 PASS；`accept-motion-nodrive` 无 overlay OK。
+
+**影响：** `src/host/python-runtime.ts`（路径/迁移/approvals）、`src/host/python-worker.ts`（scratch）、`src/host/python-tools.ts`（参数/输出/status）、`scripts/accept-python-overlay.mjs`、`scripts/accept-python-overlay-move.mjs`、`scripts/accept-python-worker.mjs`、`scripts/accept-tool-boundary.mjs`、`DESIGN.md` §26.3b、`docs/llm/traps.md` 中英、`docs/dev/TODO.md`。
+
+**状态：** 已实现（2026-12-01）；`accept-python-worker` 的 2s 冷启动预算仍红（本机 2.2–2.4s，环境/既有，非本次路径改动），其余相关验收绿。
