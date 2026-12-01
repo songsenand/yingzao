@@ -7793,3 +7793,63 @@ warning 无 exception 时 present/export 必须拒绝且 confirm 不能绕过；
 agent 可以通过文件工具写 exception，尚无专用 CAD action；exception 也能把 blocked finding 降为 warn
 （既有例外机制），这是既有信任边界，若要把"warning 解释"和"硬阻断例外"分开，需要再引入
 `approvedBy`/人工审批或独立工件。
+
+## 2026-12-01：外观检查暂停的原因是"判定后置→全量返工"；重启方向是前置化
+
+**触发条件：** 第 1 条（用户口述停摆原因并同意按此方向落盘施工）+ 第 4 条（影响 `check_appearance`、生成链、交付门与技能文档）。
+
+**要解决的问题：** 2026-11-02 落地的成套外观检查为什么停在原地，以及重启时先做什么、不做什么。
+
+**决策内容：**
+
+1. **停摆原因（用户 2026-12-01）：** 这套工具是后置的——判定在成套、修复在零件，外观一不过就容易导致全量返工；同时外观件与内部结构件要求不同，如何区分尚未想清楚。
+2. **重启方向 = 前置化**：约束按 `brief` 声明 → 生成默认值 → 成套判定 → 交付门 由前到后落；判定作用域仍是成套（v1 的 J1 不动）。
+3. **修复路径是第一等公民**：注入 style + 同 `PARAMS` 重生成（局部棱边后处理为辅），而不是"报告出来后重写代码"。
+4. **P0 只做"让问题可见"**：不新增阻断、不改变任何 v1 判决；生成侧默认值与修复路径列入 P1。
+5. 方案、待拍板问题（Q1–Q7）与施工批次见 `docs/APPEARANCE-FRONTLOAD-PLAN.md`。
+
+**理由：** v1 唯一的判决项是包络（global 成本：改体量=重设计），而最便宜的倒角/收口只是注意力层——**能阻断的恰好是最贵的**。`check_appearance` 只给出 `part+version+location`，没有 restyle/重生成机制，于是每条 finding 都可能变成全量返工；这正是停摆的代价来源。v1 计划自己已写明"等到成套才加圆角，就要重生成全部零件——最贵的一条路"，而施工顺序把默认值层排在检测器之后。
+
+**依据：**
+
+- `APPEARANCE-PLAN.md` §0/§1（后置的代价）、§8（检测器先于默认值层）、§9（15 行前导：一轮生成、零返工、功能面差集 0.00 mm³、锐边总长 −59%）——**便宜路径已被验证，只是没产品化**。
+- `DESIGN.md` §34.2：判决层只有包络；`tools.ts` 的 `check_appearance` 在无阈值时恒为 `check`。
+- 全仓 25 个 `assembly.json` 只有 5 个 `budget.json`（4 个是 eval 夹具），真实示例仅 roberval → 绝大多数项目永远不会被判"通过/不通过"。
+- 全仓仅 2 个真实 appearance run（球阀 r013、后拨 r038），状态均为 `check`，不是 pass。
+
+**影响：** 新增 `docs/APPEARANCE-FRONTLOAD-PLAN.md`；`APPEARANCE-PLAN.md` 状态头；`docs/dev/TODO.md` L11；`DESIGN.md` §34.7；`skills/`、`presets/cad/workflow.md`；`delivery-audit.ts`（appearance 无证据 → warn）；`budget.json` 的 `groups[].exposure`；`check_appearance` 的 exposure 对账。
+
+**状态：** 方向已定；P0 已施工（2026-12-01），P1/P2 待签收。
+
+## 2026-12-01：外观归属按"面"判，不按零件二分；功能区声明 exposure
+
+**触发条件：** 第 1 条（用户提出"外观件与结构件怎么区分"并同意按面级方案施工 P0）+ 第 4 条（跨 manifest/budget/`check_appearance`/技能）。
+
+**要解决的问题：** 外观件与内部结构件的检查要求不同，但按零件打标签会把混合件分错；装配一变标签就过期；而且"标成内部"等于给了豁免权，会静默吞掉最丑的表面。
+
+**决策内容：**
+
+1. **三条正交轴决定归属**：可见性（已有 12 视角射线测量）、功能性（`datums`/接口/接触面）、承力性（应力/薄壁）。
+2. **四类面 → owner**：
+   - 可见 ∧ 非功能 ∧ 非承力 → `appearance`（倒角是硬要求，视觉尺度 R1–R3，全区一致）；
+   - 可见 ∧ 功能 → `appearance` 但几何冻结（只在功能足迹之外做）；
+   - 不可见 → `printability` / `strength`（倒角只为去毛刺/应力，不要求一致）；
+   - 可见 ∧ 承力 → `strength` 为主，外观进注意力层。
+3. **声明只到功能区**：`budget.json` 的 `groups[].exposure` ∈ `exterior` / `mixed` / `internal`，省略 = `mixed`（两者都判，不静默豁免）。
+4. **声明是假设，测量是检查**：`check_appearance` 报告每组的声明值与测得可见比例，并列出冲突；**P0 只报不改判决**。
+5. **分类随装配版本重算**：不写进零件、不做 sticky 标签；"外观件/结构件"只是聚合视图。
+6. `role` 字段保持原义（能不能改），**不**用来表达可见性——schema 里 "Appearance ownership" 的描述就地纠正。
+
+**理由：** 外观是关系属性，但"要不要好看"是面的属性。按零件二分在四个地方必然出错：混合件、装配变化、标签即豁免、中间态（缝里可见/打开可见）被压扁。可见性测量已经能把"内部"量化出来（toy-balance2 29–39% 的锐边完全不可见），把它接进归属比新增分类器便宜。
+
+**依据：**
+
+- toy-balance2：13 个打印件 4263 条 >60° 凸边 → 455 个 8 mm 簇；16 视角可见性 **82 完全不可见 / 271 ≥25% / 157 ≥50% / 35 ≥75%**。
+- P1 凳（三腿方 + 一腿圆）：对称扫描 135° 失配 18000 mm²；P2 搁板（右托低 10 mm）：60° 失配 5500 mm²；P3/P4 = 0（不误报）。
+- `budget.json` 已有 `groups`（功能区=零件的划分）与 `symmetry`，加 `exposure` 是同一份声明文件的自然扩展。
+
+**影响：** `assembly/budget.json`（`groups[].exposure`）；`src/host/tools.ts`（`check_appearance` 的 exposure 对账与渲染）；`scripts/accept-appearance-exposure.mjs`（纯函数单测）；`delivery-audit.ts`；`skills/cad-toolbox`、`skills/cad-modeling-measure`、`presets/cad/workflow.md`；DESIGN §34.7。
+
+**已知边界：** P0 的 exposure 对账按"组"聚合，组内单件的可见比例另报；可见比例按**锐边长度**加权、不是表面积（大而平的可见面若边被挡住会读数偏低）；冲突阈值（0.25/0.50）是沿用值，未标定；`internal` 组尚未从外观判决中剔除（Q4）；生成侧默认值与修复路径仍缺（Q5/Q6）。
+
+**状态：** P0 已施工（2026-12-01）；Q4–Q7 待签收。

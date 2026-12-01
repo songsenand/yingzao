@@ -4087,6 +4087,26 @@ node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json
 夹具与结论：`examples/appearance-eval/`、`experiments/20261101_appearance_eval.md`、
 `experiments/20261101_appearance_examples.md`；决策见 `docs/DECISION-LOG.md` 2026-10-30/31。
 
+### 34.7 后置的代价与前置化方向（2026-12-01）
+
+**v1 的缺口不是规则，是落点。** 判定在成套、修复在零件，但生成侧没有默认值、报告之后没有
+修复路径：唯一能阻断的是包络（global 成本 = 改体量），而最便宜的倒角/收口只是注意力层。
+结果是一次外观不通过就可能变成全量重生成——2026-11-02 因此暂停。
+
+**归属按"面"判，不按零件二分。** 三条正交轴（可见性 / 功能性 / 承力性）决定每条边、每张面
+归谁判：可见且非功能非承力 → `appearance`；可见且功能 → `appearance` 但几何冻结；不可见 →
+`printability` / `strength`。声明只到功能区（`assembly/budget.json` 的 `groups[].exposure`，
+`exterior` / `mixed` / `internal`，省略 = `mixed`）；声明是假设，可见性测量是检查，冲突必须上报。
+**P0 只报不改判决。**
+
+**P0（2026-12-01 已落）**：`check_appearance` 输出 `exposure` 对账（声明 vs 测得可见比例，冲突列表）；
+`delivery_audit` 对 `brief.verify` 含 `appearance` 但无新鲜 pass 证据给 **warn**（不 block）；
+技能与 preset 加入生成侧三条硬规则（可见棱默认倒角、功能面豁免、细长端收口）。
+
+**仍未落**：生成侧默认值（SCAD `style.scad` 前导 / CQ fillet helper）、修复路径（style 注入 +
+同参数重生成）、`internal` 组的路由与剔除量、交付门 block。见
+`docs/APPEARANCE-FRONTLOAD-PLAN.md` Q4–Q7。
+
 ## 35. 珍珠执行层：双契约、step 输入、dispatch 与 repair 边界（2026-11-04）
 
 > **2026-11-06 注记**：本节描述的珍珠执行层已降级；V1 证据验证取代其模型可见面。

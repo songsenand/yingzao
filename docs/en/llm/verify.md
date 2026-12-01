@@ -122,6 +122,12 @@ the statement. Default path: `<project>/claims.json`; or pass `--claims <file>`
 
 Kinds: `strength`, `motion`, `assembly`, `manufacturability`, `appearance`, `review`.
 
+`appearance` is **warn-only as of 2026-12-01**: `brief.verify` declaring it with no fresh
+PASS `appearance` run (or assembly run carrying the renders) produces
+`verify-appearance-unbacked` — a warning, not a block. A `check_appearance` run with no
+declared budget/threshold is `check`, **not** a pass. Enforcement is planned in
+`docs/APPEARANCE-FRONTLOAD-PLAN.md` Q7.
+
 For a subsystem run (`motion`/`physics`), set `versionIds` to that run's
 `sourceVersionIds`. Without it, the claim defaults to the current assembly set and a
 subsystem run (e.g. rotor + rear + cap + clip) is marked stale. `motion` still does

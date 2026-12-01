@@ -47,6 +47,7 @@ import { analyzeTurning, maxRadiusAboutCentre } from './turning.ts';
 import { analyzeCncAccess } from './cnc-access.ts';
 import { analyzeEdmAccess } from './edm-access.ts';
 import { attachAppearance, appearancePath } from './appearance.ts';
+import { reconcileExposure } from './appearance-exposure.ts';
 import { resolveWorkspaceFile } from './unregistered.ts';
 import {
   builtinDefaultProfile, disclosureLists, evaluableRules, measuredResolutionMm, profileHash, validateProfile, violatesRule,
@@ -9931,7 +9932,10 @@ export function registerCadTools(
       'Purchased/reference parts occlude but are never judged. VERDICT: without a declared budget ' +
       '(budgetPath) or a declared maxVisibleSharpMm the verdict is "check" and only the numbers are ' +
       'returned — running on an existing project without declaring one of them tells you how rough it ' +
-      'is, never that it is acceptable. mm, z-up.',
+      'is, never that it is acceptable. When budgetPath declares `groups[].exposure` (exterior / mixed / ' +
+      'internal), the reply also reconciles that declaration with the visibility it measured and lists ' +
+      'conflicts; a conflict is REPORTED, never judged, and never changes the verdict (P0 2026-12-01). ' +
+      'mm, z-up.',
     parameters: {
       manifestPath: {
         type: 'string',
@@ -9952,7 +9956,7 @@ export function registerCadTools(
       minFeatureMm: { type: 'number', description: 'Caps smaller than this in any direction are surface texture, not form ends. Default 1.5.' },
       budgetPath: {
         type: 'string',
-        description: 'Optional assembly/budget.json: per-group envelope {x,y,z:[lo,hi]}. A GROUP IS A PARTITION OF PARTS (the manifest `group` field), never a spatial region; its envelope is measured as the union of its members. At most one group per part, and a small part may have none.',
+        description: 'Optional assembly/budget.json: per-group envelope {x,y,z:[lo,hi]}. A GROUP IS A PARTITION OF PARTS (the manifest `group` field), never a spatial region; its envelope is measured as the union of its members. At most one group per part, and a small part may have none. A group may declare `exposure` ("exterior" | "mixed" | "internal", omitted = mixed): it is compared with measured visibility and a mismatch is reported, never silently honoured.',
       },
     },
     output: {
@@ -9968,6 +9972,10 @@ export function registerCadTools(
           budget: {
             type: 'object', additionalProperties: true,
             description: 'Only when budgetPath was given: per-group envelope vs measured union of its member parts.',
+          },
+          exposure: {
+            type: 'object', additionalProperties: true,
+            description: 'Only when budgetPath declares groups: declared exposure (exterior/mixed/internal) vs the visibility the run measured, per group. A mismatch is reported and never changes the verdict (P0, 2026-12-01).',
           },
           note: { type: 'string' },
         },
@@ -9995,6 +10003,15 @@ export function registerCadTools(
             `  [budget] ${o.group} ${o.axis}${o.direction === 'above' ? '上' : '下'}+${o.overMm} — ` +
             (o.status === 'accepted' ? `已批准（${o.acceptedBy}）`
               : o.status === 'pending' ? '待批准' : '未声明理由'))),
+          ...(value?.exposure?.conflicts?.length
+            ? [
+              `  [exposure] ${value.exposure.conflicts.length} 组声明与测量冲突（只报告，不改判决）`,
+              ...value.exposure.conflicts.slice(0, 3).map((c: any) =>
+                `    ${c.group} 声明 ${c.declared} · 可见 ${Math.round((c.visibleShare ?? 0) * 100)}% — ${c.detail}`),
+            ]
+            : value?.exposure?.declaredGroups
+              ? [`  [exposure] 声明 ${value.exposure.declaredGroups} 组 · 无冲突`]
+              : []),
         ];
         return [{ type: 'text', text: lines.join('\n') }];
       },
@@ -10091,6 +10108,19 @@ export function registerCadTools(
       const j = raw.judgement ?? {};
       let verdict: 'excluded' | 'not-excluded' | 'check' = 'check';
       let note = '没有声明 maxVisibleSharpMm —— 缺一个阈值不等于通过，这只是读数。';
+
+      // ---- declared exposure vs measured visibility ---------------------------
+      // "Appearance part vs structural part" is not a part label (2026-12-01): the
+      // declaration lives on a functional group, the measurement lives on geometry.
+      // This only REPORTS a mismatch; it must not change the verdict in P0.
+      const exposureGroups = Array.isArray(budgetSpec?.groups)
+        ? budgetSpec.groups
+            .map((g: any) => ({ id: String(g?.id ?? '').trim(), exposure: g?.exposure }))
+            .filter((g: any) => g.id)
+        : [];
+      const exposure = exposureGroups.length
+        ? reconcileExposure(exposureGroups, parts.map((p) => ({ id: p.id, group: p.group })), j.findings ?? [])
+        : null;
 
       // ---- group envelopes (budget) ------------------------------------------
       // A group is a set of PARTS; its envelope is the union of their bboxes. The
@@ -10219,12 +10249,16 @@ export function registerCadTools(
       if (a.mode !== 'scan') value.judgement = raw.judgement;
       if (a.mode !== 'judge') value.attention = raw.attention;
       if (budget) value.budget = budget;
+      if (exposure) value.exposure = exposure;
 
       const run = await beginRun(runStore, {
         kind: 'appearance',
         title: `外观检查 · ${manifest.name ?? resolved.path}`,
       });
       await run.json('report.json', raw);
+      // The declared-vs-measured ownership is part of the run's evidence: a future
+      // audit must be able to see which groups were declared and what was measured.
+      if (exposure) await run.json('exposure.json', exposure);
       await run.commit({
         sourceVersionIds: [...new Set(parts.map((p) => p.version))],
         judgement: verdict === 'excluded' ? 'excluded' : verdict === 'not-excluded' ? 'not-excluded' : 'difficult',
@@ -10234,7 +10268,10 @@ export function registerCadTools(
             ? (budget.overruns ?? []).length
               ? ` · 包络超 ${budget.overruns.length} 项` + (budget.blocking ? `（未批准 ${budget.blocking}）` : '（全部已批准）')
               : ' · 包络合规'
-            : ''),
+            : '') +
+          (exposure?.conflicts?.length
+            ? ` · 归属冲突 ${exposure.conflicts.length}（只报告）`
+            : exposure?.declaredGroups ? ' · 归属无冲突' : ''),
         subject: `manifest:${relativeSubject(project, resolved.path)}`,
       });
 

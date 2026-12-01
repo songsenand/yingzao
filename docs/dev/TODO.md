@@ -70,6 +70,7 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 | R3/R6 | P1 | partial | DSH 13 版本矩阵补跑 | 用 `0.2.0` 最终包在普通终端重跑 13 版本矩阵，结果回填 `DSH-MATRIX.md`；本地 `accept:release` 由 CI 两 job 覆盖的说明保留 | 1d |
 | L1.13 | P1 | partial | 标准件目录工具入口 | `cad_part` 的 list/get/import-by-catalog、结构化 `libraryRef`、catalog 进 preview/release、E2E import→datum→check | 2–3d |
 | L16 | P1 | planned | 示例语料重跑 | `windup-frog` r064 整机演示重跑；`accept-verify` 期望更新；各示例的 verify/README/截图一致 | 2–3d |
+| AP1 | P1 | **已开工（P0 已落，Q4–Q7 待签收）** | 外观前置化 v2 | v1 已落地（成套判定 + 包络预算 + 五条规则，DESIGN §34），**2026-11-02 因"判定后置→全量返工 / 外观面与结构面难分"暂停**。**P0（2026-12-01）**：`budget.json` 的 `groups[].exposure` 声明 + `check_appearance` 的声明/测量对账（只报不改判决）；`delivery_audit` 对 `brief.verify` 含 `appearance` 但无新鲜 pass 证据给 warn；技能/preset 三条生成侧硬规则（可见棱默认倒角、功能面豁免、细长端收口）；APPEARANCE-PLAN 状态头与 DESIGN §34.7 纠偏。**余**：Q4 `internal` 组路由与剔除量、Q5 生成侧默认值（SCAD 前导 / CQ fillet）、Q6 修复路径（style 注入 + 同 PARAMS 重生成）、Q7 交付门 block。方案与验收见 [APPEARANCE-FRONTLOAD-PLAN](../APPEARANCE-FRONTLOAD-PLAN.md) | 待 Q 签收；P1 2–3d |
 | U25 | P1 | planned | **面板 UI 大改（目标 0.3.0）** | **2026-11-28 用户定**：面板是逐项长出来的，控件位置、信息架构与视觉语言需要整体重做，不塞进 0.2.x。出口分两段：①**方案签收**——逐屏 UI 审计（对照 UI-PLAN 的 D/E/R/F/G 表）+ 控件去留表 + 重做方案，用户点头；②**落地**——按方案重做后，380/520/1100 三种栏宽 × 亮/暗两主题下 `accept-ui layout-*`/`theme-*` 全绿，旧控件表逐项有去留结论，并在 0.3.0 范围文档里列为交付项。局部修补（如 2026-11-28 的视图菜单合并）不算本项完成 | 方案 2–3d，落地 10–15d |
 
 ## 3. P2 排队
@@ -104,7 +105,6 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 | L5 | 检查器标定 + bench 重跑 | 50 个已知缺陷的检出率/误报率；新 SUT 指纹 |
 | L6 | 权威编辑 + 回滚 | 版本标签/HEAD/回滚；审批判定归 agent（2026-11-26） |
 | L9 | 会话显式绑定 / 稳定 id | 创建时选项目、恢复确认、移动/多人/跨机 |
-| L11 | 外观检查 L1/L2 | 成套外观的规则/阈值分层 |
 | L12 | 研究储备 | 弹性本构 / 特征识别 / pixel-unproject |
 | L13 | 平台与分发 | Win/mac 全矩阵、安装/升级路径；市场另议 |
 | L14 | 多用户/云/移动 | 按 PROJECT-SCOPE 触发条件再评估 |

@@ -646,9 +646,12 @@ export async function auditDelivery(
     const derivedMotion = contract.kinematicInterfaces > 0;
     const required = new Set<string>(declared ?? (derivedMotion ? ['motion'] : []));
     // Only the kinds that have no other gate are enforced here: an assembly check
-    // already has currency findings, and manufacturability/appearance have their own.
+    // already has currency findings, and manufacturability is screened per part.
     // `flow` belongs here: the user declaring it in `brief.verify` is the scope,
     // and no other finding checks whether a fresh fluid run exists.
+    // `appearance` is NOT enforced yet (2026-12-01): P0 only warns, because the
+    // post-hoc tool is being front-loaded and existing corpora declare no budget.
+    // See docs/APPEARANCE-FRONTLOAD-PLAN.md Q7.
     const ENFORCED = new Set(['motion', 'strength', 'flow']);
     for (const kind of [...required].filter((k) => ENFORCED.has(k))) {
       const spec = CLAIM_EVIDENCE[kind as keyof typeof CLAIM_EVIDENCE];
@@ -668,6 +671,23 @@ export async function auditDelivery(
       push('blocked', `verify-required-${kind}`,
         `${why}, but no FRESH PASS run of the right kind exists (${spec.label}).${coverageNote} ` +
         `Run it, or narrow the scope explicitly in assembly.json \`brief.verify\` — ${tail}`);
+    }
+    // A declared appearance scope with no fresh evidence: warn, do not block (Q7).
+    // An assembly run is assembly evidence, not appearance evidence — the scope
+    // was declared, so it needs a run of its own kind. `check` is not a pass: an
+    // appearance run with no declared budget/threshold is inconclusive by design.
+    if (declared?.includes('appearance')) {
+      const fresh = freshOfKind(['appearance']);
+      const passed = fresh.filter((r) => r.status === 'pass');
+      if (passed.length === 0) {
+        push('warn', 'verify-appearance-unbacked',
+          'brief.verify declares "appearance", but no FRESH PASS appearance run exists ' +
+          '(check_appearance on the assembly manifest).' +
+          (fresh.length > 0
+            ? ` ${fresh.length} fresh appearance run(s) exist but are inconclusive (status "check": a run with no declared budget/threshold is not a pass).`
+            : '') +
+          ' Run check_appearance with a budgetPath or maxVisibleSharpMm, or narrow brief.verify.');
+      }
     }
     if (!declared && derivedMotion) {
       push('info', 'verify-derived',

@@ -168,7 +168,7 @@
         },
         "role": {
           "enum": ["printed", "purchased", "reference"],
-          "description": "Appearance ownership. Default when omitted: source=stock -> purchased, otherwise printed. `reference` = vendor geometry kept for fit checking only: it occludes in the scene but is never judged, because you cannot change it."
+          "description": "Modifiability, NOT appearance: `printed` = you may change the geometry; `purchased`/`reference` = you may not, so they occlude but are never judged. Default when omitted: source=stock -> purchased, otherwise printed. Visibility/appearance ownership is a relation measured by check_appearance, never a part label (see docs/APPEARANCE-FRONTLOAD-PLAN.md)."
         },
         "color": {
           "type": "string",

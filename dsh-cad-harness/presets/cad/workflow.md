@@ -6,7 +6,8 @@ Before modelling an assembly, align on three things and then go:
   · buy vs make — gears, bearings, springs, motors, fasteners: ask, never default to "make";
   · allowed processes — FDM / sheet metal / CNC / moulding as a SET (a part may differ from
     its neighbour); you pick per part afterwards and say which part got which;
-  · what "working" means — assembly / motion / strength.
+  · what "working" means — assembly / motion / strength, and appearance when the
+    product is looked at (a visible set with no declared appearance scope is not "done").
 Everything else is yours: take the reversible default and record it as an assumption.
 
 Ask only where a wrong answer means rework, and only what the repo, the docs or this

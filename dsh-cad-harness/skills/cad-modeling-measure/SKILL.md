@@ -34,6 +34,7 @@ The hard part is naming the thing you want measured. `cad_inspect` (`action: "fe
 
 ## Modeling
 
+- **Visible edges are design edges.** In a group declared `exterior`, replace `cube`/`cylinder` corners with fillets/chamfers by default (R1–R3, consistent across the set) and skip edges adjacent to a declared datum/contact face. A slender member's end is not cut flat — round it or add a C0.8. Internal structure keeps fillets for stress, not for looks. Why, and what is still missing: `docs/APPEARANCE-FRONTLOAD-PLAN.md`.
 - **`cad_part` (`action: "merge"`) is for "one rigid body", not tidying a corpus.** It reports **shells**: more than one means the merged parts do not all touch — a pile, not a machine.
 - **`genus` is meaningful only for ONE connected solid.** For multi-body use `cad_inspect` (`action: "measure"`) with `kind="part"` (`bodies` uses shared edges; two solids touching at a vertex are two bodies).
 - **`// PARAMS`** turns a top-level `name = number; // PARAMS <label>` into a panel tunable for that version.
