@@ -24,7 +24,7 @@
 // The fixture uses the same box STL helper as accept-tool-output.mjs, so building
 // it needs neither OpenSCAD nor the Python worker; render_part is the one row that
 // needs OpenSCAD once the fixture exists.
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -35,8 +35,28 @@ import { join } from 'node:path';
 const ORIGINAL_DSH_HOME = process.env.DSH_HOME;
 const HOME = mkdtempSync(join(tmpdir(), 'cad-tool-boundary-'));
 process.env.DSH_HOME = HOME;
-if (!process.env.DSH_CAD_PYTHON_ROOT) {
-  process.env.DSH_CAD_PYTHON_ROOT = join(ORIGINAL_DSH_HOME?.trim() || join(homedir(), '.dsh'), 'cad', 'runtime');
+const realRuntime = process.env.DSH_CAD_PYTHON_ROOT
+  || join(ORIGINAL_DSH_HOME?.trim() || join(homedir(), '.dsh'), 'cad', 'runtime');
+if (existsSync(realRuntime)) {
+  // The runtime payload is shared and expensive, but its `tmp/worker` can live on
+  // a read-only install (the sandbox is exactly that). Overlay every entry with a
+  // symlink except `tmp`, which stays writable under the temp home. Same pattern
+  // as docs/dev/TEST-COVERAGE-2026-11-16.md §8 and the release notes.
+  const writableRuntime = join(HOME, 'runtime');
+  mkdirSync(writableRuntime, { recursive: true });
+  for (const entry of readdirSync(realRuntime)) {
+    if (entry === 'tmp') continue;
+    const target = join(realRuntime, entry);
+    // Windows needs an explicit link type; junctions work without admin rights.
+    const type = process.platform === 'win32'
+      ? (statSync(target).isDirectory() ? 'junction' : 'file')
+      : undefined;
+    symlinkSync(target, join(writableRuntime, entry), type);
+  }
+  mkdirSync(join(writableRuntime, 'tmp', 'worker'), { recursive: true });
+  process.env.DSH_CAD_PYTHON_ROOT = writableRuntime;
+} else {
+  process.env.DSH_CAD_PYTHON_ROOT = realRuntime;
 }
 // This file tests surface wiring, not the pre-work gate; accept-brief-gate owns that.
 process.env.DSH_CAD_BRIEF_GATE = 'off';
@@ -268,11 +288,17 @@ check(Boolean(vBase && vBeam), 'two parts exist in the fixture project', `${vBas
       nominal: { quantity: '距离', value: 10 }, tolerance: { min: 9, max: 11 },
     }],
   };
-  const withVersion = await attempt('write_assembly', { manifestPath: 'assembly/stock-with-version.json', mode: 'create', root });
+  const withVersion = await attempt('write_assembly', {
+    manifestPath: 'assembly/stock-with-version/assembly.json', mode: 'create', expectedRevision: 0,
+    reason: 'boundary fixture: a stock part WITH a version may be an interface endpoint', root,
+  });
   check(withVersion.ok, 'a stock part WITH a version can be an interface endpoint', withVersion.ok ? '' : withVersion.error);
 
   const withoutVersion = { ...root, children: [root.children[0], { id: 'bolt', name: 'bolt', kind: 'part', source: 'stock' }] };
-  const noVersion = await attempt('write_assembly', { manifestPath: 'assembly/stock-without-version.json', mode: 'create', root: withoutVersion });
+  const noVersion = await attempt('write_assembly', {
+    manifestPath: 'assembly/stock-without-version/assembly.json', mode: 'create', expectedRevision: 0,
+    reason: 'boundary fixture: a BOM-only stock part must be refused as an endpoint', root: withoutVersion,
+  });
   check(!noVersion.ok && /no version/.test(String(noVersion.error)), 'a stock part WITHOUT a version is refused as an endpoint', noVersion.ok ? 'accepted' : String(noVersion.error).slice(0, 120));
 }
 
@@ -313,7 +339,10 @@ const manifest = {
     }],
   },
 };
-const written = await attempt('write_assembly', { mode: 'create', root: manifest.root });
+const written = await attempt('write_assembly', {
+  mode: 'create', expectedRevision: 0,
+  reason: 'boundary fixture: the assembly manifest for the fixture half', root: manifest.root,
+});
 check(written.ok, 'write_assembly writes the fixture manifest', written.ok ? '' : written.error ?? '');
 
 // ------------------------------------------------------------ 3. fixture half
@@ -491,19 +520,23 @@ for (const row of rows) {
   // would create a second version). The delegation is a direct call in surface.ts,
   // so the meaningful assertions are "it returns the op's shape" and "the row's
   // semantic check still holds" — a wrong routing fails both.
-  const keysOf = (value) => Object.keys(value ?? {}).sort().join(',');
+  //
+  // The contract is one-way: a surface may ADD facade-only fields (C3 trims add
+  // `rowGroups` / `rowCounts` / `*Omitted`), but it must never DROP a legacy key.
   let sameShape = false;
   let assertOk = false;
   let why = '';
   if (!viaSurface.ok) {
     why = `surface refused: ${(viaSurface.error ?? '').split('\n')[0].slice(0, 130)}`;
   } else {
-    sameShape = keysOf(viaSurface.value) === keysOf(got.value);
+    const surfaceKeys = new Set(Object.keys(viaSurface.value ?? {}));
+    const dropped = Object.keys(got.value ?? {}).filter((key) => !surfaceKeys.has(key));
+    sameShape = dropped.length === 0;
     try { assertOk = !row.assert || Boolean(row.assert(viaSurface.value)); } catch { assertOk = false; }
-    if (!sameShape) why = `keys differ: ${keysOf(viaSurface.value)} vs ${keysOf(got.value)}`;
+    if (!sameShape) why = `surface dropped legacy key(s): ${dropped.join(', ')}`;
     else if (!assertOk) why = 'the op shape check failed on the surface value';
   }
-  check(sameShape && assertOk, `${meta.id}.${meta.action}: the surface returns the same shape as ${row.tool}`, why);
+  check(sameShape && assertOk, `${meta.id}.${meta.action}: the surface preserves every ${row.tool} key`, why);
 }
 
 // The agent's most common surface mistake is a wrong action/op name. The refusal
