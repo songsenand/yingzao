@@ -1,4 +1,4 @@
-// cad_inspect: generated from the four tools that declare surface.id = cad_inspect.
+// cad_inspect: generated from the five tools that declare surface.id = cad_inspect.
 // No hand-written op table lives here.
 
 import { buildSurfaceFromToolMeta, type LegacyTool } from './surface.ts';

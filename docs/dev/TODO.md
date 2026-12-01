@@ -73,6 +73,44 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 | AP1 | P1 | **已开工（P0 已落，Q4–Q7 待签收）** | 外观前置化 v2 | v1 已落地（成套判定 + 包络预算 + 五条规则，DESIGN §34），**2026-11-02 因"判定后置→全量返工 / 外观面与结构面难分"暂停**。**P0（2026-12-01）**：`budget.json` 的 `groups[].exposure` 声明 + `check_appearance` 的声明/测量对账（只报不改判决）；`delivery_audit` 对 appearance 不产生 finding（2026-12-01 拍板：不 warn、不 block）；modeling skill 两句（可见棱按需倒角、`datum` 面不动）；APPEARANCE-PLAN 状态头与 DESIGN §34.7 纠偏。**余**：Q4 `internal` 组路由与剔除量、Q6 修复路径（style 注入 + 同 PARAMS 重生成）；Q5 已拍板仅 skill、Q7 已拍板不做门禁。方案与验收见 [APPEARANCE-FRONTLOAD-PLAN](../APPEARANCE-FRONTLOAD-PLAN.md) | 待 Q 签收；P1 2–3d |
 | U25 | P1 | planned | **面板 UI 大改（目标 0.3.0）** | **2026-11-28 用户定**：面板是逐项长出来的，控件位置、信息架构与视觉语言需要整体重做，不塞进 0.2.x。出口分两段：①**方案签收**——逐屏 UI 审计（对照 UI-PLAN 的 D/E/R/F/G 表）+ 控件去留表 + 重做方案，用户点头；②**落地**——按方案重做后，380/520/1100 三种栏宽 × 亮/暗两主题下 `accept-ui layout-*`/`theme-*` 全绿，旧控件表逐项有去留结论，并在 0.3.0 范围文档里列为交付项。局部修补（如 2026-11-28 的视图菜单合并）不算本项完成 | 方案 2–3d，落地 10–15d |
 
+## 2.1 上下文治理（2026-11-30 立项；接 11-27 方案）
+
+> 目标：项目从 20 件长到 200 件时，**单次请求的峰值基本不变**。主命题与顺序见
+> `docs/DECISION-LOG.md` 2026-11-30「上下文治理立项」。C1–C5 不占用 0.2.0 的 17 项门禁，
+> 但 C1 先行，因为它给后续裁剪提供当前数据。
+>
+> **C1（返回体积审计）2026-11-30 完成。** 证据：`npm run audit:return-volume`
+> （`dsh-cad-harness/scripts/audit-return-volume.mjs`）+ [`RETURN-VOLUME-AUDIT-2026-11-30.md`](RETURN-VOLUME-AUDIT-2026-11-30.md)。当前 5 个 CAD 会话
+> 的重读加权：`cad_assembly.validate` **15.6%**、`cad_simulate.motion` 7.2%、`cad_deliver.audit`
+> 7.0%、`cad_part.generate` 5.8%、`cad_deliver.plan` 3.6%。P2 第一批据此改为
+> validate / motion / deliver.audit / deliver.plan / assembly.check。
+
+> **C3（facade 默认返回裁剪）2026-12-01 用户签收。** 五个 op 全部落地：
+> `cad_assembly.validate`（378 对 → 8 对，−87.6%）、`cad_simulate.motion`（−29.9%）、
+> `cad_assembly.check`（合成 100 对 undeclared，−44.9%）、`cad_deliver.audit`（−43.7%，blocked 全保留）、
+> `cad_deliver.plan`（75 行 → 13 行，−57.2%，按 check 分组）。公共规则：超过上限才裁，小回复原样返回；
+> 全量走 `includeDetails` / `includePairs` / `includeEvents`。
+> 证据：`accept-return-shape` **57 项 PASS**；12 个相关 acceptance 全 PASS；`typecheck` / `build` 绿。
+> **后续改动若触碰这五个 op 的默认返回，必须重跑 `accept-return-shape`。**
+
+> **C3.1（plan attention 按 check 分组）2026-12-01 用户同意并落地。** 原来的 20 行截断会整类隐藏：
+> 真实 75 行计划里 coaxial 25 / printability 16 / review_visual 16 / distance 8 / motion 2，
+> 前 20 行只覆盖 printability/review。现在保留全部 `fail` / `blocked`，`unobserved` / `warn`
+> 按 `(status, check)` 分组，`rowGroups` 给 `count` / `exampleIds` / `nextTemplate`，每组 2 个例子；
+> `includeDetails: true` 回全量，`maxExamples` 1–10。真实计划 **24,450 → 10,460 字符（−57.2%）**，
+> 75 行 → 13 行，8 个 check 组全部可见。证据：`accept-return-shape` **57 项 PASS**。
+
+| ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
+|---|---|---|---|---|---|
+| C2 | P0 | **已实现 · 未签收** | `cad_inspect versions` | **已落**：`list_versions` + `src/host/versions-index.ts`；每件一行（含零版本件），counts 取自 version manifest 的 `partId`，**不读** `parts[].versionIds`；不含 verdict；经 `resolveProjectCwd + projectStores` 读取，不调 `ensureProjectDir`，不落盘。证据：`accept-versions-index` **22 项 PASS**（含真实临时项目的读取路径与“不落盘”断言）；冰雪城堡语料 **24 件 / 76 版 / 680 字符**（≈170 token）。**签收状态**：未签收（需在真实项目里看一次）。 | — |
+| C4 | P1 | planned | `cad_part brief`（`base: vNNN`）+ 叶子件判定 + 窄 preset | 纯投影；准入 = 接口 ≤3 且不在运动链；brief 含 step 0 bind、base 版本、1–4 条允许改动、gate、只交卷一次；不新增 delegate 工具 | 1–2d |
+| C5 | P1 | planned | 真实语料复验 | 拿一个叶子件（角塔/雪花顶饰）跑"老会话 vs 新会话/子会话"，量主会话峰值、子会话返工轮次、总 token；不劣于基线才继续 | 1–2d |
+
+> **项目执行计划（2026-12-01 已定入口，未实现）**：C1–C5 是上下文治理；用户提出的
+> “确认方案 → 拆分工作 → 分步实施 → subagent 并行”是更大的项目执行计划，已记入 §4 的
+> G1/G3 与 [`PROJECT-PLAN.md`](PROJECT-PLAN.md)。**入口已定**：`cad_session plan`；
+> `cad_deliver.plan` 保持交付证据清单，不混入 project work items。
+
 ## 3. P2 排队
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
@@ -87,8 +125,9 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 
 | ID | P | 状态 | 事项 | 说明 |
 |---|---|---|---|---|
-| G1 | P1 | planned | 项目级规划工件 | 最小 plan schema（需求→零件→接口→验证）+ 阶段门；回放同一需求，版本数 −30%、漏孔级联 0 次 |
+| G1 | P1 | planned | 项目执行计划工件 | plan schema（需求→阶段→work item→依赖→gates）+ 只读 projection；work item 的 status 从 contract revision / versions / runs 推导，不手改；每个 work item 必须有 gate；≥3 阶段；入口 = `cad_session plan`（见 [`PROJECT-PLAN.md`](PROJECT-PLAN.md) §5）；回放同一需求，版本数 −30%、漏孔级联 0 次 |
 | G2 | P1 | planned | 大项目混乱归因摸排 | 计划优先 vs 无计划两组，记录返工轮数/触及零件数；产出归因表，先于 G1 |
+| G3 | P1 | planned | 计划驱动的并行实施（subagent） | 从一个真实大项目取 ≥2 个叶子 work item，按 `base: vNNN` brief 交给 subagent/workflow 并行；量墙钟、主会话峰值、返工轮数、契约漂移；目标墙钟 −30%、返工不增、`cad_deliver.audit` 仍绿；**插件只产出 parallelGroups + brief，不派 agent**；依赖 C4/G1；估 2–3d |
 | E1 | P1 | partial | 引擎×大项目量化 | 回顾已完成；余：受控 pilot（3 task × 5 会话/组，补 token/墙钟仪表），再决定是否扩到 40–60/组 |
 | U13 | P2 | triggered | 优化历史版本的选择与展示方式 | 占位，不预设做法；触发 = 想清楚用户在什么场景下要找旧版/对比/回看 |
 | U24 | P3 | triggered | 版本/运行备注 | 确有需要时再做：给版本/run 写一句人话，sidecar 存储、列表可见、可搜索 |

@@ -2,7 +2,7 @@
 // Phase 4 validation: can a surface be generated from tool-owned metadata?
 //
 // Production is unchanged. This captures the real 39 definitions, annotates only
-// the four inspect tools with `surface`, and compares the generated surface with
+// the five inspect tools with `surface`, and compares the generated surface with
 // the hand-written cad_inspect surface. If they agree, the 9 hand tables can later
 // be deleted.
 
@@ -46,7 +46,7 @@ const META = {
 };
 const annotated = tools;
 const declared = [...annotated.values()].filter((tool) => tool.surface?.id === 'cad_inspect');
-check('four tools declare cad_inspect', declared.length === 4, String(declared.length));
+check('five tools declare cad_inspect', declared.length === 5, String(declared.length));
 
 const generated = buildSurfaceFromToolMeta(
   'cad_inspect',
@@ -61,7 +61,7 @@ const normalize = (catalog) => catalog.ops
   .map((entry) => `${entry.op}->${entry.summary === undefined ? '' : entry.op}`)
   .sort();
 const actionToTool = (catalog) => Object.fromEntries(catalog.ops.map((entry) => [entry.op, entry.summary]));
-check('generated catalog has four ops', generatedCatalog.ops.length === 4);
+check('generated catalog has five ops', generatedCatalog.ops.length === 5);
 check('generated and hand catalogs agree on ops',
   JSON.stringify(generatedCatalog.ops.map((entry) => entry.op).sort()) === JSON.stringify(handCatalog.ops.map((entry) => entry.op).sort()),
   JSON.stringify(generatedCatalog.ops));

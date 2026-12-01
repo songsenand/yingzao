@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-11-30",
-  "revision": 4,
+  "updatedAt": "2026-12-01",
+  "revision": 5,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -36,7 +36,8 @@
       "analyze",
       "attention",
       "features",
-      "measure"
+      "measure",
+      "versions"
     ],
     "cad_part": [
       "appearance",
@@ -156,6 +157,10 @@
     "list_features": {
       "surface": "cad_inspect",
       "action": "features"
+    },
+    "list_versions": {
+      "surface": "cad_inspect",
+      "action": "versions"
     },
     "measure": {
       "surface": "cad_inspect",

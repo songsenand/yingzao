@@ -4,7 +4,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
 import { compileAndRender, compileStlOnly, openscadBinaryPathSync, OPENSCAD_MISSING_FIX, renderScadPng } from './compile.ts';
 import { cadqueryPackStatus } from './cadquery-pack.ts';
-import { datumDriftForPart, datumNames, listVersions, readVersionDatums, readVersionDatumPoints, readVersionEntry, readVersionSource, saveVersion, unionDatumSets, versionExists, writeVersionDatums } from './version.ts';
+import { datumDriftForPart, datumNames, listVersions, readManifest, readVersionDatums, readVersionDatumPoints, readVersionEntry, readVersionSource, saveVersion, unionDatumSets, versionExists, writeVersionDatums } from './version.ts';
 import {
   attachVersion, createUniquePart, derivePartName, ensurePart, findPartById, findPartByName,
   isPartRetired, listActiveParts, listParts, partRoleOf, retirePart, setPartRole, unretirePart,
@@ -15,6 +15,8 @@ import { cascadeRetireContract } from './retire.ts';
 import { storeFor } from './store.ts';
 import { contentDisposition, downloadName } from '../shared/download-name.ts';
 import { revertVersion as revertVersionHelper } from './version.ts';
+import { buildVersionsIndex, renderVersionsIndex } from './versions-index.ts';
+import { trimAssemblyCheck, trimDeliveryAudit, trimDeliveryPlan, trimSimulateMotion, trimValidateAssembly } from './surface-trim.ts';
 import { enqueueReviews, readQueue, setReviewStatus } from './review-queue.ts';
 import { beginRun, latestRun, listRuns, readRun, retireRun, runFilePath, safeArtifactName, unretireRun, type RunKind, type RunStatus } from './runs.ts';
 import { validateAssembly, type AssemblyPartInput } from './assembly.ts';
@@ -39,7 +41,7 @@ import { flattenParts, loadAssemblyManifest, resolveAssemblyManifestPath } from 
 import { processCapability } from './process-catalog.ts';
 import { buildAssemblyStl, buildProjectZip, planProjectExport } from './project-export.ts';
 import { registerUsageObserver, usageReport } from './usage.ts';
-import { projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, type ProjectStores } from './project.ts';
+import { projectStores, projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, resolveProjectCwd, type ProjectStores } from './project.ts';
 import { discoverWorkspaces, workspaceRootOf } from './workspaces.ts';
 import { checkPrintability, measureVersion, renderStlViews, renderVersionFrame, scanAttention, type AttentionFieldSamples, type RenderPartRequest, type SectionCut } from './inspect.ts';
 import { analyzeSheet2d, type SheetSection } from './sheet2d.ts';
@@ -3219,6 +3221,14 @@ export function registerCadTools(
         type: 'number',
         description: 'Interference below this volume (mm³) counts as polygonal-fit residual, not a clash. Default 1e-3. Raise it (e.g. 1) when a printed thread\'s segmentation noise keeps drowning the report.',
       },
+      includePairs: {
+        type: 'boolean',
+        description: 'Facade only: return every pair. Default false — the facade returns the worst maxPairs pairs plus pairSummary (the legacy body still computes all pairs).',
+      },
+      maxPairs: {
+        type: 'integer',
+        description: 'Facade only: worst pairs to return by default (1–50; default 8). Ignored when includePairs is true.',
+      },
     },
     output: {
       schema: {
@@ -3437,7 +3447,11 @@ export function registerCadTools(
       for (const r of state.refs) blocks.push({ type: 'image', attachment: r.ref });
       return blocks as never;
     },
-  }), { id: 'cad_assembly', action: 'validate' });
+  }), {
+    id: 'cad_assembly',
+    action: 'validate',
+    trim: trimValidateAssembly,
+  });
 
   /** Shared by the simulate_physics tool and POST /api/cad/physics/run (docs/archive/M4-PREP.md §4.6 path ②). */
   async function runPhysicsJob(a: PhysicsToolArgs, project: ProjectStores) {
@@ -4197,6 +4211,14 @@ export function registerCadTools(
           'a balance whose design range is ±14° sweeps 0.078 of a turn, and asking for a whole turn instead ' +
           'answers a different question (the beam becomes a windmill and every part of it collides).',
       },
+      includeEvents: {
+        type: 'boolean',
+        description: 'Facade only: return the full interference event and detail lists. Default false — the facade caps them at maxEvents and adds interferenceSummary.',
+      },
+      maxEvents: {
+        type: 'integer',
+        description: 'Facade only: items kept per event/detail list by default (1–50; default 8). Ignored when includeEvents is true.',
+      },
     },
     output: {
       schema: {
@@ -4377,7 +4399,11 @@ export function registerCadTools(
       for (const r of state.refs) blocks.push({ type: 'image', attachment: r.ref });
       return blocks as never;
     },
-  }), { id: 'cad_simulate', action: 'motion' });
+  }), {
+    id: 'cad_simulate',
+    action: 'motion',
+    trim: trimSimulateMotion,
+  });
 
   // --- simulate_fluid: MPM through-flow validation (M4) ---
   registerTool(defineTool({
@@ -5783,6 +5809,82 @@ export function registerCadTools(
         warnings: out.warnings,
       };
     },
+  });
+
+  // --- list_versions: the project index, not a report ---
+  //
+  // WHY: the model needs a cheap way to answer "which parts exist, and which
+  // version is current?" before it picks a part or a version. Today that answer
+  // lives in `manifest.json` (40K / ~10k token on a 76-version project) and in
+  // `parts/manifest.json`; asking the model to read either is how the
+  // conversation becomes the project's memory.
+  //
+  // WHAT IT IS NOT: a digest. No verdict, no gate state, no run list, no
+  // per-version rows, nothing written to disk. It is computed from disk on every
+  // call, so it cannot go stale and cannot become a second source of truth.
+  // Counts come from the version rows' `partId` (the self-healing index), never
+  // from `parts[].versionIds` (the non-healing one).
+  registerTool(defineTool({
+    name: 'list_versions',
+    description:
+      'Read-only project index: one row per part with its latest version, version count and the latest status. ' +
+      'It includes parts that have no versions yet, and it is a projection, not a digest: no verdict, no gate state, ' +
+      'no per-version rows, nothing written to disk. Use it to orient before choosing a part or a version; then ' +
+      'cad_inspect({action:"measure"|"features"}) for geometry truth. mm, z-up.',
+    parameters: {},
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          scope: { type: 'string', required: true, description: 'Always "project".' },
+          parts: {
+            type: 'array', required: true,
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                partId: { type: 'string', required: true },
+                name: { type: 'string', required: true },
+                latest: { type: 'string', description: 'Newest version id; absent when the part has no versions.' },
+                versions: { type: 'integer', required: true, description: 'Version rows citing this part.' },
+                status: { type: 'string', description: 'draft | approved | rejected; absent when there is no version.' },
+                retired: { type: 'boolean', description: 'True when the part is retired (kept as evidence, not part of the current design).' },
+              },
+            },
+          },
+          totals: {
+            type: 'object', required: true, additionalProperties: false,
+            properties: {
+              parts: { type: 'integer', required: true },
+              versions: { type: 'integer', required: true },
+              unclassifiedVersions: { type: 'integer', required: true, description: 'Rows with no partId, or with a partId absent from the parts manifest.' },
+            },
+          },
+        },
+      },
+      render: (_args: unknown, value: unknown) => [{
+        type: 'text',
+        text: renderVersionsIndex(value as ReturnType<typeof buildVersionsIndex>),
+      }],
+    },
+    timeoutMs: 15_000,
+    async execute(_args: unknown, exec: unknown) {
+      // Read-only by construction: `projectStoresFor` calls `ensureProjectDir`,
+      // which can create `cad-data/` on a first call. This op must not write, so
+      // it resolves the already-selected root and opens the stores without the
+      // ensure step.
+      const { cwd } = await resolveProjectCwd(exec, { requireSelection: true });
+      const project = projectStores(cwd);
+      const [parts, manifest] = await Promise.all([
+        listParts(project.partStore),
+        readManifest(project.store),
+      ]);
+      return buildVersionsIndex(parts, manifest.versions) as never;
+    },
+  }), {
+    id: 'cad_inspect',
+    action: 'versions',
+    summary: 'project index: part → latest version, count, status',
+    render: (value: unknown) => renderVersionsIndex(value as ReturnType<typeof buildVersionsIndex>),
   });
 
   // --- list_features: WHERE things are, for geometry you did not draw ---
@@ -8968,6 +9070,14 @@ export function registerCadTools(
         description: 'Self-signed design decisions for STRUCTURAL load-bearing thin walls (1.6 mm policy), not the FDM printability screen. Each is validated: empty/boilerplate fields, whyNotLarger:"none", reportedToUser:false, or measured>=required -> blocked. A complete one is echoed as info with its userSummary; it records the decision, it does not clear the thin wall or waive printability.',
         items: { type: 'object', additionalProperties: true },
       },
+      includeDetails: {
+        type: 'boolean',
+        description: 'Facade only: return every finding and evidence list. Default false — the facade keeps all blocked findings, caps warn/info and the run/version lists at maxItems, and reports *Omitted.',
+      },
+      maxItems: {
+        type: 'integer',
+        description: 'Facade only: items kept per finding/evidence list by default (1–100; default 10). Ignored when includeDetails is true.',
+      },
     },
     output: {
       schema: {
@@ -9027,7 +9137,11 @@ export function registerCadTools(
       await persistDeliveryAudit(project, value, a.claims ?? []);
       return value;
     },
-  }), { id: 'cad_deliver', action: 'audit' });
+  }), {
+    id: 'cad_deliver',
+    action: 'audit',
+    trim: trimDeliveryAudit,
+  });
 
   // --- retire_run: the third state between "current evidence" and "deleted" ---
   //
@@ -9547,6 +9661,14 @@ export function registerCadTools(
         description: 'User-confirmed process/profile override for printed parts (e.g. injection-pp, fdm-pla-0.4). ' +
           'The BOM\'s per-part or root `process` is preferred; omit this unless you are confirming on the user\'s behalf.',
       },
+      includeDetails: {
+        type: 'boolean',
+        description: 'Facade only: return every row, including pass/exempt. Default false — the facade keeps every fail/blocked row, groups unobserved/warn by check with counts and examples, and returns rowGroups + rowCounts.',
+      },
+      maxExamples: {
+        type: 'integer',
+        description: 'Facade only: example rows kept per (status, check) group (1–10; default 2). Ignored when includeDetails is true.',
+      },
     },
     output: {
       schema: {
@@ -9628,7 +9750,11 @@ export function registerCadTools(
         verification: plan.verification,
       } as never;
     },
-  }), { id: 'cad_deliver', action: 'plan' });
+  }), {
+    id: 'cad_deliver',
+    action: 'plan',
+    trim: trimDeliveryPlan,
+  });
 
   // --- analyze: the risk map (detection only; never gates) ------------------
   registerTool(defineTool({
@@ -10408,6 +10534,14 @@ export function registerCadTools(
           'checks: append the L2 utilization rows (insertion/retention/strain/self-lock) for snap-fit. ' +
           'Raw beam inputs/outputs stay in the run report.',
       },
+      includeDetails: {
+        type: 'boolean',
+        description: 'Facade only: return every violation/skip/undeclared row. Default false — the facade caps each list at maxItems and reports *Omitted.',
+      },
+      maxItems: {
+        type: 'integer',
+        description: 'Facade only: rows kept per list by default (1–100; default 20). Ignored when includeDetails is true.',
+      },
     },
     output: {
       schema: {
@@ -10591,7 +10725,11 @@ export function registerCadTools(
         undeclared: report.undeclared,
       };
     },
-  }), { id: 'cad_assembly', action: 'check' });
+  }), {
+    id: 'cad_assembly',
+    action: 'check',
+    trim: trimAssemblyCheck,
+  });
 
   // --- recall_reference_image: bring a pruned user attachment back into vision ---
   //

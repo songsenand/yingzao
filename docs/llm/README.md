@@ -6,7 +6,7 @@
 
 ## 调用面（2026-11-16 起）
 
-生产会话只暴露 **9 个 surface / 48 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
+生产会话只暴露 **9 个 surface / 49 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
 
 | surface | actions |
 |---|---|
@@ -15,7 +15,7 @@
 | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` |
 | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `stress` · `hotspots` |
-| `cad_inspect` | `measure` · `features` · `attention` · `analyze` |
+| `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
 | `cad_deliver` | `plan` · `preflight` · `audit` · `pearl`（已弃用） · `affected` · `retire` · `present` · `defer` |
@@ -23,6 +23,8 @@
 `catalog` / `help` 是每个 surface 自带的两个只读 action：`catalog` 列 op，`help` 给旧参数。
 
 2026-11-25 新增的 6 个 action：`cad_session kernel`（切换项目作者内核）、`cad_assembly suggest`（接口建议）、`cad_check sweep`（运动前扫掠筛查）、`cad_simulate hotspots`（重力方向热点）、`cad_deliver affected`（改版后该重跑哪些检查）/ `retire`（退役 run）。参数与返回形状见 `TOOL-CONTRACTS.md`；长解释：`kernel` 见 `cadquery.md`，`suggest` / `sweep` 见 `assembly.md`，`hotspots` 见 `engines.md`，`affected` / `retire` 见 `delivery.md`。
+
+2026-12-01 新增 `cad_inspect versions`：只读项目索引，每件一行（件名 → 最新版本 / 版本数 / 状态），**不含判定、不落盘**。它用于冷启动定位，不替代 `cad_deliver audit`。
 
 ## 阅读顺序
 

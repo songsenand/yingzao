@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (48 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (49 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -21,9 +21,9 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 
 ## Rules
 
-1. **Start with the plan.** `cad_deliver` (`plan`) is read-only and derives one row per gap from the BOM/ICD, roles, claims and the run graph. Follow its `next`, then run `cad_deliver` (`audit`) with your claims. A plan pass is not a claim.
+1. **Start with the plan.** `cad_deliver` (`plan`) is read-only and derives one row per gap from the BOM/ICD, roles, claims and the run graph. Follow its `next`, then run `cad_deliver` (`audit`) with your claims. A plan pass is not a claim. The default reply keeps every hard row and groups attention by check (`rowGroups`); `includeDetails: true` returns the full board.
 2. **Read `not-excluded` as "no counterexample found".** `difficult` means the margin is inside measurement noise: state what you saw and why you accept or reject it. Report findings in those terms rather than as "ok" or "safe".
-3. **Make claims carry evidence.** Declare `strength` / `motion` / `assembly` / `manufacturability` / `appearance` / `review` through `cad_deliver` (`audit`). The newest version of every printed part gets a fresh top+iso `cad_see` (`review`) with a note. Mark bought or research geometry with `cad_part` (`role`): `stock` / `research`.
+3. **Make claims carry evidence.** Declare `strength` / `motion` / `assembly` / `manufacturability` / `appearance` / `review` through `cad_deliver` (`audit`). The newest version of every printed part gets a fresh top+iso `cad_see` (`review`) with a note. Mark bought or research geometry with `cad_part` (`role`): `stock` / `research`. The default audit reply keeps **every `blocked` finding** and caps the rest (`includeDetails: true` for the full list).
 4. **Use detection to aim attention.** A location in `attention` or `nextLook` is where to look next; record what you saw there and let the check decide the verdict.
 5. **Declare the load case.** Stress needs material, supports and loads; motion needs joints and drive; fluid needs the medium and boundaries. Read directional trends and reliability, not a safety factor.
 6. **Register geometry that a human or a tool must see.** `cad_part` (`generate`) and `cad_part` (`import`) create versions; the panel and every geometric tool read versions, not loose STL files. Batch experiments may stay on disk when you state the path and reason; `cad_deliver` (`audit`) lists unregistered geometry.
@@ -66,7 +66,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "make / change / reshape a part", "try another version" | `cad_part` (`generate`) |
 | "use this STL/STEP someone sent me", "bring in a bought part" | `cad_part` (`import`) |
 | "treat the whole machine as one body", "does it topple", "whole-assembly mass/CoM" | `cad_part` (`merge`) |
-| "is it watertight", "do these two parts overlap", "what's the gap" | `cad_assembly` (`validate`) |
+| "is it watertight", "do these two parts overlap", "what's the gap" | `cad_assembly` (`validate`) — default: worst 8 pairs + `pairSummary`; `includePairs: true` for every pair |
 | "will it topple", "does it rest stably", "does the hinge hold", "does it sink" | `cad_simulate` (`physics`) |
 | "does the mechanism move correctly", "what's the stroke", "does it jam mid-travel" | `cad_simulate` (`motion`) |
 | "how strong is it", "where does it break", "stress at this section" | `cad_simulate` (`stress`) |
@@ -101,6 +101,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "before I claim this is delivered" | `cad_deliver` (`plan`) → follow `next` → `cad_deliver` (`audit`) with claims |
 | "what is missing / what should I run next?" | `cad_deliver` (`plan`) — read-only, one row per gap |
 | "the human should look at this", "ask them to review", "propose a rollback" | `cad_session` (`review`) |
+| "what parts exist", "which version is current", "where do I start in this project" | `cad_inspect` (`versions`) — read-only project index, one row per part; no verdict, nothing written |
 | "what did v030 look like", "how did this change" | the panel's version gate + compare, or `cad_session` (`review`) with `items` |
 | "a check no CAD tool covers" (FEM, optimisation, a custom metric) | `cad_python` (`run`) |
 | "the runtime is missing / broken / I want it warm" | `cad_python` (`runtime`) |

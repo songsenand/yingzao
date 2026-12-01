@@ -133,6 +133,8 @@ is no N setting and no polling.
    verdict of `excluded` (or any `blocked`-severity finding) means the corpus
    contradicts the claim — fix it, or state the exception explicitly to the user. Citing a green number that the audit
    flags as stale is exactly the failure this step exists to prevent.
+**The default reply is trimmed (2026-12-01).** `cad_deliver` (`action: "audit"`) keeps **every `blocked` finding**, caps `warn` / `info` at 10 combined, and caps the `runs.failing` / `runs.stale` / version / contract / visual / unregistered evidence lists at 10 each, with `*Omitted` and `findingCounts`. `includeDetails: true` returns everything, `maxItems` changes the cap (1–100); a corpus under the cap is returned unchanged.
+
 8. **Start the delivery round with the read-only plan, not with a tool hunt.**
    `cad_deliver` (`action: "plan"`) derives a plan from the BOM/ICD, parts roles, claims and the run
    graph. Each row names the target, the check, the witness (run/check), where to
@@ -151,6 +153,8 @@ is no N setting and no polling.
    failure, not a rigorous workflow. An unconfirmed policy/recommendation is
    `unobserved`, and the plan asks **once**. **A plan pass is not a claim:** run
    the named tools, then `verify` / `cad_deliver` (`action: "audit"`).
+
+**The default reply is trimmed (2026-12-01).** `cad_deliver` (`action: "plan"`) keeps **every `fail` / `blocked` row**; `unobserved` / `warn` are grouped by `(status, check)`, each group carrying `count`, `exampleIds` and (when uniform) `nextTemplate`, with 2 examples per group. `pass` / `exempt` are dropped. `rowGroups` covers every check category, `rowCounts` / `rowsOmitted` keep the totals. `includeDetails: true` returns the full board, `maxExamples` changes the examples per group (1–10); a hard-only plan is returned unchanged.
 
 ## Incremental: which checks did this change invalidate? (`cad_deliver` action `affected`, 2026-11-25)
 

@@ -133,6 +133,8 @@ is no N setting and no polling.
    verdict of `excluded` (or any `blocked`-severity finding) means the corpus
    contradicts the claim — fix it, or state the exception explicitly to the user. Citing a green number that the audit
    flags as stale is exactly the failure this step exists to prevent.
+**默认回复被裁过（2026-12-01）。** `cad_deliver` (`action: "audit"`) 默认保留**全部 `blocked` findings**，`warn` / `info` 合计最多 10 条；`runs.failing` / `runs.stale` / 版本/契约/视觉/未登记等证据列表各 10 条，并给出 `*Omitted` 与 `findingCounts`。`includeDetails: true` 回全量，`maxItems` 可调（1–100）；小语料不超过上限时原样返回。
+
 8. **Start the delivery round with the read-only plan, not with a tool hunt.**
    `cad_deliver` (`action: "plan"`) derives a plan from the BOM/ICD, parts roles, claims and the run
    graph. Each row names the target, the check, the witness (run/check), where to
@@ -151,6 +153,8 @@ is no N setting and no polling.
    failure, not a rigorous workflow. An unconfirmed policy/recommendation is
    `unobserved`, and the plan asks **once**. **A plan pass is not a claim:** run
    the named tools, then `verify` / `cad_deliver` (`action: "audit"`).
+
+**默认回复被裁过（2026-12-01）。** `cad_deliver` (`action: "plan"`) 默认保留**全部 `fail` / `blocked` 行**；`unobserved` / `warn` 按 `(status, check)` 分组，每组给 `count`、`exampleIds` 和（当组内 `next` 一致时）`nextTemplate`，每组 2 个例子；`pass` / `exempt` 不占位置。`rowGroups` 覆盖所有 check 类别，`rowCounts` / `rowsOmitted` 给总数。`includeDetails: true` 回全量，`maxExamples` 可调（1–10）；只有 hard 行的小计划原样返回。
 
 
 ## 增量：改了版本后该重跑哪些检查？（`cad_deliver` action `affected`，2026-11-25）

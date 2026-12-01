@@ -132,6 +132,10 @@ the contract. Read its **`judgement`**, not `overallStatus`:
 
 `judgedBy` breaks those counts down so the reader does not have to re-count the arrays.
 
+**The default reply is trimmed (2026-12-01).** `cad_assembly` (`action: "check"`) keeps at most 20 rows per list: `hardViolations` / `intentFlags` / `skipped` / `features` in manifest order, and `undeclared` nearest-gap first; each capped list reports `*Omitted`. `includeDetails: true` returns every row, and `maxItems` changes the cap (1–100). `summary` / `judgement` / `judgedBy` are unchanged.
+
+**The default reply is trimmed (2026-12-01).** With more than 8 pairs, `cad_assembly` (`action: "validate"`) returns only the worst 8 + `pairSummary` (pair count, interference/too-tight counts, worst clearance, max interference) + `pairsOmitted`; `includePairs: true` returns every pair, and `maxPairs` changes the cap (1–50). With 8 or fewer it returns the legacy value unchanged. The full `pairs` list is still in the run's `report.json`. The trim is facade-side; the legacy tool contract is unchanged.
+
 **`cad_deliver` (`action: "preflight"`) does not orchestrate this yet** (its contract evaluation lives inside the tool
 closure; extracting it is gated on this lane being quiet). Until then: run `cad_assembly` (`action: "check"`)
 yourself and declare the result as an `assembly` claim to `cad_deliver` (`action: "audit"`) / `cad_deliver` (`action: "preflight"`) —

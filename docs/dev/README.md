@@ -14,9 +14,11 @@
 | [UI-EXECUTION.md](../UI-EXECUTION.md) | UI 的执行记录 | 查 UI 改动历史 |
 | [AUDIT-2026-10-23.md](../AUDIT-2026-10-23.md) | 一次全量审计的发现与修复 | 查已知缺陷/修复依据 |
 | [ASSESSMENT-2026-10-28.md](ASSESSMENT-2026-10-28.md) | 能力评估：玩具→准生产的证据、缺口与路线图 | 排优先级/看现状 |
-| [TEST-COVERAGE-2026-11-16.md](TEST-COVERAGE-2026-11-16.md) | 工具单元测试覆盖率实测：9 surface/39 op（当时口径；当前 46 op）、172 个 accept 脚本、src 行 89.0% / 函数 83.0% | 补测试/判断工具面质量 |
+| [TEST-COVERAGE-2026-11-16.md](TEST-COVERAGE-2026-11-16.md) | 工具单元测试覆盖率实测：9 surface/39 op（当时口径；当前 49 op）、172 个 accept 脚本、src 行 89.0% / 函数 83.0% | 补测试/判断工具面质量 |
 | [DSH-MATRIX.md](DSH-MATRIX.md) | 本地 DSH 版本矩阵：13 个 in-range 0.2.x 的 rc/alpha 实测表、T0–T2 断言与复现 | 判断支持范围/加版本前 |
 | [PLAN-2026-11-26.md](../PLAN-2026-11-26.md) | 2026-11-26 新提三项（流体管外/视口/大项目规划）的证据、已修项与出口 | 做 F1/F2/U10/U11/G1/G2 前 |
+| [PROJECT-PLAN.md](PROJECT-PLAN.md) | 项目执行计划（讨论稿）：确认方案→拆分 work item→分步实施→subagent 并行；G1/G3 的设计与入口选择 | 做 G1/G3 前 |
+| [RETURN-VOLUME-AUDIT-2026-11-30.md](RETURN-VOLUME-AUDIT-2026-11-30.md) | P0 返回体积审计：5 个 CAD 会话、48 个 op 的字符/重读加权排序与 P2 候选顺序 | 做 C2/C3 前 |
 | [PLUGIN-GAP-2026-11-26.md](../PLUGIN-GAP-2026-11-26.md) | 插件能力快照：51 条（16 有/7 部分/28 无）、最该补的 10 条 | 排 UI/装配/人的动作优先级前 |
 | [TODO.md](TODO.md) | **项目 TODO（只列未完成）**：最近的顺序、P0/P1/P2 排队、长期/不排期；已完成看归档 | 每次开工前/发布前每天 review |
 | [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | **0.2.0 准生产基线**：五条完成定义、17 项门禁、争取项/不做项、里程碑与证据 | 排 0.2.0、判断“能不能发”时 |
@@ -48,7 +50,7 @@
 
 ## 文档门禁
 
-`npm run accept:docs-consistency` 把文档和机器真值对齐：工具表逐项等于 `TOOL-SURFACE-V1.json`（9 surface / 48 op）、
+`npm run accept:docs-consistency` 把文档和机器真值对齐：工具表逐项等于 `TOOL-SURFACE-V1.json`（9 surface / 49 op）、
 版本串等于 `package.json`、HARNESS 中英双语覆盖 §6.2/§11.18/§11.19、安装路径、环境变量、门禁数字、
 6 个 2026-11-25 新增 action 的长解释入口，以及本地 Markdown 链接。它已接入 `accept` 与 `accept:preview`；
 新增/删除 action 或改版本号时，先跑它。

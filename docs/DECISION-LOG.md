@@ -7794,6 +7794,31 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 （既有例外机制），这是既有信任边界，若要把"warning 解释"和"硬阻断例外"分开，需要再引入
 `approvedBy`/人工审批或独立工件。
 
+## 2026-11-30：上下文治理立项——磁盘是真相，对话是缓存（接 2026-11-27 方案）
+
+**触发条件：** 第 1 条（用户拍板：2026-11-30 要求按 11-27 的顺序开工）+ 第 3 条（跨 surface / 工具返回 / 测试的高成本改造）+ 第 4 条（影响后续大项目工作流）。
+
+**要解决的问题：** 高强度设计之后会话上下文过长，模型注意力被已废弃的版本、失败 run、大块工具返回稀释，已经多次出现"连续 the"的退化，稍微大一点的项目就会遇到。11-27 的会话 `session-71c15b65` 已经形成一版方案（P0 返回审计 → P1 versions → P2 facade 裁剪 → P3 brief → V 复验），但它只停在设计：没有写进 DECISION-LOG/TODO，也没有落一行代码；随后工作被 0.2.0 的交付门吸走。2026-10-20 的 token 构成实测（reasoning 41.1% / 图片 17.4% / schema 9.1%）早于 9 facade、图片 offload、交付门，不能当现状引用；必须在当前语料上重测。
+
+**决策内容：**
+
+1. 采用 11-27 方案的主命题：**插件的磁盘状态（assembly 契约 / versions / runs）是唯一真相，对话退化为缓存**；模型每次只需要"判定 + 可执行指针 + 稳定 id"。
+2. 顺序固定为：**C1 返回体积审计（只出清单）→ C2 `cad_inspect versions` → C3 facade 默认返回裁剪 → C4 `cad_part brief`（`base: vNNN`）→ C5 真实语料复验**。C4 不先于 C2/C3：没有窄返回和索引，换会话或子 agent 只是把爆炸换个地方。
+3. **不新增 delegate 工具/facade**；插件不派生 agent（`src/host/` 没有该 API）。委派是既有 `subagent` 的一个用法；插件只产出 brief。
+4. **不把上下文账本 / 压缩 / 告警放进插件**：窗口与压缩归 DSH；插件只负责"一次返回往窗口里放什么"。
+5. brief 的形状采用 11-27 A5 的修正：以 `base: vNNN` 为基准，列 1–4 条允许的改动 + gate + "只交卷一次"；不以形容词描述形态。审美在固化进版本后是约束，不是现场判断；不能外包的只剩方向、歧义、最终验收、跨件一致性、契约编辑五件事。
+6. C1 不引用 10-20 的百分比作为现状；用当前 2–3 个大会话重算，并把旧口径作为对照。
+
+**理由：** 大块返回会被后续每一步重读（历史实测一次 161.9k 写入被重读成 17.72M，109×）；压缩只能减缓增长，不能恢复注意力。当前冰雪城堡会话粗算：438 次工具调用、952k 字符工具文本；按"剩余步数"加权的重读占比里 `cad_deliver` 22.7%、`cad_simulate` 17.5%、`cad_assembly` 8.3%、`cad_part` 6.9%、`cad_check` 3.6%，这些都在插件可控范围。9 facade 让裁剪只需改路由层，不必动 54 个 legacy 工具和 ~90 个 accept。
+
+**依据：** 11-27 会话 `session-71c15b65`：A3 的成本表 P0 0.5d / P1 1–1.5d / P2 3–5d / P3 2–4d / V 1–2d，合计 7.5–12.5d；A5 把 P3 降到 1–2d（不做 schema 工程）；A7 把 digest 缩成 `versions` 索引（纯投影、不落盘、不装 verdict）。当前 `docs/TOOL-SURFACE-V1.json` revision 4 有 9 surface / 48 op；旧计划说的 43 op 已经过期。证伪方式：C1 的表在当前会话上可复跑；C2 输出不含 verdict 字段；C3 的 `accept-return-shape` 断言每个 op 默认返回不含大表/图；C4 的 brief 在真实叶子上自包含；C5 的峰值/返工不劣于基线。
+
+**影响：** `docs/dev/TODO.md` 新增 C1–C5；`dsh-cad-harness/scripts/audit-return-volume.mjs`（新，只读）；后续 `src/host/surface.ts`、`tools.ts`、`docs/TOOL-SURFACE-*`、`skills/cad-toolbox/SKILL.md`、`accept-*`。C1 不改任何行为。
+
+**已知边界：** C1 只测字符，不测 token、不把图片 token 折进去；C2 不做 verdict、不落盘；C3 的逐 op 判断是产品判断，不能自动化；C4 需要真实叶子件试用，不能只靠代码；C5 之前不承诺"上下文问题已解决"。
+
+**C1 结果（同日）：** `scripts/audit-return-volume.mjs` 已在 5 个 CAD 调用最多的会话（1,975 次工具返回 / 4.43M 字符 / 47 张图）上跑完；排序与上文单会话粗算不同——`cad_assembly.validate` **15.6%**、`cad_simulate.motion` 7.2%、`cad_deliver.audit` 7.0%、`cad_part.generate` 5.8%、`cad_deliver.plan` 3.6%。**P2 第一批据此改为 validate / motion / deliver.audit / deliver.plan / assembly.check**，不再以单会话的 `cad_deliver 22.7%` 为准。证据、选样与复现见 `docs/dev/RETURN-VOLUME-AUDIT-2026-11-30.md`。
+
 ## 2026-12-01：外观检查暂停的原因是"判定后置→全量返工"；重启方向是前置化
 
 **触发条件：** 第 1 条（用户口述停摆原因并同意按此方向落盘施工）+ 第 4 条（影响 `check_appearance`、生成链、交付门与技能文档）。
@@ -7874,3 +7899,52 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `delivery-audit.ts`、`docs/llm/verify.md` / `docs/en/llm/verify.md`、`skills/cad-toolbox`、`skills/cad-modeling-measure`、`presets/cad/workflow.md`、`docs/APPEARANCE-FRONTLOAD-PLAN.md`、`DESIGN.md` §34.7、`docs/dev/TODO.md`。
 
 **已知边界：** 没有任何机制会提醒 agent 跑外观检查，skill 的两句是唯一杠杆；效果只能靠真实会话观察，验收脚本证明不了"agent 会看外观"。另外，**显式**声明 `appearance` claim 仍受既有 claim 机制约束（claim 是要证据的声明，不是自动门禁）；本决定只撤回"声明 verify 就自动 warn/block"。
+
+## 2026-12-01：项目执行计划放 `cad_session plan`，`cad_deliver.plan` 保持交付证据清单
+
+**触发条件：** 第 1 条（用户拍板入口）+ 第 4 条（影响 `cad_session` / `cad_deliver` 两个 surface 的语义与后续 G1/G3）。
+
+**要解决的问题：** 用户提出“确认实施方案 → 拆分工作 → 分步实施 → subagent 并行”，需要一份项目执行计划。现有 `cad_deliver.plan` 是**交付证据清单**（target/check/witness/next），不是工作拆分；两者都叫 plan，混在一个返回里会让 schema、读者和门禁语义都含糊。
+
+**决策内容：**
+
+1. **项目执行计划放在 `cad_session plan`**，不放 `cad_deliver.plan`。
+2. `cad_deliver.plan` 保持只读的**交付证据清单**：rows 仍是 `target / check / witness / next`，不混入 project work item、phase、owner 或 parallelGroup。
+3. `cad_session plan` 先做**只读 projection**：从 `cad-data/plan.json`（或 assembly 的 plan 段）读 phases / workItems / dependsOn / parallelGroups / decisions；work item 的 status 从 contract revision、versions、runs 推导，不手改；默认只回未完成/阻塞项 + summary，全量用 `includeDetails: true`。
+4. 计划是**阶段契约**，不是第二个真相：人批准阶段/取舍/freeze；每个 work item 必须有 gate；plan 不替 `brief`、不替 `cad_deliver.audit`。
+5. 并行仍由模型/人调用 `subagent` / `workflow`；插件只产出 `parallelGroups` + 逐项 `brief`，不派 agent。
+
+**理由：** `cad_deliver.plan` 的读者是“交付前还缺哪条证据”，`cad_session plan` 的读者是“这个项目分几步、谁做、依赖谁”；两者的生命周期、schema 和门禁位置不同。`cad_session` 已经拥有 bind / project / review 等项目级语义，放这里不需要第 10 个 surface，也不会把交付清单撑成两种数组。
+
+**依据：** 用户 2026-12-01 原话（“项目执行计划，我打算在 cad_session plan 中实现，不在 cad_deliver.plan 中实现”）；同日 C3 的 `cad_deliver.plan` 返回值仍是 delivery rows（75 行、24,450 字符的样本里 70 行 `unobserved`、5 行 `exempt`，没有 work item 概念）；项目执行计划的草案与拆分规则见 `docs/dev/PROJECT-PLAN.md`。
+
+**影响：** `docs/dev/TODO.md` G1/G3 与 §2.1；`docs/dev/PROJECT-PLAN.md` §5；后续 `cad_session` surface 新增 `plan` op（当前未实现）；`skills/cad-toolbox` / delivery 文档在实现时同步。`cad_deliver.plan` 的 C3 裁剪只裁交付 rows，不承载项目计划。
+
+**状态：** 入口已定；项目执行计划**未实现**（G1/G3 仍 planned）。
+
+## 2026-12-01：plan 默认按 check 分组，不按行数截断
+
+**触发条件：** 第 1 条（用户同意“按 check 分组”的建议）+ 第 2 条（6 个真实 plan 样本的定量分析）+ 第 4 条（改 `cad_deliver.plan` 默认返回形状，影响模型读法）。
+
+**要解决的问题：** C3 的 `cad_deliver.plan` 默认只回 attention 行、最多 20 行。真实数据表明 20 行不是“少看几行”，而是**整类隐藏**：75 行样本里 `coaxial` 25、`check_printability` 16、`review_visual` 16、`distance` 8、`motion-clearance` 2，前 20 行按清单顺序只覆盖 printability/review，coaxial/distance/motion 一行都看不到。`rowCounts` 只给总数，不给按 check 的分布。
+
+**决策内容：**
+
+1. 默认保留**全部 `fail` / `blocked` 行**（硬结论不截断）。
+2. `unobserved` / `warn` 按 `(status, check)` 分组；每组给 `count`、`exampleIds`、组内 `next` 一致时给 `nextTemplate`。
+3. `rows` 保留 hard 行 + 每组 `maxExamples` 个例子（默认 2，1–10）；`rowGroups` 覆盖所有 check 类别；`rowCounts` / `rowsOmitted` 给总数。
+4. `includeDetails: true` 回全量原始 rows。
+5. 只有 hard 行的小计划仍原样返回（不加摘要税）。
+
+**理由：** 注意力引导要减少的是“重复行”，不是“类别”。按行截断会让模型误以为 gap 只剩前几个 check；按 check 分组既压小回复，又保证每个类别至少出现一次。20 这个数字没有实测依据，不应继续作为默认；`maxExamples` 是“每类看几个例子”，比“总共看几行”更可控。
+
+**依据：**
+
+- 6 个真实 plan：60 / 60 / 60 / 64 / 75 / 105 行；大样本有 8–10 个 check 类别。
+- 75 行样本：`coaxial` 25、`check_printability` 16、`review_visual` 16、`distance` 8、`motion-clearance` 2、policy/mix/validate 各 1；前 20 行只覆盖 printability/review。
+- 分组后：8 个组、13 行、**24,450 → 10,460 字符（−57.2%）**，所有类别可见。
+- 105 行样本同样有 10 个类别；按组展示不受总行数影响。
+
+**影响：** `src/host/surface-trim.ts`（`trimDeliveryPlan`）、`src/host/tools.ts`（`maxRows` → `maxExamples`，description）、`scripts/accept-return-shape.mjs`（57 项）、`docs/llm/delivery.md` 与英文镜像、`skills/cad-toolbox`、`docs/dev/TODO.md` C3.1。`cad_deliver.plan` 仍是交付证据清单，不是项目执行计划（后者在 `cad_session plan`）。
+
+**状态：** 已实现（2026-12-01）；C3.1 待用户签收。

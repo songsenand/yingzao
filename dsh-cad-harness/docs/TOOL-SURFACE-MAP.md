@@ -2,7 +2,7 @@
 
 > `node scripts/audit-tool-surface.mjs --write`
 >
-> **Frozen** 2026-11-26, revision 4 (2026-11-30).
+> **Frozen** 2026-11-26, revision 5 (2026-12-01).
 > Under the 0.2.0 contract the nine surface names and every action name below are
 > **frozen: add only**. `docs/TOOL-SURFACE-V1.json` is the machine copy this page is
 > rendered from; `accept-tool-surface` and `accept-cad-all-surfaces` compare the live
@@ -54,6 +54,7 @@ Call the surface/action on the right, not the tool on the left.
 | `import_part` | `cad_part` action `import` |
 | `init_project` | `cad_session` action `init` |
 | `list_features` | `cad_inspect` action `features` |
+| `list_versions` | `cad_inspect` action `versions` |
 | `measure` | `cad_inspect` action `measure` |
 | `merge_parts` | `cad_part` action `merge` |
 | `pearl_run` | `cad_deliver` action `pearl` |
@@ -89,7 +90,7 @@ Call the surface/action on the right, not the tool on the left.
 | `cad_assembly` | 5 | `check`, `datums`, `suggest`, `validate`, `write` |
 | `cad_check` | 8 | `appearance`, `cnc`, `edm`, `parts`, `printability`, `sheet2d`, `sweep`, `turning` |
 | `cad_deliver` | 8 | `affected`, `audit`, `defer`, `pearl`, `plan`, `preflight`, `present`, `retire` |
-| `cad_inspect` | 4 | `analyze`, `attention`, `features`, `measure` |
+| `cad_inspect` | 5 | `analyze`, `attention`, `features`, `measure`, `versions` |
 | `cad_part` | 7 | `appearance`, `create`, `generate`, `import`, `merge`, `retire`, `role` |
 | `cad_python` | 2 | `run`, `runtime` |
 | `cad_see` | 3 | `reference`, `render`, `review` |

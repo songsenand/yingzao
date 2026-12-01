@@ -19,6 +19,18 @@ export interface SurfaceMeta {
   readonly action: string;
   /** Optional short catalog line; falls back to the legacy description. */
   readonly summary?: string;
+  /**
+   * Optional compact renderer for this op. Surfaces otherwise pretty-print JSON;
+   * an index that is one line per part should not pay for pretty-printed braces.
+   */
+  readonly render?: (value: unknown) => string;
+  /**
+   * Optional value trim applied AFTER the legacy body and before the model sees
+   * the reply. The legacy contract stays whole for direct callers and acceptance
+   * scripts; only the facade is shortened. `args` are the op arguments, so a trim
+   * can honour an explicit `includePairs`/`maxPairs`.
+   */
+  readonly trim?: (value: unknown, args: Record<string, unknown>) => unknown;
 }
 
 export interface LegacyTool {
@@ -37,6 +49,10 @@ export interface SurfaceOp {
   readonly tool: string;
   /** One line for catalog(); not a replacement for the legacy description. */
   readonly summary: string;
+  /** Optional compact renderer; see {@link SurfaceMeta.render}. */
+  readonly render?: (value: unknown) => string;
+  /** Optional value trim; see {@link SurfaceMeta.trim}. */
+  readonly trim?: (value: unknown, args: Record<string, unknown>) => unknown;
 }
 
 /**
@@ -170,6 +186,8 @@ export function buildSurfaceFromToolMeta(
       op: tool.surface.action,
       tool: tool.name,
       summary: tool.surface.summary ?? (tool.description ?? '').split('\n')[0].slice(0, 160),
+      ...(tool.surface.render ? { render: tool.surface.render } : {}),
+      ...(tool.surface.trim ? { trim: tool.surface.trim } : {}),
     });
   }
   if (ops.length === 0) throw new Error(`${name}: no tool declares this surface`);
@@ -209,7 +227,13 @@ export function buildSurface(spec: SurfaceSpec, tools: ReadonlyMap<string, Legac
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
-      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+      render: (args, value) => {
+        // catalog/help and ops without a compact renderer stay pretty JSON; an
+        // op that declares one (the versions index) is a table, not a document.
+        const action = (args as { action?: unknown } | undefined)?.action;
+        const compact = typeof action === 'string' ? byOp.get(action)?.render : undefined;
+        return [{ type: 'text', text: compact ? compact(value) : JSON.stringify(value, null, 2) }];
+      },
     },
     isConcurrencySafe: () => false,
     timeoutMs: spec.timeoutMs ?? 600_000,
@@ -277,7 +301,8 @@ export function buildSurface(spec: SurfaceSpec, tools: ReadonlyMap<string, Legac
       if (typeof tool?.execute !== 'function') {
         throw new Error(`${spec.name}: legacy tool "${entry.tool}" has no execute()`);
       }
-      return tool.execute(inner ?? {}, exec) as never;
+      const value = await tool.execute(inner ?? {}, exec);
+      return (entry.trim ? entry.trim(value, inner ?? {}) : value) as never;
     },
   });
   // Wiring metadata for acceptance: the model must not see the legacy op names

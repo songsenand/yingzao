@@ -122,6 +122,10 @@ the contract. Read its **`judgement`**, not `overallStatus`:
 
 `judgedBy` breaks those counts down so the reader does not have to re-count the arrays.
 
+**默认回复被裁过（2026-12-01）。** `cad_assembly` (`action: "check"`) 默认每个列表最多 20 条：`hardViolations` / `intentFlags` / `skipped` / `features` 按清单顺序，`undeclared` 按最小间隙从近到远；各列表给出 `*Omitted`。`includeDetails: true` 回全量，`maxItems` 可调（1–100）。`summary` / `judgement` / `judgedBy` 不变。
+
+**默认回复被裁过（2026-12-01）**：`cad_assembly` (`action: "validate"`) 在超过 8 对时默认只回最差 8 对 + `pairSummary`（总对数、干涉/过紧计数、最差间隙、最大干涉）+ `pairsOmitted`；不超过 8 对时原样返回；`includePairs: true` 才回全量，`maxPairs` 可调（1–50）。完整 `pairs` 仍在 run 的 `report.json`。裁的是 facade，legacy 工具契约不变。
+
 **`cad_deliver` (`action: "preflight"`) does not orchestrate this yet** (its contract evaluation lives inside the tool
 closure; extracting it is gated on this lane being quiet). Until then: run `cad_assembly` (`action: "check"`)
 yourself and declare the result as an `assembly` claim to `cad_deliver` (`action: "audit"`) / `cad_deliver` (`action: "preflight"`) —

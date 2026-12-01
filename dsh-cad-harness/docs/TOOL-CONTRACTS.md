@@ -117,6 +117,8 @@ Validate the assembly manifest (BOM + interface contracts): distance (datum-kind
 | `manifestPath` | string | — | Path to the assembly manifest JSON. Relative paths are tried against the session workspace (e.g. "assembly/assembly.json" → <workspace>/assembly/assembly.json, which the agent can write) and then against the plugin data root; an absolute path is used as given. Defaults to "assembly/assembly.json". |
 | `adjacencyThresholdMm` | number | — | How close counts as "near" in the undeclared-adjacency discovery pass, mm. Default 0.75. Raise it (1.5–2) when the design keeps deliberate clearance gaps you want to see listed; a pair is reported when it interferes OR its gap is below this value. |
 | `detail` | string (summary \| checks) | — | Default summary: one headline + worst + nextLook per interface (the attention layer). checks: append the L2 utilization rows (insertion/retention/strain/self-lock) for snap-fit. Raw beam inputs/outputs stay in the run report. |
+| `includeDetails` | boolean | — | Facade only: return every violation/skip/undeclared row. Default false — the facade caps each list at maxItems and reports *Omitted. |
+| `maxItems` | integer | — | Facade only: rows kept per list by default (1–100; default 20). Ignored when includeDetails is true. |
 
 ```js
 cad_assembly({ action: "check", args: { manifestPath: "…" } })
@@ -313,6 +315,8 @@ Read-only delivery PLAN derived from the BOM/ICD, parts roles, claims and the ru
 | parameter | type | default | meaning |
 |---|---|---|---|
 | `process` | string | — | User-confirmed process/profile override for printed parts (e.g. injection-pp, fdm-pla-0.4). The BOM's per-part or root `process` is preferred; omit this unless you are confirming on the user's behalf. |
+| `includeDetails` | boolean | — | Facade only: return every row, including pass/exempt. Default false — the facade keeps every fail/blocked row, groups unobserved/warn by check with counts and examples, and returns rowGroups + rowCounts. |
+| `maxExamples` | integer | — | Facade only: example rows kept per (status, check) group (1–10; default 2). Ignored when includeDetails is true. |
 
 ```js
 cad_deliver({ action: "plan", args: { process: "…" } })
@@ -335,6 +339,8 @@ Audit the corpus before delivering: failing runs that are still the newest of th
 | `exempt` | array | — | Declared exceptions for files intentionally left as files (e.g. bought/reference geometry): {path, reason}. Reported as info, never blocked, and the reason is echoed. Use it instead of narrowing scanPaths when the file is a legitimate non-version. |
 | `visualReview` | string (required \| off) | — | Per-version LLM visual review gate. "required" (default): every printed part in the assembly must have a fresh top+iso review of the EXACT version (review_visual), or delivery is blocked. "off" is a declared opt-out for legacy/bench corpora and is reported as info. |
 | `designExceptions` | array | — | Self-signed design decisions for STRUCTURAL load-bearing thin walls (1.6 mm policy), not the FDM printability screen. Each is validated: empty/boilerplate fields, whyNotLarger:"none", reportedToUser:false, or measured>=required -> blocked. A complete one is echoed as info with its userSummary; it records the decision, it does not clear the thin wall or waive printability. |
+| `includeDetails` | boolean | — | Facade only: return every finding and evidence list. Default false — the facade keeps all blocked findings, caps warn/info and the run/version lists at maxItems, and reports *Omitted. |
+| `maxItems` | integer | — | Facade only: items kept per finding/evidence list by default (1–100; default 10). Ignored when includeDetails is true. |
 
 ```js
 cad_deliver({ action: "audit", args: { manifestPath: "…" } })
@@ -440,6 +446,22 @@ cad_inspect({ action: "features", args: { versionId: "…" } })
 ```
 
 returns: `versionId`, `watertight`, `triangles`, `thresholds`, `faces`, `facesOmitted`, `curvedSegmentFacets`, `cylinders`, `curvedSurfaces`, `faceCount`, `holeCount`, `cylinderCount`, `warnings`
+
+
+## `list_versions`
+
+Model-facing call: `cad_inspect` action `versions` (this section documents the internal op).
+
+Read-only project index: one row per part with its latest version, version count and the latest status. It includes parts that have no versions yet, and it is a projection, not a digest: no verdict, no gate state, no per-version rows, nothing written to disk. Use it to orient before choosing a part or a version; then cad_inspect({action:"measure"|"features"}) for geometry truth. mm, z-up.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+
+```js
+cad_inspect({ action: "versions", args: {  } })
+```
+
+returns: `scope`, `parts`, `totals`
 
 
 ## `measure`
@@ -893,6 +915,8 @@ Assembled-mechanism kinematics: a constant-speed crank AND/OR prescribed sinusoi
 | `oscillators` | array | — | Prescribed sinusoidal movers (valves). bodyType must be "kinematic". |
 | `scanJointPairs` | boolean | — | Also boolean-test revolute-linked pairs. Off by default: those pairs are then listed in excludedJointPairs. Turn it on when a motion-clearance interface needs evidence over a hinge pair — without it that pair is never in the timeline. |
 | `cycles` | number | — | Drive cycles to simulate. Default 2. FRACTIONAL values are meaningful and are honoured: a balance whose design range is ±14° sweeps 0.078 of a turn, and asking for a whole turn instead answers a different question (the beam becomes a windmill and every part of it collides). |
+| `includeEvents` | boolean | — | Facade only: return the full interference event and detail lists. Default false — the facade caps them at maxEvents and adds interferenceSummary. |
+| `maxEvents` | integer | — | Facade only: items kept per event/detail list by default (1–50; default 8). Ignored when includeEvents is true. |
 
 ```js
 cad_simulate({ action: "motion", args: { parts: [], joints: [] } })
@@ -987,6 +1011,8 @@ Static multi-part check: watertightness plus, for every pair, exact interference
 | `parts` | array | **required** | Parts of the assembly. |
 | `clearanceThreshold` | number | — | Minimum allowed clearance in mm between non-interfering parts. Default 0.75. |
 | `interferenceEpsilonMm3` | number | — | Interference below this volume (mm³) counts as polygonal-fit residual, not a clash. Default 1e-3. Raise it (e.g. 1) when a printed thread's segmentation noise keeps drowning the report. |
+| `includePairs` | boolean | — | Facade only: return every pair. Default false — the facade returns the worst maxPairs pairs plus pairSummary (the legacy body still computes all pairs). |
+| `maxPairs` | integer | — | Facade only: worst pairs to return by default (1–50; default 8). Ignored when includePairs is true. |
 
 ```js
 cad_assembly({ action: "validate", args: { parts: [] } })

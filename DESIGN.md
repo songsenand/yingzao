@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 48 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 49 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -211,7 +211,7 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
 
 ### 5.3 Host/Client 接线（当前实作）
 
-- **工具**：45 个内部 op，经 9 个 surface 暴露为模型可见工具。名册与参数见
+- **工具**：47 个内部 op，经 9 个 surface 暴露为模型可见工具。名册与参数见
   `docs/TOOL-CONTRACTS.md`（由 `scripts/audit-tool-contracts.mjs --write` 生成，`--check` 比对全文）。
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
@@ -3231,7 +3231,8 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > `measure_angle` → 单个 **`measure(kind=…)`**（43 → 39 个 op），并把生产工具面切到 9 个 surface。
 > 2026-11-25 再增 6 个 action（`cad_session kernel`、`cad_assembly suggest`、`cad_check sweep`、
 > `cad_simulate hotspots`、`cad_deliver affected/retire`）；2026-11-29 再增 `cad_part retire`（零件注销）；
-> 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控），当前是 **9 个 surface / 48 个 op**；
+> 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控）；2026-12-01 再增
+> `cad_inspect versions`（项目索引），当前是 **9 个 surface / 49 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -3242,7 +3243,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` |
 > | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `stress` · `hotspots` |
-> | `cad_inspect` | `measure` · `features` · `attention` · `analyze` |
+> | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 > | `cad_see` | `render` · `review` · `reference` |
 > | `cad_python` | `run` · `runtime` |
 > | `cad_deliver` | `plan` · `preflight` · `audit` · `pearl`（已弃用） · `affected` · `retire` · `present` · `defer` |

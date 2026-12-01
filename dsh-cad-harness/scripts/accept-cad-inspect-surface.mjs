@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Phase 1 prototype acceptance: cad_inspect over the four legacy definitions.
+// Phase 1 prototype acceptance: cad_inspect over the five legacy definitions.
 //
 // The surface is not registered here — that is Phase 2. This script checks:
 //   1. catalog/help are small and do not touch the legacy execute;
 //   2. a real op delegates to the wrapped legacy tool (fake executor here);
 //   3. unknown actions give did_you_mean, not a bare "unknown";
-//   4. the surface schema is materially smaller than the four old schemas.
+//   4. the surface schema is materially smaller than the five old schemas.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,15 +25,16 @@ const check = (name, ok, detail = '') => {
 // Fake legacy defs prove delegation and forwarding without a CAD project.
 const calls = [];
 const fakeSpecs = [
-  ['measure', 'measure'],
-  ['list_features', 'features'],
-  ['scan_attention', 'attention'],
-  ['analyze', 'analyze'],
+  ['measure', 'measure', { versionId: { type: 'string', required: true, description: 'version id' } }],
+  ['list_features', 'features', { versionId: { type: 'string', required: true, description: 'version id' } }],
+  ['scan_attention', 'attention', { versionId: { type: 'string', required: true, description: 'version id' } }],
+  ['analyze', 'analyze', { versionId: { type: 'string', required: true, description: 'version id' } }],
+  ['list_versions', 'versions', {}],
 ];
-const fake = new Map(fakeSpecs.map(([tool, action]) => [tool, {
+const fake = new Map(fakeSpecs.map(([tool, action, parameters]) => [tool, {
   name: tool,
   description: `legacy ${tool}`,
-  parameters: { versionId: { type: 'string', required: true, description: 'version id' } },
+  parameters,
   surface: { id: 'cad_inspect', action },
   execute: async (args, exec) => {
     calls.push({ tool, args, exec });
@@ -43,10 +44,13 @@ const fake = new Map(fakeSpecs.map(([tool, action]) => [tool, {
 const surface = buildCadInspectSurface(fake);
 
 const catalog = await surface.execute({ action: 'catalog' }, {});
-check('catalog lists 4 ops', Array.isArray(catalog?.ops) && catalog.ops.length === 4, JSON.stringify(catalog).slice(0, 120));
+check('catalog lists 5 ops', Array.isArray(catalog?.ops) && catalog.ops.length === 5, JSON.stringify(catalog).slice(0, 120));
 check('catalog does not execute legacy tools', calls.length === 0);
 check('catalog includes required fields',
-  catalog.ops.every((row) => Array.isArray(row.required) && row.required.includes('versionId')));
+  catalog.ops.filter((row) => row.op !== 'versions')
+    .every((row) => Array.isArray(row.required) && row.required.includes('versionId')));
+check('versions needs no arguments',
+  catalog.ops.find((row) => row.op === 'versions')?.required.length === 0);
 
 const help = await surface.execute({ action: 'help', args: { op: 'measure' } }, {});
 check('help returns the legacy description', help?.description === 'legacy measure');
@@ -96,9 +100,9 @@ const oldChars = inspectTools.reduce((sum, definition) => {
   return sum + JSON.stringify({ name: definition.name, description: definition.description, parameters: definition.parameters }).length;
 }, 0);
 const newChars = JSON.stringify({ name: realSurface.name, description: realSurface.description, parameters: realSurface.parameters }).length;
-check('real four tools declare cad_inspect', inspectTools.length === 4, String(inspectTools.length));
-check('surface schema is less than half the four old schemas', newChars * 2 < oldChars, `${newChars} vs ${oldChars}`);
-console.log(`  INFO cad_inspect schema: ${newChars} chars; four legacy schemas: ${oldChars} chars`);
+check('real five tools declare cad_inspect', inspectTools.length === 5, String(inspectTools.length));
+check('surface schema is less than half the five old schemas', newChars * 2 < oldChars, `${newChars} vs ${oldChars}`);
+console.log(`  INFO cad_inspect schema: ${newChars} chars; five legacy schemas: ${oldChars} chars`);
 
 rmSync(home, { recursive: true, force: true });
 console.log(failed ? `\naccept-cad-inspect-surface: ${failed} FAILURE(S)` : '\naccept-cad-inspect-surface: PASS');

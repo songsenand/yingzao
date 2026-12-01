@@ -21,6 +21,7 @@
 - **关节锚点先量后跑。** 每个 joint 的 anchor 间隙在步进前测量；超过 2mm 直接拒绝并报两个 anchor 的位置。`initialJointGaps` / `jointToleranceMm` 在回复里；拒绝意味着你的 anchor 或 placement 不一致，**不要靠调大容差绕过**。
 - **不同朝向的件之间的关节要逐体轴。** `axis` 是“两个 body 用同一个局部向量”，只在两件坐标系平行时正确；旋转过的件用 `axisA` + `axisB`，或 `axisWorld`（工具换算到各自局部系）。r001 的 105mm 漂移就是“文件系当世界系 + 单轴”两件事叠出来的；修正后同一批 STL 是 0mm。
 - **干涉覆盖是判定的一部分。** 每次运行至少 24 个采样位姿，且必采最终位姿；`interferenceChecks` / `samplingSatisfied` / `maxSampleGapDeg` 回报覆盖。**0 次检查不是 0 碰撞。** 行程太小放不下 24 位姿时判 `check`，不判 pass。
+- **默认回复被裁过（2026-12-01）。** 超过 8 条时，facade 默认只回前 8 个 `interferenceEvents` + `interferenceSummary`（唯一对数、首/末时间、最差事件），并给 `gears` / `jointExemptions` / `initialJointGaps` / `geometrySuspects` 等明细列表设上限；`includeEvents: true` 回全量，`maxEvents` 可调（1–50）；不超过上限时原样返回。完整时间线仍在 run 的 `report.json`。
 - **revolute pair 默认不报**——那是轴承。`scanJointPairs: true` 把它们放进时间线：落在声明的 `overlapEnvelope` 内且声明 `fit` 的重叠列为配合（`jointFitsUnresolved` 仍会 gate），胶囊外仍是干涉。每条事件带 `overlapBboxMm`（min/max XYZ），扫掠碰撞不必重跑就能定位。
 - **`cycles` 接受小数。** 摆杆 ±14° 只扫 0.078 圈；整圈会变成风车并撞上一切。
 - **`drive` 是运动学：它规定曲柄转角，不解决接触传力。** 它回答“连杆会不会撞、行程够不够”，不回答“电机带不带得动”——后者是 `cad_simulate` (`action: "physics"`) 的 `motor`。
