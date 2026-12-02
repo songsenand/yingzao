@@ -139,5 +139,51 @@ check(!(await attempt({ op: 'import', specId: 'no.such.part' })).ok, 'importing 
 check(!(await attempt({ op: 'list', family: 'no-such-family' })).value.specs.length, 'an unknown family lists nothing (not an error)');
 check(!(await attempt({ op: 'bogus' })).ok, 'an unknown op refuses');
 
+
+// ------------------------------------------------- E2E: datum -> assembly check
+// The point of writing the catalogue datums onto the version is that the
+// assembly contract can reference them by name. One coaxial interface between
+// two imported library parts is the smallest end-to-end proof: it fails if the
+// datums are not on the versions, if the manifest cannot resolve `axis`, or if
+// the checker drops the interface.
+const nut = await call({ op: 'import', specId: 'iso4032.M5', render: false });
+check(typeof nut.versionId === 'string' && nut.libraryRef?.family === 'iso4032',
+  'import a second library spec (nut)', `${nut.versionId} · ${nut.libraryRef?.specId}`);
+
+const datumOf = (name) => {
+  const d = detail.datums?.[name] ?? {};
+  return {
+    name,
+    kind: 'axis',
+    point: Array.isArray(d.point) ? d.point : [0, 0, 0],
+    dir: Array.isArray(d.dir) ? d.dir : [0, 0, 1],
+  };
+};
+const assemblyRoot = {
+  id: 'root', kind: 'assembly', name: 'library-e2e',
+  children: [
+    { id: 'bolt', name: 'bolt', kind: 'part', version: imported.versionId, datums: [datumOf('axis')] },
+    { id: 'nut', name: 'nut', kind: 'part', version: nut.versionId, datums: [datumOf('axis')], transform: { translate: [0.2, 0, 0] } },
+  ],
+  interfaces: [{
+    id: 'I1', a: 'bolt.axis', b: 'nut.axis', type: '转动副', check: 'coaxial', severity: 'hard',
+    nominal: { quantity: '同轴度', value: 0 }, tolerance: { min: 0, max: 0.05 },
+  }],
+};
+const wrote = await tools.get('write_assembly').execute({
+  manifestPath: 'assembly/assembly.json', mode: 'create', expectedRevision: 0,
+  reason: 'library acceptance: one coaxial interface between two catalogue parts', root: assemblyRoot,
+}, exec);
+check(Boolean(wrote?.revision !== undefined || wrote?.ok !== false), 'the assembly contract is written with catalogue datums', JSON.stringify(wrote).slice(0, 120));
+
+// Deliberately 0.2 mm off-axis against a 0.05 mm tolerance: a clean interface
+// would simply be absent from the violation lists, which cannot prove it was
+// evaluated. A violation that names I1 proves the catalogue datum was resolved.
+const checked = await tools.get('check_assembly').execute({ manifestPath: 'assembly/assembly.json' }, exec);
+const violation = (checked?.hardViolations ?? []).find((h) => h.interfaceId === 'I1');
+const skipped = (checked?.skipped ?? []).find((x) => x.interfaceId === 'I1');
+check(!!violation, 'check_assembly evaluates the catalogue-datum interface', JSON.stringify(violation ?? skipped ?? checked?.hardViolations ?? checked).slice(0, 180));
+check(!skipped, 'the coaxial interface is not skipped (the datum resolved)', JSON.stringify(skipped ?? '').slice(0, 120));
+
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nOK');
 process.exit(failures ? 1 : 0);

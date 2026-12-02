@@ -56,8 +56,8 @@ refuses the bytes.
 - IDs are stable, e.g. `iso4762.M5x16`; **do not put the `core/` package prefix in an id**.
 
 `accept-library-catalog` checks 99/14, IDs, hashes, alias, visual bbox and file count;
-`accept-library-tool` checks list → get → import fit → `libraryRef` and that the catalogue datums land on the version
-(the assembly datum → check end-to-end is still open in TODO `L1.13`).
+`accept-library-tool` checks list → get → import fit → `libraryRef` and that the catalogue datums land on the version;
+the E2E writes a coaxial interface between two catalogue parts and lets `check_assembly` measure the offset.
 
 ## Can claim / cannot claim
 

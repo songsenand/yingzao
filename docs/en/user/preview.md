@@ -13,9 +13,10 @@
   (`cad_session`/`cad_part`/`cad_assembly`/`cad_check`/`cad_simulate`/`cad_inspect`/
   `cad_see`/`cad_python`/`cad_deliver`), with arguments under `action`;
 - Standard-parts catalogue v0: 99 catalogue items with pre-generated STEP/STL
-  (fit and visual LOD), shipped in the package; **this release has no
-  `cad_part` catalogue select/import action yet** — see
-  [the catalogue reference](../llm/library.md). This is not the optional BOSL2 modelling library;
+  (fit and visual LOD), shipped in the package; use `cad_part` (`action: "library"`)
+  with `list` / `get` / `import` (fit is the assembly representation, visual is
+  display-only) — see [the catalogue reference](../llm/library.md). This is not the
+  optional BOSL2 modelling library;
 - Five verification layers: geometry / assembly / rigid body & mechanism / fluid / process;
 - **Check before you save**: `cad_part generate` takes `dryRun` (compile + measure, write nothing) and `preflight` (save only when the mesh is watertight and a single body; sub-1.2mm walls are a warning);
 - **Sweep screen and fit envelopes**: `cad_check` `sweep` finds suspects over a declared joint range before a motion run; revolute joints can declare `overlapEnvelope` / `fit`, and motion supports a `gear` ratio;
@@ -32,6 +33,7 @@
 - **Examples**: sewing rotary hook and 3-speed derailleur, each with a CadQuery variant; per "new in, old out", 3 older examples moved to the history table while keeping their directories and corpora;
 - Assembly contract (BOM + executable ICD), delivery audit, evidence CLI;
 - Risk-annotated export: a blocked delivery can still be exported, but the panel asks for confirmation, the filename carries `_UNVERIFIED`, and the project `exports/<id>/` keeps a manifest and the findings;
+- **Machine explode view** remembers its on/off state and percentage, so reopening the preview keeps it.
 - Playback export: the motion toolbar has **GIF** and **WebM**, exporting the whole trajectory from the **current camera** in the browser (nothing is uploaded); GIF uses the built-in 256-colour encoder;
 - Two places a screenshot can go: **Shot** sends the current frame (annotations baked in) into the session; **Save** downloads that same image as a PNG;
 - Environment self-check: `dsh-cad-doctor` distinguishes “not installed / not configured / broken project / missing capability” and gives the next step.

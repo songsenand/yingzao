@@ -20,9 +20,9 @@
 
 其余按 P 排队；0.2.0 门禁见 §0.1；`U13`/`U24` 只占位，不排期。
 
-### 0.1 0.2.0 门禁（2026-11-26 定；2026-11-30 改为直接准备 0.2.0）
+### 0.1 发布门禁（2026-11-26 定；2026-12-02 版本线改为 0.2.1-preview.1）
 
-0.2.0 = **准生产基线**，目标、完成定义、里程碑见 [RELEASE-0.2.0.md](RELEASE-0.2.0.md)。
+下一版 = **`0.2.1-preview.1`**（2026-12-02 定；不再发 0.2.0），目标、完成定义、里程碑沿用 [RELEASE-0.2.0.md](RELEASE-0.2.0.md)。
 门禁共 **17 项**，每项必须有可复跑的证据；缺一项不发：
 
 - **工具面 / token（先行，可与 U20 并行）**：Q1（Q2 已收口，见下）
@@ -62,13 +62,12 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 | Q6 | P0 | planned | 0.2.0 发布工程 | 版本号、release notes、迁移指南、CI 全绿、tag、npm staged（手机批准提示）、发布后 `doctor`/`verify`/安装冒烟、回滚包 | 1–2d |
 | F1 | P0 | **已收口** | 流体域闭合与「管外」审计 | 薄壁政策（`accept-fluid-wall-policy` 19）+ dx 收敛曲线（`accept-fluid-convergence` 9：0.90/0.82/0.32，**不收敛**，只可同 dx 比较）+ **粒子级约束**（`accept-fluid-constraint` 11：Ø34@dx1 穿透 7,098→0、到达率 0.031→0.385、`escaped+active=count0` 精确、关掉约束复现 7,098）+ **两引擎 parity 已跑**（py 0.3989 vs ts 0.3852，py 穿透 0）。环境注记：受限沙箱的 `~/.dsh` 只读，用 `DSH_CAD_PYTHON_ROOT=<工作区 symlink 目录>` 让 scratch 可写后 parity 真跑 | — |
 | U14 | P1 | **已收口** | 任一检查一键重跑 | `run.json` 记 `request`；`check-rerun` 三态 direct/replay/needs-args；`repinRequest` 把版本钉到当前（joints 原样）；`simulate_stress` 的体已提取为 `runStressJob`（与工具同一实现）。证据：`accept-check-rerun` 37 项 + `accept-ui rerun-check` 11 项 + **`accept-stress` 37/37**（提取后的 job 真跑，`accept:release` 在可写 runtime 下 PASS） | — |
-| U16 | P1 | planned | 结构化请求 + 几何标注 | 标注携带 `(versionId, 面/点, 相机)`，切视角仍回原位；请求草稿含版本 + 区域 bbox + 实测 + 目标值，一键发进会话 | 3d |
+| U16 | P1 | partial | 结构化请求 + 几何标注 | **已有**：标注框（坐标随截图烘焙）、caption 带版本/相机/bbox、请求草稿输入框。**余**：草稿里的区域 bbox + 实测 + 目标值结构化字段；「一键发进会话」的请求对象（现在只是自由文本 note）。 | 3d |
 | U17 | P1 | planned | 接口 / datum 可视化（9a） | 点契约表一行 → 高亮两个零件、datum 点之间画线、显示实测间隙 vs 容差；不预生成接口图 | 3–4d |
 | U10 | P1 | planned | 大装配视口布局：图例收纳 | 42 件回放的图例默认单行摘要 + 展开限高 2 排/搜索/「只看运动件」；视口高度占比 ≥ 基线 +20%，DOM 断言图例 ≤2 排 | 2d |
 | U01 | P1 | partial | 面板视觉重做（签收） | tokens/亮暗主题已落；**余**：同一任务在新旧 UI 各跑一次，截图对照 + 用户签收 | 2d |
 | U02 | P1 | partial | 更多高质量示例 | 4 个新示例已入库；**余**：干净环境按 README 复现并记录耗时；旋梭 README §6 的 6 项未决 | 3–5d |
 | R3/R6 | P1 | partial | DSH 13 版本矩阵补跑 | 用 `0.2.0` 最终包在普通终端重跑 13 版本矩阵，结果回填 `DSH-MATRIX.md`；本地 `accept:release` 由 CI 两 job 覆盖的说明保留 | 1d |
-| L1.13 | P1 | **已实现 · 待签收** | 标准件目录工具入口 | **已落（2026-12-02）**：`cad_part` (`action: "library"`) 的 `op` = `list`/`get`/`import`；`library.ts` 读 catalog + part.json；import 写 stock version、catalog datums 与结构化 `libraryRef`（`specId`+`lod`+`catalogVersion`，含 SHA-256）；`visual` 允许导入但标 `lod: "visual"` 并警告。证据：`accept-library-tool` 30 项 PASS；`accept-library-catalog` 仍在；两者都已进 `accept:preview`。**余**：E2E import→datum→装配 check（用 catalog datum 写一条 interface 并 `validate_assembly`）；`full` package 仍 planned。 | E2E 1d |
 | L16 | P1 | planned | 示例语料重跑 | `windup-frog` r064 整机演示重跑；`accept-verify` 期望更新；各示例的 verify/README/截图一致 | 2–3d |
 | AP1 | P1 | **已开工（P0 已落，Q4–Q7 待签收）** | 外观前置化 v2 | v1 已落地（成套判定 + 包络预算 + 五条规则，DESIGN §34），**2026-11-02 因"判定后置→全量返工 / 外观面与结构面难分"暂停**。**P0（2026-12-01）**：`budget.json` 的 `groups[].exposure` 声明 + `check_appearance` 的声明/测量对账（只报不改判决）；`delivery_audit` 对 appearance 不产生 finding（2026-12-01 拍板：不 warn、不 block）；modeling skill 两句（可见棱按需倒角、`datum` 面不动）；APPEARANCE-PLAN 状态头与 DESIGN §34.7 纠偏。**Q6 Phase 0（2026-12-02）**：`baselineRunId` → 逐件 delta（±0.5 mm 死区）+ 最差坐标；不改几何。**余**：Q4 `internal` 组路由与剔除量、Q6 Phase 1（style 注入，暂缓）；Q5 已拍板仅 skill、Q7 已拍板不做门禁。方案与验收见 [APPEARANCE-FRONTLOAD-PLAN](../APPEARANCE-FRONTLOAD-PLAN.md) | 待 Q 签收；P1 2–3d |
 | U25 | P1 | planned | **面板 UI 大改（目标 0.3.0）** | **2026-11-28 用户定**：面板是逐项长出来的，控件位置、信息架构与视觉语言需要整体重做，不塞进 0.2.x。出口分两段：①**方案签收**——逐屏 UI 审计（对照 UI-PLAN 的 D/E/R/F/G 表）+ 控件去留表 + 重做方案，用户点头；②**落地**——按方案重做后，380/520/1100 三种栏宽 × 亮/暗两主题下 `accept-ui layout-*`/`theme-*` 全绿，旧控件表逐项有去留结论，并在 0.3.0 范围文档里列为交付项。局部修补（如 2026-11-28 的视图菜单合并）不算本项完成 | 方案 2–3d，落地 10–15d |
@@ -125,7 +124,6 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
-| U18 | P2 | planned | 爆炸动画 / 导出（9b） | 0→100% 播放/暂停、导出 GIF/WebM、重开预览保持爆炸状态 | 1–2d |
 | U26 | P2 | planned | **爆炸视图进一步优化**（2026-11-29 用户：仍不满意，暂先这样） | 现状（提交 `a097e6d`）：基座不动、按「相对基座偏移最大的轴」分向、同轴件按投影排序让开、总展幅封顶 1.6×装配对角线；球阀 100% 两两重叠 8→3，绕线器 12→7。**余**：① **有 datum/接口时按装配语义定方向**，不再从包围盒猜——球阀的球应沿流道轴从两阀座之间退出（判据：球的方向与流道轴夹角 ≤5°；现在沿 −Z）；② **100% 时两两重叠对数为 0**（球阀、绕线器两个语料各跑一次，用 STL 包围盒复算，可证伪；现在 3 / 7）；③ **逐件手动拖开并记住偏移**（现在只有整体滑块；重开视图保持）；④ 用户目视签收。依据：DECISION-LOG 2026-11-29、DESIGN §41 | 3–5d |
 | U23 | P2 | planned | 带标尺的视图导出 | PNG 带比例尺，可选分辨率/透明背景，标注已烘焙 | 0.5–1d |
 | L10 | P2 | planned | STEP 完整导出路径 | STEP 回读往返；B-rep 与 STL 体积/bbox 一致性；三平台 smoke | 3–5d |
@@ -158,6 +156,34 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 | L12 | 研究储备 | 弹性本构 / 特征识别 / pixel-unproject |
 | L13 | 平台与分发 | Win/mac 全矩阵、安装/升级路径；市场另议 |
 | L14 | 多用户/云/移动 | 按 PROJECT-SCOPE 触发条件再评估 |
+| L15 | 工业外观设计的本地协作场地（长期） | 生态位对齐 open-design（团队 + AI 一起做外观设计、评审、迭代），形态必须是本场地：**local-first + 开源 + agent 驱动 + 代码/版本产物**；不是 SaaS、不是画布、不按竞品功能表排期。边界与触发条件见 §5.1 |
+
+
+### 5.1 L15 的场地边界（长期目标，不排期）
+
+**目标**：让工业外观设计在这块场地里可协作、可评审、可交接。对齐的是**生态位**，不是形态：
+Vizcom Workbench / Realibox / Womp 都是云 SaaS + 闭源 + 生成式 + 图像/模型产物；本场地不做它们的复制品。
+
+**本场地 own 的四件事**（都落在现有文件与工具上）：
+
+1. **可版本化的外观契约**：`budget.json` 的 `groups[].exposure`、规则/阈值版本、`baselineRunId` 基线；
+2. **可评审的产物**：版本、run、`appearance` report、`delta`——git 能看懂的协作，而不是一个黑盒服务；
+3. **本地优先的协作路径**：DSH 会话 + 工作区文件 + git；没有账号、没有服务器、没有数据库；
+4. **agent 地图**：skill 指路、工具给状态；**不新增 delegate agent**（subagent 归 DSH）。
+
+**按 HARNESS §6.1 / §11.17 不做**：
+
+- 不做 SaaS / 账号 / 权限 / 计费 / 云同步 / 多人实时服务器（L14 仍按 PROJECT-SCOPE 触发，L15 不改变它）；
+- 不做画布 / 白板 / 评论 UI（属 DSH 客户端或其他场地，不是这块场地）；
+- 不按“Vizcom/Realibox 有所以我们也要有”排期；缺口是否补，由真实任务与场地 ROI 裁决；
+- 不做审美评分，不替用户判断创意（§6.1：质检只对交付物）；
+- 不把协作流程写进 skill 当强制（§6.2：闸门在工具，地图在 skill）。
+
+**触发条件（可证伪）**：出现真实任务——同一项目、两个会话或两个人，需要完成“外观评审 → 修改 → 复验 →
+交接”，且现有 DSH + git + 工具做不到。先记录缺口与替代路径，再决定是否补。
+
+**判据**：**不新增任何常驻服务**即可完成一次真实的双人/双会话外观交接；若必须自建服务器/账号体系才能用，
+判为越界（回到 L14 的触发条件评估，而不是在 L15 里偷偷做）。
 
 ---
 

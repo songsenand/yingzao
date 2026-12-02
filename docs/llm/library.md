@@ -53,7 +53,7 @@ cad_part({ action: "library", args: { op: "import", specId: "iso4762.M5x16", lod
 - ID 是稳定的，例如 `iso4762.M5x16`；**不要把 `core/` 包前缀写进 ID**。
 
 `accept-library-catalog` 校验 99/14、ID、hash、alias、visual bbox 与文件数；
-`accept-library-tool` 校验 list → get → import fit → `libraryRef`，以及 catalog datums 被写进版本（装配里的 datum→check 端到端仍列在 TODO `L1.13` 的余项）。
+`accept-library-tool` 校验 list → get → import fit → `libraryRef`，以及 catalog datums 被写进版本；E2E 用两个目录件写一条 coaxial interface 并让 `check_assembly` 真的判出偏移。
 
 ## 能声称 / 不能声称
 

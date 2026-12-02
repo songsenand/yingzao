@@ -14,8 +14,9 @@
 - 模型调用面从 47 个旧工具收成 **9 个作业面**（`cad_session`/`cad_part`/`cad_assembly`/
   `cad_check`/`cad_simulate`/`cad_inspect`/`cad_see`/`cad_python`/`cad_deliver`），
   参数按 `action` 展开；
-- 标准件目录 v0：99 个规范件，预生成 STEP/STL（fit / visual 两档），随包分发；**但本版还没有
-  `cad_part` 的目录选择/导入操作**，详见 [标准件目录](../llm/library.md)；这与可选的 BOSL2 建模库不是一回事；
+- 标准件目录 v0：99 个规范件，预生成 STEP/STL（fit / visual 两档），随包分发；用
+  `cad_part` (`action: "library"`) 的 `list` / `get` / `import` 访问，fit 是装配表示、visual 只用于显示，
+  详见 [标准件目录](../llm/library.md)；这与可选的 BOSL2 建模库不是一回事；
 - 五层验证：几何 / 装配 / 刚体与机构 / 流体 / 工艺；
 - **生成前门禁**：`cad_part generate` 的 `dryRun` 只编译 + 测量、不落版本；`preflight` 只在网格闭合且单实体时写版本（薄壁只警告）；
 - **扫掠筛查与配合包络**：`cad_check` 的 `sweep` 按声明的关节行程先找嫌疑；转动副可声明 `overlapEnvelope` / `fit`，motion 支持 `gear` 比率；
@@ -31,6 +32,7 @@
 - **交付门控**：CAD 文件只能从导出和 `cad_deliver` 的 `present` 两个出口出去；`present` 按 `{versionId, format}` 由插件生成文件并写 sha256 凭证，core `present` 的任意 CAD 路径会被拒绝。硬阻断是 `blocked`，软项进 `warnings`（`difficult` 只是 warning 标签）；**有 warning 必须先用 `evidence-exceptions.json` 的 `finding` + `reason` + `expiresAt` 解释，否则不交付**；通过时留下交付凭证；
 - **示例**：新增缝纫旋梭与三速后拨（各含 CadQuery 变体）；按“进新退旧”，3 个旧示例移到历史表，目录与语料仍保留；
 - 装配契约（BOM + ICD）、交付审计、证据 CLI；
+- **整机爆炸视图**：记住上次的开关与百分比，重开预览保持原状态。
 - 回放导出：运动回放的工具栏有 **GIF** 和 **WebM** 两个按钮，按**当前视角**导出整段轨迹（浏览器内完成，不上传）；GIF 用自带的 256 色调色板编码器。
 - 截图两种去处：**截图** 把当前帧（含标注框）发进会话；**存图** 把同一张图存成 PNG 下载。
 - 风险标注导出：交付审计被 blocked 时仍可导出，但会弹窗确认、文件名带 `_UNVERIFIED`、
