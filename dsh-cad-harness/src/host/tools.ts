@@ -10110,10 +10110,16 @@ export function registerCadTools(
       'symmetry) which are ATTENTION ONLY. Visibility is sampled from N viewpoints; clusters seen ' +
       'from fewer than the threshold are counted, never silently dropped. Caps inside a declared ' +
       'axis/cylinder datum (datums.json) are functional openings and are exempted by name. ' +
-      'Purchased/reference parts occlude but are never judged. VERDICT: without a declared budget ' +
-      '(budgetPath) or a declared maxVisibleSharpMm the verdict is "check" and only the numbers are ' +
-      'returned — running on an existing project without declaring one of them tells you how rough it ' +
-      'is, never that it is acceptable. When budgetPath declares `groups[].exposure` (exterior / mixed / ' +
+      'Purchased/reference parts occlude but are never judged (they DO count toward the size box). ' +
+      'When the manifest declares `brief.limits` (maxX/maxY/maxZ, an outer EXTENT in mm), the measured ' +
+      'whole-scene extent is compared with it and `sizeLimit` reports any overrun — sizes, not coordinates, ' +
+      'so no assembly origin is assumed; an overrun is excluded until someone writes a reason and an ' +
+      'acceptedBy under group "\u6574\u673a" in budget.json (same three states as a budget overrun). ' +
+      'VERDICT: without a declared budget ' +
+      '(budgetPath or the sibling budget.json), a declared brief.limits or a declared maxVisibleSharpMm ' +
+      'the verdict is "check" and only the numbers are returned — running on an existing project without ' +
+      'declaring one of them tells you how rough it is, never that it is acceptable. Being WITHIN a size ' +
+      'box does not turn check into a pass: only the box was measured. When budgetPath declares `groups[].exposure` (exterior / mixed / ' +
       'internal), the reply also reconciles that declaration with the visibility it measured and lists ' +
       'conflicts; a conflict is REPORTED, never judged, and never changes the verdict (P0 2026-12-01). ' +
       'Pass `baselineRunId` (an earlier appearance run) to compare against it: the reply carries a per-part ' +
@@ -10159,6 +10165,10 @@ export function registerCadTools(
           budget: {
             type: 'object', additionalProperties: true,
             description: 'Per-group envelope vs the measured union of its member parts. Present when budgetPath was given OR a budget.json sits next to the manifest.',
+          },
+          sizeLimit: {
+            type: 'object', additionalProperties: true,
+            description: 'Present when the manifest declares brief.limits: measured whole-scene extent (hi - lo, purchased parts included) against maxX/maxY/maxZ, plus any overruns. Sizes, not coordinates — no assembly origin is assumed.',
           },
           exposure: {
             type: 'object', additionalProperties: true,
@@ -10350,6 +10360,47 @@ export function registerCadTools(
       });
 
       const j = raw.judgement ?? {};
+
+      // ---- declared size limit (brief.limits): SIZE vs SIZE ----------------
+      // `brief.limits` is an EXTENT (hi - lo), not a coordinate range: the user can
+      // answer "it must fit a 600 mm drawer", while a range would also pin an
+      // assembly origin the user never chose. Measured from the whole SCENE bbox,
+      // so a purchased part sticking out counts too (G17).
+      const declaredLimits = (manifest as any)?.root?.brief?.limits;
+      let sizeLimit: any = null;
+      if (declaredLimits && declaredLimits.source !== 'none' && Array.isArray(raw.sceneBBoxMm)) {
+        const [[lx, ly, lz], [hx, hy, hz]] = raw.sceneBBoxMm as number[][];
+        const extents = { x: Math.round((hx - lx) * 10) / 10, y: Math.round((hy - ly) * 10) / 10, z: Math.round((hz - lz) * 10) / 10 };
+        const asked: any = { x: declaredLimits.maxX, y: declaredLimits.maxY, z: declaredLimits.maxZ };
+        const acceptedRows = Array.isArray(budgetSpec?.overruns) ? budgetSpec.overruns : [];
+        const overruns: any[] = [];
+        for (const axis of ['x', 'y', 'z'] as const) {
+          const max = asked[axis];
+          if (typeof max !== 'number') continue; // an omitted axis is unconstrained, not zero
+          const overMm = Math.round((extents[axis] - max) * 10) / 10;
+          if (overMm <= 0) continue;
+          // A size over-run is accepted the same way a budget over-run is: a written
+          // reason plus a human `acceptedBy` under group "整机".
+          const hit = acceptedRows.find((o: any) => String(o?.group ?? '').trim() === '整机'
+            && String(o?.axis ?? '').trim() === axis && String(o?.direction ?? '').trim() === 'above');
+          const reason = String(hit?.reason ?? '').trim();
+          const status = !hit || !reason ? 'unjustified'
+            : (String(hit?.status) === 'accepted' && String(hit?.acceptedBy ?? '').trim()) ? 'accepted' : 'pending';
+          overruns.push({
+            axis, direction: 'above', overMm, measuredMm: extents[axis], budgetMm: max,
+            status, reason: reason || null, acceptedBy: hit ? (String(hit.acceptedBy ?? '').trim() || null) : null,
+          });
+        }
+        sizeLimit = {
+          declared: { x: asked.x ?? null, y: asked.y ?? null, z: asked.z ?? null },
+          actual: extents,
+          sceneBBoxMm: raw.sceneBBoxMm,
+          overruns,
+          verdict: overruns.length ? 'over' : 'within',
+          note: 'limits are SIZES: measured extent (hi − lo) against maxX/maxY/maxZ. Being over is a decision, not a failure — it needs a reason and an acceptedBy under group "整机" in budget.json.',
+        };
+      }
+
       const delta = baselineReport && a.baselineRunId
         ? computeAppearanceDelta(a.baselineRunId, baselineReport, raw as AppearanceReportLike)
         : null;
@@ -10433,7 +10484,10 @@ export function registerCadTools(
           return { ...typed, measured: true, declared: true, envelope: env, actual,
                    overBy: res.overBy, verdict: res.over ? 'over' : 'within' };
         });
-        const all = unionOf(findings);
+        // The whole-machine actual comes from the SCENE bbox when the worker sends
+        // it: unionOf(findings) only covers the judged (printed) parts, so a bought
+        // motor sticking out would have been invisible (G17).
+        const all = Array.isArray(raw.sceneBBoxMm) ? raw.sceneBBoxMm as number[][] : unionOf(findings);
         const overallEnv = declaredBox(spec.envelope);
         const overall = Number.isFinite(all[0][0]) && overallEnv ? (() => {
           const res = over(overallEnv, all);
@@ -10505,6 +10559,19 @@ export function registerCadTools(
         note = decision.note;
       }
 
+      // A size over-run is the one hard criterion this premise gives. It can turn a
+      // check into an exclusion; being WITHIN never turns check into a pass (that
+      // would read as "the appearance is fine" when only the box was measured).
+      if (sizeLimit?.overruns?.length) {
+        const blockingSize = sizeLimit.overruns.filter((o: any) => o.status !== 'accepted').length;
+        if (blockingSize > 0 && verdict !== 'excluded') {
+          verdict = 'excluded';
+          note = `外廓超界 ${sizeLimit.overruns.length} 项（未批准 ${blockingSize}）——详见 sizeLimit。`;
+        } else if (blockingSize === 0 && verdict === 'not-excluded') {
+          note = `${note} 另：${sizeLimit.overruns.length} 项外廓超界已批准。`;
+        }
+      }
+
       if (verdict === 'check' && typeof a.maxVisibleSharpMm === 'number') {
         verdict = (j.visibleSharpMm ?? 0) > a.maxVisibleSharpMm ? 'excluded' : 'not-excluded';
         note = `声明预算 ${a.maxVisibleSharpMm} mm，实测 ${j.visibleSharpMm} mm。`;
@@ -10519,6 +10586,7 @@ export function registerCadTools(
       if (a.mode !== 'scan') value.judgement = raw.judgement;
       if (a.mode !== 'judge') value.attention = raw.attention;
       if (budget) value.budget = budget;
+      if (sizeLimit) value.sizeLimit = sizeLimit;
       if (exposure) value.exposure = exposure;
       if (delta) value.delta = delta;
 
@@ -10541,6 +10609,11 @@ export function registerCadTools(
               : (budget.unbudgeted ?? []).length
                 ? ` · ${budget.unbudgeted.length} 组未在预算内`
                 : budget.compared ? ' · 包络合规' : ' · 无可判包络'
+            : '') +
+          (sizeLimit
+            ? sizeLimit.overruns.length
+              ? ` · 外廓超 ${sizeLimit.overruns.length} 项`
+              : ' · 外廓在声明尺寸内'
             : '') +
           (exposure?.conflicts?.length
             ? ` · 归属冲突 ${exposure.conflicts.length}（只报告）`

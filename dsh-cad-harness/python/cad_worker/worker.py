@@ -9288,6 +9288,10 @@ def op_check_appearance(params: dict) -> dict:
     result = {
         "parts": {"analysed": len(analysed), "reference": len(reference),
                   "roleAssumed": role_assumed},
+        # The WHOLE scene's bounds, purchased and reference parts included: the
+        # envelope/size checks ask "does the machine fit", and a bought motor that
+        # sticks out counts exactly like a printed one (2026-12-02, G17).
+        "sceneBBoxMm": [[round(float(x), 1) for x in lo], [round(float(x), 1) for x in hi]],
         "judgement": {
             "visibleSharpMm": round(total_visible, 1),
             "hiddenSharpMm": round(total_hidden, 1),
