@@ -101,6 +101,7 @@ then model:
   `process` (`process.source` already carries that provenance);
 - **verify** — what "working" means here: assembly / motion / strength. It decides which runs the
   delivery must carry.
+- **The budget (`budget.json`) is a criterion, not a contract**: it is not on `assembly.seal`'s hash chain, so editing it creates no revision. So that a verdict can still answer "which criterion was this judged against", `check_appearance` archives the budget WITH the run (`budget-snapshot.json`: path / sha256 / mtime / content) and returns `budget.hash` and `modifiedAt`; the run summary and the `[budget]` line carry the 8-hex prefix. This makes the criterion reproducible even in a workspace that is not a git repository. What is still missing is the budget file's own change history (who changed it, and why) — that needs a separate seal.
 - **limits** (2026-12-02) — how big the design may get: `maxX` / `maxY` / `maxZ` in mm, as an
   OUTER EXTENT (hi − lo), not coordinates. A user can answer "it must fit a 600 mm drawer"; a
   `[lo,hi]` range would also fix an assembly origin the user never chose. Axes are OPTIONAL:

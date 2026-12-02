@@ -8165,3 +8165,23 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `python/cad_worker/worker.py`、`src/host/tools.ts`（`sizeLimit`、输出 schema、工具文本）、`docs/llm/assembly.md`（中英）、`docs/APPEARANCE-GAP-2026-12-02.md`。
 
 **状态：** 已实现（2026-12-02）。
+
+## 2026-12-02（补三）：判据随 run 存档——只存 hash 不够，因为工作区不一定是 git 仓库
+
+**触发条件：** 第 1 条（用户指出方案里的隐含假设，并同意按修正版做）。
+
+**要解决的问题：** G7 的 C 方案原本只记 `budgetHash`，理由写的是"仓库在 git 里，可以按 hash 找回字节"。但工作区是用户绑定的任意目录（`cad-workspace.json`），**没有保证是 git 仓库**——那个理由只在本仓库成立。只存 hash 的话，在一个非 git 工作区里只能知道"判据变过"，无法回答"当时是什么"。
+
+**决策内容：**
+
+1. `check_appearance` 把**判据本身**写进 run：`budget-snapshot.json` = `{path, sha256, modifiedAt, content}`。
+2. 返回值带 `budget.hash` / `budget.modifiedAt`（**不含 content**，避免把判据塞进模型上下文）；渲染的 `[budget]` 行与 run summary 带 hash 前 8 位。
+3. **不做独立 seal（B）**：仍然没有"谁、何时、为什么改预算"的记录——那需要在预算文件上另建 revision/变更链。
+
+**理由：** 证据链的完整性不能依赖工作区是否是 git 仓库。快照约 1 KB，比指针贵不了多少，却让"excluded 那次按哪版判的"在任何工作区都能回答，也能把当时那版（含 `acceptedBy`）与现在的文件直接对比。
+
+**依据：** 真机：run 目录出现 `budget-snapshot.json`，内容含 `groups: [座面组, 腿组]` 与整机 envelope、`hash`、`modifiedAt`；渲染 `[budget] /tmp/.../budget.json · sha256:da8e1b9c · 2026-12-02T08:49:44.221Z`；summary 带 `预算 da8e1b9c`。
+
+**影响：** `src/host/tools.ts`（读取时算 hash 并缓存内容、run 落盘、渲染与 summary）、`docs/llm/assembly.md`（中英）、`docs/APPEARANCE-GAP-2026-12-02.md` G7。
+
+**状态：** 已实现（2026-12-02）。G7 剩余部分（变更史/追责）按需再做。

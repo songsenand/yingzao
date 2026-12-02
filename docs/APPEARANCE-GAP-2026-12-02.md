@@ -98,7 +98,7 @@
 | **G4** | **单件不可判** | `<2` 件直接拒答 | 边界（单件产品无外观检查） | 先不做；若做，需新决策（单件无参照系，只报可见锐边/比例描述子） | 若做：单件 manifest 返回 `visibleSharpMm` + “无参照系”note，不判美丑 |
 | **G5** | **可见性按锐边长度加权** | `visibleShare = 可见锐边长度 / 总长度`，不是表面积 | 读数偏差（大平面可能偏低） | 面积加权（栅格化）；需新算法与成本评估 | “边隐藏但面可见”夹具：面积加权读数高于长度加权，且不误判 |
 | **G6** | **阈值未标定** | 0.25 / 0.50 / 1.5 mm / 10 mm 都是声明值 | 判决可信度 | 5–10 对真实“丑/修好”样本；报余量 | 阈值表 + 每对样本可分性；不能只说“方向对” |
-| **G7** | **预算未封版** | `budget.json` 不进 assembly contract，改了没有 revision/hash | 契约可静默漂移 | 把预算纳入 contract revision 或单独 hash + audit | 改 budget 后 revision/hash 变化；audit 能看到旧/新 |
+| **G7** | **预算未封版** ◑ | **部分收口（2026-12-02）**：`check_appearance` 把判据随 run 存档——`budget-snapshot.json` = `{path, sha256, modifiedAt, content}`，verdict 在**没有 git 的工作区**也能复现；summary 与 `[budget]` 行带 hash 前缀。**仍缺**：预算文件自身的变更史（谁/何时/为什么改），那要独立 seal（B） | 从“不可复现”降为“可复现、不可追责” | 需要追责时再做 B | 同一 revision 下改预算：两次 run 的 hash 不同；run 里能读出旧内容与旧 `acceptedBy` |
 | **G8** | **group 可选** ✅ | **已施工（2026-12-02）**：`write_assembly` 对缺 `group` 的 **printed** 件返回一行 `info`（不是 finding、不进 `delivery_audit`、不改 verdict）；purchased / reference 件不提醒（“不能给买来的螺钉分组”） | 已解除 | — | 同一脚本：缺 group 的 printed 件有 info、无 warning；purchased 件不出现 |
 | **G9** | **内部组豁免未定（Q4）** | 声明 `internal` 不换判决；灰区 10–30% 可见仍计数 | 不影响当前 | 先不做；等真实阈值 | 见 Q4 三态（同意/不确定/不同意） |
 | **G10** | **修复未自动化（Q6 Phase 1）** | delta 只度量；改还是改代码 | 不影响前置 | 暂缓；等真实数据 | 外观触发的重生成次数 / 修复轮数下降 |
