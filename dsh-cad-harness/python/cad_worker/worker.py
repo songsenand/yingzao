@@ -9245,11 +9245,14 @@ def op_check_appearance(params: dict) -> dict:
             "clusters": int(total_clusters),
             "clustersMeasured": int(len(cen)),
             "visibleClusters": int(vis.sum()),
+            # Only VISIBLE clusters belong here. With no visible cluster the
+            # argsort above would still return indices (all scores are 0), and a
+            # hidden edge would be presented as "the worst place to fix".
             "topVisible": [
                 {"atMm": [round(float(x), 1) for x in cen[i]],
                  "lenMm": round(float(cluster_len[i]), 1),
                  "visibility": round(float(score[i]), 2)}
-                for i in np.argsort(-cluster_len * vis)[:3]
+                for i in np.argsort(-cluster_len * vis)[:3] if vis[i]
             ],
         })
         version_dir = os.path.dirname(str(p.get("path")))

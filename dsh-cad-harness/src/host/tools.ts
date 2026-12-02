@@ -45,6 +45,7 @@ import { analyzeCncAccess } from './cnc-access.ts';
 import { analyzeEdmAccess } from './edm-access.ts';
 import { attachAppearance, appearancePath } from './appearance.ts';
 import { reconcileExposure } from './appearance-exposure.ts';
+import { computeAppearanceDelta, type AppearanceReportLike } from './appearance-delta.ts';
 import { resolveWorkspaceFile } from './unregistered.ts';
 import {
   builtinDefaultProfile, disclosureLists, evaluableRules, measuredResolutionMm, profileHash, validateProfile, violatesRule,
@@ -10100,6 +10101,8 @@ export function registerCadTools(
       'is, never that it is acceptable. When budgetPath declares `groups[].exposure` (exterior / mixed / ' +
       'internal), the reply also reconciles that declaration with the visibility it measured and lists ' +
       'conflicts; a conflict is REPORTED, never judged, and never changes the verdict (P0 2026-12-01). ' +
+      'Pass `baselineRunId` (an earlier appearance run) to compare against it: the reply carries a per-part ' +
+      'delta, so a fix is a number, not a feeling (per-part totals, not cluster identity; no geometry is touched). ' +
       'mm, z-up.',
     parameters: {
       manifestPath: {
@@ -10123,6 +10126,10 @@ export function registerCadTools(
         type: 'string',
         description: 'Optional assembly/budget.json: per-group envelope {x,y,z:[lo,hi]}. A GROUP IS A PARTITION OF PARTS (the manifest `group` field), never a spatial region; its envelope is measured as the union of its members. At most one group per part, and a small part may have none. A group may declare `exposure` ("exterior" | "mixed" | "internal", omitted = mixed): it is compared with measured visibility and a mismatch is reported, never silently honoured.',
       },
+      baselineRunId: {
+        type: 'string',
+        description: 'Optional earlier appearance run id (e.g. "r012"). Returns `delta`: overall and per-part visible sharp-edge change, plus improved/regressed/added/removed parts. Part totals are compared, not individual clusters (a fillet moves and splits them); a change inside ±0.5 mm is unchanged. No geometry is touched.',
+      },
     },
     output: {
       schema: {
@@ -10142,18 +10149,29 @@ export function registerCadTools(
             type: 'object', additionalProperties: true,
             description: 'Only when budgetPath declares groups: declared exposure (exterior/mixed/internal) vs the visibility the run measured, per group. A mismatch is reported and never changes the verdict (P0, 2026-12-01).',
           },
+          delta: {
+            type: 'object', additionalProperties: true,
+            description: 'Only when baselineRunId was given: overall and per-part visible sharp-edge change against that earlier appearance run, with improved/regressed/added/removed parts and the declared ±0.5 mm dead band. Part totals, not cluster identity; no geometry is changed.',
+          },
           note: { type: 'string' },
         },
       },
       render: (_args: unknown, value: any) => {
         const j = value?.judgement;
+        const mm = (v: number | null | undefined) => v == null ? '—' : String(Math.round(v * 10) / 10);
+        const signed = (v: number | null | undefined) => v == null ? '—' : `${v > 0 ? '+' : ''}${Math.round(v * 10) / 10}`;
         const lines = [
           ...(j
             ? [`check_appearance — ${value?.verdict} · 可见锐边 ${j.visibleSharpMm ?? '?'} mm ` +
                `(${j.visibleSharpPerKmm2 ?? '?'} mm/1000mm²) · 不可见 ${Math.round((j.hiddenShare ?? 0) * 100)}%`]
             : [`check_appearance — scan only · 注意力 ${value?.attention?.count ?? 0} 条（没有判决，这是规定）`]),
-          ...((j?.findings ?? []).slice(0, 5).map((f: any) =>
-            `  ${f.part} ${f.version} — 可见 ${f.visibleSharpMm} mm / 簇 ${f.visibleClusters}/${f.clusters}`)),
+          ...((j?.findings ?? []).slice(0, 5).map((f: any) => {
+            const worst = f.visibleClusters > 0 ? f.topVisible?.[0] : null;
+            const where = worst && Array.isArray(worst.atMm)
+              ? ` · 最差 @ [${worst.atMm.map((n: number) => Math.round(n)).join(', ')}] ${worst.lenMm} mm`
+              : '';
+            return `  ${f.part} ${f.version} — 可见 ${f.visibleSharpMm} mm / 簇 ${f.visibleClusters}/${f.clusters}${where}`;
+          })),
           ...((value?.attention?.items ?? []).filter((i: any) => i.kind === 'termination').slice(0, 3).map((i: any) =>
             `  [look] 平端面 ${i.part} @ ${JSON.stringify(i.atMm)} — ${i.detail}`)),
           ...((value?.attention?.items ?? []).filter((i: any) => i.kind === 'symmetry').map((i: any) =>
@@ -10177,6 +10195,20 @@ export function registerCadTools(
             : value?.exposure?.declaredGroups
               ? [`  [exposure] 声明 ${value.exposure.declaredGroups} 组 · 无冲突`]
               : []),
+          ...(value?.delta ? [
+            `  [delta] ${value.delta.baselineRunId} · 可见锐边 ${mm(value.delta.overall.visibleSharpMm.before)} → ${mm(value.delta.overall.visibleSharpMm.after)} mm` +
+            `（${signed(value.delta.overall.visibleSharpMm.delta)}）· 改善 ${value.delta.improved.length} · 变差 ${value.delta.regressed.length}` +
+            (value.delta.added.length ? ` · 新增 ${value.delta.added.length}` : '') +
+            (value.delta.removed.length ? ` · 移除 ${value.delta.removed.length}` : ''),
+            ...value.delta.improved.slice(0, 3).map((part: string) => {
+              const d = value.delta.perPart.find((x: any) => x.part === part);
+              return `    ↑ ${part} ${mm(d?.beforeMm)} → ${mm(d?.afterMm)} mm`;
+            }),
+            ...value.delta.regressed.slice(0, 3).map((part: string) => {
+              const d = value.delta.perPart.find((x: any) => x.part === part);
+              return `    ↓ ${part} ${mm(d?.beforeMm)} → ${mm(d?.afterMm)} mm`;
+            }),
+          ] : []),
         ];
         return [{ type: 'text', text: lines.join('\n') }];
       },
@@ -10192,9 +10224,36 @@ export function registerCadTools(
         visibilityThreshold?: number;
         minFeatureMm?: number;
         budgetPath?: string;
+        baselineRunId?: string;
       };
       const project = await allStores(exec);
       const { store, runStore, cwd } = project;
+
+      // Baseline for the repair loop: an earlier appearance run. Validated up
+      // front so a bad id fails before the expensive worker call.
+      let baselineReport: AppearanceReportLike | null = null;
+      if (a.baselineRunId) {
+        const entry = await readRun(runStore, a.baselineRunId);
+        if (!entry) {
+          throw argError('check_appearance', 'baselineRunId', 'no such run',
+            'the id of an earlier appearance run in this project', { received: a.baselineRunId });
+        }
+        if (entry.kind !== 'appearance') {
+          throw argError('check_appearance', 'baselineRunId', 'the run is not an appearance run',
+            'a run written by check_appearance', { received: `${a.baselineRunId} (${entry.kind})` });
+        }
+        const reportPath = runFilePath(runStore, a.baselineRunId, 'report.json');
+        try {
+          baselineReport = JSON.parse(await readFile(reportPath!, 'utf8')) as AppearanceReportLike;
+        } catch {
+          throw argError('check_appearance', 'baselineRunId', 'the run has no readable report.json',
+            'an appearance run that kept its report (every check_appearance run does)', { received: a.baselineRunId });
+        }
+        if (!baselineReport?.judgement) {
+          throw argError('check_appearance', 'baselineRunId', 'the run report has no judgement',
+            'an appearance run whose report.json carries `judgement`', { received: a.baselineRunId });
+        }
+      }
       const resolved = await resolveAssemblyManifestPath(a.manifestPath, {
         workspace: cwd,
         dataRoot: store.root,
@@ -10271,6 +10330,9 @@ export function registerCadTools(
       });
 
       const j = raw.judgement ?? {};
+      const delta = baselineReport && a.baselineRunId
+        ? computeAppearanceDelta(a.baselineRunId, baselineReport, raw as AppearanceReportLike)
+        : null;
       let verdict: 'excluded' | 'not-excluded' | 'check' = 'check';
       let note = '没有声明 maxVisibleSharpMm —— 缺一个阈值不等于通过，这只是读数。';
 
@@ -10415,6 +10477,7 @@ export function registerCadTools(
       if (a.mode !== 'judge') value.attention = raw.attention;
       if (budget) value.budget = budget;
       if (exposure) value.exposure = exposure;
+      if (delta) value.delta = delta;
 
       const run = await beginRun(runStore, {
         kind: 'appearance',
@@ -10436,7 +10499,10 @@ export function registerCadTools(
             : '') +
           (exposure?.conflicts?.length
             ? ` · 归属冲突 ${exposure.conflicts.length}（只报告）`
-            : exposure?.declaredGroups ? ' · 归属无冲突' : ''),
+            : exposure?.declaredGroups ? ' · 归属无冲突' : '') +
+          (delta?.overall.visibleSharpMm.delta != null
+            ? ` · Δ ${delta.overall.visibleSharpMm.delta > 0 ? '+' : ''}${delta.overall.visibleSharpMm.delta} mm（${delta.baselineRunId}）`
+            : ''),
         subject: `manifest:${relativeSubject(project, resolved.path)}`,
       });
 

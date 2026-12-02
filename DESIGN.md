@@ -4112,7 +4112,10 @@ node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json
 说明，交付审计没有 appearance finding；生成侧只保留 modeling skill 两句（可见棱按需倒角、`datum`
 面不动），不做内核默认值。
 
-**仍未落**：修复路径（style 注入 + 同参数重生成）、`internal` 组的路由与剔除量。生成侧默认值
+**修复闭环（2026-12-02）**：`check_appearance` 接受 `baselineRunId`，返回逐件 delta（±0.5 mm 死区）与
+最差簇坐标；比较逐件总量，不做跨版本簇匹配，也不改几何。
+
+**仍未落**：`internal` 组的路由与剔除量、Q6 Phase 1（style 注入，暂缓）。生成侧默认值
 与交付门已拍板不做。见 `docs/APPEARANCE-FRONTLOAD-PLAN.md` Q4/Q6。
 
 ## 35. 珍珠执行层：双契约、step 输入、dispatch 与 repair 边界（2026-11-04）

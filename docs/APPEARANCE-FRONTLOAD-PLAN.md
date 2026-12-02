@@ -87,7 +87,7 @@
 | **Q3** | 声明与测量的冲突阈值？ | 沿用可见性四档：`exterior` 且可见比例 <0.25 → 冲突；`internal` 且 >0.50 → 冲突 | **P0 已落**（只报，不改判决） | P1 凳：腿组声明 `internal` → 1 条 `internal-visible`（实测 91% 可见）；座面组 `exterior` → 无冲突；默认 `mixed` 的语料不报 |
 | **Q4** | `internal` 组是否从外观判决里剔除？ | **先不剔除**（P0 只报）。P1 再定"剔除多少、怎么报剔除量"，因为剔除即豁免，必须可审计 | 未做 | 若剔除：报告必须带剔除长度与比例，且 delivery audit 能看到 |
 | **Q5** | 生成侧默认值放哪：`style.scad` / 每内核 helper / 仅 skill 指导？ | **仅 skill**（用户 2026-12-01 拍板）：不做 `style.scad`、不做内核默认值；modeling skill 保留两句——可见外露棱按需倒角/圆角，`datum` 声明的配合/基准/热床面不动 | 已按拍板收敛（同日删掉偏命令式的长文案） | 不做几何回归（没有默认几何可测）；效果只能靠真实会话观察 |
-| **Q6** | 修复路径：注入 style 重生成 / 局部后处理 / 人工？ | **注入 style + 同 `PARAMS` 重生成**，局部棱边后处理作为补充 | 未做（最大空白） | 同一条 finding 的修复从"重写代码"变成"一个操作"；外观触发的重生成次数可数 |
+| **Q6** | 修复路径：注入 style 重生成 / 局部后处理 / 人工？ | **Phase 0：先让修复可度量**——`baselineRunId` → 逐件 delta + 最差坐标；Phase 1（style 注入）暂缓，等真实数据 | **Phase 0 已落（2026-12-02）**：`delta` + render 坐标 | P1 凳：方腿 v002 → 圆腿 v003，delta −1720 mm、`leg4` improved；只改注释 → delta 0 |
 | **Q7** | 外观要不要 warn / block？ | **不做门禁**（用户 2026-12-01 拍板）：`brief.verify` 声明 `appearance` 只是范围说明，不产生 warning，也不 block；`check_appearance` 按需跑 | **已拍板并落地**：同日删掉 P0 的 `verify-appearance-unbacked` | derailleur-cq 不再出现任何 appearance 相关 finding；audit 的 findings 与未声明时一致 |
 
 **明确不做**：美丑评分；按零件二分外观件/结构件；P0 改任何判决。
@@ -109,7 +109,7 @@
 ### P1（待签收）
 
 1. ~~生成侧默认值（Q5）~~：2026-12-01 拍板 **仅 skill**，不做 `style.scad` 与内核默认值。
-2. 修复路径（Q6）：style 注入 + 同参数重生成；报告带 `fixHint` 指向它。
+2. ~~修复路径（Q6）~~：Phase 0 已落（`baselineRunId` → delta + 最差坐标）；Phase 1 style 注入暂缓。
 3. 内部组路由（Q4）：`internal` 组从可见锐边判决里剔除，带剔除量。
 4. ~~交付门（Q7）~~：2026-12-01 拍板外观**不 warn、不 block**。
 
@@ -136,6 +136,7 @@ node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json /tmp/rep
 - **P0 不改变判决**：未声明 exposure 的语料，`verdict` 与 v1 相同。
 - **冲突可复现**：把 P1 凳的腿组声明为 `internal`，实测报"声明内部但 91% 可见"（2026-12-01 跑出，1 条冲突；座面组 `exterior` 无冲突）；声明为 `exterior` 且全部被遮挡时应报"声明外部但几乎不可见"。
 - **无告警可复现**：derailleur-cq 的 `brief.verify` 含 `appearance`、无 appearance run，audit 不得出现任何 appearance 相关 finding。
+- **修复可度量**：P1 凳把 `leg4` 从方腿 v002 换成圆腿 v003，带 `baselineRunId` 重跑 → delta −1720 mm、improved = `["leg4"]`；只改注释时 delta = 0。
 
 ---
 

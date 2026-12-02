@@ -8013,3 +8013,24 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `src/host/library.ts`（新）、`src/host/tools.ts`（`library_part` + import 的 `libraryRef`）、`src/host/version.ts`（manifest 字段）、`src/host/tool-groups.ts`、`docs/TOOL-SURFACE-V1.json`（revision 7，49 op）、`TOOL-CONTRACTS.md`/`TOOL-SURFACE-MAP.md`、`docs/llm/library.md` 中英、`skills/cad-toolbox`、`docs/README.md`/`DESIGN.md` 计数、`accept-library-tool` + `accept:preview`/`accept` 链。
 
 **状态：** 已实现（2026-12-02）；余项（E2E 装配 datum→check、`full` package）记在 TODO `L1.13`。
+
+## 2026-12-02：Q6 只做"修复可度量"——baseline 对比，不做自动倒角
+
+**触发条件：** 第 1 条（用户拍板"这个要做"）+ 第 4 条（跨 `check_appearance` / run 报告 / 渲染）。
+
+**要解决的问题：** 外观发现之后，修一次的成本不在"加圆角"这个动作，而在"改完不知道有没有变好"；没有基线，agent 只能凭感觉重写，甚至越改越差。
+
+**决策内容：**
+
+1. **Phase 0**：`check_appearance({baselineRunId})` 返回 `delta`——总/逐件可见锐边变化，`improved` / `regressed` / `added` / `removed`，死区 ±0.5 mm；render 露出每件最差簇的坐标与长度。
+2. **比较逐件总量，不做跨版本簇身份匹配**：圆角会移动并分裂簇，硬匹配会骗人。
+3. **不改几何、不自动接受修复**：delta 只回答"变没变好"，修复仍由 agent 改代码；Phase 1（SCAD style 注入）暂缓，等真实数据。
+4. **顺带修 `topVisible`**：只列可见簇。此前无可见簇时 `argsort` 仍会返回下标，把隐藏边排成"最差"。
+
+**理由：** 最小、只读、可逆；不需要内核改动，也不打开"自动改几何"的口子。先把"改没改对"变成一条数字，再决定要不要自动化。
+
+**依据：** P1 凳把 `leg4` 从方腿 v002 换成圆腿 v003：可见锐边 9360 → 7640 mm（**−1720**），`improved = ["leg4"]`（1720 → 0），无 regressed；只改注释时 delta 0（单测）。`accept-appearance-delta` 20 项覆盖死区、增删件、版本变更与空数据。
+
+**影响：** `src/host/appearance-delta.ts`（新）、`scripts/accept-appearance-delta.mjs`（新）、`src/host/tools.ts`（参数/schema/render/summary）、`python/cad_worker/worker.py`（topVisible）、`docs/TOOL-CONTRACTS.md`、`docs/APPEARANCE-FRONTLOAD-PLAN.md`、`DESIGN.md` §34.7、`docs/dev/TODO.md`。
+
+**已知边界：** delta 只反映"可见锐边长度"这一个指标，不证明"变好看"，也不覆盖比例/对称/近共面；没有基线时行为完全不变；跨版本新增/移除的件只报名字，不猜原因。
