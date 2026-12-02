@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "name": "compat 0.1.2",
+  "unit": "mm",
+  "up": "z",
+  "root": { "id": "root", "kind": "assembly" }
+}

@@ -1,0 +1,607 @@
+{
+  "version": "0.2.1-preview.1",
+  "frozenAt": "2026-12-02",
+  "source": "live registry (registerCadTools + present/defer)",
+  "tools": {
+    "generate_part": {
+      "surface": "cad_part",
+      "action": "generate",
+      "params": {
+        "scadCode": "string",
+        "code": "string",
+        "userIntent": "string",
+        "parentVersion": "string",
+        "part": "string",
+        "name": "string",
+        "newPart": "boolean",
+        "views": "array",
+        "step": "boolean",
+        "dryRun": "boolean",
+        "preflight": "boolean"
+      }
+    },
+    "create_part": {
+      "surface": "cad_part",
+      "action": "create",
+      "params": {
+        "name": "string"
+      }
+    },
+    "request_review": {
+      "surface": "cad_session",
+      "action": "review",
+      "params": {
+        "items": "array"
+      }
+    },
+    "import_part": {
+      "surface": "cad_part",
+      "action": "import",
+      "params": {
+        "file": "string",
+        "part": "string",
+        "name": "string",
+        "newPart": "boolean",
+        "parentVersion": "string",
+        "userIntent": "string",
+        "unit": "string",
+        "scale": "number",
+        "depthMm": "number",
+        "tolLinear": "number",
+        "tolAngular": "number",
+        "datums": "array",
+        "allowNonSolid": "boolean",
+        "render": "boolean",
+        "wallScreen": "boolean"
+      }
+    },
+    "library_part": {
+      "surface": "cad_part",
+      "action": "library",
+      "params": {
+        "op": "string",
+        "specId": "string",
+        "lod": "string",
+        "package": "string",
+        "family": "string",
+        "query": "string",
+        "limit": "number",
+        "part": "string",
+        "userIntent": "string",
+        "render": "boolean"
+      }
+    },
+    "merge_parts": {
+      "surface": "cad_part",
+      "action": "merge",
+      "params": {
+        "parts": "array",
+        "userIntent": "string",
+        "part": "string"
+      }
+    },
+    "set_datums": {
+      "surface": "cad_assembly",
+      "action": "datums",
+      "params": {
+        "versionId": "string",
+        "datums": "array",
+        "replace": "boolean"
+      }
+    },
+    "set_part_role": {
+      "surface": "cad_part",
+      "action": "role",
+      "params": {
+        "part": "string",
+        "role": "string"
+      }
+    },
+    "retire_part": {
+      "surface": "cad_part",
+      "action": "retire",
+      "params": {
+        "parts": "array",
+        "part": "string",
+        "reason": "string",
+        "undo": "boolean",
+        "contract": "string",
+        "manifestPath": "string",
+        "by": "string"
+      }
+    },
+    "write_assembly": {
+      "surface": "cad_assembly",
+      "action": "write",
+      "params": {
+        "manifestPath": "string",
+        "mode": "string",
+        "expectedRevision": "integer",
+        "expectedHash": "string",
+        "reason": "string",
+        "dryRun": "boolean",
+        "root": "object",
+        "rootPath": "string",
+        "patch": "object",
+        "manufacturing": "object",
+        "claims": "array",
+        "remove": "object"
+      }
+    },
+    "suggest_interfaces": {
+      "surface": "cad_assembly",
+      "action": "suggest",
+      "params": {
+        "manifestPath": "string",
+        "adjacencyThresholdMm": "number",
+        "maxSuggestions": "integer"
+      }
+    },
+    "validate_assembly": {
+      "surface": "cad_assembly",
+      "action": "validate",
+      "params": {
+        "parts": "array",
+        "clearanceThreshold": "number",
+        "interferenceEpsilonMm3": "number",
+        "includePairs": "boolean",
+        "maxPairs": "integer"
+      }
+    },
+    "simulate_physics": {
+      "surface": "cad_simulate",
+      "action": "physics",
+      "params": {
+        "parts": "array",
+        "joints": "array",
+        "durationSec": "number",
+        "timestepSec": "number",
+        "gravity": "array",
+        "tiltDeg": "number",
+        "tiltAboutAxis": "array",
+        "solverIterations": "number",
+        "ccdSubsteps": "number",
+        "jointContacts": "boolean"
+      }
+    },
+    "simulate_motion": {
+      "surface": "cad_simulate",
+      "action": "motion",
+      "params": {
+        "parts": "array",
+        "joints": "array",
+        "drive": "object",
+        "oscillators": "array",
+        "scanJointPairs": "boolean",
+        "cycles": "number",
+        "includeEvents": "boolean",
+        "maxEvents": "integer"
+      }
+    },
+    "simulate_fluid": {
+      "surface": "cad_simulate",
+      "action": "fluid",
+      "params": {
+        "pipeScad": "string",
+        "versionId": "string",
+        "fluidRegionMm": "object",
+        "inletVelocityMmPerSec": "number",
+        "particleCount": "number",
+        "particlesPerCell": "number",
+        "steps": "number",
+        "gravityMmPerSec2": "array"
+      }
+    },
+    "simulate_lbm": {
+      "surface": "cad_simulate",
+      "action": "lbm",
+      "params": {
+        "cells": "array",
+        "reynolds": "number",
+        "latticeVelocity": "number",
+        "steps": "number"
+      }
+    },
+    "project_info": {
+      "surface": "cad_session",
+      "action": "info",
+      "params": {}
+    },
+    "init_project": {
+      "surface": "cad_session",
+      "action": "init",
+      "params": {
+        "dir": "string",
+        "title": "string",
+        "defaultKernel": "string"
+      }
+    },
+    "set_project_kernel": {
+      "surface": "cad_session",
+      "action": "kernel",
+      "params": {
+        "kernel": "string",
+        "dir": "string"
+      }
+    },
+    "bind_project": {
+      "surface": "cad_session",
+      "action": "bind",
+      "params": {
+        "dir": "string"
+      }
+    },
+    "render_part": {
+      "surface": "cad_see",
+      "action": "render",
+      "params": {
+        "versionId": "string",
+        "view": "string",
+        "rotate": "array",
+        "zoom": "number",
+        "imgSize": "integer",
+        "section": "object"
+      }
+    },
+    "review_visual": {
+      "surface": "cad_see",
+      "action": "review",
+      "params": {
+        "items": "array",
+        "views": "array",
+        "section": "object",
+        "imgSize": "integer"
+      }
+    },
+    "attach_appearance": {
+      "surface": "cad_part",
+      "action": "appearance",
+      "params": {
+        "versionId": "string",
+        "file": "string",
+        "note": "string"
+      }
+    },
+    "list_versions": {
+      "surface": "cad_inspect",
+      "action": "versions",
+      "params": {}
+    },
+    "list_features": {
+      "surface": "cad_inspect",
+      "action": "features",
+      "params": {
+        "versionId": "string",
+        "minFaceAreaMm2": "number",
+        "smoothDeg": "number",
+        "maxFaces": "integer",
+        "maxCylinders": "integer",
+        "withHoleDepth": "boolean"
+      }
+    },
+    "check_sheet2d": {
+      "surface": "cad_check",
+      "action": "sheet2d",
+      "params": {
+        "versionId": "string",
+        "axis": "string",
+        "fraction": "number",
+        "atMm": "number",
+        "kerfMm": "number",
+        "minHoleMm": "number",
+        "minFeatureMm": "number",
+        "minSpacingMm": "number",
+        "bendLines": "array",
+        "minHoleToBendMm": "number",
+        "minFlangeMm": "number",
+        "minBendReliefMm": "number"
+      }
+    },
+    "check_turning": {
+      "surface": "cad_check",
+      "action": "turning",
+      "params": {
+        "versionId": "string",
+        "spindleAxis": "string",
+        "barDiameterMm": "number",
+        "maxLdRatio": "number",
+        "symmetryToleranceMm": "number",
+        "requireSymmetry": "boolean"
+      }
+    },
+    "check_cnc_access": {
+      "surface": "cad_check",
+      "action": "cnc",
+      "params": {
+        "versionId": "string",
+        "maxSetups": "integer",
+        "requireAllAccessible": "boolean",
+        "sampleLimit": "integer"
+      }
+    },
+    "check_edm_access": {
+      "surface": "cad_check",
+      "action": "edm",
+      "params": {
+        "versionId": "string",
+        "burnAxis": "string",
+        "requireAllReachable": "boolean",
+        "sampleLimit": "integer"
+      }
+    },
+    "measure": {
+      "surface": "cad_inspect",
+      "action": "measure",
+      "params": {
+        "versionId": "string",
+        "kind": "string",
+        "aVersionId": "string",
+        "bVersionId": "string",
+        "axis": "string",
+        "axisVector": "array",
+        "aSphere": "array",
+        "aPoint": "array",
+        "aDatum": "string",
+        "bSphere": "array",
+        "bPoint": "array",
+        "bDatum": "string",
+        "bOn": "string",
+        "runId": "string",
+        "timeSec": "number",
+        "step": "number",
+        "aPart": "string",
+        "bPart": "string",
+        "snap": "boolean",
+        "from": "array",
+        "fromDatum": "string",
+        "direction": "string",
+        "directionVector": "array",
+        "maxSpanMm": "number",
+        "fraction": "number",
+        "atMm": "number",
+        "simplifyToleranceMm": "number",
+        "maxPolygons": "integer",
+        "maxHolesPerPolygon": "integer",
+        "maxHoleNeighbours": "integer",
+        "aProbe": "array",
+        "bProbe": "array",
+        "aPoints": "array",
+        "bPoints": "array",
+        "aDir": "array",
+        "bDir": "array",
+        "aOrigin": "array",
+        "bOrigin": "array",
+        "parallelToleranceDeg": "number"
+      }
+    },
+    "check_printability": {
+      "surface": "cad_check",
+      "action": "printability",
+      "params": {
+        "mode": "string",
+        "versionId": "string",
+        "wallMinMm": "number",
+        "overhangDeg": "number",
+        "printOrientationDeg": "array",
+        "samples": "number",
+        "edgeOnlyThinPct": "number",
+        "profileIds": "array",
+        "profilesJson": "string"
+      }
+    },
+    "check_parts": {
+      "surface": "cad_check",
+      "action": "parts",
+      "params": {
+        "versionIds": "array",
+        "checks": "array",
+        "profileIds": "array",
+        "profilesJson": "string",
+        "edgeOnlyThinPct": "number",
+        "wallMinMm": "number",
+        "overhangDeg": "number",
+        "printOrientationDeg": "array",
+        "samples": "number"
+      }
+    },
+    "check_sweep": {
+      "surface": "cad_check",
+      "action": "sweep",
+      "params": {
+        "versionId": "string",
+        "againstVersionIds": "array",
+        "joint": "object",
+        "minFeatureMm": "number",
+        "maxSamples": "number",
+        "clearanceThresholdMm": "number"
+      }
+    },
+    "simulate_stress": {
+      "surface": "cad_simulate",
+      "action": "stress",
+      "params": {
+        "versionId": "string",
+        "loads": "array",
+        "supports": "array",
+        "mode": "string",
+        "excludeFromReport": "array",
+        "materialIds": "array",
+        "materialJson": "string",
+        "dxMm": "number",
+        "includeSelfWeight": "boolean",
+        "gravityMmPerS2": "array",
+        "criticalDistanceMm": "number",
+        "probeAtMm": "array",
+        "resultants": "array",
+        "runConvergence": "boolean"
+      }
+    },
+    "scan_stress_hotspots": {
+      "surface": "cad_simulate",
+      "action": "hotspots",
+      "params": {
+        "versionId": "string",
+        "supportsFrom": "string",
+        "part": "string",
+        "designException": "object",
+        "supports": "array",
+        "materialIds": "array",
+        "materialJson": "string",
+        "directions": "array",
+        "dxMm": "number",
+        "criticalDistanceMm": "number",
+        "clusterRadiusMm": "number",
+        "maxHotspots": "number",
+        "excludeFromReport": "array"
+      }
+    },
+    "scan_attention": {
+      "surface": "cad_inspect",
+      "action": "attention",
+      "params": {
+        "versionId": "string",
+        "concaveMinDeg": "number",
+        "minChainMm": "number"
+      }
+    },
+    "delivery_audit": {
+      "surface": "cad_deliver",
+      "action": "audit",
+      "params": {
+        "manifestPath": "string",
+        "claims": "array",
+        "scanPaths": "array",
+        "exempt": "array",
+        "visualReview": "string",
+        "designExceptions": "array",
+        "includeDetails": "boolean",
+        "maxItems": "integer"
+      }
+    },
+    "retire_run": {
+      "surface": "cad_deliver",
+      "action": "retire",
+      "params": {
+        "runId": "string",
+        "reason": "string",
+        "by": "string",
+        "undo": "boolean"
+      }
+    },
+    "affected_checks": {
+      "surface": "cad_deliver",
+      "action": "affected",
+      "params": {
+        "changed": "array"
+      }
+    },
+    "preflight": {
+      "surface": "cad_deliver",
+      "action": "preflight",
+      "params": {
+        "claims": "array",
+        "profileIds": "array",
+        "scanPaths": "array",
+        "exempt": "array"
+      }
+    },
+    "deliver": {
+      "surface": "cad_deliver",
+      "action": "plan",
+      "params": {
+        "process": "string",
+        "includeDetails": "boolean",
+        "maxExamples": "integer"
+      }
+    },
+    "analyze": {
+      "surface": "cad_inspect",
+      "action": "analyze",
+      "params": {
+        "versionId": "string",
+        "cellMm": "number",
+        "wallMinMm": "number",
+        "wallMaxMm": "number",
+        "profileIds": "array",
+        "stressRunId": "string",
+        "dxMm": "number",
+        "minMassG": "number",
+        "bridgeMaxMm": "number"
+      }
+    },
+    "check_appearance": {
+      "surface": "cad_check",
+      "action": "appearance",
+      "params": {
+        "manifestPath": "string",
+        "mode": "string",
+        "maxVisibleSharpMm": "number",
+        "cellMm": "number",
+        "views": "number",
+        "visibilityThreshold": "number",
+        "minFeatureMm": "number",
+        "budgetPath": "string",
+        "baselineRunId": "string"
+      }
+    },
+    "check_assembly": {
+      "surface": "cad_assembly",
+      "action": "check",
+      "params": {
+        "manifestPath": "string",
+        "adjacencyThresholdMm": "number",
+        "detail": "string",
+        "includeDetails": "boolean",
+        "maxItems": "integer"
+      }
+    },
+    "recall_reference_image": {
+      "surface": "cad_see",
+      "action": "reference",
+      "params": {
+        "path": "string",
+        "attachmentId": "string",
+        "name": "string"
+      }
+    },
+    "run_python": {
+      "surface": "cad_python",
+      "action": "run",
+      "params": {
+        "code": "string",
+        "script": "string",
+        "args": "array",
+        "cwd": "string",
+        "timeoutSec": "number"
+      }
+    },
+    "python_runtime": {
+      "surface": "cad_python",
+      "action": "runtime",
+      "params": {
+        "action": "string",
+        "packages": "array",
+        "override": "boolean",
+        "reason": "string",
+        "approvedBy": "string",
+        "approvalNote": "string"
+      }
+    },
+    "present_delivery": {
+      "surface": "cad_deliver",
+      "action": "present",
+      "params": {
+        "versionId": "string",
+        "format": "string",
+        "description": "string"
+      }
+    },
+    "defer_delivery": {
+      "surface": "cad_deliver",
+      "action": "defer",
+      "params": {
+        "reason": "string"
+      }
+    }
+  }
+}
