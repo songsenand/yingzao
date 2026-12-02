@@ -46,7 +46,7 @@ does not appear at all — no error, just a missing mode. `npx dsh-cad-doctor` r
 - CadQuery pack optional, ~1.6 GiB, post-install: `npx dsh-cad-provision --cadquery`
 - BOSL2 optional, under `lib/BOSL2/` in the source checkout
 
-## What's new in 0.2.0 (unreleased)
+## What's new in 0.2.1-preview.1 (unreleased)
 
 - **Measurement**: distance, three-point angle, section area and hole diameter, with a renameable/deletable measurement history that travels with the screenshot.
 - **Viewport**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; per-part hide/isolate/highlight.
