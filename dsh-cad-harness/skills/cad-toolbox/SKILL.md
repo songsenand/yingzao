@@ -27,8 +27,8 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 4. **Use detection to aim attention.** A location in `attention` or `nextLook` is where to look next; record what you saw there and let the check decide the verdict.
 5. **Declare the load case.** Stress needs material, supports and loads; motion needs joints and drive; fluid needs the medium and boundaries. Read directional trends and reliability, not a safety factor.
 6. **Register geometry that a human or a tool must see.** `cad_part` (`generate`) and `cad_part` (`import`) create versions; the panel and every geometric tool read versions, not loose STL files. Batch experiments may stay on disk when you state the path and reason; `cad_deliver` (`audit`) lists unregistered geometry.
-8. **Use the catalogue for standard parts.** `cad_part` (`library`) lists, gets and imports the 99 bundled specs (`op: "list" | "get" | "import"`). Import `lod: "fit"` for assembly/contract; `visual` is display-only and is marked on the version. Re-importing a spec iterates that part; the version records `libraryRef` (`specId` + `lod` + `catalogVersion`). This is not BOSL2 and not the spring `standardId`.
-7. **Retire, don't delete.** When a part leaves the design, use `cad_part` (`retire`) with a reason. The default `contract:"cascade"` removes its assembly nodes in ONE sealed revision, versions/STLs/runs stay, the name stays reserved, and `undo:true` restores it. A retired part cannot receive a new version or a new contract node until it is un-retired; never rename it to fake a new identity.
+7. **Use the catalogue for standard parts.** `cad_part` (`library`) lists, gets and imports the 99 bundled specs (`op: "list" | "get" | "import"`). Import `lod: "fit"` for assembly/contract; `visual` is display-only and is marked on the version. Re-importing a spec iterates that part; the version records `libraryRef` (`specId` + `lod` + `catalogVersion`). This is not BOSL2 and not the spring `standardId`.
+8. **Retire, don't delete.** When a part leaves the design, use `cad_part` (`retire`) with a reason. The default `contract:"cascade"` removes its assembly nodes in ONE sealed revision, versions/STLs/runs stay, the name stays reserved, and `undo:true` restores it. A retired part cannot receive a new version or a new contract node until it is un-retired; never rename it to fake a new identity.
 
 ## Before delivery
 
@@ -71,6 +71,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "will it topple", "does it rest stably", "does the hinge hold", "does it sink" | `cad_simulate` (`physics`) |
 | "does the mechanism move correctly", "what's the stroke", "does it jam mid-travel" | `cad_simulate` (`motion`) |
 | "how strong is it", "where does it break", "stress at this section" | `cad_simulate` (`stress`) |
+| "where is the stress concentrated", "which way up is worst", "any hot spot under gravity" | `cad_simulate` (`hotspots`) — gravity hot-spot DETECTION, no verdict; it picks coordinates, then run `stress` with a declared case |
 | "where should I look", "any sharp internal corner", "is this mesh clean" | `cad_inspect` (`attention`) |
 | "the whole set looks crude", "where are the razor edges / blunt ends", "is it the right proportion", "do the parts line up" | `cad_check` (`appearance`) — assembly manifest; add `budgetPath` for the declared envelope |
 | "I need to deliver this printed part", "is the D hole really a D hole" | `cad_see` (`review`) — top+iso, plus a section for an internal feature (`{axis:"y", atMm:18}` or `{axis:"y", fraction:0.68}`) |
@@ -85,7 +86,9 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "how close do these two get", "minimum gap", "nearest point to this sphere" | `cad_inspect` (`measure`) `kind="gap"` with solid or sphere endpoints |
 | "what angle is this", "are these faces parallel", "how far off axis is this bore" | `cad_inspect` (`measure`) `kind="angle"` |
 | "does the declared interface hold", "check the BOM's tolerances" | `cad_assembly` (`check`) |
+| "the check says N pairs are undeclared", "which interfaces should I declare" | `cad_assembly` (`suggest`) — ready-to-edit templates from the adjacency pass; review the datums it picked, it never writes |
 | "is the evidence fresh?", "what is still unobserved?" | `verify` (read-only); depth in `docs/llm/verify.md` |
+| "which checks did this change invalidate?", "what went stale after the new version" | `cad_deliver` (`affected`) — fresh vs stale per changed version, plus the calls that refresh them |
 | "write/update the assembly contract", "add an interface" | `cad_assembly` (`write`) |
 | "can this actually be printed", "is this wall too thin", "will it need supports" | `cad_check` (`printability`) |
 | "laser/waterjet cut: is this hole too small, wall too thin, holes too close after kerf" | `cad_check` (`sheet2d`) — section of a flat part with declared kerf/limits |
@@ -101,6 +104,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "the user is only talking about a part", no geometry yet | `cad_part` (`create`) |
 | "before I claim this is delivered" | `cad_deliver` (`plan`) → follow `next` → `cad_deliver` (`audit`) with claims |
 | "what is missing / what should I run next?" | `cad_deliver` (`plan`) — read-only, one row per gap |
+| "that old run should stop counting as evidence", "I mis-declared this run" | `cad_deliver` (`retire`) — keeps the artifacts (not deletion); needs a `reason`, `undo:true` reverses it |
 | "the human should look at this", "ask them to review", "propose a rollback" | `cad_session` (`review`) |
 | "what parts exist", "which version is current", "where do I start in this project" | `cad_inspect` (`versions`) — read-only project index, one row per part; no verdict, nothing written |
 | "what did v030 look like", "how did this change" | the panel's version gate + compare, or `cad_session` (`review`) with `items` |
