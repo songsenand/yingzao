@@ -11,7 +11,7 @@
 ## 这一版有什么
 
 - 自然语言 → OpenSCAD 或 CadQuery 零件 → 编译、渲染、版本库；
-- 模型调用面从 46 个旧工具收成 **9 个作业面**（`cad_session`/`cad_part`/`cad_assembly`/
+- 模型调用面从 47 个旧工具收成 **9 个作业面**（`cad_session`/`cad_part`/`cad_assembly`/
   `cad_check`/`cad_simulate`/`cad_inspect`/`cad_see`/`cad_python`/`cad_deliver`），
   参数按 `action` 展开；
 - 标准件目录 v0：99 个规范件，预生成 STEP/STL（fit / visual 两档），随包分发；**但本版还没有

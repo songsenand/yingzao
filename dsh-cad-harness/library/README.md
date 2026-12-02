@@ -4,14 +4,14 @@ v0 core: **99 specs / 14 families**, each with a `fit` LOD and a `visual` LOD.
 Geometry is generated and committed; the files are self-contained (STEP/STL +
 `part.json`), and no CAD kernel is needed to inspect or import them.
 
-## Access status (0.1.2-preview.1)
+## Access status (2026-12-02)
 
-The catalogue **ships**, but the production tool surface has **no first-class
-catalogue action** (`cad_part` is still create/generate/import/merge/role/
-appearance). There is no `libRef`/`library.lock`, no list/get/import-by-ID, and
-no way for the agent to select `fit` vs `visual` through a tool. Do not describe
-the catalogue as a usable API until that entry exists. See `docs/llm/library.md` for the current
-facts and the proposed interface.
+The catalogue **ships** and has a first-class entry: `cad_part` (`action: "library"`)
+with `op: "list" | "get" | "import"`. Import writes a stock version with the
+catalogue datums and a structured `libraryRef` (`specId` + `lod` +
+`catalogVersion`); `fit` is the contract/assembly LOD, `visual` is display-only
+and is warned about. There is still no `library.lock`; `stockRef` in the
+assembly manifest remains free text. See `docs/llm/library.md` for the calls.
 
 ## File count
 

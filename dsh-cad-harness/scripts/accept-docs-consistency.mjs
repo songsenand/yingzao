@@ -50,7 +50,7 @@ function tablePairs(file) {
 
 // ── 1. Surface tables must equal the frozen ledger exactly ──────────────────
 check('ledger declares 9 surfaces', expectedSurfaces.size === 9, String(expectedSurfaces.size));
-check('ledger declares 48 tool pairs', expected.size === 48, String(expected.size));
+check('ledger declares 49 tool pairs', expected.size === 49, String(expected.size));
 
 for (const [file, label] of [
   [join(REPO, 'DESIGN.md'), 'DESIGN.md §26.4'],
@@ -62,19 +62,19 @@ for (const [file, label] of [
   const missing = [...expected].filter((pair) => !unique.has(pair));
   const extra = [...unique].filter((pair) => !expected.has(pair));
   check(`${label}: no duplicate action`, pairs.length === unique.size, `${pairs.length} rows, ${unique.size} unique`);
-  check(`${label}: all 48 ledger actions present`, missing.length === 0, missing.join(', '));
+  check(`${label}: all 49 ledger actions present`, missing.length === 0, missing.join(', '));
   check(`${label}: no action outside the ledger`, extra.length === 0, extra.join(', '));
   check(`${label}: 9 surfaces`, new Set(pairs.map((pair) => pair.split('.')[0])).size === 9, String(new Set(pairs.map((pair) => pair.split('.')[0])).size));
 }
 
 // ── 2. Counts that are easy to leave stale ──────────────────────────────────
-check('docs/llm/README.md says 9 surfaces / 48 ops', has(join(REPO, 'docs/llm/README.md'), '9 个 surface / 48 个 op'));
-check('docs/en/llm/README.md says 9 surfaces / 48 ops', has(join(REPO, 'docs/en/llm/README.md'), '9 surfaces / 48 ops'));
-check('docs/README.md says 48 internal ops', has(join(REPO, 'docs/README.md'), '48 个内部 op'));
-check('docs/llm/library.md says 48 ops', has(join(REPO, 'docs/llm/library.md'), '48 个 op'));
-check('docs/en/llm/library.md says 48 ops', has(join(REPO, 'docs/en/llm/library.md'), '48 ops'));
-check('docs/user/preview.md says 46 legacy tools', has(join(REPO, 'docs/user/preview.md'), '46 个旧工具'));
-check('docs/en/user/preview.md says 46 legacy tools', has(join(REPO, 'docs/en/user/preview.md'), '46 legacy tools'));
+check('docs/llm/README.md says 9 surfaces / 49 ops', has(join(REPO, 'docs/llm/README.md'), '9 个 surface / 49 个 op'));
+check('docs/en/llm/README.md says 9 surfaces / 49 ops', has(join(REPO, 'docs/en/llm/README.md'), '9 surfaces / 49 ops'));
+check('docs/README.md says 49 internal ops', has(join(REPO, 'docs/README.md'), '49 个内部 op'));
+check('docs/llm/library.md says 49 ops', has(join(REPO, 'docs/llm/library.md'), '49 个 op'));
+check('docs/en/llm/library.md says 49 ops', has(join(REPO, 'docs/en/llm/library.md'), '49 ops'));
+check('docs/user/preview.md says 47 legacy tools', has(join(REPO, 'docs/user/preview.md'), '47 个旧工具'));
+check('docs/en/user/preview.md says 47 legacy tools', has(join(REPO, 'docs/en/user/preview.md'), '47 legacy tools'));
 for (const [file, pattern] of [
   [join(REPO, 'DESIGN.md'), '9 个 surface / 39 个 op'],
   [join(REPO, 'docs/llm/README.md'), '9 个 surface / 39'],

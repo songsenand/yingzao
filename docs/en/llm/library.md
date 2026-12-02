@@ -1,88 +1,75 @@
-# Standard-parts catalogue: what `library/` is, and what works today
-
 [中文](../../llm/library.md) | English
 
-> Long-form reference; short rules live in `skills/cad-toolbox/SKILL.md`.
+# Standard-parts catalogue: what `library/` is, and how to call it
 
-Short version: **99 pre-generated standard parts ship in the package, but the current preview has
-no first-class tool entry for them.** Do not confuse the catalogue with BOSL2 or the spring
-`standardId` used by assembly checks.
+> Long-form reference; the short rule lives in `skills/cad-toolbox/SKILL.md`.
+
+**99 pre-generated specs (14 families) ship with the plugin and are reached through `cad_part`'s `library` op.**
+The production surface has 9 surfaces / 49 ops.
+This is not BOSL2, and not the spring `standardId` seed used by the assembly checker.
 
 ## Three different things
 
-| Name | What it is | Where | How to use it today |
+| Name | What it is | Where | How to use |
 |---|---|---|---|
-| **Standard-parts catalogue v0** | 99 specs / 14 families, pre-generated STEP/STL, `fit` / `visual` LODs | `library/catalog.json`, `library/parts/<id>/` | Ships with the package; **no `cad_part` list/get/import-by-catalog action** (below) |
-| **BOSL2** | Optional **OpenSCAD-only** modelling library (threads, gears, screws, walls, bearings) | User downloads into `lib/BOSL2/`; not shipped | `include <BOSL2/...>` inside `scadCode` only |
-| **Spring `standardId`** | One seed entry (pen spring) for assembly checks | `src/host/standard-parts.ts` | `spring-behaviour` in `cad_assembly` (`action: "check"`) fills fields from it |
+| **Standard-parts catalogue v0** | 99 specs / 14 families, pre-generated STEP/STL; `fit` and `visual` LODs | `library/catalog.json`, `library/parts/<id>/` | `cad_part` (`action: "library"`): `list` / `get` / `import` |
+| **BOSL2** | Optional **OpenSCAD-only** modelling library (threads, gears, screws, walls, bearings) | user-provided `lib/BOSL2/`, not shipped | `include <BOSL2/...>` inside `scadCode` only |
+| **Spring `standardId`** | One seed (pen spring) for the assembly check | `src/host/standard-parts.ts` | fills `spring-behaviour` fields in `cad_assembly` (`action: "check"`) |
 
-“Standard part” is overloaded across these three; always name which one you mean.
+"Standard part" means one of these three; name which one when documenting or answering.
 
-## Catalogue contents
+## Three calls
 
-- `library/catalog.json`: 99 specs, 14 families, `package` (all currently `core`),
-  `frequency.source: "assumed"`, LOD paths + SHA-256, and each family's
-  `fitRule` / `visualRule` / datums.
-- `library/parts/<id>/part.json`: the spec's datums, bbox, volume, generator and dimension source.
-- `library/parts/<id>/fit/model.{step,stl}`: the assembly/contract representation.
-- `library/parts/<id>/visual/model.{step,stl}`: display only; 55 specs use `alias-fit` and reuse fit files.
-- IDs are stable, e.g. `iso4762.M5x16`; **do not put the `core/` package prefix in the ID**.
+```text
+cad_part({ action: "library", args: { op: "list", family?: "iso4762", package?: "core", query?: "M5", lod?: "fit", limit?: 30 } })
+cad_part({ action: "library", args: { op: "get", specId: "iso4762.M5x16" } })
+cad_part({ action: "library", args: { op: "import", specId: "iso4762.M5x16", lod?: "fit", part?, userIntent?, render? } })
+```
 
-`library/README.md` has the full file count, family coverage and regeneration/validation
-instructions. `accept-library-catalog` checks 99/14, IDs, hashes, aliases, visual bbox and file
-counts; it currently runs only in the aggregate `npm run accept`, not in
-`accept:preview` / the release gate.
+- **`list`**: one row per spec (id / spec / package / LODs / datums) plus family counts; 30 rows by default,
+  max 100. List first, then `get`/`import`; do not guess an id.
+- **`get`**: params, datums (point/dir/normal), bbox, volume, and both LOD paths with SHA-256.
+- **`import`**: stores one LOD as a **stock version**, returns `versionId`, `part`, and a structured
+  `libraryRef`: `{ specId, lod, catalogVersion, package, family, stlSha256, stepSha256 }`.
+
+`import` also writes the `part.json` datums (`axis` / `seat` / `top` …) into the version, so the assembly
+manifest can reference them directly. The default part name is the `specId`; importing the same spec again
+iterates that part (a new version, not a new part). The catalogue SHA-256 is checked before import; a mismatch
+refuses the bytes.
 
 ## fit vs visual
 
-- **fit is the contract/assembly representation**: nominal dimensions, no helical threads,
-  bearing balls or real spring coils; visual is display only.
-- **visual is not a checking input**: assembly, collision, measurement and delivery use fit
-  (or a version imported from it).
-- **visual bbox must stay inside the fit envelope**; the generator fails otherwise.
-- `library/README.md` says “LOD is chosen by the agent at use time”; that is a design target,
-  not a capability of this release.
+- **fit is the contract/assembly representation**: nominal dimensions, no helical thread/balls/real spring;
+  assembly, collision, measurement and delivery use fit.
+- **visual is display-only**: import it for a screenshot if needed, but the version carries
+  `libraryRef.lod: "visual"` and a warning. Do **not** use a visual version as a contract/check subject;
+  import `lod: "fit"` for that.
+- A visual bbox must stay inside the fit envelope (the generator fails otherwise).
+- `alias-fit` specs have no separate visual file; visual reuses fit.
 
-## What an agent can do today
+## Catalogue contents
 
-The production surface has 9 surfaces / 48 ops; `cad_part` is:
+- `library/catalog.json`: 99 specs, 14 families, `package` (all `core` today),
+  `frequency.source: "assumed"`, LOD paths and SHA-256, family `fitRule` / `visualRule` / datums.
+- `library/parts/<id>/part.json`: datums, bbox, volume, generator, dimension source.
+- `library/parts/<id>/fit/model.{step,stl}`: contract representation; `visual/model.{step,stl}`: display only.
+- IDs are stable, e.g. `iso4762.M5x16`; **do not put the `core/` package prefix in an id**.
 
-```text
-create · generate · import · merge · role · appearance · retire
-```
+`accept-library-catalog` checks 99/14, IDs, hashes, alias, visual bbox and file count;
+`accept-library-tool` checks list → get → import fit → `libraryRef` and that the catalogue datums land on the version
+(the assembly datum → check end-to-end is still open in TODO `L1.13`).
 
-There is no `library` / `catalog` / `standardPart` action, no `libRef` field and no
-`library.lock`. Therefore:
+## Can claim / cannot claim
 
-- **Do not claim** you can “list the catalogue” or “pick fit/visual by ID”; no such tool exists.
-- If the user explicitly supplies a `library/parts/.../fit/model.step` path, import it with
-  `cad_part` (`action: "import"`) as a `stock` version; that is ordinary import, not catalogue
-  selection.
-- If the user only says “use an M5 bolt”, there is no discoverable catalogue entry; state that
-  the catalogue is not tool-exposed in the current preview, or ask for a STEP/STL.
-- Use **BOSL2** for threads/gears; that is OpenSCAD modelling, not a pre-generated catalogue part.
+- **Can**: list/filter the catalogue; get one spec; import fit or visual as a version; reference catalogue datums.
+- **Cannot**: call catalogue parts certified (nominal dimensions, `source: purchased`); use visual as evidence;
+  treat `stockRef` free text as the catalogue; call BOSL2 or the spring `standardId` a catalogue part.
 
-`assembly.json`'s `stockRef` is free text, not a catalogue resolver; `elastic.standardId` only
-accepts the spring seed, and unknown IDs are rejected by schema/validation.
+`assembly.json`'s `stockRef` is still free text, not a catalogue resolver; `elastic.standardId` only knows the
+spring seed. A version's `libraryRef` (`specId + lod + catalogVersion`) is the stable identity — the installed
+path moves on upgrade, so never use the path as identity.
 
-## Future interface (not implemented; do not call it)
+## Not done yet
 
-If it lands, the minimal contract should be:
-
-```text
-cad_part({ action: "library", args: {
-  op: "list" | "get" | "import",
-  specId?: "iso4762.M5x16",
-  lod?: "fit" | "visual",
-  package?: "core" | "full"
-}})
-```
-
-- `import` returns a `versionId` and uses the existing version/render/assembly paths;
-- the manifest gets a structured `libraryRef` (`specId` + `lod` + `catalogVersion`/hash)
-  instead of free-text only;
-- `visual` must never enter a contract/check;
-- `accept-library-catalog` enters preview/release, plus a list → import fit → assembly datum
-  → check end-to-end test.
-
-Until then, this document describes the present state, not a callable API.
+- The `full` package (specs outside core) is still `planned`;
+- `visual` is constrained by the version mark + warning + documented rule, not a hard gate yet.

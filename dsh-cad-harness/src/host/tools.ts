@@ -24,6 +24,7 @@ import { validateVersionGeometry } from './geometry-validate.ts';
 import { weldToSolid } from './solidify.ts';
 import { writeAssemblyContract, type ContractWriteInput } from './assembly-contract.ts';
 import { withFileLock } from './file-lock.ts';
+import { libraryDatums, libraryRoot, librarySpecDetail, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
 import { persistDeliveryAudit } from './delivery-audit.ts';
 import { assemblyFrameDir, renderAssemblyViews } from './assembly-render.ts';
 import { formatSnapFitChecks, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
@@ -1975,6 +1976,8 @@ export function registerCadTools(
     render?: boolean;
     /** Opt-in FDM wall screen; default false because import is process-neutral. */
     wallScreen?: boolean;
+    /** Standard-parts identity; recorded on the version (see library.ts). */
+    libraryRef?: LibraryRef;
   }
 
   interface ImportPartResult {
@@ -2086,6 +2089,7 @@ export function registerCadTools(
       parentVersion: parentVersion ?? null,
       partId: part.id,
       ...(datumSet ? { datumSet } : {}),
+      ...(a.libraryRef ? { libraryRef: a.libraryRef } : {}),
       source: {
         kind: 'imported',
         file: g.resolvedPath,
@@ -2333,6 +2337,112 @@ export function registerCadTools(
       return blocks as never;
     },
   }), { id: 'cad_part', action: 'import' });
+
+  // --- library_part: the bundled standard-parts catalogue --------------------
+  //
+  // WHY ONE OP, THREE SUB-OPERATIONS: listing, inspecting and importing a
+  // standard part are one decision ("which M5 screw, and give it to me"), and
+  // three top-level actions would grow the frozen surface for one workflow.
+  // `fit` is the contract/assembly LOD; `visual` exists for a screenshot and is
+  // marked as such on the version, never silently treated as fit.
+  registerTool(defineTool({
+    name: 'library_part',
+    description:
+      'The bundled standard-parts catalogue: 99 pre-generated specs / 14 families (fit + visual LOD), shipped with the plugin. '
+      + 'op="list" filters by family/package/query and returns ids; op="get" returns one spec (params, datums, bbox, LOD paths and hashes); '
+      + 'op="import" turns one LOD into a stock version of this project, with the catalogue datums attached and a structured libraryRef '
+      + '(specId + lod + catalogVersion) recorded on the version. '
+      + 'fit is the contract/assembly representation; visual is display geometry and is warned about at import. '
+      + 'This is NOT BOSL2 and NOT the spring `standardId` seed used by check_assembly — different things.',
+    parameters: {
+      op: { type: 'string', required: true, description: 'list | get | import' },
+      specId: { type: 'string', description: 'Catalogue id, e.g. "iso4762.M5x16"; required for get/import.' },
+      lod: { type: 'string', description: '"fit" (default; contract/assembly) or "visual" (display only).' },
+      package: { type: 'string', description: 'list filter: catalogue package (currently "core").' },
+      family: { type: 'string', description: 'list filter: family id, e.g. "iso4762".' },
+      query: { type: 'string', description: 'list filter: substring of id/spec/standard/tags.' },
+      limit: { type: 'number', description: 'list rows; default 30, max 100.' },
+      part: { type: 'string', description: 'import: target part name; defaults to the spec id (re-import iterates that part).' },
+      userIntent: { type: 'string', description: 'import: one sentence; defaults to the catalogue identity.' },
+      render: { type: 'boolean', description: 'import: render preview views (default true).' },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (args: unknown, value: unknown) => {
+        const op = (args as { op?: unknown } | undefined)?.op;
+        if (op !== 'list') return [{ type: 'text', text: JSON.stringify(value, null, 2) }];
+        const v = value as { catalogVersion?: string; total?: number; matched?: number; shown?: number; specs?: { id: string; spec: string; package: string; lods: string[]; datums: string[] }[]; families?: { id: string; count: number }[]; note?: string };
+        const head = `catalogue ${v.catalogVersion ?? '?'} · ${v.total ?? '?'} specs · matched ${v.matched ?? '?'} · shown ${v.shown ?? '?'}`;
+        const groups = (v.families ?? []).map((f) => `${f.id}(${f.count})`).join(' ');
+        const lines = (v.specs ?? []).map((r) => `${r.id}\t${r.spec}\t${r.package}\t${r.lods.join('/')}\t${r.datums.join(',')}`);
+        return [{ type: 'text', text: [head, groups ? `families: ${groups}` : '', ...lines, v.note ?? ''].filter(Boolean).join('\n') }];
+      },
+    },
+    timeoutMs: 180_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = (args ?? {}) as {
+        op?: string; specId?: string; lod?: string; package?: string; family?: string; query?: string;
+        limit?: number; part?: string; userIntent?: string; render?: boolean;
+      };
+      const op = String(a.op ?? '').trim();
+      if (!['list', 'get', 'import'].includes(op)) {
+        throw argError('library_part', 'op', 'must be list | get | import', 'list to discover ids, get for one spec, import to create a version',
+          { example: 'library_part({ op: "list", family: "iso4762" })', received: a.op });
+      }
+      const root = libraryRoot();
+      const catalog = readLibraryCatalog(root);
+      if (op === 'list') {
+        return listLibrarySpecs(catalog, {
+          ...(a.family ? { family: a.family } : {}),
+          ...(a.package ? { package: a.package } : {}),
+          ...(a.query ? { query: a.query } : {}),
+          ...(a.lod === 'fit' || a.lod === 'visual' ? { lod: a.lod } : {}),
+          ...(a.limit !== undefined ? { limit: a.limit } : {}),
+        }) as never;
+      }
+      const specId = a.specId?.trim();
+      if (!specId) {
+        throw argError('library_part', 'specId', 'is required for get/import', 'a catalogue id like "iso4762.M5x16"; call op:"list" to see ids',
+          { example: 'library_part({ op: "get", specId: "iso4762.M5x16" })', received: a.specId });
+      }
+      const detail = librarySpecDetail(catalog, root, specId);
+      if (op === 'get') return detail as never;
+
+      const lod = a.lod === 'visual' ? 'visual' : 'fit';
+      const model = resolveLibraryModel(catalog, root, specId, lod, 'stl');
+      if (model.expectedSha256 && model.expectedSha256 !== model.sha256) {
+        throw new Error(
+          `catalogue hash mismatch for ${specId} ${lod}: catalogue says ${model.expectedSha256}, the file hashes to ${model.sha256} — `
+          + 'reinstall the package or regenerate the catalogue; refusing to import unverified bytes',
+        );
+      }
+      const lodModel = detail.lods[lod]?.model;
+      const ref: LibraryRef = {
+        specId,
+        lod,
+        catalogVersion: catalog.catalogVersion,
+        package: detail.package,
+        family: detail.family,
+        ...(lodModel?.stlSha256 ? { stlSha256: lodModel.stlSha256 } : {}),
+        ...(lodModel?.stepSha256 ? { stepSha256: lodModel.stepSha256 } : {}),
+      };
+      const project = await allStores(exec);
+      const result = await importPartJob({
+        file: model.path,
+        part: a.part?.trim() || specId,
+        unit: 'mm',
+        scale: 1,
+        datums: libraryDatums(detail),
+        render: a.render !== false,
+        userIntent: a.userIntent?.trim() || `标准件 ${specId} (${lod}, catalogue ${catalog.catalogVersion})`,
+        libraryRef: ref,
+      }, project);
+      if (lod === 'visual') {
+        result.warnings.push('visual LOD is display-only: do not use this version as a contract/assembly/check subject; import lod:"fit" for that');
+      }
+      return { ...result, libraryRef: ref, catalogVersion: catalog.catalogVersion } as never;
+    },
+  }), { id: 'cad_part', action: 'library' });
 
   // --- merge_parts: N parts at their placements → one solid version ----------
   //

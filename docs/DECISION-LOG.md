@@ -7991,3 +7991,25 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** 工具面 49 → 48；`docs/TOOL-SURFACE-V1.json` revision 6；`TOOL-CONTRACTS.md` / `TOOL-SURFACE-MAP.md` 生成物；`DESIGN.md` §26.4 与 §35；`docs/llm/README.md` 中英；`package.json` 的 `files` / `scripts`；`src/host/tool-groups.ts`。observer 重构见 TODO `P2-11`。
 
 **状态：** 已实现（2026-12-02）。
+
+## 2026-12-02：标准件目录用单一 `cad_part` `library` op；`fit` 是契约 LOD
+
+**触发条件：** 第 1 条（用户要求 L1.13 抓紧落地）+ 第 4 条（新增工具面 action 与版本 manifest 字段）。
+
+**要解决的问题：** 99 个标准件随包分发（22 MB），但 `cad_part` 没有目录入口：模型只能靠用户给 STEP/STL 路径，`stockRef` 是自由文本，目录资产事实上不可用。
+
+**决策内容：**
+
+1. **一个 op，三个子操作**：`cad_part({ action: "library", args: { op: "list" | "get" | "import", … } })`，不新增三个顶层 action。
+2. **`fit` 是契约/装配 LOD**；`visual` 允许导入用于显示，但版本记 `libraryRef.lod: "visual"` 并给警告，不作为检查/装配对象（当前是标记+警告，不是硬门禁）。
+3. **`libraryRef` 是版本身份**：`{ specId, lod, catalogVersion, package, family, stlSha256, stepSha256 }` 写进版本 manifest；安装路径会变，不能拿路径当身份。`source` 仍是 `imported`，`source.sha256` 钉住目录文件。
+4. 导入前校验 catalog 的 SHA-256；不匹配拒绝。目录 datums（`axis`/`seat`/`top`…）随版本写入。
+5. 默认 part 名 = `specId`；再次 import 同一 spec 迭代同一 part（`parentVersion` 链），不新建零件。
+
+**理由：** 目录的价值是“可发现 + 可导入 + 可追溯”，不是一个 spec 一个工具。`fit`/`visual` 的选择是使用时的决定，不是目录里的两个产品。`libraryRef` 让装配/审计能说“这个版本来自哪个 spec 的哪档 LOD”，而不是解析一段路径文本。
+
+**依据：** `accept-library-tool` 30 PASS（list 过滤/limit、get datums/bbox、import fit 的 `libraryRef` 与 datums、re-import 同 part、visual 标记与警告、未知 id 拒绝）；`accept-library-catalog` 99/14 仍 OK；`accept-docs-consistency` 86/86；`accept-tool-contracts`/`tool-surface`/`cad-all-surfaces`/`surface-meta`/`tool-groups`/`skill-tools`/`tool-params`/`tool-output`/`tool-boundary`（49 op）全绿；`tsc`/`build` 绿。
+
+**影响：** `src/host/library.ts`（新）、`src/host/tools.ts`（`library_part` + import 的 `libraryRef`）、`src/host/version.ts`（manifest 字段）、`src/host/tool-groups.ts`、`docs/TOOL-SURFACE-V1.json`（revision 7，49 op）、`TOOL-CONTRACTS.md`/`TOOL-SURFACE-MAP.md`、`docs/llm/library.md` 中英、`skills/cad-toolbox`、`docs/README.md`/`DESIGN.md` 计数、`accept-library-tool` + `accept:preview`/`accept` 链。
+
+**状态：** 已实现（2026-12-02）；余项（E2E 装配 datum→check、`full` package）记在 TODO `L1.13`。

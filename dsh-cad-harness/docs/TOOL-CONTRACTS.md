@@ -426,6 +426,25 @@ cad_session({ action: "init", args: { dir: "…" } })
 returns: `root`, `key`, `created`, `bound`, `inheritedFrom`, `note`
 
 
+## `library_part`
+
+Model-facing call: `cad_part` action `library` (this section documents the internal op).
+
+The bundled standard-parts catalogue: 99 pre-generated specs / 14 families (fit + visual LOD), shipped with the plugin. op="list" filters by family/package/query and returns ids; op="get" returns one spec (params, datums, bbox, LOD paths and hashes); op="import" turns one LOD into a stock version of this project, with the catalogue datums attached and a structured libraryRef (specId + lod + catalogVersion) recorded on the version. fit is the contract/assembly representation; visual is display geometry and is warned about at import. This is NOT BOSL2 and NOT the spring `standardId` seed used by check_assembly — different things.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `op` | string | **required** | list \| get \| import |
+| `specId` | string | — | Catalogue id, e.g. "iso4762.M5x16"; required for get/import. |
+| `lod` | string | — | "fit" (default; contract/assembly) or "visual" (display only). |
+| `package` | string | — | list filter: catalogue package (currently "core"). |
+| `family` | string | — | list filter: family id, e.g. "iso4762". |
+| `query` | string | — | list filter: substring of id/spec/standard/tags. |
+| `limit` | number | — | list rows; default 30, max 100. |
+| `part` | string | — | import: target part name; defaults to the spec id (re-import iterates that part). |
+| `userIntent` | string | — | import: one sentence; defaults to the catalogue identity. |
+| `render` | boolean | — | import: render preview views (default true). |
+
 ## `list_features`
 
 Model-facing call: `cad_inspect` action `features` (this section documents the internal op).

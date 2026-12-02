@@ -9,7 +9,7 @@
 ## What is in this release
 
 - Natural language → OpenSCAD or CadQuery part → compile, render, version store;
-- The model-facing catalog is compressed from 46 legacy tools to **9 job surfaces**
+- The model-facing catalog is compressed from 47 legacy tools to **9 job surfaces**
   (`cad_session`/`cad_part`/`cad_assembly`/`cad_check`/`cad_simulate`/`cad_inspect`/
   `cad_see`/`cad_python`/`cad_deliver`), with arguments under `action`;
 - Standard-parts catalogue v0: 99 catalogue items with pre-generated STEP/STL
