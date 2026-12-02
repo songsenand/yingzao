@@ -54,7 +54,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const enDir = join(root, 'docs/en/user');
 const expected = ['README', 'install', 'preview', 'limits', 'what-is-yingzao', 'workflow', 'verification', 'configuration', 'troubleshooting', 'advanced'];
 const llmDir = join(root, 'docs/en/llm');
-const expectedLlm = ['README', 'engines', 'assembly', 'manufacturing', 'processes', 'modeling', 'delivery', 'conventions', 'traps', 'verify', 'pearls'];
+// `pearls` is not here: the pearl layer and its model doc were archived in 5636789.
+const expectedLlm = ['README', 'engines', 'assembly', 'manufacturing', 'processes', 'modeling', 'delivery', 'conventions', 'traps', 'verify'];
 check('English user docs are complete', expected.every((n) => existsSync(join(enDir, `${n}.md`))));
 check('English LLM docs are complete', expectedLlm.every((n) => existsSync(join(llmDir, `${n}.md`))));
 let broken = 0;

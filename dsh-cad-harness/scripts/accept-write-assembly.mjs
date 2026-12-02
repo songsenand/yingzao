@@ -3,13 +3,10 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { projectStores } from '../src/host/project.ts';
 import { writeAssembly } from '../src/host/write-assembly.ts';
 import { CAD_TOOL_GROUPS } from '../src/host/tool-groups.ts';
-import { loadPearl } from '../src/host/pearls/registry.ts';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
 const check = (ok, label, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`); };
 const hash = (s) => `sha256:${createHash('sha256').update(s).digest('hex')}`;
@@ -67,9 +64,6 @@ check(JSON.parse(await readFile(created.manifestPath, 'utf8')).name === 'test as
 const removed = await writeAssembly(project, { mode: 'merge', expectedHash: replaced.manifestHash, root: { id: 'asm' }, remove: { interfaces: ['I1'] } });
 check(removed.counts.interfaces === 0, 'explicit remove deletes only the named interface', JSON.stringify(removed.counts));
 
-const model = await loadPearl(join(ROOT, 'pearls/model'));
-const assembly = model.templates.find((t) => t.manifest.id === 'assembly');
-check(!!assembly && assembly.manifest.steps.some((s) => s.tool === 'write_assembly'), 'model/assembly uses write_assembly, not run_python');
 check(CAD_TOOL_GROUPS.instrument.includes('write_assembly'), 'write_assembly is registered in the instrument group');
 
 await rm(dir, { recursive: true, force: true });
