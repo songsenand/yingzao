@@ -146,9 +146,9 @@ for (const [file, label] of [
 check('DESIGN.md drops the dead CAD_SKIP_CONTACTS knob', !has(join(REPO, 'DESIGN.md'), 'CAD_SKIP_CONTACTS'));
 
 // ── 8. Gate status: one number across README, TODO, release notes ─────────
-check('README.md says 11 of 13 gates closed', has(join(REPO, 'README.md'), '11 项收口'));
-check('RELEASE-0.2.0.md says 11 of 13 gates closed', has(join(REPO, 'docs/dev/RELEASE-0.2.0.md'), '11 项已收口'));
-check('RELEASE-NOTES-0.2.0.md says 11 closed', has(join(REPO, 'docs/dev/RELEASE-NOTES-0.2.0.md'), '11 项收口'));
+check('README.md says 12 of 13 gates closed', has(join(REPO, 'README.md'), '12 项收口'));
+check('RELEASE-0.2.0.md says 12 of 13 gates closed', has(join(REPO, 'docs/dev/RELEASE-0.2.0.md'), '12 项已收口'));
+check('RELEASE-NOTES-0.2.0.md says 12 closed', has(join(REPO, 'docs/dev/RELEASE-NOTES-0.2.0.md'), '12 项功能门禁收口'));
 check('TODO.md accounts for 11 closed gates', has(join(REPO, 'docs/dev/TODO.md'), '共 11'));
 
 // ── 9. The packaged custom-check CLI is discoverable ──────────────────────

@@ -56,7 +56,7 @@ check(badImages.length === 0, 'every image reference in the user docs resolves',
 const matrix = read('docs/dev/DOCS-COVERAGE.md');
 const rows = [...matrix.matchAll(/^\| (\d+) \| ([^|]+) \| `([^`]+)` \| ([^|]+) \| `([^`]+)` \| ([^|]+) \|$/gm)]
   .map((m) => ({ n: Number(m[1]), topic: m[2].trim(), zh: m[3], zhKey: m[4].trim(), en: m[5], enKey: m[6].trim() }));
-const REQUIRED = ['安装', '首件', '验证', '视口', '剖切', '装配', '测量', '导出', '交付', '升级', '排障'];
+const REQUIRED = ['安装', '首件', '验证', '视口', '剖切', '装配', '测量', '导出', '交付', '升级', '排障', '标准件'];
 check(rows.length === REQUIRED.length, 'the matrix has one row per required topic', `${rows.length}/${REQUIRED.length}`);
 check(REQUIRED.every((t) => rows.some((r) => r.topic === t)), 'every required topic is present', REQUIRED.filter((t) => !rows.some((r) => r.topic === t)).join(', ') || 'none missing');
 

@@ -18,6 +18,7 @@
 | 9 | 交付 | `docs/user/workflow.md` | 交付 | `docs/en/user/workflow.md` | Deliver |
 | 10 | 升级 | `docs/user/install.md` | 升级 | `docs/en/user/install.md` | upgrade |
 | 11 | 排障 | `docs/user/troubleshooting.md` | 还是不行 | `docs/en/user/troubleshooting.md` | still |
+| 12 | 标准件 | `docs/user/workflow.md` | 标准件 | `docs/en/user/workflow.md` | Standard parts |
 
 ## 中英配对规则
 
@@ -25,4 +26,4 @@
 - 每对文件都有 `#` 标题，`##` 小节数一致（标题文字可以不同）；
 - 每对文件的语义版本串集合一致（例如都写 `0.2.1-preview.1`，不出现一边 0.2.0、一边 0.2.1）；
 - 每对文件里的图片引用都能解析到真实文件；
-- 上表 11 个主题全部有行，关键词两边都出现。
+- 上表 12 个主题全部有行，关键词两边都出现。

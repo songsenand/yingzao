@@ -27,12 +27,14 @@
 
 - **工具面 / token（先行，可与 U20 并行）**：Q1（Q2 已收口，见下）
 - **已收口（8 项；另有 U20/F1/U14 见下条，共 11）**：**Q2**（2026-11-26，冻结 ledger + 计数派生 + example，`accept-cad-all-surfaces` 7 红转绿）；**U12**（2026-11-27，逐件显隐/隔离/高亮，`accept-ui assembly-hide` 11 项 PASS + 截图）；**U11**（2026-11-27，七命名视图 + 透视·正交 + 复原/Home；2026-11-28 合并为单一「视图」菜单，`accept-ui views` 13 项 + `accept-viewport-orbit` 视图数学断言）；**U22**（2026-11-27，BOM CSV 七列 + 转义 + 未确认工艺标记，`accept-bom-csv` 22 项 + `accept-ui bom-csv` 8 项，下载字节被截获校验）；**U19**（2026-11-27，审计视图 = 工具同一实现 `/api/cad/deliver/audit` → `deliveryAuditValue`，待办行携带 run/version 跳转，`accept-audit-gaps` 19 项 + `accept-ui audit-view` 8 项）；**U15**（2026-11-27，视口测量四族：距离/角度/剖面面积/孔 + 可命名删除的测量历史随截图；`accept-measure-families` 33 项 + `accept-ui measure-families` 8 项）；**F2**（2026-11-27，流体流轴改由**内腔**决定而非包围盒：Ø44×30 由 X 改为 Z，实体件回退并标注 `axisSource`；`accept-fluid-axis` 15 项，含旧规则反证）；**N15**（2026-11-27，流体长跑进度=已跑/总步数、取消=杀求解器进程；worker 进度帧 + `FluidJobRegistry` + 面板百分比/取消；`accept-fluid-jobs` 22 项 + `accept-ui fluid-job` 7 项）
-- **另外收口（2026-11-28 复核）**：U20、F1、U14；**已实现·未签收**：Q1、U21
-- **收口**：Q3（2026-12-02，前向兼容契约 + `accept:compat`）、Q4（含 R3/R6）、Q5、Q6
+- **另外收口（2026-11-28 复核）**：U20、F1、U14；**U21 已于 2026-12-02 由用户真机签收**；**已实现·未签收**：Q1
+- **收口**：Q3（2026-12-02，前向兼容契约 + `accept:compat`）
+- **已实现 · 待签收**：Q4（安装/升级 E2E + 余项）、Q5（文档覆盖 + 截图走查）
+- **未开工**：Q6（发布工程）
 
 **0.2.0 范围（2026-11-30 用户定）：取消 `0.2.0-preview.1`，直接准备 17 项门禁的 0.2.0**。
 13 项功能门禁 = Q2、Q1、U20、U21、U12、U11、U19、U15、F1、F2、N15、U14、U22；
-Q6 是剩余门禁（Q3/Q4/Q5 已收口或待签收），17/17 才发布。U17/U16/U10 等争取项**不进 0.2.0**，U17 起于 0.2.1 开头。
+Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U16/U10 等争取项**不进 0.2.0**，U17 起于 0.2.1 开头。
 
 > U17、U16、U10、U18、U23、L1.13、L16、L10、U02、U01 不在门禁；同版有余力再做，
 > 否则进 0.2.1（见 RELEASE-0.2.0 §3）。
@@ -49,7 +51,7 @@ Q6 是剩余门禁（Q3/Q4/Q5 已收口或待签收），17/17 才发布。U17/U
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
 | U20 | P1 | **已收口** | 剖切（沿视角 + 深度 / 轴切）+ 封盖 | **已落**（2026-11-27 改版）：模式改为「轴切（X/Y/Z）」与「沿视角」——后者在**点「剖切」的那一刻按当前屏幕取面**（剖切状态下旋转不重对齐；关掉后旋转再打开才按新视角重取），界面上唯一的滑块是**深度**，方位/仰角滑块已删除，默认即沿视角；view 模式默认切掉**靠近相机的一半**，剖面正对用户（DECISION-LOG 2026-11-27 两条）。判据重做：`accept:section-cap-area`（独立面积积分 + 立方体自测）比对封盖与真实截面，探针 `examples/section-probe/` 2 件 + 语料 4 件 × 4 法向 × 9 深度**全 0.00%**；`accept-ui section-free` 24 项（默认 view、角度滑块不存在、深度使封盖 4270.1→1399.8mm²、无退化三角形、孔占比 0.346、**相机在切除侧 −32.52mm**、**|n·view|=1.00000**、封盖与裁剪面同面、剖切中旋转切面固定、重新打开按新视角取面）；`accept-section-free` 单元级仍绿。修掉的四处实现缺陷：共面三角形不产生边界、封盖 z-fighting、`.map(simplifyLoop)` 下标当容差（丢 9.7% 面积）、float32 塌成零面积；以及封盖在平面内被平移 `(point·u, point·v)`（镜筒实测 33mm，孤立的封盖质心判据才抓得到）。**签收**：2026-11-27 维护者目视确认「剖切正常」（沿视角、深度可调、断面实心）。真布尔与判据扩容**已决定不做**（DECISION-LOG 2026-11-27），自相交网格属已知且接受的边界。 | — |
-| U21 | P1 | **已实现 · 未签收** | 大网格加载进度 + WebGL 上下文恢复 | **已落**：`stream-progress.ts`（17 项断言）+ 面板进度 pill + `glLost`/`glEpoch` 自动重建（`accept-ui webgl-recover`）。**百万面实测（2026-11-27，sandbox 的软件 GL）**：999,698 三角形 / 47.7 MB，传输 **188 ms（254 MB/s，211 个进度 tick）**，STL 解析+bounds **82 ms（12.5M tri/s）**，首帧 **74 ms**，稳态 **63.9 ms/帧**（733×547，`gl.finish()` 同步后；`renderer.info` 证明确实画了 999,698 tri）。`accept-ui big-mesh` 8 项断言。**签收状态**：真机切标签页手测**未做**（0.2.0 发布前必须签收，未签收前标为“已实现·未签收”）| — |
+| U21 | P1 | **已收口**（2026-12-02 用户真机签收） | 大网格加载进度 + WebGL 上下文恢复 | **已落**：`stream-progress.ts`（17 项断言）+ 面板进度 pill + `glLost`/`glEpoch` 自动重建（`accept-ui webgl-recover`）。**百万面实测（2026-11-27，sandbox 的软件 GL）**：999,698 三角形 / 47.7 MB，传输 **188 ms（254 MB/s，211 个进度 tick）**，STL 解析+bounds **82 ms（12.5M tri/s）**，首帧 **74 ms**，稳态 **63.9 ms/帧**（733×547，`gl.finish()` 同步后；`renderer.info` 证明确实画了 999,698 tri）。`accept-ui big-mesh` 8 项断言。**签收状态**：2026-12-02 用户真机切标签页手测通过（切走 10 秒再切回不白屏、能继续操作）| — |
 
 ## 2. P0 / P1 排队
 
@@ -57,7 +59,7 @@ Q6 是剩余门禁（Q3/Q4/Q5 已收口或待签收），17/17 才发布。U17/U
 |---|---|---|---|---|---|
 | Q1 | P0 | **已实现 · 未签收** | 上下文 / 工具面 token 预算（节约 token） | **已落**：`accept-token-budget.mjs`（进 `accept:preview`）+ `TOKEN-BASELINE.json`（固定前缀 5,889 chars ≈1,472 tok；对照 46 旧工具 110,484 → **降 94.7%**，9 面在 6144 预算内）；`accept-skill-tools`/`token-budget` 守不回归。**已备**：`scripts/token-ab-report.mjs`（判定规则写死：两臂都通过且 ≥2/3 任务降 ≥20%，`--append` 写进实验报告）。**签收状态**：三任务 A/B **未做**（需真会话；0.2.0 发布前必须签收）。工具与判定规则已就绪，随时可跑（步骤见 `CHECKLIST-0.2.0-signoff.md` §3）| — |
 | Q4 | P0 | **已实现 · 待签收** | 干净安装 / 升级 E2E + 问题收口 | **已落（2026-12-02）**：`accept-install` 做 Linux tarball 形状（664 项 / 10.5MB，无 src/、无 pearl 资产）、解包、`doctor --root`（含「preset 路径过期必须 fail 并给 fix」）、`setup` 修复后复检、0.1.2-preview.1 → 当前版本原地升级；首跑记录见 [INSTALL-E2E-2026-12-02.md](INSTALL-E2E-2026-12-02.md)。**余**：mac/win 同一 E2E（CI 矩阵有 win/mac，但跑的是 preview）、真实 `npm i -g`、离线/代理 registry、R3/R6 13 版本矩阵复跑、发布前 open P0/P1=0（需发布负责人确认）。 | 1–2d |
-| Q5 | P1 | **已实现 · 待签收** | 用户文档 0.2.1-preview.1 覆盖 + 中英对照 | **已落（2026-12-02）**：[DOCS-COVERAGE.md](DOCS-COVERAGE.md) 覆盖 11 个主题（安装/首件/验证/视口/剖切/装配/测量/导出/交付/升级/排障），每行中英文件 + 关键词；`accept-docs-parity` 68 项（文件集/标题/`##` 数/0.2.x 版本串/图片引用/关键词）进 `accept:preview`；用户文档与根 README 的版本口径改为 0.2.1-preview.1，标准件「无工具入口」已删。**余**：截图内容人工走查（像素是否过期），矩阵里已注明只校验引用可解析。 | 0.5d |
+| Q5 | P1 | **已实现 · 待签收** | 用户文档 0.2.1-preview.1 覆盖 + 中英对照 | **已落（2026-12-02）**：[DOCS-COVERAGE.md](DOCS-COVERAGE.md) 覆盖 12 个主题（安装/首件/验证/视口/剖切/装配/测量/导出/交付/升级/排障/标准件），每行中英文件 + 关键词；`accept-docs-parity` 71 项（文件集/标题/`##` 数/0.2.x 版本串/图片引用/关键词）进 `accept:preview`；用户文档与根 README 的版本口径改为 0.2.1-preview.1，标准件「无工具入口」已删。**余**：截图内容人工走查（像素是否过期），矩阵里已注明只校验引用可解析。 | 0.5d |
 | Q6 | P0 | planned | 0.2.0 发布工程 | 版本号、release notes、迁移指南、CI 全绿、tag、npm staged（手机批准提示）、发布后 `doctor`/`verify`/安装冒烟、回滚包 | 1–2d |
 | F1 | P0 | **已收口** | 流体域闭合与「管外」审计 | 薄壁政策（`accept-fluid-wall-policy` 19）+ dx 收敛曲线（`accept-fluid-convergence` 9：0.90/0.82/0.32，**不收敛**，只可同 dx 比较）+ **粒子级约束**（`accept-fluid-constraint` 11：Ø34@dx1 穿透 7,098→0、到达率 0.031→0.385、`escaped+active=count0` 精确、关掉约束复现 7,098）+ **两引擎 parity 已跑**（py 0.3989 vs ts 0.3852，py 穿透 0）。环境注记：受限沙箱的 `~/.dsh` 只读，用 `DSH_CAD_PYTHON_ROOT=<工作区 symlink 目录>` 让 scratch 可写后 parity 真跑 | — |
 | U14 | P1 | **已收口** | 任一检查一键重跑 | `run.json` 记 `request`；`check-rerun` 三态 direct/replay/needs-args；`repinRequest` 把版本钉到当前（joints 原样）；`simulate_stress` 的体已提取为 `runStressJob`（与工具同一实现）。证据：`accept-check-rerun` 37 项 + `accept-ui rerun-check` 11 项 + **`accept-stress` 37/37**（提取后的 job 真跑，`accept:release` 在可写 runtime 下 PASS） | — |

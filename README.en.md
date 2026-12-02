@@ -338,7 +338,7 @@ by CI.
 - **Delivery reminder (agent first)**: every user turn that used a design/verification tool is checked, even when the user never said "deliver" (the four-bar case); ordinary iteration only injects the gaps into context, a completion claim or delivery attempt gets one follow-up, and only an ineffective reminder is escalated in the panel. `cad_deliver` `defer` says "not delivering yet".
 - Full details, evidence and known issues: [release plan (0.2.0 target/gates)](docs/dev/RELEASE-0.2.0.md).
 
-> **0.2.1-preview.1 is being prepared against 17 gate items; it does not ship before 17/17.** Of the 13 functional gates, **11 are closed** and two (Q1's token A/B, U21's tab switch on a real machine) are **"implemented, not signed off"**: the machine-side evidence is complete and re-runnable, but each needs one human observation. Q3 is closed; Q4–Q6 (clean install/upgrade, documentation parity, release engineering) are still in progress. The remaining steps are in the [0.2.0 release plan](docs/dev/RELEASE-0.2.0.md) and the [sign-off checklist](docs/dev/CHECKLIST-0.2.0-signoff.md).
+> **0.2.1-preview.1 is being prepared against 17 gate items; it does not ship before 17/17.** Of the 13 functional gates, **12 are closed** and one (Q1's token A/B) is **"implemented, not signed off"**: the machine-side evidence is complete and re-runnable, but it needs one human observation. Q3 is closed; Q4–Q6 (clean install/upgrade, documentation parity, release engineering) are still in progress. The remaining steps are in the [0.2.0 release plan](docs/dev/RELEASE-0.2.0.md) and the [sign-off checklist](docs/dev/CHECKLIST-0.2.0-signoff.md).
 
 ## Known limits
 

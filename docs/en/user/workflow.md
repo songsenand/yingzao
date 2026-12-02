@@ -103,6 +103,22 @@ Before delivery, confirm:
 
 See [Advanced usage · importing existing files](advanced.md) (preview, import as version, one-object 3MF, DXF depth, import by path).
 
+## Standard parts (the 99-item catalogue)
+
+For bolts, nuts, washers, bearings and springs you do not model them from scratch: ask the agent to use
+`cad_part` (`action: "library"`).
+
+- `op: "list"` filters by family / keyword (e.g. `iso4762`, `M5`);
+- `op: "get"` shows one spec's dimensions, datums, bbox and both LODs;
+- `op: "import"` turns the **fit** LOD into a `stock` version in the project, with the catalogue datums attached.
+
+Rules:
+
+- **fit is the nominal geometry for assembly/checks**; `visual` is display-only (the import marks and warns about it) — never use it for an interface or a check.
+- Importing the same spec again **iterates that part** (a new version), it does not create a duplicate part.
+- Catalogue dimensions are **nominal**, `source: purchased`, not a compliance certificate; strength/life checks still go through your normal verification flow.
+- This is not BOSL2: BOSL2 is an optional modelling library (threads/gears); the catalogue is 99 pre-generated parts.
+
 ## A “do not assume” list
 
 - Do not assume “looks good” = printable.
