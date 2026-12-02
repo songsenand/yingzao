@@ -1,0 +1,593 @@
+{
+  "schema": "assembly-change/v1",
+  "changeId": "chg_mx6625m8_91a3f876",
+  "seq": 8,
+  "parent": "sha256:ab88f98494b9437bdb752c4e195a0b66b5a8d7a317ed5f7c1284b7735ecf0545",
+  "resulting": "sha256:1a481d5d51c61413ecadd7a1209d3a4f4a08456cd01d5b551d5e35c9b51fcda2",
+  "reason": "改成“闭合耳孔 + 四根独立销 + 盲孔十字轴”：正向轴向锁（销头 + 盲孔底），取消单向闸口；7 件",
+  "actor": {
+    "sessionId": "session-791166db-e1d7-438f-9f28-4c855d52f91b",
+    "source": "cad_assembly.write"
+  },
+  "at": "2026-12-02T13:33:22.544Z",
+  "diff": {
+    "root": [],
+    "children": {
+      "added": [
+        {
+          "id": "pin_py",
+          "name": "销 (+Y)",
+          "version": "v012"
+        },
+        {
+          "id": "pin_ny",
+          "name": "销 (-Y)",
+          "version": "v012"
+        },
+        {
+          "id": "pin_pz",
+          "name": "销 (+Z)",
+          "version": "v012"
+        },
+        {
+          "id": "pin_nz",
+          "name": "销 (-Z)",
+          "version": "v012"
+        }
+      ],
+      "removed": [],
+      "changed": [
+        {
+          "id": "yoke_left",
+          "path": "root/yoke_left",
+          "fields": [
+            {
+              "path": "root/yoke_left.process.rationale",
+              "before": "250³ PLA 打印，C 形卡口环一体成型",
+              "after": "闭合耳孔 + 角撑板，整体打印"
+            },
+            {
+              "path": "root/yoke_left.version",
+              "before": "v005",
+              "after": "v008"
+            }
+          ]
+        },
+        {
+          "id": "yoke_right",
+          "path": "root/yoke_right",
+          "fields": [
+            {
+              "path": "root/yoke_right.version",
+              "before": "v006",
+              "after": "v009"
+            }
+          ]
+        },
+        {
+          "id": "cross",
+          "path": "root/cross",
+          "fields": [
+            {
+              "path": "root/cross.process.rationale",
+              "before": "四销一体打印，销头作轴向止挡",
+              "after": "块 + 四个盲孔，无销"
+            },
+            {
+              "path": "root/cross.version",
+              "before": "v007",
+              "after": "v010"
+            }
+          ]
+        }
+      ]
+    },
+    "interfaces": {
+      "added": [
+        {
+          "id": "K1",
+          "a": "cross.孔+Y",
+          "b": "pin_py.销轴"
+        },
+        {
+          "id": "K2",
+          "a": "cross.孔-Y",
+          "b": "pin_ny.销轴"
+        },
+        {
+          "id": "K3",
+          "a": "cross.孔+Z",
+          "b": "pin_pz.销轴"
+        },
+        {
+          "id": "S3",
+          "a": "yoke_right.耳外侧+Z",
+          "b": "pin_pz.销头内侧面"
+        },
+        {
+          "id": "K4",
+          "a": "cross.孔-Z",
+          "b": "pin_nz.销轴"
+        },
+        {
+          "id": "S4",
+          "a": "yoke_right.耳外侧-Z",
+          "b": "pin_nz.销头内侧面"
+        }
+      ],
+      "removed": [],
+      "changed": [
+        {
+          "id": "J1",
+          "fields": [
+            {
+              "path": "root.interfaces.J1.b",
+              "before": "cross.销+Y",
+              "after": "pin_py.销轴"
+            }
+          ]
+        },
+        {
+          "id": "S1",
+          "fields": [
+            {
+              "path": "root.interfaces.S1.b",
+              "before": "cross.止挡肩+Y",
+              "after": "pin_py.销头内侧面"
+            },
+            {
+              "path": "root.interfaces.S1.check",
+              "before": "motion-clearance",
+              "after": "distance"
+            },
+            {
+              "path": "root.interfaces.S1.evidence",
+              "before": {
+                "runId": "r014"
+              }
+            },
+            {
+              "path": "root.interfaces.S1.params",
+              "before": {
+                "runId": "r014"
+              }
+            },
+            {
+              "path": "root.interfaces.S1.tolerance.max",
+              "before": 0.2,
+              "after": 0.1
+            },
+            {
+              "path": "root.interfaces.S1.tolerance.min",
+              "before": 0,
+              "after": -0.1
+            }
+          ]
+        },
+        {
+          "id": "J2",
+          "fields": [
+            {
+              "path": "root.interfaces.J2.b",
+              "before": "cross.销-Y",
+              "after": "pin_ny.销轴"
+            }
+          ]
+        },
+        {
+          "id": "S2",
+          "fields": [
+            {
+              "path": "root.interfaces.S2.a",
+              "before": "yoke_right.耳外侧+Z",
+              "after": "yoke_left.耳外侧-Y"
+            },
+            {
+              "path": "root.interfaces.S2.b",
+              "before": "cross.止挡肩+Z",
+              "after": "pin_ny.销头内侧面"
+            },
+            {
+              "path": "root.interfaces.S2.check",
+              "before": "motion-clearance",
+              "after": "distance"
+            },
+            {
+              "path": "root.interfaces.S2.evidence",
+              "before": {
+                "runId": "r014"
+              }
+            },
+            {
+              "path": "root.interfaces.S2.params",
+              "before": {
+                "runId": "r014"
+              }
+            },
+            {
+              "path": "root.interfaces.S2.tolerance.max",
+              "before": 0.2,
+              "after": 0.1
+            },
+            {
+              "path": "root.interfaces.S2.tolerance.min",
+              "before": 0,
+              "after": -0.1
+            }
+          ]
+        },
+        {
+          "id": "J3",
+          "fields": [
+            {
+              "path": "root.interfaces.J3.b",
+              "before": "cross.销+Z",
+              "after": "pin_pz.销轴"
+            }
+          ]
+        },
+        {
+          "id": "J4",
+          "fields": [
+            {
+              "path": "root.interfaces.J4.b",
+              "before": "cross.销-Z",
+              "after": "pin_nz.销轴"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "name": "万向节（Cardan joint）",
+    "unit": "mm",
+    "up": "z",
+    "root": {
+      "id": "root",
+      "kind": "assembly",
+      "name": "万向节（Cardan joint）",
+      "brief": {
+        "buyVsMake": [
+          {
+            "item": "左叉 yoke_left",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "右叉 yoke_right",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "十字轴 cross",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "M3 螺钉 / 轴承 / 销",
+            "decision": "none",
+            "by": "user",
+            "note": "零外购：轴承功能由打印 C 形卡口环承担，销与十字轴一体打印"
+          }
+        ],
+        "processes": [
+          "fdm-pla-0.4"
+        ],
+        "processesBy": "user",
+        "verify": [
+          "assembly",
+          "motion"
+        ],
+        "verifyBy": "user",
+        "limits": {
+          "maxX": 100,
+          "maxY": 100,
+          "maxZ": 100,
+          "by": "user",
+          "note": "总体外廓 ≤100×100×100 mm"
+        },
+        "assumptions": [
+          {
+            "text": "打印机 250×250×250、PLA、0.4 喷嘴；FDM 是唯一工艺",
+            "by": "user"
+          },
+          {
+            "text": "两端 Ø8×15 轴头，自成一体的演示件，不接外部轴",
+            "by": "user"
+          },
+          {
+            "text": "PLA 件间配合按 0.2mm 径向间隙建模（Ø4 销 / Ø4.4 孔）",
+            "by": "assumed"
+          },
+          {
+            "text": "工作角 0–90°；90° 为几何极限，不承诺在该角度传扭",
+            "by": "assumed"
+          }
+        ]
+      },
+      "children": [
+        {
+          "id": "yoke_left",
+          "kind": "part",
+          "name": "左叉",
+          "version": "v008",
+          "color": "#2f6f9f",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "闭合耳孔 + 角撑板，整体打印"
+          }
+        },
+        {
+          "id": "yoke_right",
+          "kind": "part",
+          "name": "右叉",
+          "version": "v009",
+          "color": "#3f8f6a",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "与左叉同形，镜像+绕 X 90°"
+          }
+        },
+        {
+          "id": "cross",
+          "kind": "part",
+          "name": "十字轴",
+          "version": "v010",
+          "color": "#c9822b",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "块 + 四个盲孔，无销"
+          }
+        },
+        {
+          "id": "pin_py",
+          "kind": "part",
+          "name": "销 (+Y)",
+          "version": "v012",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "Ø4×12.5 销，四件相同"
+          }
+        },
+        {
+          "id": "pin_ny",
+          "kind": "part",
+          "name": "销 (-Y)",
+          "version": "v012",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "同上，绕 X 180°"
+          },
+          "transform": {
+            "rotate": [
+              180,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "pin_pz",
+          "kind": "part",
+          "name": "销 (+Z)",
+          "version": "v012",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "同上，绕 X 90°"
+          },
+          "transform": {
+            "rotate": [
+              90,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "pin_nz",
+          "kind": "part",
+          "name": "销 (-Z)",
+          "version": "v012",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "同上，绕 X -90°"
+          },
+          "transform": {
+            "rotate": [
+              -90,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "interfaces": [
+        {
+          "id": "J1",
+          "a": "yoke_left.轴承孔+Y",
+          "b": "pin_py.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K1",
+          "a": "cross.孔+Y",
+          "b": "pin_py.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S1",
+          "a": "yoke_left.耳外侧+Y",
+          "b": "pin_py.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          }
+        },
+        {
+          "id": "J2",
+          "a": "yoke_left.轴承孔-Y",
+          "b": "pin_ny.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K2",
+          "a": "cross.孔-Y",
+          "b": "pin_ny.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S2",
+          "a": "yoke_left.耳外侧-Y",
+          "b": "pin_ny.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          }
+        },
+        {
+          "id": "J3",
+          "a": "yoke_right.轴承孔+Z",
+          "b": "pin_pz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K3",
+          "a": "cross.孔+Z",
+          "b": "pin_pz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S3",
+          "a": "yoke_right.耳外侧+Z",
+          "b": "pin_pz.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          }
+        },
+        {
+          "id": "J4",
+          "a": "yoke_right.轴承孔-Z",
+          "b": "pin_nz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K4",
+          "a": "cross.孔-Z",
+          "b": "pin_nz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S4",
+          "a": "yoke_right.耳外侧-Z",
+          "b": "pin_nz.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          }
+        }
+      ]
+    },
+    "manufacturing": {
+      "allowed": [
+        {
+          "id": "fdm-pla-0.4",
+          "note": "250×250×250，PLA，0.4 喷嘴；唯一允许工艺"
+        }
+      ],
+      "approvedBy": "user",
+      "approvedAt": "2026-12-02"
+    },
+    "claims": [
+      {
+        "kind": "assembly",
+        "statement": "三件式万向节在 t=0 姿态无干涉：validate（阈值 0.03mm）最差对 0.05mm、6/6 接口通过（r013，coaxial 0mm / 面-面 0.05mm）"
+      },
+      {
+        "kind": "motion",
+        "statement": "0–90° 折弯全行程 0 干涉：r014，24 个采样位姿 × 3 对 72 次检查，关节漂移 0mm，关节对扫描含两根销轴"
+      },
+      {
+        "kind": "manufacturability",
+        "statement": "三件在 fdm-pla-0.4 剖面下 not-excluded（壁厚 2.32 / 2.32 / 1.50mm）；悬垂为支撑成本不构成排除"
+      },
+      {
+        "kind": "review",
+        "statement": "三个打印件的最新版本各有 top+iso+剖面视觉复核记录"
+      }
+    ]
+  }
+}

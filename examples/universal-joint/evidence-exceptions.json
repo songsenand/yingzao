@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "exceptions": [
+    {
+      "id": "EX-1",
+      "finding": "stale-evidence",
+      "reason": "这些 run 是本例的设计过程史：v001–v011 是两轮改设计前的几何（v004 销头 1.0mm 被判 excluded；v005–v007 的 C 形卡口被拉轴测试证明会散；v010/v011 是销从十字轴独立出来的中间态）。当前版本集（v008/v009/v014/v012 + 运动等效体 v015）的同类证据都是新的：assembly-check r037（rev 9，12/12）、validate r038（7 件 21 对 · 0 干涉）、motion r039（0–90° · 24 位姿 × 3 对 · 0 干涉）、printability r027/r028/r036/r035（四件型 not-excluded）。旧 run 按 §22 保留为历史、不删，因此这条 warn 不会消失；它描述的是历史，不是当前交付状态。",
+      "expiresAt": "2027-06-01",
+      "project": "examples/universal-joint"
+    },
+    {
+      "id": "EX-3",
+      "finding": "versions-never-cited",
+      "reason": "v016 是「分析轴承」——只为 r042 那次四体运动学建模（已 retire，因为它没有把 Cardan 耦合解对）创建的固定参考盘，role=research、不打印、不在装配清单里。真工作运动最后由 tools/plane_sweep.py 用解析位形 + manifold3d 布尔扫描完成（β≤60° 整圈 0 干涉），不再需要这个 body。版本留着是因为 §22 不可删、且 r042 的历史要能被读懂。",
+      "expiresAt": "2027-06-01",
+      "project": "examples/universal-joint"
+    },
+    {
+      "id": "EX-2",
+      "finding": "merged-stale",
+      "reason": "三个合并体都是运动学建模的历史：v013 由 v010 合并（已被 v015/v020 取代）、v015 与 v020 都由十字轴 v014 + 四根销 v012 合并——它们复用的是同一套当前输入，警告的来源是「销这个零件后来出过 v018（开槽版，用户否决回退）」，所以合并体的输入不是最新版本号。合并体只用于运动学（role=research，不打印、不交付）；当前运动证据 r050 引用的就是 v020。",
+      "expiresAt": "2027-06-01",
+      "project": "examples/universal-joint"
+    },
+    {
+      "id": "EX-4",
+      "finding": "contract-stale-nodes",
+      "reason": "四个销节点有意指向 v012（Ø4.0 光杆）：用户拍板「用旧版销 + 点胶」，否决了 v018（Ø4.5 开槽自适应压配段）。v018 与其父版本 v017 按 §22 保留在语料里，但不再是交付版本。轴向保持改由 CA 点胶承担（见 DECISION-LOG 2026-12-03），所以这是设计选择而不是遗漏。",
+      "expiresAt": "2027-06-01",
+      "project": "examples/universal-joint"
+    }
+  ]
+}

@@ -1,0 +1,655 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T23:04:08.393Z",
+  "project": "/home/songsenand/Project/ToyMarker/examples/universal-joint",
+  "claims": [],
+  "verdict": "difficult",
+  "findings": [
+    {
+      "severity": "info",
+      "code": "brief-assumed",
+      "detail": "2 item(s) were decided by the agent, not the user: assumption: PLA 件间配合按 0.2mm 径向间隙建模（Ø4 销 / Ø4.4 孔）; assumption: 折弯演示 0–90°；真正连续传动的折角上限 ≈60°（tools/plane_sweep.py 沿 cosβ=cosα·cosφ 整圈扫描：β≤60° 三对零件 0 干涉，β=65° 起两叉擦碰、70° 3.3mm³、80° 74.5mm³）"
+    },
+    {
+      "severity": "warn",
+      "code": "versions-never-cited",
+      "detail": "1 CURRENT version(s) were never used by any run: v016 (分析轴承, research) — a current version without evidence is a delivery gap, not history"
+    },
+    {
+      "severity": "info",
+      "code": "versions-uncited-history",
+      "detail": "2 superseded/unreferenced version(s) have no run: v017, v001 — history, not a delivery gap"
+    },
+    {
+      "severity": "warn",
+      "code": "merged-stale",
+      "detail": "3 merged version(s) were built from versions a part has since replaced — the merged body describes an older design: v020 <- v012,v012,v012,v012; v015 <- v012,v012,v012,v012; v013 <- v010,v012,v012,v012,v012 — merge again from the current versions, or cite the stale inputs explicitly"
+    },
+    {
+      "severity": "warn",
+      "code": "stale-evidence",
+      "detail": "43/50 runs cite geometry that has since been replaced — e.g. r005(assembly-check, superseded v004/v005/v006), r004(motion, superseded v002/v003/v004), r003(motion, superseded v002/v003/v004), r002(motion, superseded v002/v003/v004), r001(assembly-check, superseded v002/v003/v004)"
+    },
+    {
+      "severity": "warn",
+      "code": "contract-stale-nodes",
+      "detail": "4 manifest node(s) point at a replaced version: 销 (+Y) v012→v018, 销 (-Y) v012→v018, 销 (+Z) v012→v018, 销 (-Z) v012→v018"
+    },
+    {
+      "severity": "info",
+      "code": "role-exempt-parts",
+      "detail": "2 part(s) declared stock/research and exempt from the printability and newest-version-validated checks: 十字轴+销（运动等效体） (research), 分析轴承 (research) — if one of these IS delivered as a printed part, set its role back to printed"
+    },
+    {
+      "severity": "info",
+      "code": "duplicate-runs",
+      "detail": "1 group(s) repeat the same kind+geometry/parameters+outcome — 1 run(s) spent without new information; superseded runs are excluded"
+    },
+    {
+      "severity": "info",
+      "code": "overlay-backed-runs",
+      "detail": "50 run(s) were computed with packages from the user overlay: attrs==26.1.0, bpy==5.2.3, cattrs==26.2.1, certifi==2026.10.23, charset-normalizer==3.5.2, Cython==3.3.0 … (+7) — reproducible only where the same overlay is installed"
+    }
+  ],
+  "visual": {
+    "required": true,
+    "checked": 4,
+    "missing": [],
+    "stale": []
+  },
+  "versions": {
+    "total": 20,
+    "neverCited": [
+      "v017",
+      "v016",
+      "v001"
+    ],
+    "currentUncited": [
+      "v016"
+    ],
+    "supersededUncited": [
+      "v017",
+      "v001"
+    ],
+    "newest": "v020",
+    "newestTimestamp": "2026-12-02T23:02:24.303Z"
+  },
+  "parts": {
+    "total": 6,
+    "newestNeverValidated": []
+  },
+  "runs": {
+    "total": 50,
+    "retired": [
+      {
+        "id": "r042",
+        "kind": "motion",
+        "reason": "建模口径错误、重跑修正：r042 想用“两个轴由轴承固定”的四体链跑真运动，但轴承关节把输出轴锁到 u 后，求解器没有把十字轴/输出叉的相对转角解成 Cardan 耦合（包络内实际扫掠 21mm，远超 2.6mm），零件在模型里被甩开——这是模型声明错误，不是几何结论。真工作运动改用 tools/plane_sweep.py 沿 cosβ=cosα·cosφ 解析位形逐点布尔求解。",
+        "retiredAt": "2026-12-02T13:58:05.383Z"
+      },
+      {
+        "id": "r041",
+        "kind": "motion",
+        "reason": "边界探针，不是交付证据：r041 固定十字轴扭转 45°、让输出叉绕关节轴自转，这条 2-DOF 路径等价于把折角推到 70°+，扫出了两叉相碰。结论已写进 README/决策记录，并由 tools/plane_sweep.py 沿真正的工作曲线（cosβ=cosα·cosφ）定量：β≤60° 整圈 0 干涉，65° 起擦碰。",
+        "retiredAt": "2026-12-02T13:57:49.492Z"
+      }
+    ],
+    "stale": [
+      {
+        "id": "r052",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r051",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r049",
+        "kind": "assembly-check",
+        "status": "fail",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r048",
+        "kind": "motion",
+        "status": "pass",
+        "superseded": [
+          "v015"
+        ]
+      },
+      {
+        "id": "r046",
+        "kind": "motion",
+        "status": "pass",
+        "superseded": [
+          "v019"
+        ]
+      },
+      {
+        "id": "r043",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r040",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r039",
+        "kind": "motion",
+        "status": "pass",
+        "superseded": [
+          "v015"
+        ]
+      },
+      {
+        "id": "r038",
+        "kind": "assembly",
+        "status": "pass",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r037",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r035",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r034",
+        "kind": "motion",
+        "status": "pass",
+        "superseded": [
+          "v013"
+        ]
+      },
+      {
+        "id": "r033",
+        "kind": "assembly",
+        "status": "pass",
+        "superseded": [
+          "v010",
+          "v012"
+        ]
+      },
+      {
+        "id": "r032",
+        "kind": "assembly",
+        "status": "fail",
+        "superseded": [
+          "v010",
+          "v012"
+        ]
+      },
+      {
+        "id": "r031",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v010",
+          "v012"
+        ]
+      },
+      {
+        "id": "r030",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v011"
+        ]
+      },
+      {
+        "id": "r029",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v010"
+        ]
+      },
+      {
+        "id": "r026",
+        "kind": "physics",
+        "status": "check",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r025",
+        "kind": "physics",
+        "status": "pass",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r024",
+        "kind": "physics",
+        "status": "check",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r023",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r022",
+        "kind": "printability",
+        "status": "check",
+        "superseded": [
+          "v005"
+        ]
+      },
+      {
+        "id": "r021",
+        "kind": "printability",
+        "status": "check",
+        "superseded": [
+          "v006"
+        ]
+      },
+      {
+        "id": "r020",
+        "kind": "printability",
+        "status": "check",
+        "superseded": [
+          "v007"
+        ]
+      },
+      {
+        "id": "r019",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r018",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r017",
+        "kind": "assembly",
+        "status": "pass",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r016",
+        "kind": "assembly",
+        "status": "fail",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r015",
+        "kind": "appearance",
+        "status": "check",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r014",
+        "kind": "motion",
+        "status": "pass",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r013",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v005",
+          "v006",
+          "v007"
+        ]
+      },
+      {
+        "id": "r012",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v007"
+        ]
+      },
+      {
+        "id": "r011",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v005"
+        ]
+      },
+      {
+        "id": "r010",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v007"
+        ]
+      },
+      {
+        "id": "r009",
+        "kind": "printability",
+        "status": "check",
+        "superseded": [
+          "v004"
+        ]
+      },
+      {
+        "id": "r008",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v006"
+        ]
+      },
+      {
+        "id": "r007",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v005"
+        ]
+      },
+      {
+        "id": "r006",
+        "kind": "motion",
+        "status": "pass",
+        "superseded": [
+          "v004",
+          "v005",
+          "v006"
+        ]
+      },
+      {
+        "id": "r005",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v004",
+          "v005",
+          "v006"
+        ]
+      },
+      {
+        "id": "r004",
+        "kind": "motion",
+        "status": "fail",
+        "superseded": [
+          "v002",
+          "v003",
+          "v004"
+        ]
+      },
+      {
+        "id": "r003",
+        "kind": "motion",
+        "status": "check",
+        "superseded": [
+          "v002",
+          "v003",
+          "v004"
+        ]
+      },
+      {
+        "id": "r002",
+        "kind": "motion",
+        "status": "check",
+        "superseded": [
+          "v002",
+          "v003",
+          "v004"
+        ]
+      },
+      {
+        "id": "r001",
+        "kind": "assembly-check",
+        "status": "pass",
+        "superseded": [
+          "v002",
+          "v003",
+          "v004"
+        ]
+      }
+    ],
+    "failing": [
+      {
+        "id": "r049",
+        "kind": "assembly-check",
+        "summary": "12 接口 · 通过 10 · 硬冲突 2 · 未声明 0",
+        "sourceVersionIds": [
+          "v008",
+          "v009",
+          "v012",
+          "v014"
+        ],
+        "current": false
+      },
+      {
+        "id": "r045",
+        "kind": "assembly-check",
+        "summary": "12 接口 · 通过 10 · 硬冲突 2 · 未声明 4",
+        "sourceVersionIds": [
+          "v008",
+          "v009",
+          "v014",
+          "v018"
+        ],
+        "current": false
+      },
+      {
+        "id": "r032",
+        "kind": "assembly",
+        "summary": "21 对 · 干涉 0 · 过紧 4",
+        "sourceVersionIds": [
+          "v008",
+          "v009",
+          "v010",
+          "v012"
+        ],
+        "current": false
+      },
+      {
+        "id": "r016",
+        "kind": "assembly",
+        "summary": "3 对 · 干涉 0 · 过紧 2",
+        "sourceVersionIds": [
+          "v005",
+          "v006",
+          "v007"
+        ],
+        "current": false
+      },
+      {
+        "id": "r004",
+        "kind": "motion",
+        "summary": "❌ 不可交付 · 初始最大失配 0.00mm · 采样 24/24 · 干涉 48 次 · 豁免区 2 对 · 行程 11.0mm",
+        "sourceVersionIds": [
+          "v002",
+          "v003",
+          "v004"
+        ],
+        "current": false
+      }
+    ],
+    "duplicateGroups": [
+      {
+        "signature": "physics|versions:v005+v006+v007|check",
+        "count": 2,
+        "runIds": [
+          "r024",
+          "r026"
+        ]
+      }
+    ],
+    "latestByKind": {
+      "assembly-check": {
+        "id": "r052",
+        "status": "pass",
+        "timestamp": "2026-12-02T23:04:02.574Z"
+      },
+      "motion": {
+        "id": "r050",
+        "status": "pass",
+        "timestamp": "2026-12-02T23:02:29.741Z"
+      },
+      "printability": {
+        "id": "r044",
+        "status": "pass",
+        "timestamp": "2026-12-02T14:30:29.176Z"
+      },
+      "assembly": {
+        "id": "r038",
+        "status": "pass",
+        "timestamp": "2026-12-02T13:41:58.173Z"
+      },
+      "physics": {
+        "id": "r026",
+        "status": "check",
+        "timestamp": "2026-12-02T12:47:50.121Z"
+      },
+      "appearance": {
+        "id": "r015",
+        "status": "check",
+        "timestamp": "2026-12-02T11:05:34.161Z"
+      }
+    }
+  },
+  "brief": {
+    "manifest": true,
+    "present": true,
+    "processes": [
+      "fdm-pla-0.4"
+    ],
+    "verify": [
+      "assembly",
+      "motion"
+    ],
+    "assumed": [
+      {
+        "item": "assumption: PLA 件间配合按 0.2mm 径向间隙建模（Ø4 销 / Ø4.4 孔）",
+        "kind": "assumption"
+      },
+      {
+        "item": "assumption: 折弯演示 0–90°；真正连续传动的折角上限 ≈60°（tools/plane_sweep.py 沿 cosβ=cosα·cosφ 整圈扫描：β≤60° 三对零件 0 干涉，β=65° 起两叉擦碰、70° 3.3mm³、80° 74.5mm³）",
+        "kind": "assumption"
+      }
+    ]
+  },
+  "contract": {
+    "name": "万向节（Cardan joint）",
+    "interfaces": 12,
+    "kinematicInterfaces": 8,
+    "byCheck": {
+      "coaxial": 8,
+      "motion-clearance": 2,
+      "distance": 2
+    },
+    "staleNodes": [
+      {
+        "name": "销 (+Y)",
+        "version": "v012",
+        "newest": "v018",
+        "newestDatums": 4
+      },
+      {
+        "name": "销 (-Y)",
+        "version": "v012",
+        "newest": "v018",
+        "newestDatums": 4
+      },
+      {
+        "name": "销 (+Z)",
+        "version": "v012",
+        "newest": "v018",
+        "newestDatums": 4
+      },
+      {
+        "name": "销 (-Z)",
+        "version": "v012",
+        "newest": "v018",
+        "newestDatums": 4
+      }
+    ],
+    "geometryNewerThanCheck": false,
+    "revision": 18,
+    "hash": "sha256:0446cf0c797071a4b574fa7e845142bd44312ed7e3731e2a9f10896f205ca16d",
+    "changedSinceCheck": false,
+    "checkRevision": 18,
+    "checkHash": "sha256:0446cf0c797071a4b574fa7e845142bd44312ed7e3731e2a9f10896f205ca16d"
+  },
+  "unregistered": {
+    "scanned": 0,
+    "files": [],
+    "exempt": [],
+    "missingExempt": [],
+    "truncated": false
+  },
+  "judgement": "difficult",
+  "summary": "DIFFICULT · 0 blocked · 4 warn · 5 info · 0 current failing · 1 current uncited · 20 versions / 6 parts / 50 runs · stale runs 43"
+}

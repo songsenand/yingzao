@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "claims": [
+    {
+      "kind": "assembly",
+      "statement": "七件式万向节在 t=0 姿态无干涉：7 件 21 对、干涉体积 0（validate 阈值 0）；装配契约 12/12 通过（8 处 coaxial 0mm + 4 处销头面 0mm，销头贴耳外侧面是设计接触）",
+      "versionIds": [
+        "v008",
+        "v009",
+        "v014",
+        "v012"
+      ]
+    },
+    {
+      "kind": "motion",
+      "statement": "折弯 0–90° 全行程 0 干涉：r050 扫过 24 个采样位姿 × 3 对（72 次检查）；运动等效体是 v020（十字轴 v014 + 四根销 v012 合并成刚体）；多平面整圈扫描 tools/plane_sweep.py：折角 ≤60° 时输入转一圈三对零件 0 干涉",
+      "runId": "r050",
+      "versionIds": [
+        "v008",
+        "v009",
+        "v020"
+      ]
+    }
+  ]
+}

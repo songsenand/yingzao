@@ -1,0 +1,108 @@
+{
+  "schema": "assembly-change/v1",
+  "changeId": "chg_mx60a2a1_63da3020",
+  "seq": 1,
+  "parent": "genesis",
+  "resulting": "sha256:917a913bbf61db5767958e41037047cad77c1019531539022a423ad4d6c23b0f",
+  "reason": "开工对齐：零外购、FDM/PLA、验装配+运动、外廓 ≤100mm；双叉+十字轴三件式万向节",
+  "actor": {
+    "sessionId": "session-791166db-e1d7-438f-9f28-4c855d52f91b",
+    "source": "cad_assembly.write"
+  },
+  "at": "2026-12-02T10:51:33.769Z",
+  "diff": {
+    "root": [],
+    "children": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "interfaces": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    }
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "name": "万向节（Cardan joint）",
+    "unit": "mm",
+    "up": "z",
+    "root": {
+      "id": "root",
+      "kind": "assembly",
+      "name": "万向节（Cardan joint）",
+      "brief": {
+        "buyVsMake": [
+          {
+            "item": "左叉 yoke_left",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "右叉 yoke_right",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "十字轴 cross",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "M3 螺钉 / 轴承 / 销",
+            "decision": "none",
+            "by": "user",
+            "note": "零外购：轴承功能由打印 C 形卡口环承担，销与十字轴一体打印"
+          }
+        ],
+        "processes": [
+          "fdm"
+        ],
+        "processesBy": "user",
+        "verify": [
+          "assembly",
+          "motion"
+        ],
+        "verifyBy": "user",
+        "limits": {
+          "maxX": 100,
+          "maxY": 100,
+          "maxZ": 100,
+          "by": "user",
+          "note": "总体外廓 ≤100×100×100 mm"
+        },
+        "assumptions": [
+          {
+            "text": "打印机 250×250×250、PLA、0.4 喷嘴；FDM 是唯一工艺",
+            "by": "user"
+          },
+          {
+            "text": "两端 Ø8×15 轴头，自成一体的演示件，不接外部轴",
+            "by": "user"
+          },
+          {
+            "text": "PLA 件间配合按 0.2mm 径向间隙建模（Ø4 销 / Ø4.4 孔）",
+            "by": "assumed"
+          },
+          {
+            "text": "工作角 0–90°；90° 为几何极限，不承诺在该角度传扭",
+            "by": "assumed"
+          }
+        ]
+      },
+      "children": [],
+      "interfaces": []
+    },
+    "manufacturing": {
+      "allowed": [
+        {
+          "id": "fdm",
+          "note": "250×250×250，PLA；唯一允许工艺"
+        }
+      ],
+      "approvedBy": "user",
+      "approvedAt": "2026-12-02"
+    }
+  }
+}

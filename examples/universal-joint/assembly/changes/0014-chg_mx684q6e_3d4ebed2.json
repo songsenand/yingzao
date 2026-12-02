@@ -1,0 +1,420 @@
+{
+  "schema": "assembly-change/v1",
+  "changeId": "chg_mx684q6e_3d4ebed2",
+  "seq": 14,
+  "parent": "sha256:297d6696a5048c4bbf66eda7516688e6fe38a8a643ce9cf86e546cf41bc667f2",
+  "resulting": "sha256:c8824d9e22f1400b34e2809d49664c6b81007e4ef14598c6baffca6bc03711af",
+  "reason": "S1/S2 改引用 r046（新版销 v018 的运动跑；r039 引用的是 v015，已过期）",
+  "actor": {
+    "sessionId": "session-791166db-e1d7-438f-9f28-4c855d52f91b",
+    "source": "cad_assembly.write"
+  },
+  "at": "2026-12-02T14:31:21.734Z",
+  "diff": {
+    "root": [],
+    "children": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "interfaces": {
+      "added": [],
+      "removed": [],
+      "changed": [
+        {
+          "id": "S1",
+          "fields": [
+            {
+              "path": "root.interfaces.S1.evidence.runId",
+              "before": "r039",
+              "after": "r046"
+            },
+            {
+              "path": "root.interfaces.S1.params.runId",
+              "before": "r039",
+              "after": "r046"
+            }
+          ]
+        },
+        {
+          "id": "S2",
+          "fields": [
+            {
+              "path": "root.interfaces.S2.evidence.runId",
+              "before": "r039",
+              "after": "r046"
+            },
+            {
+              "path": "root.interfaces.S2.params.runId",
+              "before": "r039",
+              "after": "r046"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "name": "万向节（Cardan joint）",
+    "unit": "mm",
+    "up": "z",
+    "root": {
+      "id": "root",
+      "kind": "assembly",
+      "name": "万向节（Cardan joint）",
+      "brief": {
+        "buyVsMake": [
+          {
+            "item": "左叉 yoke_left",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "右叉 yoke_right",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "十字轴 cross",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "M3 螺钉 / 轴承 / 销",
+            "decision": "none",
+            "by": "user",
+            "note": "零外购：轴承功能由打印 C 形卡口环承担，销与十字轴一体打印"
+          }
+        ],
+        "processes": [
+          "fdm-pla-0.4"
+        ],
+        "processesBy": "user",
+        "verify": [
+          "assembly",
+          "motion"
+        ],
+        "verifyBy": "user",
+        "limits": {
+          "maxX": 100,
+          "maxY": 100,
+          "maxZ": 100,
+          "by": "user",
+          "note": "总体外廓 ≤100×100×100 mm"
+        },
+        "assumptions": [
+          {
+            "text": "打印机 250×250×250、PLA、0.4 喷嘴；FDM 是唯一工艺",
+            "by": "user"
+          },
+          {
+            "text": "两端 Ø8×15 轴头，自成一体的演示件，不接外部轴",
+            "by": "user"
+          },
+          {
+            "text": "PLA 件间配合按 0.2mm 径向间隙建模（Ø4 销 / Ø4.4 孔）",
+            "by": "assumed"
+          },
+          {
+            "text": "折弯演示 0–90°；真正连续传动的折角上限 ≈60°（tools/plane_sweep.py 沿 cosβ=cosα·cosφ 整圈扫描：β≤60° 三对零件 0 干涉，β=65° 起两叉擦碰、70° 3.3mm³、80° 74.5mm³）",
+            "by": "assumed"
+          }
+        ]
+      },
+      "children": [
+        {
+          "id": "yoke_left",
+          "kind": "part",
+          "name": "左叉",
+          "version": "v008",
+          "color": "#2f6f9f",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "闭合耳孔 + 角撑板，整体打印"
+          }
+        },
+        {
+          "id": "yoke_right",
+          "kind": "part",
+          "name": "右叉",
+          "version": "v009",
+          "color": "#3f8f6a",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "与左叉同形，镜像+绕 X 90°"
+          }
+        },
+        {
+          "id": "cross",
+          "kind": "part",
+          "name": "十字轴",
+          "version": "v014",
+          "color": "#c9822b",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "块 + 四个盲孔，无销"
+          }
+        },
+        {
+          "id": "pin_py",
+          "kind": "part",
+          "name": "销 (+Y)",
+          "version": "v018",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "Ø4×12.5 销，四件相同"
+          }
+        },
+        {
+          "id": "pin_ny",
+          "kind": "part",
+          "name": "销 (-Y)",
+          "version": "v018",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "同上，绕 X 180°"
+          },
+          "transform": {
+            "rotate": [
+              180,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "pin_pz",
+          "kind": "part",
+          "name": "销 (+Z)",
+          "version": "v018",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "同上，绕 X 90°"
+          },
+          "transform": {
+            "rotate": [
+              90,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "pin_nz",
+          "kind": "part",
+          "name": "销 (-Z)",
+          "version": "v018",
+          "color": "#b03a2e",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "同上，绕 X -90°"
+          },
+          "transform": {
+            "rotate": [
+              -90,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "interfaces": [
+        {
+          "id": "J1",
+          "a": "yoke_left.轴承孔+Y",
+          "b": "pin_py.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K1",
+          "a": "cross.孔+Y",
+          "b": "pin_py.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S1",
+          "a": "yoke_left.耳外侧+Y",
+          "b": "pin_py.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "motion-clearance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          },
+          "evidence": {
+            "runId": "r046"
+          },
+          "params": {
+            "runId": "r046"
+          }
+        },
+        {
+          "id": "J2",
+          "a": "yoke_left.轴承孔-Y",
+          "b": "pin_ny.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K2",
+          "a": "cross.孔-Y",
+          "b": "pin_ny.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S2",
+          "a": "yoke_left.耳外侧-Y",
+          "b": "pin_ny.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "motion-clearance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          },
+          "evidence": {
+            "runId": "r046"
+          },
+          "params": {
+            "runId": "r046"
+          }
+        },
+        {
+          "id": "J3",
+          "a": "yoke_right.轴承孔+Z",
+          "b": "pin_pz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K3",
+          "a": "cross.孔+Z",
+          "b": "pin_pz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S3",
+          "a": "yoke_right.耳外侧+Z",
+          "b": "pin_pz.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          }
+        },
+        {
+          "id": "J4",
+          "a": "yoke_right.轴承孔-Z",
+          "b": "pin_nz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "K4",
+          "a": "cross.孔-Z",
+          "b": "pin_nz.销轴",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S4",
+          "a": "yoke_right.耳外侧-Z",
+          "b": "pin_nz.销头内侧面",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          }
+        }
+      ]
+    },
+    "manufacturing": {
+      "allowed": [
+        {
+          "id": "fdm-pla-0.4",
+          "note": "250×250×250，PLA，0.4 喷嘴；唯一允许工艺"
+        }
+      ],
+      "approvedBy": "user",
+      "approvedAt": "2026-12-02"
+    },
+    "claims": [
+      {
+        "kind": "assembly",
+        "statement": "七件式万向节（2 叉 + 十字轴 + 4 销）t=0 无干涉：7 件 21 对、干涉 0（validate 阈值 0）；装配契约 12/12（8 处 coaxial 0mm + 4 处销头面 0mm）"
+      },
+      {
+        "kind": "motion",
+        "statement": "折弯 0–90° 全行程 0 干涉（r039：24 位姿 × 3 对）；多平面整圈扫描 tools/plane_sweep.py：折角 ≤60° 时输入转一圈三对零件 0 干涉，65° 起两叉擦碰"
+      },
+      {
+        "kind": "manufacturability",
+        "statement": "四个件型在 fdm-pla-0.4 下 not-excluded：最小壁厚 3.30 / 3.30 / 3.86 / 1.51 mm；悬垂为支撑成本不构成排除"
+      },
+      {
+        "kind": "review",
+        "statement": "四个件型的最新版本各有 top+iso+剖面视觉复核记录"
+      }
+    ]
+  }
+}

@@ -1,0 +1,277 @@
+{
+  "schema": "assembly-change/v1",
+  "changeId": "chg_mx60pznz_77459144",
+  "seq": 4,
+  "parent": "sha256:08aac451d1188e7b8204816be7d19fabd51f3438132fc0c494b840a04ec482fd",
+  "resulting": "sha256:7c618af3a593777ddf0d29824569f9ebf8f5801c7c2531d1b327cd06fa5fddce",
+  "reason": "换 replace 模式：merge 未更新已有零件的 version/process；版本升 v005/v006，工艺 id fdm-pla-0.4",
+  "actor": {
+    "sessionId": "session-791166db-e1d7-438f-9f28-4c855d52f91b",
+    "source": "cad_assembly.write"
+  },
+  "at": "2026-12-02T11:03:56.879Z",
+  "diff": {
+    "root": [
+      {
+        "path": "root.brief.processes",
+        "before": [
+          "fdm"
+        ],
+        "after": [
+          "fdm-pla-0.4"
+        ]
+      }
+    ],
+    "children": {
+      "added": [],
+      "removed": [],
+      "changed": [
+        {
+          "id": "yoke_left",
+          "path": "root/yoke_left",
+          "fields": [
+            {
+              "path": "root/yoke_left.process.id",
+              "before": "fdm",
+              "after": "fdm-pla-0.4"
+            },
+            {
+              "path": "root/yoke_left.process.rationale",
+              "before": "250³ PLA 打印，C 形卡口环靠打印一体成型",
+              "after": "250³ PLA 打印，C 形卡口环一体成型"
+            },
+            {
+              "path": "root/yoke_left.version",
+              "before": "v002",
+              "after": "v005"
+            }
+          ]
+        },
+        {
+          "id": "yoke_right",
+          "path": "root/yoke_right",
+          "fields": [
+            {
+              "path": "root/yoke_right.process.id",
+              "before": "fdm",
+              "after": "fdm-pla-0.4"
+            },
+            {
+              "path": "root/yoke_right.version",
+              "before": "v003",
+              "after": "v006"
+            }
+          ]
+        },
+        {
+          "id": "cross",
+          "path": "root/cross",
+          "fields": [
+            {
+              "path": "root/cross.process.id",
+              "before": "fdm",
+              "after": "fdm-pla-0.4"
+            }
+          ]
+        }
+      ]
+    },
+    "interfaces": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    }
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "name": "万向节（Cardan joint）",
+    "unit": "mm",
+    "up": "z",
+    "root": {
+      "id": "root",
+      "kind": "assembly",
+      "name": "万向节（Cardan joint）",
+      "brief": {
+        "buyVsMake": [
+          {
+            "item": "左叉 yoke_left",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "右叉 yoke_right",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "十字轴 cross",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "M3 螺钉 / 轴承 / 销",
+            "decision": "none",
+            "by": "user",
+            "note": "零外购：轴承功能由打印 C 形卡口环承担，销与十字轴一体打印"
+          }
+        ],
+        "processes": [
+          "fdm-pla-0.4"
+        ],
+        "processesBy": "user",
+        "verify": [
+          "assembly",
+          "motion"
+        ],
+        "verifyBy": "user",
+        "limits": {
+          "maxX": 100,
+          "maxY": 100,
+          "maxZ": 100,
+          "by": "user",
+          "note": "总体外廓 ≤100×100×100 mm"
+        },
+        "assumptions": [
+          {
+            "text": "打印机 250×250×250、PLA、0.4 喷嘴；FDM 是唯一工艺",
+            "by": "user"
+          },
+          {
+            "text": "两端 Ø8×15 轴头，自成一体的演示件，不接外部轴",
+            "by": "user"
+          },
+          {
+            "text": "PLA 件间配合按 0.2mm 径向间隙建模（Ø4 销 / Ø4.4 孔）",
+            "by": "assumed"
+          },
+          {
+            "text": "工作角 0–90°；90° 为几何极限，不承诺在该角度传扭",
+            "by": "assumed"
+          }
+        ]
+      },
+      "children": [
+        {
+          "id": "yoke_left",
+          "kind": "part",
+          "name": "左叉",
+          "version": "v005",
+          "color": "#2f6f9f",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "250³ PLA 打印，C 形卡口环一体成型"
+          }
+        },
+        {
+          "id": "yoke_right",
+          "kind": "part",
+          "name": "右叉",
+          "version": "v006",
+          "color": "#3f8f6a",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "与左叉同形，镜像+绕 X 90°"
+          }
+        },
+        {
+          "id": "cross",
+          "kind": "part",
+          "name": "十字轴",
+          "version": "v004",
+          "color": "#c9822b",
+          "process": {
+            "id": "fdm-pla-0.4",
+            "source": "policy",
+            "rationale": "四销一体打印，销头作轴向止挡"
+          }
+        }
+      ],
+      "interfaces": [
+        {
+          "id": "J1",
+          "a": "yoke_left.轴承孔+Y",
+          "b": "cross.销+Y",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "J2",
+          "a": "yoke_left.轴承孔-Y",
+          "b": "cross.销-Y",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "J3",
+          "a": "yoke_right.轴承孔+Z",
+          "b": "cross.销+Z",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "J4",
+          "a": "yoke_right.轴承孔-Z",
+          "b": "cross.销-Z",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S1",
+          "a": "yoke_left.耳外侧+Y",
+          "b": "cross.止挡肩+Y",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": 0,
+            "max": 0.2
+          }
+        },
+        {
+          "id": "S2",
+          "a": "yoke_right.耳外侧+Z",
+          "b": "cross.止挡肩+Z",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": 0,
+            "max": 0.2
+          }
+        }
+      ]
+    },
+    "manufacturing": {
+      "allowed": [
+        {
+          "id": "fdm-pla-0.4",
+          "note": "250×250×250，PLA，0.4 喷嘴；唯一允许工艺"
+        }
+      ],
+      "approvedBy": "user",
+      "approvedAt": "2026-12-02"
+    }
+  }
+}

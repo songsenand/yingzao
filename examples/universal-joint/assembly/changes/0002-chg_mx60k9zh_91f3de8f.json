@@ -1,0 +1,265 @@
+{
+  "schema": "assembly-change/v1",
+  "changeId": "chg_mx60k9zh_91f3de8f",
+  "seq": 2,
+  "parent": "sha256:33cab960c2f9d6b7b673c419781370e7acc662206c823f42558ed1ff004b874b",
+  "resulting": "sha256:de882d57b4c59e3dd0d5bb051c004d167ed06da3b50e4ea7bc86a4f83fdb3911",
+  "reason": "加入三件（左叉/右叉/十字轴）与四处转动副接口 + 两处轴向止挡；工艺按 policy 指派 fdm",
+  "actor": {
+    "sessionId": "session-791166db-e1d7-438f-9f28-4c855d52f91b",
+    "source": "cad_assembly.write"
+  },
+  "at": "2026-12-02T10:59:30.317Z",
+  "diff": {
+    "root": [],
+    "children": {
+      "added": [
+        {
+          "id": "yoke_left",
+          "name": "左叉",
+          "version": "v002"
+        },
+        {
+          "id": "yoke_right",
+          "name": "右叉",
+          "version": "v003"
+        },
+        {
+          "id": "cross",
+          "name": "十字轴",
+          "version": "v004"
+        }
+      ],
+      "removed": [],
+      "changed": []
+    },
+    "interfaces": {
+      "added": [
+        {
+          "id": "J1",
+          "a": "yoke_left.轴承孔+Y",
+          "b": "cross.销+Y"
+        },
+        {
+          "id": "J2",
+          "a": "yoke_left.轴承孔-Y",
+          "b": "cross.销-Y"
+        },
+        {
+          "id": "J3",
+          "a": "yoke_right.轴承孔+Z",
+          "b": "cross.销+Z"
+        },
+        {
+          "id": "J4",
+          "a": "yoke_right.轴承孔-Z",
+          "b": "cross.销-Z"
+        },
+        {
+          "id": "S1",
+          "a": "yoke_left.耳外侧+Y",
+          "b": "cross.止挡肩+Y"
+        },
+        {
+          "id": "S2",
+          "a": "yoke_right.耳外侧+Z",
+          "b": "cross.止挡肩+Z"
+        }
+      ],
+      "removed": [],
+      "changed": []
+    }
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "name": "万向节（Cardan joint）",
+    "unit": "mm",
+    "up": "z",
+    "root": {
+      "id": "root",
+      "kind": "assembly",
+      "name": "万向节（Cardan joint）",
+      "brief": {
+        "buyVsMake": [
+          {
+            "item": "左叉 yoke_left",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "右叉 yoke_right",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "十字轴 cross",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "M3 螺钉 / 轴承 / 销",
+            "decision": "none",
+            "by": "user",
+            "note": "零外购：轴承功能由打印 C 形卡口环承担，销与十字轴一体打印"
+          }
+        ],
+        "processes": [
+          "fdm"
+        ],
+        "processesBy": "user",
+        "verify": [
+          "assembly",
+          "motion"
+        ],
+        "verifyBy": "user",
+        "limits": {
+          "maxX": 100,
+          "maxY": 100,
+          "maxZ": 100,
+          "by": "user",
+          "note": "总体外廓 ≤100×100×100 mm"
+        },
+        "assumptions": [
+          {
+            "text": "打印机 250×250×250、PLA、0.4 喷嘴；FDM 是唯一工艺",
+            "by": "user"
+          },
+          {
+            "text": "两端 Ø8×15 轴头，自成一体的演示件，不接外部轴",
+            "by": "user"
+          },
+          {
+            "text": "PLA 件间配合按 0.2mm 径向间隙建模（Ø4 销 / Ø4.4 孔）",
+            "by": "assumed"
+          },
+          {
+            "text": "工作角 0–90°；90° 为几何极限，不承诺在该角度传扭",
+            "by": "assumed"
+          }
+        ]
+      },
+      "children": [
+        {
+          "id": "yoke_left",
+          "kind": "part",
+          "name": "左叉",
+          "version": "v002",
+          "color": "#2f6f9f",
+          "process": {
+            "id": "fdm",
+            "source": "policy",
+            "rationale": "250³ PLA 打印，C 形卡口环靠打印一体成型"
+          }
+        },
+        {
+          "id": "yoke_right",
+          "kind": "part",
+          "name": "右叉",
+          "version": "v003",
+          "color": "#3f8f6a",
+          "process": {
+            "id": "fdm",
+            "source": "policy",
+            "rationale": "与左叉同形，镜像+绕 X 90°"
+          }
+        },
+        {
+          "id": "cross",
+          "kind": "part",
+          "name": "十字轴",
+          "version": "v004",
+          "color": "#c9822b",
+          "process": {
+            "id": "fdm",
+            "source": "policy",
+            "rationale": "四销一体打印，销头作轴向止挡"
+          }
+        }
+      ],
+      "interfaces": [
+        {
+          "id": "J1",
+          "a": "yoke_left.轴承孔+Y",
+          "b": "cross.销+Y",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "J2",
+          "a": "yoke_left.轴承孔-Y",
+          "b": "cross.销-Y",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "J3",
+          "a": "yoke_right.轴承孔+Z",
+          "b": "cross.销+Z",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "J4",
+          "a": "yoke_right.轴承孔-Z",
+          "b": "cross.销-Z",
+          "type": "转动副",
+          "severity": "hard",
+          "check": "coaxial",
+          "tolerance": {
+            "min": -0.3,
+            "max": 0.3
+          }
+        },
+        {
+          "id": "S1",
+          "a": "yoke_left.耳外侧+Y",
+          "b": "cross.止挡肩+Y",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": 0,
+            "max": 0.2
+          }
+        },
+        {
+          "id": "S2",
+          "a": "yoke_right.耳外侧+Z",
+          "b": "cross.止挡肩+Z",
+          "type": "间隙",
+          "severity": "hard",
+          "check": "distance",
+          "tolerance": {
+            "min": 0,
+            "max": 0.2
+          }
+        }
+      ]
+    },
+    "manufacturing": {
+      "allowed": [
+        {
+          "id": "fdm",
+          "note": "250×250×250，PLA；唯一允许工艺"
+        }
+      ],
+      "approvedBy": "user",
+      "approvedAt": "2026-12-02"
+    }
+  }
+}
