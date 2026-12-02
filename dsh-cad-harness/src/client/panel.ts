@@ -12,12 +12,16 @@ import {
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { fraction, readBodyWithProgress, type Progress } from './stream-progress';
+import { createMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, RunKeyframeStrip, type PartSpec } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
+
+// U21 follow-up: version STLs are immutable; keep the bytes across view remounts.
+const versionMeshCache = createMeshCache(96 * 1024 * 1024);
 import { EXPLODE_PREF_KEY, parseExplodePref, serializeExplodePref } from './explode';
 import { ViewportOverlay, type OverlayScene, type ViewportLabel } from './overlay';
 import { LocalFileDialog } from './local-file';
@@ -1489,36 +1493,46 @@ export function CadPanel(): React.ReactElement {
     let insetSceneLocal: THREE.Scene | null = null;
     (async () => {
       try {
-        const res = await fetch(meshSource.url, { signal: life.signal });
-        if (!res.ok) throw new Error(`STL fetch failed: HTTP ${res.status}`);
-        if (meshSource.kind === 'file') {
-          // The route states the facts a file has no version to carry.
-          setFileMeta({
-            format: res.headers.get('x-cad-format') ?? '',
-            unitsMm: res.headers.get('x-cad-units') === 'mm',
-            solid: res.headers.get('x-cad-solid') === '1',
-            shells: Number(res.headers.get('x-cad-shells') ?? '0') || 0,
-            warnings: decodeURIComponent(res.headers.get('x-cad-warnings') ?? '').split(' | ').filter(Boolean),
-          });
-        }
-        // A million-triangle STL is tens of MB: without byte progress the panel
-        // looks frozen for the whole download (U21). The reader is a tested pure
-        // module, and it falls back to one tick when the body is not streamable.
-        let buf: ArrayBuffer;
-        (globalThis as unknown as { __loadBodies?: unknown[] }).__loadBodies = [
-          ...((globalThis as any).__loadBodies ?? []),
-          { url: res.url.split('?')[0], v: new URL(res.url, location.origin).searchParams.get('v'), body: Boolean(res.body), reader: typeof (res.body as any)?.getReader },
-        ];
-        try {
-          buf = await readBodyWithProgress(res, (p) => {
-            // Debug hook for `?assert=load-progress`: distinguishes "the stream
-            // never ticked" from "it ticked but the pill did not render".
-            (globalThis as unknown as { __loadTicks?: number }).__loadTicks = ((globalThis as any).__loadTicks ?? 0) + 1;
-            setLoadProgress(p);
-          });
-        } finally {
+        // A version's bytes are immutable: leave/return to the preview re-runs this
+        // effect, and without this check it re-fetched the same (possibly 47 MB)
+        // body and restarted the progress pill.
+        const cacheable = meshSource.kind === 'version';
+        let buf = cacheable ? versionMeshCache.get(meshSource.url) : undefined;
+        if (buf) {
           setLoadProgress(null);
+        } else {
+          const res = await fetch(meshSource.url, { signal: life.signal });
+          if (!res.ok) throw new Error(`STL fetch failed: HTTP ${res.status}`);
+          if (meshSource.kind === 'file') {
+            // The route states the facts a file has no version to carry.
+            setFileMeta({
+              format: res.headers.get('x-cad-format') ?? '',
+              unitsMm: res.headers.get('x-cad-units') === 'mm',
+              solid: res.headers.get('x-cad-solid') === '1',
+              shells: Number(res.headers.get('x-cad-shells') ?? '0') || 0,
+              warnings: decodeURIComponent(res.headers.get('x-cad-warnings') ?? '').split(' | ').filter(Boolean),
+            });
+          }
+          // A million-triangle STL is tens of MB: without byte progress the panel
+          // looks frozen for the whole download (U21). The reader is a tested pure
+          // module, and it falls back to one tick when the body is not streamable.
+          (globalThis as unknown as { __loadBodies?: unknown[] }).__loadBodies = [
+            ...((globalThis as any).__loadBodies ?? []),
+            { url: res.url.split('?')[0], v: new URL(res.url, location.origin).searchParams.get('v'), body: Boolean(res.body), reader: typeof (res.body as any)?.getReader },
+          ];
+          try {
+            buf = await readBodyWithProgress(res, (p) => {
+              // Debug hook for `?assert=load-progress`: distinguishes "the stream
+              // never ticked" from "it ticked but the pill did not render".
+              (globalThis as unknown as { __loadTicks?: number }).__loadTicks = ((globalThis as any).__loadTicks ?? 0) + 1;
+              setLoadProgress(p);
+            });
+          } finally {
+            setLoadProgress(null);
+          }
+          if (cacheable) versionMeshCache.set(meshSource.url, buf);
         }
+        if (!buf) throw new Error('mesh load produced no bytes');
         const geometry = new STLLoader().parse(buf);
         geometry.computeBoundingSphere();
         geometry.computeBoundingBox();
@@ -1616,9 +1630,15 @@ export function CadPanel(): React.ReactElement {
         if (compareId) {
           void (async () => {
             try {
-              const gres = await fetch(withProject(`/api/cad/stl?v=${encodeURIComponent(compareId)}`));
-              if (!gres.ok) return;
-              const other = new STLLoader().parse(await gres.arrayBuffer());
+              const ghostUrl = withProject(`/api/cad/stl?v=${encodeURIComponent(compareId)}`);
+              let ghostBuf = versionMeshCache.get(ghostUrl);
+              if (!ghostBuf) {
+                const gres = await fetch(ghostUrl);
+                if (!gres.ok) return;
+                ghostBuf = await gres.arrayBuffer();
+                versionMeshCache.set(ghostUrl, ghostBuf);
+              }
+              const other = new STLLoader().parse(ghostBuf);
               if (disposed) { other.dispose(); return; }
               insetOtherGeo = other;
               const insetScene = new THREE.Scene();

@@ -19,12 +19,17 @@ import { attachStudioLights, configureStudioRenderer } from './lighting';
 import { withProject } from './project';
 import { placementEuler } from './placement';
 import { planExplosion } from './explode';
+import { createMeshCache } from './mesh-cache';
 import type { ShotFrame } from './shot-caption';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
 import { resolveCssColor } from './theme.ts';
 import { downloadAnimation, exportAnimation } from './anim-export';
 import { runFacts, type RunEvent, type RunFact, type RunFacts, type RunKeyframe, type RunTone } from './run-facts';
 import { buildRunChart, RunChart } from './run-chart';
+
+// U21 follow-up: run artifacts are immutable; switching playback back and forth
+// must not re-download the same part STLs.
+const runMeshCache = createMeshCache(128 * 1024 * 1024);
 
 // ---------------------------------------------------------------- scene plumbing
 
@@ -647,9 +652,15 @@ export function MotionPlaybackView(props: {
       for (let i = 0; i < traj.trajectory.parts.length; i++) {
         const part = traj.trajectory.parts[i]!;
         try {
-          const res = await fetch(withProject(`/api/cad/run/stl?id=${encodeURIComponent(props.runId)}&part=${encodeURIComponent(part.name)}`));
-          if (!res.ok) continue;
-          const geo = new STLLoader().parse(await res.arrayBuffer());
+          const stlUrl = withProject(`/api/cad/run/stl?id=${encodeURIComponent(props.runId)}&part=${encodeURIComponent(part.name)}`);
+          let buf = runMeshCache.get(stlUrl);
+          if (!buf) {
+            const res = await fetch(stlUrl);
+            if (!res.ok) continue;
+            buf = await res.arrayBuffer();
+            runMeshCache.set(stlUrl, buf);
+          }
+          const geo = new STLLoader().parse(buf);
           geo.computeBoundingSphere();
           const fixed = part.bodyType === 'fixed';
           const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
@@ -1318,9 +1329,14 @@ export function FluidPlaybackView(props: {
       handle.fit(center, radius);
 
       try {
-        const res = await fetch(withProject(`/api/cad/run/stl?id=${encodeURIComponent(props.runId)}&part=wall`));
-        if (res.ok) {
-          const geo = new STLLoader().parse(await res.arrayBuffer());
+        const wallUrl = withProject(`/api/cad/run/stl?id=${encodeURIComponent(props.runId)}&part=wall`);
+        let wallBuf = runMeshCache.get(wallUrl);
+        if (!wallBuf) {
+          const res = await fetch(wallUrl);
+          if (res.ok) { wallBuf = await res.arrayBuffer(); runMeshCache.set(wallUrl, wallBuf); }
+        }
+        if (wallBuf) {
+          const geo = new STLLoader().parse(wallBuf);
           const wall = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
             color: SCENE.fluidWall, metalness: 0, roughness: 0.9,
             transparent: true, opacity: 0.16, depthWrite: false,

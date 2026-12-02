@@ -11335,7 +11335,13 @@ export function registerCadTools(
           if (!path) return new Response('bad run id', { status: 400 });
           try {
             const buf = await readFile(path);
-            const headers: Record<string, string> = { 'content-type': contentType };
+            // A run id is immutable: its artifacts can be cached forever. This is
+            // what stops "leave the playback, come back" from re-downloading the
+            // same part STLs (the client also keeps a session LRU).
+            const headers: Record<string, string> = {
+              'content-type': contentType,
+              'cache-control': 'public, max-age=31536000, immutable',
+            };
             // A saved artifact must say WHAT it is: `r098_B01.stl`, not `stl`.
             if (download) headers['content-disposition'] = contentDisposition(download(q, id));
             return new Response(buf as unknown as BodyInit, { status: 200, headers });
@@ -11400,7 +11406,10 @@ export function registerCadTools(
           const bin = await readFile(path);
           return new Response(bin as unknown as BodyInit, {
             status: 200,
-            headers: { 'content-type': 'application/octet-stream' },
+            headers: {
+              'content-type': 'application/octet-stream',
+              'cache-control': 'public, max-age=31536000, immutable',
+            },
           });
         } catch {
           return new Response('no fluid frames for this run', { status: 404 });
@@ -12036,7 +12045,10 @@ export function registerCadTools(
           const bin = await readFile(path);
           return new Response(bin as unknown as BodyInit, {
             status: 200,
-            headers: { 'content-type': 'application/octet-stream' },
+            headers: {
+              'content-type': 'application/octet-stream',
+              'cache-control': 'public, max-age=31536000, immutable',
+            },
           });
         } catch {
           return new Response('no fluid frames yet', { status: 404 });
@@ -12116,11 +12128,17 @@ export function registerCadTools(
         const target = versions.find((v) => v.id === wanted)
           ?? versions.find((v) => v.status !== 'rejected');
         if (!target) return new Response('no versions', { status: 404 });
+        // A version is immutable, so an EXPLICIT ?v= can be cached forever. The
+        // fallback ("newest") must not be: it changes when a new version lands.
+        const explicit = Boolean(wanted && versions.some((v) => v.id === wanted));
         try {
           const stl = await readFile(join(store.root, 'versions', target.id, 'model.stl'));
           return new Response(stl as unknown as BodyInit, {
             status: 200,
-            headers: { 'content-type': 'model/stl' },
+            headers: {
+              'content-type': 'model/stl',
+              'cache-control': explicit ? 'public, max-age=31536000, immutable' : 'no-cache',
+            },
           });
         } catch {
           return new Response(`no stl for ${target.id}`, { status: 404 });

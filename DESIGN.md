@@ -432,6 +432,13 @@ parity 断言在此 SKIP（有 runtime 的机器会跑）。
 `gl.finish()` 同步后）。`renderer.info.render.triangles` 作为"确实画了"的证人——否则驱动的
 命令队列会让 1M 三角形读成 0.1 ms/帧。断言在 `accept-ui big-mesh`（8 项）。
 
+**切换不重下（2026-12-02，U21 后续）**：切换预览会让视口 effect 重新挂载；版本/运行产物
+URL 稳定且不可变，但服务端此前没有缓存头、客户端也没有缓存，于是同一个 47 MB 的 STL 会被
+重新下载。现在 `/api/cad/stl?v=`（仅显式版本；回退“最新版”仍是 `no-cache`）与
+`runFileRoute` / `/api/cad/run/frame` 发 `Cache-Control: immutable`；客户端
+`src/client/mesh-cache.ts` 按字节 LRU 保留 ArrayBuffer（版本 96 MB、运行 128 MB），命中只
+重新 parse（百万面 ~82 ms）。`accept-mesh-cache` 11 项。
+
 **检查重跑（U14，2026-11-27）**：`src/host/check-rerun.ts` 按「语料能否重建输入」给五种检查
 分类——制造/装配 `direct`（一键重跑，run 钉住当前版本），应力/运动/物理 `needs-args`
 （`run.json` 只存答案不存问题，路由返回 409 + `needs` 且**不建 run**）。面板「重跑检查」行
