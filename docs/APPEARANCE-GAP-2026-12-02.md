@@ -195,3 +195,21 @@ node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json /tmp/rep
 4. **写入前确认**：任何 skill/preset 文本改动，先给用户看文案，确认后再写。
 5. **提交纪律**：`git commit -s`；信息带 `Why / Verified / Risk / Decision`；文档改动跑 `accept-docs-consistency`。
 6. **不要碰**：机械主线（装配/运动/强度/工艺/交付门）；长期项 L15（独立、不排期）。
+
+---
+
+## 8. 首次真实使用：万向节（2026-12-02）
+
+来源：`examples/universal-joint/`（会话「万向节3D打印设计」）。26 个 run：装配检查 6、装配间隙 2、运动 5、打印性 9、刚体物理 3、**外观 1**。
+
+**外观那一次（r015）**：`verdict: check`，可见锐边 **862.7 mm**、密度 92.04 mm/1000mm²，没有 `budget.json`、没有 `maxVisibleSharpMm`、没有 baseline。也就是说——真实任务里外观仍然是“跑一次读数”，不是判据。真实 run 计数从 2 变 3，结论与 §1.4 一致。
+
+**`brief.limits` 真的被写进去了**：契约里是 `{maxX:100, maxY:100, maxZ:100, by:"user", note:"总体外廓 ≤100×100×100 mm"}`。这是 G1 想要的“立项时问出来”，而且是在**没有闸门强制**的情况下做到的——说明 skill/preset 那一句起了作用。
+
+**但形状缺 `source`**。当时的运行构建是旧的（见下），所以没有校验；用当前代码读这个项目会直接拒（`/root/brief/limits/source`）。据此把 `source` 改为**可选**（只有 `none` 是承重的），并给 skill 补了完整示例 `{maxX:100, maxY:100, maxZ:100, by:"user"}`。改完该示例校验通过（0 issues）。
+
+**这次跑的不是新代码**：`lib/index.js` 构建于 13:58，会话在 19:00 之后；项目里没有 `budget.json`（骨架没跑），构建产物里也没有 `sizeLimit` / `sceneBBoxMm`。所以 **闸门、预算骨架、尺寸判定这次都没有被真实会话检验**——要重新构建 + 重启宿主后才算数。
+
+**顺带修掉两个真实会话撞到的 bug**：
+1. `write_assembly` 返回值撞自己的输出 schema（`value.diff must be a lossless JSON object`，写入却成功）：新增字段时 diff 里出现 `before: undefined`，JSON 序列化把它丢掉。现在 diff 会剪掉 undefined，回归在 `accept-assembly-contract`。
+2. `deliver_plan` 只读 legacy 的 `params.runId`，而检查器早已改用 `evidence.runId`：按文档写的清单会被判 `unobserved`。现在统一走 `citedRunId`，回归在 `accept-delivery-audit`。

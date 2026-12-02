@@ -8205,3 +8205,53 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `src/host/{tools,budget-bootstrap,appearance-exposure}.ts`、`docs/llm/assembly.md`（中英）、`docs/APPEARANCE-GAP-2026-12-02.md` G9。
 
 **状态：** 已实现（2026-12-02）。Q4 关闭。
+
+## 2026-12-02：万向节示例——零外购 + 打印 C 形卡口环作为轴承
+
+**触发条件：** 第 1 条（用户拍板）+ 第 4 条（成为 `examples/universal-joint` 的装配契约前提）。
+
+**要解决的问题：** 在 250³ FDM/PLA、外廓 ≤100mm、外购件"尽量少"的条件下画一个万向节。卡在哪里是结构性的：**刚性十字轴 + 刚性闭孔叉是无法装配的**——两个叉的耳孔都闭着时，十字轴只能沿耳孔轴线进入，而两个叉的耳孔轴线互相垂直且都被叉臂挡住。真实万向节靠轴承盖解决（把十字轴放进叉里，再从外面压入轴承盖），这正是标准做法，也是唯一的外购件来源。要零外购，就必须在"谁来当轴承盖"上做取舍。
+
+**决策内容：**
+
+1. **零外购**（用户选）：不买轴承、销、螺钉。
+2. 叉耳端做成**打印 C 形卡口环**：Ø11 外径、5 mm 厚、Ø4.4 孔、4.5 mm 开口，+X 侧削平口（x=4.0）。十字轴的 Ø4 销横向落进卡口，**Ø5×1.5 销头贴在环外侧面做轴向止挡**。
+3. **两叉开口相对**（左叉 +X、右叉 -X）：单个叉的卡口是"开口托架"，但两个叉互锁后，十字轴的 X 向被对方堵住、Y/Z 向被销头挡住——不需要卡扣、不需要弹性变形。
+4. 工艺集合只有一个元素 `fdm-pla-0.4`（用户给定），三件全按它筛。
+
+**理由：** 逐个否掉的替代方案都记在这里，免得下一个人重走一遍：
+
+- **十字轴一体销 + 分叉式卡扣**：需要销端弹性变形 0.25–0.3 mm/侧。按悬臂梁估算 PLA 应变 1.5–2%（接近屈服），且卡扣失效后整个十字轴报废。
+- **叉臂张开式装配**：臂的抗弯刚度 ~5000 N/mm（0.1 mm 要 40 N 以上），手装不进。
+- **打印轴承盖 / 4 根打印销**：能装，但件数从 3 变 7–8，且 Ø4×22 的细长销在 FDM 上强度和同轴度都更差。
+- **print-in-place 一体关节**：装配最简单，但整体成一个刚体，`cad_simulate motion` 无法把它当机构来验，用户要的"能转动"就没有证据。
+
+**依据（都是本示例的数字，不是估算）：**
+
+- `cad_assembly validate` r017：3 对、干涉 0、最紧 0.050 mm（阈值 0.03mm）；
+- `cad_simulate motion` r014：0→90°、24 位姿 × 3 对、0 干涉、关节漂移 0、`jointFitsUnresolved: 0`；
+- 反向证据：第一版（v002/v003）轴承孔没有切穿耳板本体，`scanJointPairs` 立刻报 **31.4 mm³/位姿** 的销—耳板过盈（r004 = fail）；`fdm-pla-0.4` 把 1.0 mm 厚的销头判 **excluded**（v004 r009），加厚到 1.5 mm 后 r012 not-excluded。
+
+**影响：** `examples/universal-joint/`（PROMPT、README、src、assembly、claims、evidence-exceptions）、`examples/README.md` 的当前示例表；装配契约的 `motion-clearance` 接口基线（S1/S2 引用 r014）。
+
+**状态：** 已交付（2026-12-02）。未验证项写在 README「已知缺口」：传扭强度、90° 处的传动能力、0.2 mm 配合间隙的实打实旷量。
+
+## 2026-12-02：首次真实使用（万向节）的三条修正
+
+**触发条件：** 第 1 条（用户要求检查真实示例）+ 第 2 条（真实数据推翻了两个假设、暴露两个 bug）。
+
+**要解决的问题：** `examples/universal-joint/` 是一个真实任务（26 run）。检查它时发现：① `brief.limits` 被正确写进了契约，但缺 `source`，当前代码会拒绝——而这是 `source` 上线的第一次真实使用；② 会话跑的是旧构建，闸门/骨架/尺寸判定都没被检验；③ 两个 harness bug 被真实会话撞到。
+
+**决策内容：**
+
+1. **`limits.source` 改为可选**（`space` / `mating` / `user-spec`）。只有 `none` 是承重的——它区分"没有限制"和"忘了写"。`by` 已经承担"谁决定的"，`source` 只是来源分类，不应成为第一次使用就绊倒人的必填项。
+2. **diff 不再含 `undefined`**：新增字段时 `before` 为空，JSON 会把它丢掉，导致工具返回值不再无损、被输出契约拒绝（写入却已成功）。改为在 `diffManifests` 返回前剪掉 undefined。
+3. **`deliver_plan` 统一走 `citedRunId`**（`evidence.runId` 优先，`params.runId` 兼容），与检查器一致。
+
+**理由：** 这三条都有真实证据：① 用户原话"尺寸控制在100*100*100mm内"，agent 写对了数值、写全了 `by`/`note`，只漏了来源分类；② 会话在 19:00 之后，`lib/index.js` 构建于 13:58，项目里没有 `budget.json`，构建产物里没有 `sizeLimit`/`sceneBBoxMm`；③ 会话原话"`value.diff must be a lossless JSON object`，但写入是成功的""`deliver_plan` 只认 legacy 的 `params.runId`"。
+
+**依据：** 该示例的 brief 现状（`maxX/maxY/maxZ + by + note`，无 `source`）与当前校验结果（改前 1 issue，改后 0）；`accept-assembly-contract` 新增 2 项（diff 无 undefined、新增字段省略而非 undefined）；`accept-delivery-audit` 新增 2 项（plan 读到 `evidence.runId`、不再说"no runId"）；`accept-appearance-budget-bootstrap` 新增 1 项（无 `source` 的 limits 可写）。
+
+**影响：** `src/host/{manifest,assembly-contract,deliver-plan}.ts`、`schemas/assembly-manifest.schema.json`、`skills/cad-assembly/SKILL.md`（补完整示例）、`docs/llm/assembly.md`（中英）、缺口报告 §8。
+
+**状态：** 已实现（2026-12-02）。**注意**：本次真实会话跑的是旧构建，闸门/骨架/尺寸判定尚未被真实会话检验——需 `npm run build` + 重启宿主。

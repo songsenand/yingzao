@@ -105,7 +105,9 @@ then model:
 - **limits** (2026-12-02) — how big the design may get: `maxX` / `maxY` / `maxZ` in mm, as an
   OUTER EXTENT (hi − lo), not coordinates. A user can answer "it must fit a 600 mm drawer"; a
   `[lo,hi]` range would also fix an assembly origin the user never chose. Axes are OPTIONAL:
-  "height ≤ 400" is a real answer, and an omitted axis is simply unconstrained. With no external
+  "height ≤ 400" is a real answer, and an omitted axis is simply unconstrained. `source`
+  (`space` / `mating` / `user-spec`) is optional too — only `none` is load-bearing: it separates
+  "no limit" from "forgot". With no external
   limit at all, write `{source:"none", by, note:"why"}` — a blank is not a decision. It is a
   PREMISE, not a criterion, and it is NOT converted into the budget's `envelope`: an envelope is a
   POSITIONED box a human declares; size and position are different questions, and converting one
