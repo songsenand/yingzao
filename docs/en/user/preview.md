@@ -1,6 +1,6 @@
-# 0.2.0 release notes
+# 0.2.1-preview.1 release notes
 
-> **Unreleased (preparing)**: the latest published npm version is 0.1.2-preview.1; this page describes the repository version 0.2.0. Install the published version through the npm path; use the release page for the exact tarball name.
+> **Unreleased (preparing)**: the latest published npm version is 0.1.2-preview.1; this page describes the repository version 0.2.1-preview.1 (0.2.0 is not released on its own). Install the published version through the npm path; use the release page for the exact tarball name.
 
 [中文](../../user/preview.md) | English
 
@@ -61,14 +61,14 @@ npx dsh-cad-verify <project> --advisory
 - **Kernel**: OpenSCAD plus optional CadQuery; one authoring kernel per project, old versions keep their pin. OpenSCAD remains the rendering/export dependency.
 - **Long tasks**: background **compile** jobs have submit/status/cancel/timeout/restart recovery; rendering and simulation are still synchronous. A timeout is reported, never treated as a pass.
 - **English UI**: all client-visible strings go through i18n (same keys in zh/en;
-  `accept:ui-i18n` scans literals), and the deep panel is English too as of 0.2.0.
+  `accept:ui-i18n` scans literals), and the deep panel is English too as of 0.2.x.
   Host-side model-facing tool output/diagnostics remain Chinese.
 - **English docs**: the complete English user set is available under `docs/en/user/`; HARNESS also has an English version. `docs/llm` has an English version too; `docs/dev` stays Chinese for now.
 - **Export**: `_UNVERIFIED` is a warning, not a security boundary; renaming the file does not change the manifest verdict. A `difficult` export shows one warning before the download but keeps the original filename.
 - **Schema/migration**: old projects open; an unknown newer `schemaVersion` is refused by `doctor`; there is no automatic migrator, so back up before migrating.
 - **CI**: GitHub Actions now runs in tiers (fast / nightly full / tag release gate); a tag runs the Ubuntu + macOS full matrix, Windows smoke and the CadQuery pack. This machine runs Linux only.
 - **Example display**: current examples follow "new in, old out"; a moved example keeps its directory, corpus and evidence and is only no longer shown as current.
-- **Not in 0.2.0** (outside this gate, later releases): visual sign-off, recorded clean-environment example runs, the full STEP path, async render/simulation jobs and the catalogue tool entry; viewport picking is deferred.
+- **Not in 0.2.1-preview.1** (outside this gate): visual sign-off, recorded clean-environment example runs, the full STEP path, async render/simulation jobs and the 0.3.0 panel overhaul; viewport picking is deferred.
 
 ## Reporting a problem
 

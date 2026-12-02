@@ -31,6 +31,8 @@
 | [RELEASE-NOTES-0.1.0-preview.2.md](RELEASE-NOTES-0.1.0-preview.2.md) | preview.2 发布说明：9 surface、标准件库 v0、球阀示例、证据修复、已知问题与门禁证据 | 打 tag/写 release body 前 |
 | [SCHEMA.md](SCHEMA.md) | 项目 schemaVersion、迁移前备份与拒绝策略 | 改 schema/迁移项目前 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 前向兼容契约：工具面/参数只增不删、项目读旧拒新、CLI/env/退出码；`accept:compat` 怎么验 | 改工具面/参数/schema/CLI 前 |
+| [DOCS-COVERAGE.md](DOCS-COVERAGE.md) | 用户文档覆盖矩阵：11 个主题的中英文件、关键词与配对规则 | 写/改用户文档前 |
+| [INSTALL-E2E-2026-12-02.md](INSTALL-E2E-2026-12-02.md) | Q4 干净安装/升级 E2E 的实测数字、覆盖与未覆盖项 | 发版前/判断安装问题 |
 | [NAME.md](NAME.md) | 品牌名、包名、插件 id、preset id、CLI/数据目录的改名边界 | 改名前/对外命名前 |
 | [THIRD-PARTY-AUDIT.md](../THIRD-PARTY-AUDIT.md) | 第三方依赖与素材的许可审计 | 引入依赖/素材前 |
 | [INTERFACE-FIGURE-PLAN.md](../INTERFACE-FIGURE-PLAN.md) | 接口示意图的延期方案 | 做接口图前 |

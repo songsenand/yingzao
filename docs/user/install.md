@@ -19,7 +19,7 @@
 
 ### 方式 A：npm（推荐，不需要 build）
 
-> npm 装的是已发布最新版（当前 `0.1.2-preview.1`）；`0.2.0` 发布后用同一命令升级。
+> npm 装的是已发布最新版（当前 `0.1.2-preview.1`）；`0.2.1-preview.1` 发布后用同一命令升级。
 
 ```bash
 dsh plugin --profile <你的 profile> add dsh-cad-harness
@@ -30,7 +30,7 @@ npx dsh-cad-backend --show
 
 ### 方式 B：tarball（离线 / 内网备选，不需要 build）
 
-> 仓库里的 `0.2.0` 尚未发布；tarball 版本号以 release 页为准。
+> 仓库里的 `0.2.1-preview.1` 尚未发布；tarball 版本号以 release 页为准。
 
 ```bash
 tar -xzf dsh-cad-harness-<version>.tgz   # 用发布页上的版本号；当前最新已发布版是 0.1.2-preview.1

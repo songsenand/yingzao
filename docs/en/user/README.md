@@ -2,11 +2,11 @@
 
 [中文](../../user/README.md) | English
 
-This is the English entry point for 0.2.0 (unreleased). It covers the complete user surface: install, scope, limits, workflow, verification, configuration, troubleshooting and advanced usage. Agent reference is available in English at [docs/en/llm/](../llm/README.md).
+This is the English entry point for 0.2.1-preview.1 (unreleased). It covers the complete user surface: install, scope, limits, workflow, verification, configuration, troubleshooting and advanced usage. Agent reference is available in English at [docs/en/llm/](../llm/README.md).
 
 ## Read in this order
 
-0. [0.2.0 release notes (unreleased)](preview.md) — what this release does and what it does not.
+0. [0.2.1-preview.1 release notes (unreleased)](preview.md) — what this release does and what it does not.
 1. [Install and first run](install.md) — install the plugin, prepare OpenSCAD, start a session.
 2. [What it is, and what it is not](what-is-yingzao.md) — set the right expectation.
 3. [From description to delivery](workflow.md) — the full loop and the decisions you own.
@@ -15,6 +15,12 @@ This is the English entry point for 0.2.0 (unreleased). It covers the complete u
 6. [Configuration](configuration.md) — the common environment variables.
 7. [Troubleshooting](troubleshooting.md) — common symptoms.
 8. [Advanced usage](advanced.md) — extra Python packages, GLB sidecar, import, multi-project.
+
+## What this does not cover
+
+- **No tool lists.** Tools are the agent's choice, not yours; you choose outcomes.
+- **No field names, JSON or engine internals.** Those live in `docs/llm/` and `dsh-cad-harness/docs/TOOL-CONTRACTS.md`.
+- **No “certified” promise.** Tools give numbers and counterexamples; the acceptance judgement stays with you.
 
 ## The three words
 

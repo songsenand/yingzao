@@ -32,7 +32,7 @@
 
 **0.2.0 范围（2026-11-30 用户定）：取消 `0.2.0-preview.1`，直接准备 17 项门禁的 0.2.0**。
 13 项功能门禁 = Q2、Q1、U20、U21、U12、U11、U19、U15、F1、F2、N15、U14、U22；
-Q4–Q6 是剩余门禁（Q3 已收口），17/17 才发布。U17/U16/U10 等争取项**不进 0.2.0**，U17 起于 0.2.1 开头。
+Q6 是剩余门禁（Q3/Q4/Q5 已收口或待签收），17/17 才发布。U17/U16/U10 等争取项**不进 0.2.0**，U17 起于 0.2.1 开头。
 
 > U17、U16、U10、U18、U23、L1.13、L16、L10、U02、U01 不在门禁；同版有余力再做，
 > 否则进 0.2.1（见 RELEASE-0.2.0 §3）。
@@ -56,8 +56,8 @@ Q4–Q6 是剩余门禁（Q3 已收口），17/17 才发布。U17/U16/U10 等争
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
 | Q1 | P0 | **已实现 · 未签收** | 上下文 / 工具面 token 预算（节约 token） | **已落**：`accept-token-budget.mjs`（进 `accept:preview`）+ `TOKEN-BASELINE.json`（固定前缀 5,889 chars ≈1,472 tok；对照 46 旧工具 110,484 → **降 94.7%**，9 面在 6144 预算内）；`accept-skill-tools`/`token-budget` 守不回归。**已备**：`scripts/token-ab-report.mjs`（判定规则写死：两臂都通过且 ≥2/3 任务降 ≥20%，`--append` 写进实验报告）。**签收状态**：三任务 A/B **未做**（需真会话；0.2.0 发布前必须签收）。工具与判定规则已就绪，随时可跑（步骤见 `CHECKLIST-0.2.0-signoff.md` §3）| — |
-| Q4 | P0 | planned | 干净安装 / 升级 E2E + 问题收口 | 干净机器按 README 在 Linux/mac/Win 装 + 从 0.1.2 升级；doctor 修复路径、离线/代理、首跑耗时记录；发布前 open P0/P1 = 0；R3/R6 矩阵回填 | 3d |
-| Q5 | P1 | planned | 用户文档 0.2.0 覆盖 + 中英对照 | 覆盖矩阵（安装/首件/验证/视口/剖切/装配/测量/导出/交付/升级/排障）无空缺；中英同文件集、同标题、版本号一致；截图更新；`accept-docs-parity` 进 CI | 4–5d |
+| Q4 | P0 | **已实现 · 待签收** | 干净安装 / 升级 E2E + 问题收口 | **已落（2026-12-02）**：`accept-install` 做 Linux tarball 形状（664 项 / 10.5MB，无 src/、无 pearl 资产）、解包、`doctor --root`（含「preset 路径过期必须 fail 并给 fix」）、`setup` 修复后复检、0.1.2-preview.1 → 当前版本原地升级；首跑记录见 [INSTALL-E2E-2026-12-02.md](INSTALL-E2E-2026-12-02.md)。**余**：mac/win 同一 E2E（CI 矩阵有 win/mac，但跑的是 preview）、真实 `npm i -g`、离线/代理 registry、R3/R6 13 版本矩阵复跑、发布前 open P0/P1=0（需发布负责人确认）。 | 1–2d |
+| Q5 | P1 | **已实现 · 待签收** | 用户文档 0.2.1-preview.1 覆盖 + 中英对照 | **已落（2026-12-02）**：[DOCS-COVERAGE.md](DOCS-COVERAGE.md) 覆盖 11 个主题（安装/首件/验证/视口/剖切/装配/测量/导出/交付/升级/排障），每行中英文件 + 关键词；`accept-docs-parity` 68 项（文件集/标题/`##` 数/0.2.x 版本串/图片引用/关键词）进 `accept:preview`；用户文档与根 README 的版本口径改为 0.2.1-preview.1，标准件「无工具入口」已删。**余**：截图内容人工走查（像素是否过期），矩阵里已注明只校验引用可解析。 | 0.5d |
 | Q6 | P0 | planned | 0.2.0 发布工程 | 版本号、release notes、迁移指南、CI 全绿、tag、npm staged（手机批准提示）、发布后 `doctor`/`verify`/安装冒烟、回滚包 | 1–2d |
 | F1 | P0 | **已收口** | 流体域闭合与「管外」审计 | 薄壁政策（`accept-fluid-wall-policy` 19）+ dx 收敛曲线（`accept-fluid-convergence` 9：0.90/0.82/0.32，**不收敛**，只可同 dx 比较）+ **粒子级约束**（`accept-fluid-constraint` 11：Ø34@dx1 穿透 7,098→0、到达率 0.031→0.385、`escaped+active=count0` 精确、关掉约束复现 7,098）+ **两引擎 parity 已跑**（py 0.3989 vs ts 0.3852，py 穿透 0）。环境注记：受限沙箱的 `~/.dsh` 只读，用 `DSH_CAD_PYTHON_ROOT=<工作区 symlink 目录>` 让 scratch 可写后 parity 真跑 | — |
 | U14 | P1 | **已收口** | 任一检查一键重跑 | `run.json` 记 `request`；`check-rerun` 三态 direct/replay/needs-args；`repinRequest` 把版本钉到当前（joints 原样）；`simulate_stress` 的体已提取为 `runStressJob`（与工具同一实现）。证据：`accept-check-rerun` 37 项 + `accept-ui rerun-check` 11 项 + **`accept-stress` 37/37**（提取后的 job 真跑，`accept:release` 在可写 runtime 下 PASS） | — |

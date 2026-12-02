@@ -1,8 +1,8 @@
 [English](../en/user/preview.md) | 中文
 
-# 0.2.0 版本说明
+# 0.2.1-preview.1 版本说明
 
-> **未发布（准备中）**：npm 最新已发布版本是 0.1.2-preview.1；本文描述仓库里的 0.2.0。
+> **未发布（准备中）**：npm 最新已发布版本是 0.1.2-preview.1；本文描述仓库里的 0.2.1-preview.1（0.2.0 不单独发布）。
 > 装已发布版时按安装页的 npm 路径，tarball 文件名以发布页为准。
 
 > **这是准生产基线，不是认证/放行系统。** 它已经能装、能自检、能验证、能交付，但不承诺
@@ -65,13 +65,13 @@ npx dsh-cad-verify <project> --advisory  # 六行证据报告（只读）
 - **内核**：OpenSCAD + 可选 CadQuery；一个项目一个作者内核，旧版本按自身 pin 不变；OpenSCAD 仍是渲染/导出常驻依赖。
 - **长任务**：后台编译 job 已有 submit/status/cancel/timeout/重启恢复；渲染、仿真仍同步，超时会被报告，不会被当成通过。
 - **英文界面**：客户端可见文案已全部走 i18n（zh/en 同 key，`accept:ui-i18n` 校验字面量），
-  深层面板也已英文化（0.2.0 起）。host 的模型侧工具输出/诊断仍是中文。
+  深层面板也已英文化（0.2.x 起）。host 的模型侧工具输出/诊断仍是中文。
 - **英文文档**：英文用户文档已全套（README、install、preview、limits、workflow、verification、configuration、troubleshooting、advanced），HARNESS 也有英文版；`docs/llm` 也有英文版；`docs/dev` 暂时中文。
 - **导出**：`_UNVERIFIED` 是提示，不是安全边界；改名不会改变 manifest 里的判定。`difficult` 导出会弹一次警告，但文件名不变。
 - **schema/迁移**：旧项目可开；未知的新 schemaVersion 会被 `doctor` 拒绝；没有自动迁移器，迁移前必须备份。
 - **CI**：GitHub Actions 已按“快检 / 夜间全量 / tag 发布门”分档运行；tag 前会跑 Ubuntu+macOS 全量、Windows smoke 与 CadQuery pack。本机只实跑 Linux。
 - **示例展示**：当前示例按“进新退旧”维护；移到历史表的示例保留目录、语料与证据，只是不再作为当前示例展示。
-- **0.2.0 仍未完成的项**（不在本次门禁内，进后续版本）：视觉签收、示例复现记录、STEP 完整路径、异步 render/sim、标准件目录工具入口；视口点选已延后。
+- **0.2.1-preview.1 仍未完成的项**（不进本次门禁）：视觉签收、示例复现记录、STEP 完整路径、异步 render/sim、面板 UI 大改（0.3.0）；视口点选已延后。
 
 ## 怎么报告问题
 

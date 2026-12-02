@@ -10,7 +10,7 @@ A dsh plugin for mechanical CAD: the agent writes parametric code to design, the
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/en/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/en/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.0--preparing-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.1--preview.1-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [中文](README.md) · [Quick start](#quick-start) · [Verification](#verification) · [Documentation](#documentation)
 
@@ -140,7 +140,7 @@ The motion check answers whether it moves, collides or runs out of stroke; it do
 | Layer | Used |
 |---|---|
 | Geometry kernel | **OpenSCAD** + **Manifold** backend; optional **CadQuery** (B-rep, separate pack); BOSL2 is an optional **OpenSCAD modelling library** (threads/gears/screws), not the standard-parts catalogue |
-| Standard-parts catalogue | **99 specs / 14 families** shipped, pre-generated STEP/STL (fit/visual); **no tool entry in 0.2.0** — see [library/README](dsh-cad-harness/library/README.md) |
+| Standard-parts catalogue | **99 specs / 14 families** shipped, pre-generated STEP/STL (fit/visual); **from 0.2.1-preview.1** use `cad_part` (`action: "library"`) with `list`/`get`/`import` — see [library/README](dsh-cad-harness/library/README.md) |
 | Numerical checks | Python, trimesh, manifold3d, numpy, shapely |
 | Host | **DeepSeek Harness** plugin; Node.js ≥ 20, TypeScript |
 | Panel | React + WebGL viewport, running inside the DSH Web GUI |
@@ -266,7 +266,7 @@ The supported DSH range is declared in `dsh-cad-harness/package.json` under
 tested one by one with a **0.2.0 candidate build** (2026-11-28, then labelled
 `0.2.0-preview.1`) in kern containers (12 PASS + 1 upstream block, see
 [DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)). Q4 re-runs the matrix with the final package
-before the 0.2.0 tag; the table below is the current guide:
+before the 0.2.1-preview.1 tag; the table below is the current guide:
 
 | Status | DSH version |
 |---|---|
@@ -320,11 +320,11 @@ by CI.
 > Run this from a normal terminal: kern needs the systemd user bus and cannot
 > start inside DSH's own bwrap sandbox.
 
-## What's new (0.2.0)
+## What's new (0.2.1-preview.1)
 
-> The repository is at **0.2.0 (unreleased, preparing)**; the latest published npm version is still 0.1.2-preview.1. `dsh plugin add dsh-cad-harness` installs the published version; use the release page for the exact tarball name.
+> The repository is at **0.2.1-preview.1 (unreleased, preparing)**; the latest published npm version is still 0.1.2-preview.1. `dsh plugin add dsh-cad-harness` installs the published version; use the release page for the exact tarball name.
 >
-> **0.2.0 drops the planned `0.2.0-preview.1` pre-release and prepares the final release against the complete gate.**
+> **0.2.0 is not released on its own; 0.2.1-preview.1 uses the same 17 gate items as its pre-release gate.**
 
 - **Four measurement families + history**: distance, three-point angle (measured AT the middle point), section area, and bore diameter; entries can be renamed, deleted, and travel with the screenshot caption.
 - **Viewport navigation**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; **per-part hide / isolate / highlight** in the assembly preview.
@@ -336,9 +336,9 @@ by CI.
 - **Delivery gate**: a CAD file can leave only through export or `cad_deliver` `present` (the latter takes `{versionId, format}` and the plugin generates the file and its sha256 receipt); bare `present` of an arbitrary CAD path is rejected. Hard blockers make the state `blocked`; soft findings are `warnings` (`difficult` is only a warning label, not a third state). **Every warning must be explained in `evidence-exceptions.json` (`finding` + `reason` + `expiresAt`) before delivery**; otherwise the gate refuses. A successful delivery writes a receipt.
 - **Kickoff gate**: a blank project must write its `brief` on the assembly root first (`processes` / `verify` / `buyVsMake`); without it the design/check/simulate tools are refused. Existing projects need one brief.
 - **Delivery reminder (agent first)**: every user turn that used a design/verification tool is checked, even when the user never said "deliver" (the four-bar case); ordinary iteration only injects the gaps into context, a completion claim or delivery attempt gets one follow-up, and only an ineffective reminder is escalated in the panel. `cad_deliver` `defer` says "not delivering yet".
-- Full details, evidence and known issues: [0.2.0 release notes (draft)](docs/dev/RELEASE-NOTES-0.2.0.md).
+- Full details, evidence and known issues: [release plan (0.2.0 target/gates)](docs/dev/RELEASE-0.2.0.md).
 
-> **0.2.0 is being prepared against 17 gate items; it does not ship before 17/17.** Of the 13 functional gates, **11 are closed** and two (Q1's token A/B, U21's tab switch on a real machine) are **"implemented, not signed off"**: the machine-side evidence is complete and re-runnable, but each needs one human observation. Q3–Q6 (compatibility contract, clean install/upgrade, documentation parity, release engineering) are still in progress. The remaining steps are in the [0.2.0 release plan](docs/dev/RELEASE-0.2.0.md) and the [sign-off checklist](docs/dev/CHECKLIST-0.2.0-signoff.md).
+> **0.2.1-preview.1 is being prepared against 17 gate items; it does not ship before 17/17.** Of the 13 functional gates, **11 are closed** and two (Q1's token A/B, U21's tab switch on a real machine) are **"implemented, not signed off"**: the machine-side evidence is complete and re-runnable, but each needs one human observation. Q3 is closed; Q4–Q6 (clean install/upgrade, documentation parity, release engineering) are still in progress. The remaining steps are in the [0.2.0 release plan](docs/dev/RELEASE-0.2.0.md) and the [sign-off checklist](docs/dev/CHECKLIST-0.2.0-signoff.md).
 
 ## Known limits
 
@@ -348,7 +348,7 @@ by CI.
 - **Uneven tool maturity**: printability and assembly checks are relatively mature; CNC, EDM, sheet metal, turning and die casting remain `partial`; dynamic simulation is limited by the solver.
 - **Not every example is one-command rerunnable**: `examples/*/cad-data/` is gitignored; historical examples keep only documentation, source and renders.
 - **Current examples follow "new in, old out"**: when new examples enter the current table, an equal number of older ones move to the history table; directories, corpora and evidence are never deleted, only no longer shown as current.
-- **Long tasks**: background jobs still cover OpenSCAD compilation only; rendering and simulation remain synchronous (unchanged in 0.2.0).
+- **Long tasks**: background jobs still cover OpenSCAD compilation only; rendering and simulation remain synchronous (unchanged in 0.2.x).
 - **English is machine-translated**: the English user docs, `docs/en/llm` and `HARNESS.en.md` have not been human-polished; the client UI is in English, but model-side output may still be Chinese.
 - **Not cheap**: that exploratory run consumed 81.41M tokens; the context cost of long tasks is real.
 
