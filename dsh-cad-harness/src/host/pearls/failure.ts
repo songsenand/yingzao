@@ -1,3 +1,10 @@
+// KEPT (2026-12-02): the pearl EXECUTOR (run/execute/template/contract/repair)
+// was deleted; this file stays only because a V1 `verify` path still imports it.
+// WHY: `verify/findings.ts` imports `PearlFailure` / `SpatialLocation`; the failure shape is still the verify row vocabulary.
+// TODO(refactor): replace this import with a verify-owned observer, then delete
+// this file. See docs/archive/PEARL-PLAN.md for the old design.
+// Do not add new behavior here.
+
 // Failure localization shared by pearl observers.
 //
 // Every failure says WHAT failed, WHY it may have failed, and WHERE to look.

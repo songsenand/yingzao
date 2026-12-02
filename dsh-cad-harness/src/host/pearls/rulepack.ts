@@ -1,3 +1,10 @@
+// KEPT (2026-12-02): the pearl EXECUTOR (run/execute/template/contract/repair)
+// was deleted; this file stays only because a V1 `verify` path still imports it.
+// WHY: `verify/project.ts` imports `loadRulePack`; rule packs are still a verify input (optional, via pearl-profile.json).
+// TODO(refactor): replace this import with a verify-owned observer, then delete
+// this file. See docs/archive/PEARL-PLAN.md for the old design.
+// Do not add new behavior here.
+
 // Rule packs are where DOMAIN knowledge lives (guides, thresholds, required
 // groups, probe allowlists). Pearls stay generic; a project opts into a pack.
 

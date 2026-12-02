@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 49 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 48 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -201,7 +201,7 @@ node scripts/audit-tool-contracts.mjs      # 当前工具表（含参数与返�
 | `dsh.bundle.patch` | **数组**：`cordis.patch.yml` + `presets/cad/preset.patch.yml` | 先是宿主行（工具作用域、图像裁剪执行器），再是营造模式预设；顺序有意义 |
 | `dsh.client.platform` | `'web'` | 静态客户端插件 |
 | `dsh.client.external` | `['@deepseek-ai/dsh-api-session-controller/client']` | 会话控制器基座由宿主提供；React 走 ModuleLoader 平台表，不必声明 |
-| `files` | 见 `package.json`（`lib/`、`python/`、`skills/`、`presets/`、`schemas/`、`library/`、`pearls/`、`mirror/`、`docs/` 等） | 发布白名单；`src/` 不进包（宿主只加载 `lib/`） |
+| `files` | 见 `package.json`（`lib/`、`python/`、`skills/`、`presets/`、`schemas/`、`library/`、`mirror/`、`docs/` 等） | 发布白名单；`src/` 不进包（宿主只加载 `lib/`） |
 | `scripts.build` | `npm run typecheck && node esbuild.mjs` | **类型检查是构建的前置**：esbuild 不做类型检查（2026-10-23 审计 A2） |
 | `scripts.typecheck` | `tsc --noEmit` | 同上 |
 | `scripts.accept` | 串起全部离线验收（数量见 `package.json`） | 结构、词表、索引、契约、面板 |
@@ -3239,7 +3239,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > 2026-11-25 再增 6 个 action（`cad_session kernel`、`cad_assembly suggest`、`cad_check sweep`、
 > `cad_simulate hotspots`、`cad_deliver affected/retire`）；2026-11-29 再增 `cad_part retire`（零件注销）；
 > 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控）；2026-12-01 再增
-> `cad_inspect versions`（项目索引），当前是 **9 个 surface / 49 个 op**；
+> `cad_inspect versions`（项目索引），当前是 **9 个 surface / 48 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -3253,7 +3253,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 > | `cad_see` | `render` · `review` · `reference` |
 > | `cad_python` | `run` · `runtime` |
-> | `cad_deliver` | `plan` · `preflight` · `audit` · `pearl`（已弃用） · `affected` · `retire` · `present` · `defer` |
+> | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` |
 >
 > 每个工具在注册处自带 `surface: { id, action }`；`buildSurfaceFromToolMeta` 据此生成 surface，
 > 删除手写 9×members 表。`hideLegacy: all` 后旧名不进入模型 catalog，但仍是内部委托目标；
@@ -4118,6 +4118,9 @@ node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json
 ## 35. 珍珠执行层：双契约、step 输入、dispatch 与 repair 边界（2026-11-04）
 
 > **2026-11-06 注记**：本节描述的珍珠执行层已降级；V1 证据验证取代其模型可见面。
+> **2026-12-02 注记**：执行层已删除（`cad_deliver.pearl`、模板/契约/repair 及 `pearls/` 资产）；
+> 只保留 7 个 observer（`failure/ledger/model/observe/rulepack/registry/types`）供 `verify` 使用，
+> 文件头有“KEPT … TODO(refactor)”说明。以下内容仅作历史记录。
 > 决策见 `docs/PEARL-TO-VERIFY-DECISION-2026-11-06.md`；本节保留为历史设计记录，
 > 不再作为模型可见路径。
 
@@ -4201,7 +4204,7 @@ npm run build
 ```
 
 实现：`src/host/pearls/{contract,execute,execute-template,inputs,context,repair,repair-loop,repair-history,format}.ts`；
-计划与缺口：`dsh-cad-harness/docs/PEARL-PLAN.md`。
+历史计划：`docs/archive/PEARL-PLAN.md`（执行层已于 2026-12-02 删除）。
 
 ## 36. V1 证据验证与自定义检查（2026-11-07）
 

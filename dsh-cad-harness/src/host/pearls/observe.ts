@@ -1,3 +1,10 @@
+// KEPT (2026-12-02): the pearl EXECUTOR (run/execute/template/contract/repair)
+// was deleted; this file stays only because a V1 `verify` path still imports it.
+// WHY: `verify/rows.ts` imports `observeFit`; the interface/contact observation feeds the V1 fit row.
+// TODO(refactor): replace this import with a verify-owned observer, then delete
+// this file. See docs/archive/PEARL-PLAN.md for the old design.
+// Do not add new behavior here.
+
 // Observe-only fit pearl: read the project's latest assembly + assembly-check runs
 // and decide fit status without executing any tool.
 //

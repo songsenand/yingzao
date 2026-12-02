@@ -14,7 +14,7 @@ export interface CheckerManifest {
   apiVersion: typeof CHECKER_API_VERSION;
   id: string;
   version: string;
-  /** Legacy pearl slot. Kept for the deprecated probe path; custom checks use `row`. */
+  /** Legacy pearl slot. Kept so old checker manifests still resolve; new checks use `row`. */
   pearl?: string;
   /** V1 coverage row. Defaults from `pearl`, then `delivery`. */
   row?: CheckerRow;

@@ -24,12 +24,6 @@ import { validateVersionGeometry } from './geometry-validate.ts';
 import { weldToSolid } from './solidify.ts';
 import { writeAssemblyContract, type ContractWriteInput } from './assembly-contract.ts';
 import { withFileLock } from './file-lock.ts';
-import { runPearl } from './pearls/run.ts';
-import { executeContractRound } from './pearls/execute.ts';
-import { executeTemplate, type StepDispatcher } from './pearls/execute-template.ts';
-import { loadProjectProfile } from './pearls/profile.ts';
-import { buildStepContext } from './pearls/context.ts';
-import { formatTemplateExecution } from './pearls/format.ts';
 import { persistDeliveryAudit } from './delivery-audit.ts';
 import { assemblyFrameDir, renderAssemblyViews } from './assembly-render.ts';
 import { formatSnapFitChecks, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
@@ -633,8 +627,7 @@ export function registerCadTools(
    * Every CAD tool gets a time limit. Most definitions carry their own
    * `timeoutMs`; CAD_TOOL_TIMEOUTS covers the long/short ones that did not, and
    * the default is deliberately conservative so a missing entry cannot hang a
-   * pearl forever. Per-tool timeouts are the lightweight step watchdog; the
-   * pearl itself has one total deadline.
+   * call forever. Per-tool timeouts are the lightweight step watchdog.
    */
   const registerTool = (
     definition: { name: string; execute?: unknown; output?: { schema?: unknown }; timeoutMs?: number },
@@ -9132,7 +9125,7 @@ export function registerCadTools(
       };
       const project = await allStores(exec);
       const value = await deliveryAuditValue(project, a);
-      // Persist the audit as the deliver pearl's evidence. The observer reads this
+      // Persist the audit as delivery evidence. The observer reads this
       // exact artifact; a report that only lives in the tool reply is unobserved.
       await persistDeliveryAudit(project, value, a.claims ?? []);
       return value;
@@ -9270,53 +9263,6 @@ export function registerCadTools(
   }), { id: 'cad_deliver', action: 'affected' });
 
 
-  // --- pearl_run: read-only six-pearl gate ---
-  registerTool(defineTool({
-    name: 'pearl_run',
-    description:
-      'DEPRECATED / experimental — the pearl execution layer is demoted; use the V1 `verify` evidence report or the atomic tools. Kept for the historical implementation. Run the pearl gate, or execute the selected template when execute:true. Gate mode auto-loads pearl-profile.json, plans against the project budget, observes all six pearls and returns localized failures. Execute mode resolves template step bindings, dispatches the named CAD tools through the same registry, applies transient retry and returns the on_fail route. Missing inputs are errors, not guesses.',
-    parameters: {
-      execute: { type: 'boolean', description: 'true = dispatch the template steps; false/omitted = read-only gate.' },
-      inputs: { type: 'object', additionalProperties: true, description: 'Caller-provided values for step bindings (e.g. gap/motion/contract/versionId).' },
-      deadlineMs: { type: 'number', description: 'Whole-template step deadline; defaults to the profile maxCostSeconds.' },
-    },
-    output: {
-      schema: { type: 'object', additionalProperties: true },
-      render: (_args: unknown, value: unknown) => {
-        const v = value as { steps?: unknown; status?: unknown; next?: unknown };
-        const text = Array.isArray(v.steps) && typeof v.status === 'string'
-          ? formatTemplateExecution(v as never)
-          : JSON.stringify(value);
-        return [{ type: 'text', text }];
-      },
-    },
-    timeoutMs: 900_000,
-    async execute(args: unknown, exec: unknown) {
-      const a = (args ?? {}) as { execute?: boolean; inputs?: Record<string, unknown>; deadlineMs?: number };
-      const { cwd } = await allStores(exec);
-      if (!a.execute) return await runPearl(cwd) as never;
-      const profile = await loadProjectProfile(cwd);
-      const context = await buildStepContext(profile.projectRoot, a.inputs ?? {});
-      const outer = exec as { signal?: AbortSignal; agent?: unknown };
-      const dispatch: StepDispatcher = async (step, stepArgs, signal) => {
-        const t0 = Date.now();
-        try {
-          const result = await ctx.tools.execute({
-            callId: randomUUID() as never,
-            name: step.tool,
-            arguments: stepArgs as never,
-            ...(outer.agent ? { agent: outer.agent as never } : {}),
-            signal,
-          });
-          if (result.isError) return { ok: false, error: result.error.message, durationMs: Date.now() - t0, attempt: 1 };
-          return { ok: true, value: result.value, durationMs: Date.now() - t0, attempt: 1 };
-        } catch (e) {
-          return { ok: false, error: String((e as Error)?.message ?? e), durationMs: Date.now() - t0, attempt: 1 };
-        }
-      };
-      return await executeTemplate(profile.pearl, profile.template, context, dispatch, { deadlineMs: a.deadlineMs }) as never;
-    },
-  }), { id: 'cad_deliver', action: 'pearl' });
 
   // Per-call usage telemetry (observer on llm/stream; never blocks anything).
   // Profile-wide on purpose: this observes every session at once, and the
@@ -9544,22 +9490,6 @@ export function registerCadTools(
         }
       }
 
-      // legacy pearl gate (deprecated; V1 evidence verification supersedes it): the
-      // necklace contract is read-only, but it must run before delivery. A blocked/
-      // unobserved pearl is a gate failure, not a hidden warning.
-      if (existsSync(join(project.cwd, 'pearl-profile.json'))) try {
-        const pearl = await executeContractRound(project.cwd, { round: 0 });
-        steps.push({
-          step: 'pearl',
-          ran: true,
-          judgement: pearl.status === 'blocked' || pearl.status === 'fail' ? 'excluded'
-            : pearl.status === 'pass' ? 'not-excluded' : 'difficult',
-          detail: `${pearl.status} · round ${pearl.round}/${pearl.maxRounds} · next ${pearl.next.join(',') || '-'} · failures ${pearl.failures.slice(0, 2).map((f) => f.code).join(',') || '-'}`,
-        });
-      } catch (e) {
-        steps.push({ step: 'pearl', ran: false, judgement: 'difficult', detail: `pearl gate failed: ${String((e as Error)?.message ?? e)}` });
-      }
-
       const rAudit = await withDeadline(
         auditDelivery(project, { claims: a.claims as never, scanPaths: a.scanPaths, exempt: a.exempt }),
         30_000,
@@ -9610,7 +9540,6 @@ export function registerCadTools(
       // permanent `difficult` (that is a constant, not a signal). They are named in
       // `coverage.notCovered` and repeated in every reply.
       const notCovered = [
-        ...(existsSync(join(project.cwd, 'pearl-profile.json')) ? [] : [{ step: 'pearl', why: 'no pearl-profile.json in this project; pearl gate not run' }]),
         { step: 'simulation-evidence', why: 'simulations need a declared case; they produce evidence, preflight only checks for it (via claims)' },
         { step: 'render', why: 'the assembly render is a HUMAN look: preflight can check freshness, not content' },
       ];

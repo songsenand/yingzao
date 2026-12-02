@@ -130,6 +130,7 @@ Q3–Q6 是 0.2.0 的剩余门禁，17/17 才发布。U17/U16/U10 等争取项**
 | U23 | P2 | planned | 带标尺的视图导出 | PNG 带比例尺，可选分辨率/透明背景，标注已烘焙 | 0.5–1d |
 | L10 | P2 | planned | STEP 完整导出路径 | STEP 回读往返；B-rep 与 STL 体积/bbox 一致性；三平台 smoke | 3–5d |
 | P2-10 | P2 | partial | 装配可装入性 | 已判封闭腔/大面积不可达；**余**：全序列插入检查 | 2–3d |
+| P2-11 | P2 | planned | 珍珠 observer 去珍珠化 | `verify` 仍直接 import `src/host/pearls/{failure,ledger,model,observe,rulepack,registry,types}.ts`（7 文件 / 1,211 行，文件头有 KEPT/TODO(refactor)）。出口：把 observeBrief/observeMake/observeModel/observeFit 与 failure 类型移进 `verify/`（或独立模块），`grep -rn "src/host/pearls" src/` 只剩 0，删掉 7 个文件，`accept-verify` / `accept-rulepack` / `accept-fit-observer` 仍绿 | 1–2d |
 
 ## 4. 长期 / 待想清楚
 

@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-01",
-  "revision": 5,
+  "updatedAt": "2026-12-02",
+  "revision": 6,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -26,7 +26,6 @@
       "affected",
       "audit",
       "defer",
-      "pearl",
       "plan",
       "preflight",
       "present",
@@ -169,10 +168,6 @@
     "merge_parts": {
       "surface": "cad_part",
       "action": "merge"
-    },
-    "pearl_run": {
-      "surface": "cad_deliver",
-      "action": "pearl"
     },
     "preflight": {
       "surface": "cad_deliver",

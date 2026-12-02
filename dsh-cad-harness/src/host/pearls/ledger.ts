@@ -1,3 +1,10 @@
+// KEPT (2026-12-02): the pearl EXECUTOR (run/execute/template/contract/repair)
+// was deleted; this file stays only because a V1 `verify` path still imports it.
+// WHY: `verify/rows.ts` imports `observeBrief` / `observeMake`; the six-row ledger is the V1 evidence read.
+// TODO(refactor): replace this import with a verify-owned observer, then delete
+// this file. See docs/archive/PEARL-PLAN.md for the old design.
+// Do not add new behavior here.
+
 // Read-only six-pearl ledger. It never runs a tool: it maps existing runs/files
 // to a status, and every missing evidence is `unobserved`, never a pass.
 

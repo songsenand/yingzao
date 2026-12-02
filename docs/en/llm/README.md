@@ -6,7 +6,7 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 49 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 48 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
@@ -18,7 +18,7 @@ A production session exposes **9 surfaces / 49 ops**. The call form is `cad_<sur
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `pearl` (deprecated) · `affected` · `retire` · `present` · `defer` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` |
 
 `catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters.
 
@@ -47,7 +47,11 @@ Six actions added on 2026-11-25: `cad_session kernel` (switch the project author
 | `conventions.md` | mm/z-up, datum, manifest, judge/scan/both, run | present |
 | `traps.md` | Long-form traps (rack pitch, pivot, lattice units…) | present |
 | `verify.md` | V1 evidence verification: six rows, status, claims/freshness, policy, exit codes | present |
-| `pearls.md` | Historical: six-pearl gate/execute (superseded by `verify`; not a path) | historical |
+
+## Removed
+
+The pearl execution layer (`cad_deliver.pearl`, templates/contract/repair) was removed on
+2026-12-02; history lives in [`docs/archive/PEARL-LLM-2026.en.md`](../../archive/PEARL-LLM-2026.en.md).
 
 ## Writing rules
 

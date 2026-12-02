@@ -229,8 +229,9 @@ cannot express (a functional target, a project-specific threshold). A check is
 }
 ```
 
-- `row` is one of `requirements/model/fit/make/review/delivery`; it defaults from
-  legacy `pearl`, then `delivery`.
+- `row` is one of `requirements/model/fit/make/review/delivery`; it defaults to
+  `delivery`. (Legacy checker manifests that still name a `pearl` row are mapped
+  through `PEARL_TO_ROW`; new checks should use `row` directly.)
 - `config` is opaque and reaches the check as `constraints.checkConfig`.
 - The runner passes `project.root`, `geometry.parts` (with STL paths), the current
   `versionIds`, and the parsed `claims`.

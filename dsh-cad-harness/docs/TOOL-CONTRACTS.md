@@ -544,18 +544,6 @@ cad_part({ action: "merge", args: { parts: [], userIntent: "…" } })
 returns: `versionId`, `part`, `triangles`, `volumeMm3`, `sizeMm`, `shells`, `sources`, `warnings`, `durationMs`, `views`
 
 
-## `pearl_run`
-
-Model-facing call: `cad_deliver` action `pearl` (this section documents the internal op).
-
-DEPRECATED / experimental — the pearl execution layer is demoted; use the V1 `verify` evidence report or the atomic tools. Kept for the historical implementation. Run the pearl gate, or execute the selected template when execute:true. Gate mode auto-loads pearl-profile.json, plans against the project budget, observes all six pearls and returns localized failures. Execute mode resolves template step bindings, dispatches the named CAD tools through the same registry, applies transient retry and returns the on_fail route. Missing inputs are errors, not guesses.
-
-| parameter | type | default | meaning |
-|---|---|---|---|
-| `execute` | boolean | — | true = dispatch the template steps; false/omitted = read-only gate. |
-| `inputs` | object | — | Caller-provided values for step bindings (e.g. gap/motion/contract/versionId). |
-| `deadlineMs` | number | — | Whole-template step deadline; defaults to the profile maxCostSeconds. |
-
 ## `preflight`
 
 Model-facing call: `cad_deliver` action `preflight` (this section documents the internal op).

@@ -14,7 +14,7 @@ import type { CheckerInput, CheckerManifest, CheckerReport, RunCheckerResult } f
 export interface LoadedChecker {
   manifest: CheckerManifest;
   dir: string;
-  /** Hash of manifest + manifest entry files; pin this in pearl templates. */
+  /** Hash of manifest + manifest entry files; pin this in the project's checks registry. */
   hash: string;
 }
 

@@ -1,3 +1,10 @@
+// KEPT (2026-12-02): the pearl EXECUTOR (run/execute/template/contract/repair)
+// was deleted; this file stays only because a V1 `verify` path still imports it.
+// WHY: `verify/rows.ts` imports `observeModel`; it observes the assembly manifest for the V1 model row.
+// TODO(refactor): replace this import with a verify-owned observer, then delete
+// this file. See docs/archive/PEARL-PLAN.md for the old design.
+// Do not add new behavior here.
+
 // Observe the model pearl: does the project have a schema-valid assembly
 // contract whose versions and datum endpoints resolve? This is deliberately
 // narrower than fit: an empty contract is still a valid model artifact; fit is

@@ -2,7 +2,7 @@
 
 > **状态**：决策记录，不是发布说明；本报告先于代码变更。
 > **决策**：采用 D 方案——**不回撤** `38b2d45`，在已有基础上做“降级提交”；只做 **V1 证据验证**，V2/V3/V4 暂缓，V5 不做。
-> **关联**：`docs/DECISION-LOG.md` 2026-11-06；`dsh-cad-harness/docs/PEARL-PLAN.md`（历史）；`dsh-cad-harness/docs/PEARL-REPORT-2026-11-05.md`（历史）。
+> **关联**：`docs/DECISION-LOG.md` 2026-11-06；`docs/archive/PEARL-PLAN.md`（历史）；`docs/archive/PEARL-REPORT-2026-11-05.md`（历史）。
 
 ---
 
@@ -362,6 +362,6 @@
 ### D. 参考
 
 - 审计证据：本报告 §3（31KB gate、2,343 行/52 类型、6+ 状态词、r073、info→hard、semanticFailure）。
-- 珍珠历史：`dsh-cad-harness/docs/PEARL-PLAN.md`、`PEARL-REPORT-2026-11-05.md`（均标历史）。
+- 珍珠历史：`docs/archive/PEARL-PLAN.md`、`docs/archive/PEARL-REPORT-2026-11-05.md`（均标历史）。
 - 决策日志：`docs/DECISION-LOG.md` 2026-11-06。
 - V1 契约：本报告 §8；实现方案另行。

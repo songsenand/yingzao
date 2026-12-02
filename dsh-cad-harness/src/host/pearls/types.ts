@@ -1,3 +1,10 @@
+// KEPT (2026-12-02): the pearl EXECUTOR (run/execute/template/contract/repair)
+// was deleted; this file stays only because a V1 `verify` path still imports it.
+// WHY: shared by the six observers and the rule pack; the type vocabulary is still in use.
+// TODO(refactor): replace this import with a verify-owned observer, then delete
+// this file. See docs/archive/PEARL-PLAN.md for the old design.
+// Do not add new behavior here.
+
 // Pearl/template manifests (M1, static planner).
 //
 // A pearl is a fixed decision point; a template is one readable implementation of it.

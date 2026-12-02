@@ -45,7 +45,7 @@ counts; it currently runs only in the aggregate `npm run accept`, not in
 
 ## What an agent can do today
 
-The production surface has 9 surfaces / 49 ops; `cad_part` is:
+The production surface has 9 surfaces / 48 ops; `cad_part` is:
 
 ```text
 create · generate · import · merge · role · appearance · retire

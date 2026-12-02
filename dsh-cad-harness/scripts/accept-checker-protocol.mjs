@@ -1,4 +1,4 @@
-// Acceptance for checker/v1: sample probe, negative sample, bad reports, timeout.
+// Acceptance for checker/v1: sample checker, negative sample, bad reports, timeout.
 // Every green here names the observation that would make it red.
 import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -7,8 +7,6 @@ import { loadChecker, runFixture, verifyChecker } from '../src/host/checkers/reg
 import { runChecker } from '../src/host/checkers/runner.ts';
 import { validateCheckerReport } from '../src/host/checkers/protocol.ts';
 import { CHECKER_API_VERSION } from '../src/host/checkers/types.ts';
-import { loadPearl } from '../src/host/pearls/registry.ts';
-import { mountProbe } from '../src/host/pearls/probes.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = join(ROOT, 'examples/checkers/leg-fit');
@@ -30,13 +28,6 @@ const good = await runFixture(checker, clear);
 check(bad.report.status === 'fail', '0.5 mm overlap is rejected', bad.report.status);
 check(good.report.status === 'pass' && good.report.coverage.complete === true, 'clear fit passes with full coverage', good.report.status);
 
-const fit = await loadPearl(join(ROOT, 'pearls/fit'));
-const probeEnabled = { ...fit.manifest, probe: { ...fit.manifest.probe, allowed: ['leg-fit'] } };
-const mounted = await mountProbe(probeEnabled, 'leg-fit', join(ROOT, 'examples/pearls'));
-check(mounted.selfTest.ok, 'pearl fit mounts leg-fit only after its negative sample passes');
-let unlisted = false;
-try { await mountProbe(probeEnabled, 'stock-length', join(ROOT, 'examples/pearls')); } catch { unlisted = true; }
-check(unlisted, 'a probe outside the pearl allowlist is rejected');
 
 const self = await verifyChecker(checker);
 check(self.ok, 'declared negative sample rejects itself', JSON.stringify(self.samples));

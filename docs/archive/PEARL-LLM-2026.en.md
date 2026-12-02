@@ -1,11 +1,14 @@
-[English](../en/llm/pearls.md) | 中文
+> **Archived (2026-12-02)**: the pearl execution layer was removed from the runtime (only the
+> seven observers still used by `verify` remain); this page is history, and its internal links may be stale.
 
 # Pearls: gate, execute, and what "repair" may mean
+
+[中文](../../llm/pearls.md) | English
 
 > **Historical (2026-11-06).** The pearl execution layer is demoted; V1 evidence verification
 > supersedes it on the model-facing surface. Decision:
 > `docs/PEARL-TO-VERIFY-DECISION-2026-11-06.md`. Kept as an implementation record.
-> 文中的六珍珠名（`brief` / `model` / `fit` / `make` / `review` / `deliver`）是历史工作流名；旧工具 `pearl_run` 的调用面现在是 `cad_deliver` (`action: "pearl"`)，9 个 surface 表见 `docs/llm/README.md`。
+> The six pearl names (`brief` / `model` / `fit` / `make` / `review` / `deliver`) are historical workflow names; the old `pearl_run` tool is now `cad_deliver` (`action: "pearl"`). The 9-surface table is in `docs/en/llm/README.md`.
 
 A pearl answers one question. Six pearls: `brief`, `model`, `fit`, `make`, `review`,
 `deliver`. A template is the task-class implementation; a rule pack supplies domain

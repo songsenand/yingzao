@@ -172,7 +172,7 @@ for (const [name, def] of surfaceTools) {
     if (!refused.ok && missing.length === 0) wired++;
   }
 }
-check(opCount === 49, 'the surfaces expose all 49 ops (no orphan tool)', `${opCount}`);
+check(opCount === 48, 'the surfaces expose all 48 ops (no orphan tool)', `${opCount}`);
 check(wired > 0, 'the wired-op check looked at something', `${wired} op(s) with required fields`);
 
 // ---------------------------------------------------------------- 2. fixture
@@ -453,9 +453,6 @@ const rows = [
     args: { versionId: vBase, supports: [{ ground: true }], includeSelfWeight: true, dxMm: 5 },
     assert: (v) => typeof v === 'object' && v !== null,
   },
-  {
-    tool: 'pearl_run', args: {}, expect: 'refusal-or-plan',
-  },
 ];
 
 for (const row of rows) {
@@ -464,13 +461,6 @@ for (const row of rows) {
     continue;
   }
   const got = await attempt(row.tool, row.args);
-  if (row.expect === 'refusal-or-plan') {
-    // pearl_run is deprecated and gate mode needs pearl-profile.json; both a
-    // localized refusal and a plan are honest answers. A raw crash is not.
-    const honest = got.ok || /^\[[a-z-]+\] pearl_run:/.test(got.error ?? '');
-    check(honest, `${row.tool}: answers with a plan or a named refusal`, got.ok ? 'value' : (got.error ?? '').split('\n')[0].slice(0, 110));
-    continue;
-  }
   if (!got.ok) {
     check(false, `${row.tool}: fixture call returns a value`, (got.error ?? '').slice(0, 1200));
     continue;

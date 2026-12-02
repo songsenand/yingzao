@@ -7969,3 +7969,25 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `src/host/python-runtime.ts`（路径/迁移/approvals）、`src/host/python-worker.ts`（scratch）、`src/host/python-tools.ts`（参数/输出/status）、`scripts/accept-python-overlay.mjs`、`scripts/accept-python-overlay-move.mjs`、`scripts/accept-python-worker.mjs`、`scripts/accept-tool-boundary.mjs`、`DESIGN.md` §26.3b、`docs/llm/traps.md` 中英、`docs/dev/TODO.md`。
 
 **状态：** 已实现（2026-12-01）；`accept-python-worker` 的 2s 冷启动预算仍红（本机 2.2–2.4s，环境/既有，非本次路径改动），其余相关验收绿。
+
+## 2026-12-02：删除珍珠执行层，只留 7 个 observer 供 verify（待重构）
+
+**触发条件：** 第 1 条（用户拍板：第一件事删除或归档珍珠层）。
+
+**要解决的问题：** 2026-11-06 的决策把执行器降级为「V1 绿后再删」，但一直没有删：`src/host/pearls/` 21 个文件 / 2,495 行；`cad_deliver.pearl` 仍在冻结工具面；`runTemplateRepairLoop` 只被验收脚本调用；面板与 skills 对 pearl 的引用为 0；`docs/llm/pearls.md` 还在对模型讲 repair 流程。
+
+**决策内容：**
+
+1. **删除执行器 14 个文件**（run / execute / execute-template / contract / repair / repair-loop / repair-history / context / format / profile / plan / probes / prompt / inputs，1,284 行），连同 `pearls/` 资产、`examples/pearls/`、`necklace-contract.schema.json`。
+2. **删除模型面入口**：`cad_deliver.pearl`（工具面 49 → 48）、`pearl_run` 工具、`deliver`/`preflight` 里隐藏的 pearl gate；ledger 升到 revision 6，`TOOL-SURFACE-MAP.md` / `TOOL-CONTRACTS.md` 重新生成。
+3. **保留 7 个 observer**（`failure/ledger/model/observe/rulepack/registry/types`，1,211 行），因为 `verify` 直接 import 它们；每个文件头加 `KEPT (2026-12-02) … TODO(refactor)`，说明「为什么还留着、等 verify 换掉后删」。
+4. **删除 22 个珍珠专用脚本**（contract/execute/repair/probe/pearl-* / project-check 等）及对应 npm 入口；`PEARL-PLAN.md`、`PEARL-REPORT`、`docs/llm/pearls.md`（中英）移到 `docs/archive/`，加归档横幅。
+5. `verify` 仍接受 `pearl-profile.json` 里的 `rulePack`（兼容字段），但不再执行任何 pearl 模板/repair。
+
+**理由：** V1 `verify` 已经取代模型可见面；执行器没有生产入口，留着只增加工具面、文档误导和维护成本。observer 是 verify 的实现细节，整块删会直接断 V1，所以先保留并标重构，而不是假装一次删干净。
+
+**依据：** `npx tsc --noEmit` 0 错误、`npm run build` 成功；`accept-docs-consistency` 86/86、`accept-tool-surface`、`accept-cad-all-surfaces`、`accept-surface-meta`、`accept-tool-contracts`、`accept-tool-params`、`accept-tool-output`、`accept-tool-boundary` 256 PASS、`accept-tool-groups`、`accept-skill-tools`、`accept-rulepack`、`accept-fit-observer`、`accept-verify` 全绿；`grep -rn "pearl_run" src` 为空。
+
+**影响：** 工具面 49 → 48；`docs/TOOL-SURFACE-V1.json` revision 6；`TOOL-CONTRACTS.md` / `TOOL-SURFACE-MAP.md` 生成物；`DESIGN.md` §26.4 与 §35；`docs/llm/README.md` 中英；`package.json` 的 `files` / `scripts`；`src/host/tool-groups.ts`。observer 重构见 TODO `P2-11`。
+
+**状态：** 已实现（2026-12-02）。
