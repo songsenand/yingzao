@@ -9,7 +9,8 @@
 // Mechanical, so it fails on its own next time:
 //   * every tool the skills name is registered;
 //   * the tool count in the skill matches the registry;
-//   * every registered tool is mentioned somewhere (a new tool cannot stay undocumented);
+//   * every registered op is reachable from a skill through (surface, action) in one
+//     passage — naming the surface alone let four ops ship undocumented;
 //   * legacy verdict words only survive inside the sentence that explains they are history;
 //   * the params/fields the skills assert exist in the generated contract sheet;
 //   * the sheet does not mark an OBJECT endpoint "required" because it carries a nested
@@ -124,6 +125,30 @@ check(stated !== undefined && Number(stated) === registry.size,
 const undocumentedSurfaces = [...opsBySurface.keys()].filter((id) => !all.includes(`\`${id}\``));
 check(undocumentedSurfaces.length === 0, 'every surface is named in a skill',
   undocumentedSurfaces.join(', ') || `(all ${opsBySurface.size})`);
+
+// 3b) every registered OP, not just every surface. The 2026-12-02 audit found four
+// ops (cad_assembly.suggest / cad_deliver.affected / cad_deliver.retire /
+// cad_simulate.hotspots) absent from all five skills while this gate stayed green:
+// it only asked whether the surface name appeared somewhere, and a surface always
+// appeared. An op is reachable when its action name sits within one passage of its
+// surface name — the form the router table uses.
+const reaches = (surface, action) => skills.some((s) => {
+  let i = 0;
+  while ((i = s.text.indexOf(action, i)) !== -1) {
+    if (s.text.slice(Math.max(0, i - 160), i + 160).includes(surface)) return true;
+    i += action.length;
+  }
+  return false;
+});
+const missingOps = [];
+for (const name of registry) {
+  const surf = surfaceOf(name);
+  if (!surf?.id || !surf?.action) continue;
+  if (!reaches(surf.id, surf.action)) missingOps.push(`${surf.id}.${surf.action}`);
+}
+check(missingOps.length === 0, 'every registered op is reachable from a skill (surface + action in one passage)',
+  missingOps.join(', ') || `(all ${registry.size} ops)`);
+check(!reaches('cad_zzz', 'measure'), 'the op-coverage test is not vacuous (negative control)');
 
 // 4) retired verdict vocabulary only inside its own history sentence
 {

@@ -88,15 +88,30 @@ for (const [file, pattern] of [
 const version = pkg.version;
 check('package version is present', typeof version === 'string' && version.length > 0);
 check('package is publishable (no private: true)', pkg.private !== true);
-for (const [file, label] of [
-  [join(REPO, 'README.md'), 'README.md'],
-  [join(REPO, 'docs/user/preview.md'), 'docs/user/preview.md'],
-  [join(REPO, 'docs/en/user/preview.md'), 'docs/en/user/preview.md'],
-  [join(ROOT, 'README.md'), 'dsh-cad-harness/README.md'],
-  [join(ROOT, 'README.en.md'), 'dsh-cad-harness/README.en.md'],
-  [join(REPO, 'DESIGN.md'), 'DESIGN.md §7'],
-]) {
-  check(`${label} names ${version}`, has(file, version));
+
+// The HEADLINE is the one place a reader looks first: the status badge, the
+// release-notes title, or the "what's new" heading. A plain substring test used
+// to pass while the headline advertised a different version (README said
+// 0.2.1-preview.1, package.json said 0.2.0, and "0.2.0" still appeared in prose),
+// which is exactly the drift this gate exists to catch.
+const HEADLINES = [
+  ['README.md', join(REPO, 'README.md'), /^## 本版变化（([^）]+)）$/m],
+  ['README.en.md', join(REPO, 'README.en.md'), /^## What's new \(([^)]+)\)$/m],
+  ['docs/user/preview.md', join(REPO, 'docs/user/preview.md'), /^# (\S+) 版本说明$/m],
+  ['docs/en/user/preview.md', join(REPO, 'docs/en/user/preview.md'), /^# (\S+) release notes$/m],
+  ['dsh-cad-harness/README.md', join(ROOT, 'README.md'), /^## What's new in (\S+)/m],
+  ['dsh-cad-harness/README.en.md', join(ROOT, 'README.en.md'), /^## What's new in (\S+)/m],
+  ['DESIGN.md §7', join(REPO, 'DESIGN.md'), /仓库 (\S+) 准备中/],
+];
+for (const [label, file, pattern] of HEADLINES) {
+  const match = read(file).match(pattern);
+  check(`${label} headline names ${version}`, match?.[1] === version, match ? `says ${match[1]}` : 'no headline version found');
+}
+// The shields.io badge repeats it with `--` standing in for the prerelease dash.
+for (const [label, file] of [['README.md', join(REPO, 'README.md')], ['README.en.md', join(REPO, 'README.en.md')]]) {
+  const match = read(file).match(/badge\/status-([0-9A-Za-z.-]+)-orange\.svg/);
+  const badged = match?.[1]?.replace(/--/g, '-');
+  check(`${label} badge names ${version}`, badged === version, badged ? `says ${badged}` : 'no status badge found');
 }
 check('README.md marks the repository version unreleased', has(join(REPO, 'README.md'), '未发布'));
 check('README.en.md marks the repository version unreleased', has(join(REPO, 'README.en.md'), 'unreleased'));
@@ -145,11 +160,26 @@ for (const [file, label] of [
 }
 check('DESIGN.md drops the dead CAD_SKIP_CONTACTS knob', !has(join(REPO, 'DESIGN.md'), 'CAD_SKIP_CONTACTS'));
 
-// ── 8. Gate status: one number across README, TODO, release notes ─────────
-check('README.md says 12 of 13 gates closed', has(join(REPO, 'README.md'), '12 项收口'));
-check('RELEASE-0.2.0.md says 12 of 13 gates closed', has(join(REPO, 'docs/dev/RELEASE-0.2.0.md'), '12 项已收口'));
-check('RELEASE-NOTES-0.2.0.md says 12 closed', has(join(REPO, 'docs/dev/RELEASE-NOTES-0.2.0.md'), '12 项功能门禁收口'));
-check('TODO.md accounts for 11 closed gates', has(join(REPO, 'docs/dev/TODO.md'), '共 11'));
+// ── 8. Gate status: ONE number, cross-checked between the documents ───────
+// Each document states the closed-gate count in its own wording; the gate parses
+// the numbers and requires them to agree. Fixed literals ("12" here, "共 11"
+// there) let README claim 12 while TODO claimed 11 and still passed.
+const COUNT_PATTERNS = [
+  ['README.md', join(REPO, 'README.md'), /13 项功能门禁 \*\*(\d+) 项收口\*\*/],
+  ['README.en.md', join(REPO, 'README.en.md'), /13 functional gates, \*\*(\d+) are closed\*\*/],
+  ['RELEASE-0.2.0.md', join(REPO, 'docs/dev/RELEASE-0.2.0.md'), /13 项功能门禁 \*\*(\d+) 项已收口\*\*/],
+  ['RELEASE-NOTES-0.2.0.md', join(REPO, 'docs/dev/RELEASE-NOTES-0.2.0.md'), /汇总：(\d+) 项功能门禁收口/],
+  ['TODO.md', join(REPO, 'docs/dev/TODO.md'), /共 (\d+)/],
+];
+const counts = [];
+for (const [label, file, pattern] of COUNT_PATTERNS) {
+  const match = read(file).match(pattern);
+  counts.push(match ? Number(match[1]) : null);
+  check(`${label} states a closed-gate count`, match !== null, 'no count found');
+}
+check('the five documents agree on the closed-gate count',
+  counts.every((n) => n !== null) && new Set(counts).size === 1 && counts[0] >= 0 && counts[0] <= 13,
+  counts.join(' / '));
 
 // ── 9. The packaged custom-check CLI is discoverable ──────────────────────
 check('package.json exposes dsh-cad-check-register', pkg.bin?.['dsh-cad-check-register'] === './scripts/check-register.mjs');
