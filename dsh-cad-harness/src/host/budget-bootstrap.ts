@@ -77,7 +77,7 @@ export async function ensureBudgetSkeleton(
     product: manifest.name || 'assembly',
     groups: groups.map((id) => ({ id, exposure: 'mixed' as const })),
     overruns: [] as unknown[],
-    note: 'skeleton: exposure defaults to mixed. envelope is left empty on purpose: a whole-machine box is a POSITIONED criterion you declare (brief.limits is judged separately as a SIZE), and filling it from the measured bbox would make it agree with whatever was modelled.',
+    note: 'skeleton: exposure defaults to mixed and is ATTRIBUTION only — it never exempts a group from judgement. envelope is left empty on purpose: a whole-machine box is a POSITIONED criterion you declare (brief.limits is judged separately as a SIZE), and filling it from the measured bbox would make it agree with whatever was modelled.',
   };
   const text = `${JSON.stringify(budget, null, 2)}\n`;
   try {

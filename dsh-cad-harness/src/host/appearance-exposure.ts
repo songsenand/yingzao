@@ -165,6 +165,7 @@ export function reconcileExposure(
     conflicts,
     thresholds: { ...EXPOSURE_THRESHOLDS },
     note: 'declared exposure is a hypothesis; visible share is measured per judged member of the group. ' +
-      'A conflict is reported, never judged (P0). Omitted exposure = mixed = both are judged.',
+      'A conflict is reported, never judged (P0). Omitted exposure = mixed = both are judged. ' +
+      'exposure is ATTRIBUTION, not an exemption: no value removes a group from any criterion (Q4, 2026-12-02).',
   };
 }

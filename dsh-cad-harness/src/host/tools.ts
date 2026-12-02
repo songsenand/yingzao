@@ -10122,6 +10122,8 @@ export function registerCadTools(
       'box does not turn check into a pass: only the box was measured. When budgetPath declares `groups[].exposure` (exterior / mixed / ' +
       'internal), the reply also reconciles that declaration with the visibility it measured and lists ' +
       'conflicts; a conflict is REPORTED, never judged, and never changes the verdict (P0 2026-12-01). ' +
+      'exposure is attribution, not a switch: declaring a group `internal` does not exempt it from any ' +
+      'criterion (Q4 2026-12-02) — an exemption you can write yourself is not a check. ' +
       'Pass `baselineRunId` (an earlier appearance run) to compare against it: the reply carries a per-part ' +
       'delta, so a fix is a number, not a feeling (per-part totals, not cluster identity; no geometry is touched). ' +
       'mm, z-up.',
@@ -10145,7 +10147,7 @@ export function registerCadTools(
       minFeatureMm: { type: 'number', description: 'Caps smaller than this in any direction are surface texture, not form ends. Default 1.5.' },
       budgetPath: {
         type: 'string',
-        description: 'Optional assembly/budget.json: per-group envelope {x,y,z:[lo,hi]}, plus a top-level `envelope` for the whole machine. Defaults to the budget.json sitting next to the manifest when one exists (write_assembly creates the skeleton), so a project does not have to pass the path twice. A GROUP IS A PARTITION OF PARTS (the manifest `group` field), never a spatial region; its envelope is measured as the union of its members. At most one group per part, and a small part may have none. A group may declare `exposure` ("exterior" | "mixed" | "internal", omitted = mixed): it is compared with measured visibility and a mismatch is reported, never silently honoured.',
+        description: 'Optional assembly/budget.json: per-group envelope {x,y,z:[lo,hi]}, plus a top-level `envelope` for the whole machine. Defaults to the budget.json sitting next to the manifest when one exists (write_assembly creates the skeleton), so a project does not have to pass the path twice. A GROUP IS A PARTITION OF PARTS (the manifest `group` field), never a spatial region; its envelope is measured as the union of its members. At most one group per part, and a small part may have none. A group may declare `exposure` ("exterior" | "mixed" | "internal", omitted = mixed): it is compared with measured visibility and a mismatch is reported, never silently honoured. exposure is ATTRIBUTION, not an exemption — declaring `internal` does NOT remove the group from any criterion (Q4, 2026-12-02).',
       },
       baselineRunId: {
         type: 'string',
@@ -10216,12 +10218,12 @@ export function registerCadTools(
               : o.status === 'pending' ? '待批准' : '未声明理由'))),
           ...(value?.exposure?.conflicts?.length
             ? [
-              `  [exposure] ${value.exposure.conflicts.length} 组声明与测量冲突（只报告，不改判决）`,
+              `  [exposure] ${value.exposure.conflicts.length} 组声明与测量冲突（只报告，不改判决、不豁免）`,
               ...value.exposure.conflicts.slice(0, 3).map((c: any) =>
                 `    ${c.group} 声明 ${c.declared} · 可见 ${Math.round((c.visibleShare ?? 0) * 100)}% — ${c.detail}`),
             ]
             : value?.exposure?.declaredGroups
-              ? [`  [exposure] 声明 ${value.exposure.declaredGroups} 组 · 无冲突`]
+              ? [`  [exposure] 声明 ${value.exposure.declaredGroups} 组 · 归属对账（不豁免）· 无冲突`]
               : []),
           ...(value?.delta ? [
             `  [delta] ${value.delta.baselineRunId} · 可见锐边 ${mm(value.delta.overall.visibleSharpMm.before)} → ${mm(value.delta.overall.visibleSharpMm.after)} mm` +
