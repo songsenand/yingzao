@@ -12,7 +12,7 @@
 **判定能力够了，默认前置没达到。**
 现在的外观是“可选的只读检查 + 一句建模提醒”：愿意用就能完成“声明 → 建模 → 检查 → 带基线复验”；但**没有触发、没有模板、group 可选**，所以默认工作流不会前置。下一步只补“触发与默认值”，**不加 warning/block**（2026-12-01 已拍板）。
 
-> **施工状态（2026-12-02 晚）**：G2（预算骨架）与 G8（缺 group 的 printed 件给 info）已落，`check_appearance` 默认读 manifest 旁的 `budget.json`。复核新增的 G12–G16 中，**G12/G13（假通过）与 G15/G16（尺寸语义、逐轴可选）已修**，G14 随之消解；G17 仍待，并新增 G18（`limits` 还没被判定消费）。`brief.limits` 已定型为**外廓尺寸**（`maxX/maxY/maxZ`，mm，逐轴可选），不再换算成位置盒子。
+> **施工状态（2026-12-02 晚）**：G2（预算骨架）与 G8（缺 group 的 printed 件给 info）已落，`check_appearance` 默认读 manifest 旁的 `budget.json`。复核新增的 G12–G18 **全部收口**：G12/G13（假通过）与 G15/G16（尺寸语义、逐轴可选）已修，G14 随之消解，G17（外购件不进包络）与 G18（limits 未被判定消费）也补上了。`brief.limits` 定型为**外廓尺寸**（`maxX/maxY/maxZ`，mm，逐轴可选），不再换算成位置盒子。
 
 ---
 
@@ -107,13 +107,15 @@
 | **G13** | **空预算 = 假通过** | 零件都没有 group 且 `limits.source:"none"` 时，骨架是 `{groups: [], overruns: []}`；`check_appearance` 仍把 verdict 设成 `not-excluded` + “所有组都在声明包络内” | **假通过**：什么都没比 | 没有任何组被比较、也没有整机包络时，verdict 保持 `check`，note 写“没有可判的包络” | 空预算项目的 verdict 是 `check`，note 说明未比较 |
 | **G14** | **limits 改了，派生 envelope 不跟随** | 骨架只在文件缺失时创建（幂等/不覆盖是有意的），所以改 `brief.limits` 后 `budget.envelope` 仍是旧值，且分不出它是派生还是手写 | 静默用旧判据：改了尺寸前提，检查还按老盒子判 | 派生预算写入时打标记（`derivedFrom: "brief.limits"`）；`write_assembly` 见到标记且 limits 变就重算 envelope（手写的不动）；不一致时 `check_appearance` 报 `budget-stale`（info） | 改 limits 后再写一次：envelope 跟随；手写预算不被改；不一致时有 `budget-stale` |
 | **G15** | **limits 是绝对坐标，用户只知道尺寸** | `brief.limits` 是装配坐标下的 `[lo,hi]`，但用户说的是“能放进 600mm 抽屉”；装配原点由模型自选，`conventions.md` 只规定 mm、z-up，没规定原点 | 前提可能写错（整体偏移），错了=整机重做，且要到成套才量得出来 | 二选一：① `limits` 改存尺寸 `{maxX,maxY,maxZ}`（用户能答），由工具按选定原点换算成 envelope；② 保留坐标但强制同时声明原点/朝向 | 只给尺寸、不给坐标的用户输入也能得到正确 envelope |
-| **G18** | **limits 还没被判定消费** | `brief.limits` 目前只被开工闸门检查；`check_appearance` 还没有拿它比外廓尺寸（worker 未返回 scene bbox） | 前提写了没人量，只挡住了“没写” | worker 返回 scene bbox（顺带解决 G17），`check_appearance` 按 `maxX/maxY/maxZ` 比外廓、超界走同一套三态 | 声明 maxZ 后再把零件加高 → verdict 变化，overrun 指到整机 z |
-| **G17** | **包络的“实际值”漏掉外购/参考件** | worker 只对被判定的 printed 件产出 `findings`（`worker.py:9195` 把 purchased/reference 放进 `reference` 只用于遮挡），而 budget 的 `unionOf(findings)` 用它算实际 bbox —— 一颗伸出盒子的外购电机不计入整机包络 | **假“within”**：机器装不进去，却报在界内 | 让 worker 为 reference/purchased 件也返回 bbox（不含锐边），或单独返回 scene bbox；包络的 actual 用它 | 夹具：一个 printed 件在盒内、一个外购件伸出盒外 → 整机 `over` |
+| **G18** | **limits 还没被判定消费** ✅ | **已修（2026-12-02）**：worker 返回整场景 bbox，`check_appearance` 用「实测外廓（hi−lo） vs maxX/maxY/maxZ」判定，超界走同一套三态（group `整机`、axis、`above`，`acceptedBy` 必填）。**界内不会把 `check` 变成通过**——只有盒子被量过 | 已解除 | — | 真机：maxZ 300 → `excluded`；maxZ 500 → `not-excluded`（有预算）／`check`（无预算）；超界带 `acceptedBy` → `not-excluded` |
+| **G17** | **包络的“实际值”漏掉外购/参考件** ✅ | **已修（2026-12-02）**：worker 增加 `sceneBBoxMm`（整场景，含 purchased/reference），整机包络与尺寸判定都用它；组级 actual 仍是 judged 成员的并集（`measured:false` 时会说明 purchased/reference 不被量） | 已解除 | — | 真机：在 x=1000 处放一个 `source:"stock"` 的外购件 → 整机“包络超 1 项（未批准）”且“外廓超 1 项”，`reference:1` |
 | **G16** | **limits 强制三轴，单轴约束只能编数** | `briefLimitProblems` 要求 x/y/z 齐全否则拒；但用户常常只知道“高度 ≤ 400” | 用户被逼填假数（如 ±10000），派生 envelope 随之失效（永远不超界） | 允许逐轴可选，缺轴 = 该轴不判（`budget.box` 已用 ±Infinity 表示未声明轴） | 只声明 z 的 limits 能写入；envelope 只判 z；x/y 不产生 overrun |
 
 ---
 
 **复核修复状态（2026-12-02 晚）：** G12/G13 已修——判决收敛到纯函数 `budgetVerdict`：没比较过、或 manifest 的组不在预算里，verdict 一律 `check` 并说明原因（7 项单测在 `accept-appearance-budget-bootstrap.mjs`）。修 G13 时又抓到一个**只有骨架项目会触发**的崩溃：未声明的 envelope 轴过去用 `±Infinity` 表示，而 `Infinity` 不是无损 JSON，工具输出契约会拒绝整个返回值——骨架的组本来就没有 envelope，所以任何拿到骨架的项目跑 `check_appearance` 都会失败。现在未声明的轴是 `null`、组的 verdict 是 `undeclared`，输出校验通过。
+
+**尺寸判定与 G17 也是真机**（同一夹具）：`maxZ 300` → `excluded`；`maxZ 500` → `not-excluded`（有预算）／`check`（无预算，界内不是通过）；超界那条在 `budget.json` 写了 `{group:"整机",axis:"z",direction:"above",status:"accepted",acceptedBy:"user"}` → `not-excluded`；在 x=1000 放一个外购件 → 整机包络与外廓**同时**报超。
 
 **这四条走的是真机冒烟**（`smoke-check-appearance.mjs` + p1 夹具，需 pinned runtime）：基线 `not-excluded`／“包络合规”；加一个不在预算里的组 → `check`／“1 组未在预算内”；清掉组与包络 → `check`／“无可判包络”；用骨架形状（有组、无 envelope）→ `check`／“无可判包络”，且不再报错。G15/G16 已修——`limits` 改为 `maxX/maxY/maxZ` 外廓尺寸、逐轴可选、`source:"none"` 必须带 `note`。G14 随 G15 消解——不再从 limits 派生 `envelope`（位置盒子由人声明），前提与判据之间也就没有“过期副本”可漂移。
 

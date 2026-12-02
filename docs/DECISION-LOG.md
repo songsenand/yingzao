@@ -8145,3 +8145,23 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `schemas/assembly-manifest.schema.json`、`src/host/{manifest,brief-gate,write-assembly,budget-bootstrap,appearance-budget,tools}.ts`、`skills/cad-assembly/SKILL.md`、`presets/cad/{workflow.md,preset.patch.yml}`、`docs/llm/assembly.md`（中英）。
 
 **状态：** 已实现（2026-12-02）。G17（外购件不进包络实际值）与 G18（`limits` 还没被判定消费）待做。
+
+## 2026-12-02（补二）：尺寸前提被消费——"界内"不是通过
+
+**触发条件：** 第 1 条（用户"继续补全"）+ 第 3 条（判定语义：什么算通过）。
+
+**要解决的问题：** G18——`brief.limits` 落地后只被开工闸门检查，`check_appearance` 没有消费它，前提写了没人量。G17——整机包络的 actual 由 printed 件的 findings 求并集，伸到盒子外的外购件不计入。
+
+**决策内容：**
+
+1. worker 返回 `sceneBBoxMm`（整场景，含 purchased/reference）；整机包络与尺寸判定都用它。组级 actual 仍是 judged 成员的并集（`measured:false` 时会说明外购件不被量）。
+2. `check_appearance` 用"实测外廓（hi − lo） vs `maxX/maxY/maxZ`"判定，产出 `sizeLimit`；超界复用 `budget.json` 的三态（`group:"整机"`、`direction:"above"`、`acceptedBy` 必填）。
+3. **界内不翻成通过**：尺寸只是前提，`sizeLimit.verdict` 记 `within`，顶层 verdict 仍由已声明的外观判据（包络 / 锐边阈值）决定；只有超界能把 verdict 拉到 `excluded`。
+
+**理由：** "装得进"和"好看"是两个问题。若界内即通过，那么每个新项目（都声明了 `limits`）跑一次 `check_appearance` 都会拿到"通过"，把一个前提误读成外观结论——正是这条线最反对的那种"没量过的通过"。
+
+**依据：** 真机冒烟五种情形——`maxZ 300` → `excluded`；`maxZ 500` → `not-excluded`（有预算）/ `check`（无预算）；超界行写 `acceptedBy` → `not-excluded`；x=1000 放一个 `source:"stock"` 外购件 → 整机包络与外廓**同时**报超（`reference:1`）。
+
+**影响：** `python/cad_worker/worker.py`、`src/host/tools.ts`（`sizeLimit`、输出 schema、工具文本）、`docs/llm/assembly.md`（中英）、`docs/APPEARANCE-GAP-2026-12-02.md`。
+
+**状态：** 已实现（2026-12-02）。

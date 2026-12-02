@@ -108,7 +108,10 @@ then model:
   limit at all, write `{source:"none", by, note:"why"}` — a blank is not a decision. It is a
   PREMISE, not a criterion, and it is NOT converted into the budget's `envelope`: an envelope is a
   POSITIONED box a human declares; size and position are different questions, and converting one
-  needs exactly the origin assumption this avoids.
+  needs exactly the origin assumption this avoids. Once declared, `check_appearance` compares the
+  measured whole-scene extent (purchased parts included) against it and reports `sizeLimit`; an
+  overrun reuses the budget's three states (group `整机`, direction `above`, `acceptedBy` required).
+  Being WITHIN the box never turns `check` into a pass — only the box was measured.
 
 A `brief` is written WHOLE: `merge` replaces the whole object, not field by field, so a partial
 brief is refused at the write (`write_assembly: a brief is written whole`), and a declared `limits`
