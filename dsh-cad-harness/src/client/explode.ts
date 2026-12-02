@@ -116,3 +116,30 @@ export function planExplosion(
 export function explodeOffset(step: ExplodeStep, factor: number): THREE.Vector3 {
   return step.dir.clone().multiplyScalar(step.span * factor);
 }
+
+/** U18: the user's last explode choice, persisted across stage entries. */
+export interface ExplodePref {
+  on: boolean;
+  pct: number;
+}
+
+export const EXPLODE_PREF_KEY = 'cad.machineExplode';
+
+/**
+ * Parse the persisted pair. A corrupt/absent value is "off at 60" — the view's
+ * own default — never an exception on a page load. `pct` is clamped because a
+ * hand-edited localStorage entry must not produce a 10,000% explode.
+ */
+export function parseExplodePref(raw: string | null | undefined): ExplodePref {
+  try {
+    const value = JSON.parse(raw ?? 'null') as { on?: unknown; pct?: unknown } | null;
+    const pct = typeof value?.pct === 'number' && Number.isFinite(value.pct) ? Math.max(0, Math.min(100, value.pct)) : 60;
+    return { on: value?.on === true, pct };
+  } catch {
+    return { on: false, pct: 60 };
+  }
+}
+
+export function serializeExplodePref(pref: ExplodePref): string {
+  return JSON.stringify({ on: pref.on === true, pct: Math.max(0, Math.min(100, pref.pct)) });
+}

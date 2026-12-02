@@ -15,7 +15,7 @@
 //
 //   node scripts/accept-explode.mjs
 import * as THREE from 'three';
-import { planExplosion, explodeOffset } from '../src/client/explode.ts';
+import { planExplosion, explodeOffset, parseExplodePref, serializeExplodePref } from '../src/client/explode.ts';
 import { fitBoxDistance } from '../src/client/fit.ts';
 
 let pass = 0, fail = 0;
@@ -126,6 +126,21 @@ check('slider offsets are idempotent (base + f·span, not last position)',
   const sphereR = box.getSize(new THREE.Vector3()).length() / 2;
   const sphereD = sphereR / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2);
   check('box fit is closer than the sphere fit', d < sphereD * 0.9, `${d.toFixed(1)} vs ${sphereD.toFixed(1)}`);
+}
+
+
+// U18: the explode choice survives a reopen. Pure parse/serialize so the panel's
+// localStorage round-trip is pinned without a browser.
+{
+  const def = parseExplodePref(null);
+  check('U18: absent pref is off at 60', def.on === false && def.pct === 60, JSON.stringify(def));
+  const saved = parseExplodePref(serializeExplodePref({ on: true, pct: 82 }));
+  check('U18: on/82 round-trips', saved.on === true && saved.pct === 82, JSON.stringify(saved));
+  const corrupt = parseExplodePref('{not json');
+  check('U18: corrupt storage falls back to off/60', corrupt.on === false && corrupt.pct === 60, JSON.stringify(corrupt));
+  const clamped = parseExplodePref('{"on":true,"pct":999}');
+  check('U18: pct is clamped to 100', clamped.pct === 100, JSON.stringify(clamped));
+  check('U18: serialize clamps too', parseExplodePref(serializeExplodePref({ on: true, pct: -5 })).pct === 0, serializeExplodePref({ on: true, pct: -5 }));
 }
 
 console.log(`\n${fail === 0 ? 'OK' : `${fail} FAILURE(S)`}  (${pass} passed)`);

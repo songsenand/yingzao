@@ -1529,6 +1529,10 @@ export function PartsPreview(props: {
    * read once and the toggle still owns it afterwards.
    */
   initialExplode?: boolean;
+  /** Explode percentage to restore with `initialExplode` (default 60). */
+  initialExplodePct?: number;
+  /** Reports the user's explode choice so the panel can persist it across entries. */
+  onExplodeChange?: (explode: boolean, pct: number) => void;
   /** Extra transport buttons (e.g. a close button). */
   extraControls?: React.ReactNode[];
   onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
@@ -1536,7 +1540,10 @@ export function PartsPreview(props: {
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(0);
   const [explode, setExplode] = useState(!!props.initialExplode);
-  const [explodePct, setExplodePct] = useState(60);
+  const [explodePct, setExplodePct] = useState(props.initialExplodePct ?? 60);
+  // U18: the panel persists this pair; the callback is optional so the view stays
+  // usable outside the panel (and in tests).
+  useEffect(() => { props.onExplodeChange?.(explode, explodePct); }, [explode, explodePct]);
   // U12: per-part visibility. An assembly is a set of fits, and "look at THIS
   // pair" needs the option to take the other 40 parts out of the picture without
   // losing the explode — the explode moves parts, hiding only decides whether

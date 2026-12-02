@@ -18,6 +18,7 @@ import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption'
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
+import { EXPLODE_PREF_KEY, parseExplodePref, serializeExplodePref } from './explode';
 import { ViewportOverlay, type OverlayScene, type ViewportLabel } from './overlay';
 import { LocalFileDialog } from './local-file';
 import { buildImportStlRequest, IMPORT_UNITS, partNameFromPath, type ImportUnit } from './local-file-request';
@@ -1015,9 +1016,21 @@ export function CadPanel(): React.ReactElement {
   // 整机页's 整机预览 opens at the authored pose, while the viewport's 整机爆炸
   // chip opens exploded — the exploded view is what the chip promises, and the
   // view's own toggle still turns it off.
-  const [machineStageExplode, setMachineStageExplode] = useState(false);
-  const openMachineStage = (explode: boolean) => {
-    setMachineStageExplode(explode);
+  // U18: reopen the stage with the last explode state. The state is the user's
+  // last choice (the chip still forces ON for that entry; the 整机预览 button
+  // restores), and the percent travels with it.
+  const explodePref = (() => {
+    try { return parseExplodePref(localStorage.getItem(EXPLODE_PREF_KEY)); } catch { return { on: false, pct: 60 }; }
+  })();
+  const [machineStageExplode, setMachineStageExplode] = useState(explodePref.on);
+  const [machineStageExplodePct, setMachineStageExplodePct] = useState(explodePref.pct);
+  const rememberExplode = (on: boolean, pct: number) => {
+    setMachineStageExplode(on);
+    setMachineStageExplodePct(pct);
+    try { localStorage.setItem(EXPLODE_PREF_KEY, serializeExplodePref({ on, pct })); } catch { /* storage may be unavailable */ }
+  };
+  const openMachineStage = (explode?: boolean) => {
+    if (explode !== undefined) setMachineStageExplode(explode);
     setMachineStage(true);
   };
   /**
@@ -3706,7 +3719,7 @@ export function CadPanel(): React.ReactElement {
         'data-bom-csv': '1',
       }, t('ui.machine.bom')),
       machine && React.createElement('button', {
-        type: 'button', onClick: () => openMachineStage(false), style: S.smallBtn,
+        type: 'button', onClick: () => openMachineStage(), style: S.smallBtn,
         title: tr('ui.machine.previewTitle'), 'data-machine-preview': '1',
       }, tr('ui.machine.preview')),
       React.createElement('button', {
@@ -5278,6 +5291,8 @@ export function CadPanel(): React.ReactElement {
             shotLabel: tr('ui.machine.shot'),
             fileBase: 'machine',
             initialExplode: machineStageExplode,
+            initialExplodePct: machineStageExplodePct,
+            onExplodeChange: rememberExplode,
             extraControls: [React.createElement('button', {
               key: 'back', type: 'button', 'data-machine-stage-close': '1',
               title: tr('ui.machine.backToPartTitle'),
