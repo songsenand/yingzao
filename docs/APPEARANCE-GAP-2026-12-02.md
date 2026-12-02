@@ -107,6 +107,7 @@
 | **G13** | **空预算 = 假通过** | 零件都没有 group 且 `limits.source:"none"` 时，骨架是 `{groups: [], overruns: []}`；`check_appearance` 仍把 verdict 设成 `not-excluded` + “所有组都在声明包络内” | **假通过**：什么都没比 | 没有任何组被比较、也没有整机包络时，verdict 保持 `check`，note 写“没有可判的包络” | 空预算项目的 verdict 是 `check`，note 说明未比较 |
 | **G14** | **limits 改了，派生 envelope 不跟随** | 骨架只在文件缺失时创建（幂等/不覆盖是有意的），所以改 `brief.limits` 后 `budget.envelope` 仍是旧值，且分不出它是派生还是手写 | 静默用旧判据：改了尺寸前提，检查还按老盒子判 | 派生预算写入时打标记（`derivedFrom: "brief.limits"`）；`write_assembly` 见到标记且 limits 变就重算 envelope（手写的不动）；不一致时 `check_appearance` 报 `budget-stale`（info） | 改 limits 后再写一次：envelope 跟随；手写预算不被改；不一致时有 `budget-stale` |
 | **G15** | **limits 是绝对坐标，用户只知道尺寸** | `brief.limits` 是装配坐标下的 `[lo,hi]`，但用户说的是“能放进 600mm 抽屉”；装配原点由模型自选，`conventions.md` 只规定 mm、z-up，没规定原点 | 前提可能写错（整体偏移），错了=整机重做，且要到成套才量得出来 | 二选一：① `limits` 改存尺寸 `{maxX,maxY,maxZ}`（用户能答），由工具按选定原点换算成 envelope；② 保留坐标但强制同时声明原点/朝向 | 只给尺寸、不给坐标的用户输入也能得到正确 envelope |
+| **G17** | **包络的“实际值”漏掉外购/参考件** | worker 只对被判定的 printed 件产出 `findings`（`worker.py:9195` 把 purchased/reference 放进 `reference` 只用于遮挡），而 budget 的 `unionOf(findings)` 用它算实际 bbox —— 一颗伸出盒子的外购电机不计入整机包络 | **假“within”**：机器装不进去，却报在界内 | 让 worker 为 reference/purchased 件也返回 bbox（不含锐边），或单独返回 scene bbox；包络的 actual 用它 | 夹具：一个 printed 件在盒内、一个外购件伸出盒外 → 整机 `over` |
 | **G16** | **limits 强制三轴，单轴约束只能编数** | `briefLimitProblems` 要求 x/y/z 齐全否则拒；但用户常常只知道“高度 ≤ 400” | 用户被逼填假数（如 ±10000），派生 envelope 随之失效（永远不超界） | 允许逐轴可选，缺轴 = 该轴不判（`budget.box` 已用 ±Infinity 表示未声明轴） | 只声明 z 的 limits 能写入；envelope 只判 z；x/y 不产生 overrun |
 
 ---
