@@ -12,13 +12,14 @@ A green assembly check means the declared interfaces were machine-checked agains
 
 ## Kickoff alignment (before the first part)
 
-Three questions, once, then record the answers in `assembly.json` → `brief`:
+Four decisions, once, then recorded in `assembly.json` → `brief`:
 
 1. **Buy vs make** — gears, bearings, springs, motors, fasteners. Propose a default list; never assume "we machine/print everything".
 2. **Allowed processes** — a SET the user permits (FDM / sheet metal / CNC / moulding), multi-select. The user allows the set; **you** pick per part and state which part got which.
 3. **What "working" means** — assembly / motion / strength. This decides which runs the delivery must carry.
+4. **The size box** — the width/depth/height it must fit into (drawer, shelf, enclosure, an existing part), all three axes in mm. No external limit is a decision too: `limits: {source: "none", note}` — a blank is not one.
 
-Each entry carries `by: "user"` or `by: "assumed"`; `cad_deliver` (`action: "audit"`) prints the assumed ones. Unasked assumptions are how a delivery drifts from the brief.
+Each entry carries `by: "user"` or `by: "assumed"`; `cad_deliver` (`action: "audit"`) prints the assumed ones. Unasked assumptions are how a delivery drifts from the brief. Write the brief whole (`merge` replaces it) — shapes, gate and worked example: `docs/llm/assembly.md`.
 
 A constraint YOU inferred ("this process can't do X") is a question, not a premise: name what it eliminates before letting it eliminate anything.
 

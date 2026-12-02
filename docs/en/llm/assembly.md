@@ -89,9 +89,9 @@ array is an optional human hint and is often shorter — do **not** conclude an 
 from the inline list alone. When an endpoint resolves only against the version, `verify` reports
 `model.datum-list-drift` as `info`; the model row stays `pass`.
 
-## Kickoff alignment: `brief` (2026-11-14)
+## Kickoff alignment: `brief` (2026-11-14, extended 2026-12-02)
 
-Settle three things with the user BEFORE the first part, write them into the root's `brief`,
+Settle four things with the user BEFORE the first part, write them into the root's `brief`,
 then model:
 
 - **buyVsMake** — gears, bearings, springs, motors, fasteners: bought or made. The default is to
@@ -101,6 +101,16 @@ then model:
   `process` (`process.source` already carries that provenance);
 - **verify** — what "working" means here: assembly / motion / strength. It decides which runs the
   delivery must carry.
+- **limits** (2026-12-02) — the EXTERNAL box the design must fit in: drawer, shelf, enclosure
+  cavity, or an existing part it must mate with. Three axes `[lo,hi]`, mm, z-up, assembly frame. It
+  is a PREMISE, not a criterion: the criterion is `assembly/budget.json`'s `envelope`, which may be
+  derived from it (premise → criterion) but must NEVER be filled from the measured bbox (that would
+  be a tautology). When there really is no external limit, write
+  `{source:"none", by, note:"why"}` — a blank is not a decision.
+
+A `brief` is written WHOLE: `merge` replaces the whole object, not field by field, so a partial
+brief is refused at the write (`write_assembly: a brief is written whole`), and a declared `limits`
+cannot be silently dropped — remove it by writing `source:"none"` + `note`.
 
 Every entry carries `by: "user"` or `by: "assumed"`. `cad_deliver` (`action: "audit"`) lists the assumed ones
 (`info`) — an unasked assumption is how a delivery drifts from the brief.

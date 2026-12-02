@@ -90,15 +90,18 @@ array is an optional human hint and is often shorter — do **not** conclude an 
 from the inline list alone. When an endpoint resolves only against the version, `verify` reports
 `model.datum-list-drift` as `info`; the model row stays `pass`.
 
-## 开工对齐：`brief`（2026-11-14）
+## 开工对齐：`brief`（2026-11-14，2026-12-02 增补）
 
-建模之前先把三件事和用户定下来，写进根节点的 `brief`，再开始画零件：
+建模之前先把四件事和用户定下来，写进根节点的 `brief`，再开始画零件：
 
 - **buyVsMake**：齿轮、轴承、弹簧、电机、紧固件——买还是做。默认是**问**，不是默认自制；
 - **processes**：用户允许的工艺**集合**（可多选：FDM / 钣金 / CNC / 注塑）。用户给集合，**你**按零件选，并在每个零件的 `process` 里写明谁定的（沿用 `process.source`）；
 - **verify**：这个交付物“能用”指什么——装配 / 运动 / 强度。它决定交付必须带哪些 run。
+- **limits**（2026-12-02）：设计必须装进的外部盒子——抽屉 / 货架 / 外壳内腔 / 要对接的既有零件，三轴 `[lo,hi]`，mm、z-up、装配坐标。它是**前提**，不是判据：判据在 `assembly/budget.json` 的 `envelope`，可以由它派生（前提 → 判据），但**绝不能拿实测 bbox 回填**（那是同义反复）。确实没有外部限制时写 `{source:"none", by, note:"为什么没有"}`——**空白不算决定**。
 
-这条现在是**硬前置**（2026-11-28）：session 绑定的 `cad_part`、`cad_check`、`cad_simulate`、`cad_assembly`（`write`/`info` 除外）在 `brief` 缺 `processes` / `verify` / `buyVsMake` 时会报 `BOM gate` 并拒绝执行。创建 brief 的 `cad_assembly write`、只读的 `cad_inspect`/`cad_see`、`cad_session` 和 `cad_python` 放行；紧急开关 `DSH_CAD_BRIEF_GATE=off`。
+这条现在是**硬前置**（2026-11-28；2026-12-02 增加 `limits`）：session 绑定的 `cad_part`、`cad_check`、`cad_simulate`、`cad_assembly`（`write`/`info` 除外）在 `brief` 缺 `processes` / `verify` / `buyVsMake` / `limits` 时会报 `BOM gate` 并拒绝执行。创建 brief 的 `cad_assembly write`、只读的 `cad_inspect`/`cad_see`、`cad_session` 和 `cad_python` 放行；紧急开关 `DSH_CAD_BRIEF_GATE=off`。
+
+`brief` **只整体写入**：`merge` 替换整个 `brief` 对象，不是逐字段 upsert，所以缺字段的部分 brief 会在写入时被拒（`write_assembly: a brief is written whole`）；已声明的 `limits` 也不能被静默删掉——要去掉就显式写 `source:"none"` + `note`。
 
 每条带 `by: "user"` 或 `by: "assumed"`。`cad_deliver` (`action: "audit"`) 会把 `assumed` 的逐条列出来（`info`）——**没问过的假设就是交付偏离 brief 的方式**。
 

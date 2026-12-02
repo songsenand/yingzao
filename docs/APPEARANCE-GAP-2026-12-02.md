@@ -12,6 +12,8 @@
 **判定能力够了，默认前置没达到。**
 现在的外观是“可选的只读检查 + 一句建模提醒”：愿意用就能完成“声明 → 建模 → 检查 → 带基线复验”；但**没有触发、没有模板、group 可选**，所以默认工作流不会前置。下一步只补“触发与默认值”，**不加 warning/block**（2026-12-01 已拍板）。
 
+> **施工状态（2026-12-02 晚）**：G2（预算骨架，含 `brief.limits` 派生）与 G8（缺 group 的 printed 件给 info）已落，`check_appearance` 现在默认读 manifest 旁的 `budget.json`。复核又发现 5 个缺口（G12–G16），其中 **G12/G13 会把“没量过”报成“全在包络内”**，建议优先处理；G15 是前提级的坐标/尺寸歧义。
+
 ---
 
 ## 1. 已实现
@@ -91,16 +93,21 @@
 | # | 缺口 | 现状与证据 | 对前置的影响 | 建议 | 验收（可证伪） |
 |---|---|---|---|---|---|
 | **G1** | **立项不问外观** | preset kickoff 只问 buy/make、processes、working（assembly/motion/strength）；`appearance` 不在问题里 | **挡住**（没有声明起点） | preset 加一问：“哪些功能区是用户可见的？”（**skill/preset 文本，需用户确认**） | 新会话 kickoff 出现该问题；回答后 `budget.json` 出现对应 `exposure` |
-| **G2** | **无预算模板** | 没有工具创建 `budget.json`；25/5/0（见 §1.4）；`write_assembly` 不生成 | **挡住**（没人会手写） | `write_assembly`（或 `init_project`）在缺失时生成**骨架**：`groups` 取自 manifest 的 `group`，`exposure` 默认 `mixed`，**`envelope` 留空**（自动填包络会让预算变成同义反复）；幂等，不覆盖已有 | 对已有 manifest 写入后 `budget.json` 存在、组与 manifest 一致、`exposure=mixed`、`envelope` 为空；二次调用不改文件；已有 budget 不被覆盖 |
+| **G2** | **无预算模板** ✅ | **已施工（2026-12-02）**：`write_assembly` 首次写入时在 manifest 旁建 `budget.json`——`groups` 取自 manifest 的 `group`、`exposure: mixed`、`envelope` **从 `brief.limits` 派生**（前提→判据；拿实测 bbox 回填才是同义反复）、`overruns: []`；`wx` 打开，幂等、不覆盖手写。`check_appearance` 默认读这个文件，不再要求传 `budgetPath`（否则骨架是死的） | 已解除 | — | `accept-appearance-budget-bootstrap.mjs` 28 项全过：生成 / 二次调用字节不变 / 手写不被覆盖 / 组一致 / exposure=mixed / 派生 envelope / 省略 `budgetPath` 仍读到 |
 | **G3** | **生成侧只有一句 skill** | modeling skill 一句；v1 基线 24 个 `model.scad` 圆角 **0 处** | 挡住“生成时落实” | **不改**（Q5 决定）；除非 Phase 0 数据显示“改”仍是瓶颈 | — |
 | **G4** | **单件不可判** | `<2` 件直接拒答 | 边界（单件产品无外观检查） | 先不做；若做，需新决策（单件无参照系，只报可见锐边/比例描述子） | 若做：单件 manifest 返回 `visibleSharpMm` + “无参照系”note，不判美丑 |
 | **G5** | **可见性按锐边长度加权** | `visibleShare = 可见锐边长度 / 总长度`，不是表面积 | 读数偏差（大平面可能偏低） | 面积加权（栅格化）；需新算法与成本评估 | “边隐藏但面可见”夹具：面积加权读数高于长度加权，且不误判 |
 | **G6** | **阈值未标定** | 0.25 / 0.50 / 1.5 mm / 10 mm 都是声明值 | 判决可信度 | 5–10 对真实“丑/修好”样本；报余量 | 阈值表 + 每对样本可分性；不能只说“方向对” |
 | **G7** | **预算未封版** | `budget.json` 不进 assembly contract，改了没有 revision/hash | 契约可静默漂移 | 把预算纳入 contract revision 或单独 hash + audit | 改 budget 后 revision/hash 变化；audit 能看到旧/新 |
-| **G8** | **group 可选** | manifest 的 `group` 不是必填；没有提示 | 采用（exposure 挂不上） | `write_assembly` 对缺 group 的 **printed** 件给 **info**（不 block、不 warn finding） | 缺 group 的 printed 件在输出里有 info；`verdict` 不变 |
+| **G8** | **group 可选** ✅ | **已施工（2026-12-02）**：`write_assembly` 对缺 `group` 的 **printed** 件返回一行 `info`（不是 finding、不进 `delivery_audit`、不改 verdict）；purchased / reference 件不提醒（“不能给买来的螺钉分组”） | 已解除 | — | 同一脚本：缺 group 的 printed 件有 info、无 warning；purchased 件不出现 |
 | **G9** | **内部组豁免未定（Q4）** | 声明 `internal` 不换判决；灰区 10–30% 可见仍计数 | 不影响当前 | 先不做；等真实阈值 | 见 Q4 三态（同意/不确定/不同意） |
 | **G10** | **修复未自动化（Q6 Phase 1）** | delta 只度量；改还是改代码 | 不影响前置 | 暂缓；等真实数据 | 外观触发的重生成次数 / 修复轮数下降 |
 | **G11** | **无真实使用证据** | 没有“agent 会不会主动用”的统计 | 效果未知 | 在真实项目中统计：appearance 运行次数、delta、修复轮数 | ≥3 个真实任务的统计表 |
+| **G12** | **新增 group 后预算失覆盖，且报“全在包络内”** | `budget.groups` 只在首次生成；之后新增 group 的零件**既不进任何组、也不进 `unassigned`**（后者只收没有 group 的零件，`tools.ts:10424`），`verdict` 仍是 `not-excluded` + “所有组都在声明包络内”（`tools.ts:10481`） | **假通过**：新组一点没量，报告说全在界内 | 预算与 manifest 对账：manifest 有、budget 没有的 group 记 `unbudgeted`，其成员计为“未测”，verdict 保持 `check` | 加一个组后跑 `check_appearance`：`unbudgeted` 列出该组、verdict 不是 `not-excluded` |
+| **G13** | **空预算 = 假通过** | 零件都没有 group 且 `limits.source:"none"` 时，骨架是 `{groups: [], overruns: []}`；`check_appearance` 仍把 verdict 设成 `not-excluded` + “所有组都在声明包络内” | **假通过**：什么都没比 | 没有任何组被比较、也没有整机包络时，verdict 保持 `check`，note 写“没有可判的包络” | 空预算项目的 verdict 是 `check`，note 说明未比较 |
+| **G14** | **limits 改了，派生 envelope 不跟随** | 骨架只在文件缺失时创建（幂等/不覆盖是有意的），所以改 `brief.limits` 后 `budget.envelope` 仍是旧值，且分不出它是派生还是手写 | 静默用旧判据：改了尺寸前提，检查还按老盒子判 | 派生预算写入时打标记（`derivedFrom: "brief.limits"`）；`write_assembly` 见到标记且 limits 变就重算 envelope（手写的不动）；不一致时 `check_appearance` 报 `budget-stale`（info） | 改 limits 后再写一次：envelope 跟随；手写预算不被改；不一致时有 `budget-stale` |
+| **G15** | **limits 是绝对坐标，用户只知道尺寸** | `brief.limits` 是装配坐标下的 `[lo,hi]`，但用户说的是“能放进 600mm 抽屉”；装配原点由模型自选，`conventions.md` 只规定 mm、z-up，没规定原点 | 前提可能写错（整体偏移），错了=整机重做，且要到成套才量得出来 | 二选一：① `limits` 改存尺寸 `{maxX,maxY,maxZ}`（用户能答），由工具按选定原点换算成 envelope；② 保留坐标但强制同时声明原点/朝向 | 只给尺寸、不给坐标的用户输入也能得到正确 envelope |
+| **G16** | **limits 强制三轴，单轴约束只能编数** | `briefLimitProblems` 要求 x/y/z 齐全否则拒；但用户常常只知道“高度 ≤ 400” | 用户被逼填假数（如 ±10000），派生 envelope 随之失效（永远不超界） | 允许逐轴可选，缺轴 = 该轴不判（`budget.box` 已用 ±Infinity 表示未声明轴） | 只声明 z 的 limits 能写入；envelope 只判 z；x/y 不产生 overrun |
 
 ---
 

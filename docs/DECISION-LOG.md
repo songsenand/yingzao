@@ -8098,3 +8098,30 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** 新增 `docs/dev/COMPATIBILITY.md`、`docs/dev/compat/tool-contracts-0.2.1-preview.1.json`、`scripts/accept-compat.mjs`、`scripts/fixtures/compat/0.1.2/`；`package.json` 的 `accept:compat` 与 `accept:preview` / `accept` 链；`docs/dev/README.md` 索引；TODO Q3 删除。
 
 **状态：** 已实现（2026-12-02）。
+
+## 2026-12-02：brief 准入判据——只装"错了要重做、且建模前无法自动发现"的前提
+
+**触发条件：** 第 1 条（用户拍板）+ 第 4 条（决定 `brief` schema、开工闸门与后续尺寸/外观工作）。
+
+**要解决的问题：** 外观线想把"设计策略"前置进 `brief`，但 `brief` 一臃肿就会退化成问卷，模型开始编答案——闸门一旦拦不住真问题、只增加问答，就会被绕过。需要一条可反复使用的判据来裁决"什么该进 `brief`"，而不是逐项争论。
+
+**决策内容：**
+
+1. **准入判据（两条同时满足才进闸门）：**（a）错了要重做整机或整批零件；（b）这个错误在本轮建模/检查之前不会被自动发现。只满足一条的，降级为 kickoff 提问（前置但不拦）或 budget 判据（可后置）。
+2. **按判据裁决：** 外观**不进** `brief`、**不进**开工闸门（Q7 与 2026-12-01 的"不 warn / 不 block"不变）；外观只保留 kickoff 一问（G1）与 budget 骨架承接（G2）。
+3. **长宽高限制进 `brief`：** 新增 `brief.limits`，v1 **只做整机一个 box**（mm、z-up、装配坐标，与 `budget.json` 顶层 `envelope` 同形）；分区包络仍归 `budget.groups[].envelope`。
+4. **`source: "none"` 合法，但必须写 `note`。** "确实没有外部尺寸约束"是一个要留痕的决定，不是可以静默省略的默认值。
+5. **`by: "assumed"` 合法**，沿用既有语义：假定不是静默，`delivery_audit` 会点名。不要求 `by: "user"`——用户不回复即死锁，headless/eval 也会全挂。
+6. **工艺上限（打印平台 / 板材 / 棒料）v1 不进 `brief`：** `processes` 是集合、per-part 选择在后，"最小平台"是集合上的交集，语义比外部空间复杂；等 per-part 工艺选定后再问。
+
+**理由：** 闸门只该拦最贵的东西。外观答错的代价是局部返工，而且检查会自己发现；尺寸答错等于整机重设计，而且只有成套后才量得出来——这与 2026-12-01 决策里"v1 唯一的判决项是包络（global 成本：改体量=重设计）"是同一条逻辑。用户 2026-12-02 原话："进入 brief 必须要慎重，对于外观前置即可，但是另外一些可能导致要大规模返工的问题，却要先定下来，比如长宽高的限制。"
+
+**依据：** `src/host/brief-gate.ts` 现有三项（`processes` / `verify` / `buyVsMake`）逐条过判据都成立；`src/host/delivery-audit.ts:652` 明确 `appearance` 不进强制集（2026-12-01）；`src/host/tools.ts:10399-10439` 的 `spec.envelope` 即整机判据；25 个 `assembly.json` 只有 6 个带 `brief`，且闸门只在 session 绑定时生效，扩一项的语料影响很小。同日讨论中曾提议 `brief.appearance` 并进闸门，按本判据**撤回**，未落盘。
+
+**影响：** `schemas/assembly-manifest.schema.json`（新增 `brief.limits`）、`src/host/brief-gate.ts`（第 4 条闸门规则）、`scripts/accept-brief-gate.mjs`、`docs/llm/assembly.md`、`skills/cad-assembly/SKILL.md`（"Three questions" 改为四问 + `limits` 写法）、`presets/cad/workflow.md`。G2 的 budget 骨架与 `limits` 同批施工。
+
+**已定（同日）：** ① 骨架的顶层 `envelope` **从 `brief.limits` 派生**——这是"前提→判据"；G2 原文"自动填包络会造成同义反复"针对的是拿**实测 bbox** 回填，两者不是一回事。
+
+**待定：** ② 超界后的 `acceptedBy` 是否必须是用户（建议是；`by: "assumed"` 时超界一律先记 `unjustified`）。
+
+**状态：** 判据与第 2–6 条已拍板（2026-12-02）；施工待做，先落判据与 schema，再落骨架与闸门。
