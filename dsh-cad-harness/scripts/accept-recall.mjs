@@ -115,8 +115,8 @@ const blocks1 = tool.finalizeContent(null, { value: run1 });
 check(Array.isArray(blocks1) && blocks1.length === 2 && blocks1[1].type === 'image',
   'path mode: the image block rides on the tool result', JSON.stringify(blocks1?.map((b) => b.type)));
 const text1 = blocks1?.[0]?.text ?? '';
-check(/用户参考图/.test(text1) && /recall_reference_image/.test(text1),
-  'path mode: the envelope text names the image and the recovery tool', text1.slice(0, 80));
+check(/用户参考图/.test(text1) && /cad_see|recall_reference_image/.test(text1),
+  'path mode: the envelope text names the image and a recovery call', text1.slice(0, 80));
 const recalledFile = saved.at(-1).file;
 check(readFileSync(recalledFile).equals(readFileSync(refPath)),
   'path mode: the re-committed bytes are byte-identical to the original');

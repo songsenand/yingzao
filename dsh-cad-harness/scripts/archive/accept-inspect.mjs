@@ -1,8 +1,8 @@
-import { compileStlOnly } from '../src/host/compile.ts';
-import { measureVersion, renderVersionFrame } from '../src/host/inspect.ts';
+import { compileStlOnly } from '../../src/host/compile.ts';
+import { measureVersion, renderVersionFrame } from '../../src/host/inspect.ts';
 import { mkdirSync } from 'node:fs';
 // Prepare a version store manually pointing at a temp dir with one version
-import { openVersionStore, saveVersion } from '../src/host/version.ts';
+import { openVersionStore, saveVersion } from '../../src/host/version.ts';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

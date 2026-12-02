@@ -13,10 +13,10 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { compileStlOnly } from '../src/host/compile.ts';
-import { openVersionStore, saveVersion } from '../src/host/version.ts';
-import { runAssemblyCheck } from '../src/host/assembly-check.ts';
-import { loadAssemblyManifest, saveAssemblyManifest } from '../src/host/manifest.ts';
+import { compileStlOnly } from '../../src/host/compile.ts';
+import { openVersionStore, saveVersion } from '../../src/host/version.ts';
+import { runAssemblyCheck } from '../../src/host/assembly-check.ts';
+import { loadAssemblyManifest, saveAssemblyManifest } from '../../src/host/manifest.ts';
 
 const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const store = openVersionStore(join(pluginRoot, 'data'));

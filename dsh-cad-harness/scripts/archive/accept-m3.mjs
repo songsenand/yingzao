@@ -1,6 +1,6 @@
 // M3 acceptance, mirroring design doc §6.5. Z-up world (matches OpenSCAD).
-import { compileStlOnly } from '../src/host/compile.ts';
-import { runPhysics } from '../src/host/physics.ts';
+import { compileStlOnly } from '../../src/host/compile.ts';
+import { runPhysics } from '../../src/host/physics.ts';
 
 // 1. box resting on a plate: settles, no penetration, no drift
 const box = await compileStlOnly('cube(20, center=true);');

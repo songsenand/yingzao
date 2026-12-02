@@ -2,9 +2,9 @@
 // 1. obviously interfering parts → intersectionVolume > 0
 // 2. parts with 1mm gap → minDistance ≈ 1.0
 // 3. watertight checks on OpenSCAD output
-import { compileStlOnly } from '../src/host/compile.ts';
-import { validateAssembly } from '../src/host/assembly.ts';
-import { parseBinaryStl, isWatertight } from '../src/host/mesh.ts';
+import { compileStlOnly } from '../../src/host/compile.ts';
+import { validateAssembly } from '../../src/host/assembly.ts';
+import { parseBinaryStl, isWatertight } from '../../src/host/mesh.ts';
 
 // Real compile: 20mm cube and a 40mm cylinder, both via OpenSCAD.
 const cube = await compileStlOnly('cube(20, center=true);');
@@ -56,7 +56,7 @@ if (p3.status !== 'ok' || Math.abs(p3.minDistance - 5.0) > 0.01) { console.error
 
 // The migrated validate_assembly talks to the resident Python worker; stop it so
 // this script can exit (an un-stopped worker keeps the event loop alive forever).
-const { resetPythonWorker } = await import('../src/host/python-worker.ts');
+const { resetPythonWorker } = await import('../../src/host/python-worker.ts');
 resetPythonWorker();
 
 console.log('M2 ACCEPTANCE PASSED');

@@ -16,10 +16,10 @@ const home = mkdtempSync(join(tmpdir(), 'cad-inspect-reg-'));
 process.env.DSH_HOME = home;
 process.env.DSH_CAD_PYTHON = 'off';
 
-const { registerCadToolsWithSurfaces } = await import('../src/host/register-with-surfaces.ts');
-const { saveVersion } = await import('../src/host/version.ts');
-const { ensurePart, attachVersion } = await import('../src/host/parts.ts');
-const { projectStores } = await import('../src/host/project.ts');
+const { registerCadToolsWithSurfaces } = await import('../../src/host/register-with-surfaces.ts');
+const { saveVersion } = await import('../../src/host/version.ts');
+const { ensurePart, attachVersion } = await import('../../src/host/parts.ts');
+const { projectStores } = await import('../../src/host/project.ts');
 
 let failed = 0;
 const check = (name, ok, detail = '') => {

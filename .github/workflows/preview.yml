@@ -159,6 +159,14 @@ jobs:
         run: |
           set -o pipefail
           npm run accept:preview 2>&1 | tee /tmp/accept.log
+
+      # Non-blocking for one week (2026-12-02): the 39 fast, previously
+      # entry-less tests. A red step is recorded and uploaded, not a failed job.
+      - name: Extended acceptance (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm run accept:extended 2>&1 | tee /tmp/accept-extended.log
       - name: Publish acceptance failure summary
         if: failure()
         run: |

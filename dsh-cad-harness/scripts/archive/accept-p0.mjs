@@ -24,10 +24,10 @@ const home = await mkdtemp(join(tmpdir(), 'cad-p0-home-'));
 const workspace = await mkdtemp(join(tmpdir(), 'cad-p0-work-'));
 process.env.DSH_HOME = home; // must precede the first dshHome() call
 
-const { registerCadTools } = await import('../src/host/tools.ts');
-const { projectStores } = await import('../src/host/project.ts');
-const { saveVersion } = await import('../src/host/version.ts');
-const { compileStlOnly } = await import('../src/host/compile.ts');
+const { registerCadTools } = await import('../../src/host/tools.ts');
+const { projectStores } = await import('../../src/host/project.ts');
+const { saveVersion } = await import('../../src/host/version.ts');
+const { compileStlOnly } = await import('../../src/host/compile.ts');
 
 // ---------- fake cordis ctx: capture the tools instead of serving them ----------
 

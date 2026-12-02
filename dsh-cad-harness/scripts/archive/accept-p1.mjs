@@ -26,10 +26,10 @@ const home = await mkdtemp(join(tmpdir(), 'cad-p1-home-'));
 const workspace = await mkdtemp(join(tmpdir(), 'cad-p1-work-'));
 process.env.DSH_HOME = home;
 
-const { registerCadTools } = await import('../src/host/tools.ts');
-const { projectStores } = await import('../src/host/project.ts');
-const { saveVersion } = await import('../src/host/version.ts');
-const { compileStlOnly } = await import('../src/host/compile.ts');
+const { registerCadTools } = await import('../../src/host/tools.ts');
+const { projectStores } = await import('../../src/host/project.ts');
+const { saveVersion } = await import('../../src/host/version.ts');
+const { compileStlOnly } = await import('../../src/host/compile.ts');
 
 const tools = new Map();
 const savedImages = [];

@@ -8,9 +8,9 @@
 //
 // Units: mm, z-up, gravity off (mechanism kinematics).
 
-import { compileStlOnly } from '../src/host/compile.ts';
-import { runMotion } from '../src/host/motion.ts';
-import { renderKeyframes } from '../src/host/physics.ts';
+import { compileStlOnly } from '../../src/host/compile.ts';
+import { runMotion } from '../../src/host/motion.ts';
+import { renderKeyframes } from '../../src/host/physics.ts';
 import { createHash } from 'node:crypto';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { mkdtempSync } from 'node:fs';

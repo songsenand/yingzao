@@ -77,6 +77,7 @@
     "accept:versions-index": "node scripts/accept-versions-index.mjs",
     "accept:return-shape": "node scripts/accept-return-shape.mjs",
     "audit:return-volume": "node scripts/audit-return-volume.mjs",
+    "audit:accept-entry": "node scripts/audit-accept-entry.mjs",
     "accept:tool-surface": "node scripts/accept-tool-surface.mjs",
     "accept:surface-cutover": "node scripts/accept-surface-cutover.mjs",
     "accept:surface-meta": "node scripts/accept-surface-meta.mjs",
@@ -204,7 +205,10 @@
     "accept:measure-part-smoke": "node scripts/accept-measure-part-smoke.mjs",
     "accept:measure-gap-smoke": "node scripts/accept-measure-gap-smoke.mjs",
     "accept:check-assembly-branches": "node scripts/accept-check-assembly-branches.mjs",
-    "accept:assembly-golden": "node scripts/accept-assembly-golden.mjs"
+    "accept:assembly-golden": "node scripts/accept-assembly-golden.mjs",
+    "accept:extended": "node scripts/accept-cnc-access.mjs && node scripts/accept-design-exception.mjs && node scripts/accept-turning.mjs && node scripts/accept-edm-access.mjs && node scripts/accept-stale-evidence.mjs && node scripts/accept-tool-groups.mjs && node scripts/accept-render-attachments.mjs && node scripts/accept-rulepack.mjs && node scripts/accept-sheet2d.mjs && node scripts/accept-preflight.mjs && node scripts/accept-local-stl.mjs && node scripts/accept-process-profiles.mjs && node scripts/accept-section-pick.mjs && node scripts/accept-lighting.mjs && node scripts/accept-fit-observer.mjs && node scripts/accept-elastic-spec.mjs && node scripts/accept-manifest-errors.mjs && node scripts/accept-delivery-audit.mjs && node scripts/accept-standard-parts.mjs && node scripts/accept-interface-ledger.mjs && node scripts/accept-tool-scope.mjs && node scripts/accept-image-budget.mjs && node scripts/accept-stress-hotspots.mjs && node scripts/accept-cad-inspect-surface.mjs && node scripts/accept-set-datums-validation.mjs && node scripts/accept-project-scope.mjs && node scripts/accept-cad-check-simulate.mjs && node scripts/accept-part-role.mjs && node scripts/accept-surface-real.mjs && node scripts/accept-checker-protocol.mjs && node scripts/accept-scad-protocol-parity.mjs && node scripts/accept-measure-extent.mjs && node scripts/accept-measure-angle.mjs && node scripts/accept-bosl2.mjs && node scripts/accept-mpm-parity.mjs && node scripts/accept-connectivity-parity.mjs && node scripts/accept-import-parity.mjs && node scripts/accept-measure-section.mjs && node scripts/accept-list-features.mjs",
+    "accept:parity": "node scripts/accept-fluid-sign.mjs && node scripts/accept-unregistered.mjs",
+    "accept:env": "node scripts/accept-analyze.mjs && node scripts/accept-attention-scan.mjs && node scripts/accept-connectivity.mjs && node scripts/accept-sim-verdict.mjs && node scripts/accept-worker-exit.mjs && node scripts/accept-python.mjs && node scripts/accept-python-overlay.mjs"
   },
   "dependencies": {
     "@deepseek-ai/dsh-api-session-controller": "0.1.5-rc.3",
