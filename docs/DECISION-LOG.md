@@ -8185,3 +8185,23 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `src/host/tools.ts`（读取时算 hash 并缓存内容、run 落盘、渲染与 summary）、`docs/llm/assembly.md`（中英）、`docs/APPEARANCE-GAP-2026-12-02.md` G7。
 
 **状态：** 已实现（2026-12-02）。G7 剩余部分（变更史/追责）按需再做。
+
+## 2026-12-02：Q4 收口——`exposure` 是归属声明，永不豁免
+
+**触发条件：** 第 1 条（用户"先做 A"拍板）+ 第 4 条（关掉 Q4，影响外观判据的语义与文档）。
+
+**要解决的问题：** Q4 一直悬着：声明 `internal` 是否把该组从判决里剔除。现状是"只报告、不剔除"，但字段名字和用法让人以为它是豁免开关——声明了却无效，是最坏的一种"看起来能用"。
+
+**决策内容：**
+
+1. **Q4 定稿：不豁免。** `exposure`（`exterior` / `mixed` / `internal`）只用于"声明 vs 测量"的归属对账，不把任何组从任何判据里剔除。
+2. 语义写进所有出手的地方：`check_appearance` 的工具文本与参数说明、预算骨架的 `note`、`exposure` 报告的 `note`、渲染的 `[exposure]` 行。
+3. 若将来要给真豁免，按 Q4 三态重开，且必须同时满足：补 `exposureBy: user|assumed`、灰区（0.25–0.50 可见）不豁免、输出同时给原始与剔除后两个数。
+
+**理由：** p1 夹具的真实读数是关键反例——总可见锐边 7640 mm，腿组占 5160 mm（**67%**）。一个用户自己就能写的豁免，等于一句话抹掉三分之二的判据；而真正的内部件可见锐边本来就≈0，豁免它的收益通常只有几个百分点。用一个未标定（G6）的阈值去换这点收益，是把"不判"固化进最贵的位置。
+
+**依据：** p1 冒烟读数（seat 2480 / leg1-3 各 1720 / leg4 0，合计 7640）；`appearance-exposure.ts` 头注释早写明这条担心的原话（"hand out an exemption: mark it internal and the ugliest surfaces stop being judged"）；全仓 0 个项目声明 `exposure`。
+
+**影响：** `src/host/{tools,budget-bootstrap,appearance-exposure}.ts`、`docs/llm/assembly.md`（中英）、`docs/APPEARANCE-GAP-2026-12-02.md` G9。
+
+**状态：** 已实现（2026-12-02）。Q4 关闭。
