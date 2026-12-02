@@ -97,7 +97,7 @@ from the inline list alone. When an endpoint resolves only against the version, 
 - **buyVsMake**：齿轮、轴承、弹簧、电机、紧固件——买还是做。默认是**问**，不是默认自制；
 - **processes**：用户允许的工艺**集合**（可多选：FDM / 钣金 / CNC / 注塑）。用户给集合，**你**按零件选，并在每个零件的 `process` 里写明谁定的（沿用 `process.source`）；
 - **verify**：这个交付物“能用”指什么——装配 / 运动 / 强度。它决定交付必须带哪些 run。
-- **limits**（2026-12-02）：设计必须装进的外部盒子——抽屉 / 货架 / 外壳内腔 / 要对接的既有零件，三轴 `[lo,hi]`，mm、z-up、装配坐标。它是**前提**，不是判据：判据在 `assembly/budget.json` 的 `envelope`，可以由它派生（前提 → 判据），但**绝不能拿实测 bbox 回填**（那是同义反复）。确实没有外部限制时写 `{source:"none", by, note:"为什么没有"}`——**空白不算决定**。
+- **limits**（2026-12-02）：设计最多能有多大——`maxX` / `maxY` / `maxZ`，mm，指**外廓尺寸**（hi − lo），不是坐标。用户能回答的是“能不能放进 600mm 抽屉”，而 `[lo,hi]` 还顺带固定了一个用户没选过的装配原点。**逐轴可选**：只知道“高度 ≤ 400”也是答案，缺的轴就是不判；确实没有限制时写 `{source:"none", by, note:"为什么没有"}`——**空白不算决定**。它是**前提**，不是判据，也**不换算成 `budget.json` 的 `envelope`**：envelope 是“摆在哪”的位置盒子，由人按需声明；尺寸与位置是两件事，换算需要原点，而原点正是它想避开的假设。
 
 这条现在是**硬前置**（2026-11-28；2026-12-02 增加 `limits`）：session 绑定的 `cad_part`、`cad_check`、`cad_simulate`、`cad_assembly`（`write`/`info` 除外）在 `brief` 缺 `processes` / `verify` / `buyVsMake` / `limits` 时会报 `BOM gate` 并拒绝执行。创建 brief 的 `cad_assembly write`、只读的 `cad_inspect`/`cad_see`、`cad_session` 和 `cad_python` 放行；紧急开关 `DSH_CAD_BRIEF_GATE=off`。
 

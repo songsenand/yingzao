@@ -8125,3 +8125,23 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **待定：** ② 超界后的 `acceptedBy` 是否必须是用户（建议是；`by: "assumed"` 时超界一律先记 `unjustified`）。
 
 **状态：** 判据与第 2–6 条已拍板（2026-12-02）；施工待做，先落判据与 schema，再落骨架与闸门。
+
+## 2026-12-02（补）：尺寸上限存尺寸不存坐标；预算只报"确实量过"的通过
+
+**触发条件：** 第 1 条（用户同意修改方案）+ 第 3/4 条（改 `brief.limits` 的字段形状，影响已落地的闸门与预算）。
+
+**要解决的问题：** 第一版 `brief.limits` 存的是装配坐标下的 `[lo,hi]`。这有两个问题：① 用户只知道"能放进 600mm 抽屉"，不知道装配原点在哪，坐标版会把模型自选的偏移写死成前提；② 骨架把 `limits` 派生成 `budget.envelope`，于是改 `limits` 后判据不跟随（G14）。同时复核发现两处"没量过却报全在包络内"（G12/G13）。
+
+**决策内容：**
+
+1. `limits` 改存**外廓尺寸**：`maxX` / `maxY` / `maxZ`（mm，hi − lo），**逐轴可选**；`source:"none"` 时必须有 `note`，且不得带轴（"有限制"和"没限制"不能同时成立）。
+2. **不再从 `limits` 派生 `budget.envelope`**：envelope 是"摆在哪"的位置盒子，由人按需声明；尺寸与位置是两件事，换算需要原点——正是要避开的假设。G14（派生副本过期）随之消失。
+3. 预算判决收敛到纯函数 `budgetVerdict`：没有任何包络被比较（`compared:false`），或 manifest 里声明的组不在预算里（`unbudgeted`）时，verdict 一律 `check`，绝不 `not-excluded`。
+
+**理由：** 前提必须用用户能回答的语言写。一条"看起来精确、其实带了个没人选过的原点"的前提，比没有前提更危险——它会直接把检查校准到一个错误的位置。同理，"没量过"不能被打印成"在界内"，这是项目一贯的"缺阈值 ≠ 通过"。
+
+**依据：** `accept-appearance-budget-bootstrap.mjs` 35 项（含 7 项判决单测：全在界内 / 没比较过 / 组不在预算 / 待批准 / 已批准 / 已批准但仍有未测组）；`accept-brief-gate` 18 项；缺口报告 G12–G16 与新增 G18。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/{manifest,brief-gate,write-assembly,budget-bootstrap,appearance-budget,tools}.ts`、`skills/cad-assembly/SKILL.md`、`presets/cad/{workflow.md,preset.patch.yml}`、`docs/llm/assembly.md`（中英）。
+
+**状态：** 已实现（2026-12-02）。G17（外购件不进包络实际值）与 G18（`limits` 还没被判定消费）待做。

@@ -7,9 +7,9 @@ Before modelling an assembly, align on four things and then go:
   · allowed processes — FDM / sheet metal / CNC / moulding as a SET (a part may differ from
     its neighbour); you pick per part afterwards and say which part got which;
   · what "working" means — assembly / motion / strength;
-  · the size box — width/depth/height it must fit into (drawer, shelf, enclosure, an existing
-    part), all three axes in mm; if there is genuinely no limit, record
-    limits:{source:"none", note} — a blank is not a decision.
+  · the size box — how wide/deep/tall it may be (drawer, shelf, enclosure, an existing part),
+    in mm as an outer extent; one axis is enough, all three is better; if there is genuinely
+    no limit, record limits:{source:"none", note} — a blank is not a decision.
 Everything else is yours: take the reversible default and record it as an assumption.
 
 Ask only where a wrong answer means rework, and only what the repo, the docs or this

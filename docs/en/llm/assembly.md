@@ -101,12 +101,14 @@ then model:
   `process` (`process.source` already carries that provenance);
 - **verify** — what "working" means here: assembly / motion / strength. It decides which runs the
   delivery must carry.
-- **limits** (2026-12-02) — the EXTERNAL box the design must fit in: drawer, shelf, enclosure
-  cavity, or an existing part it must mate with. Three axes `[lo,hi]`, mm, z-up, assembly frame. It
-  is a PREMISE, not a criterion: the criterion is `assembly/budget.json`'s `envelope`, which may be
-  derived from it (premise → criterion) but must NEVER be filled from the measured bbox (that would
-  be a tautology). When there really is no external limit, write
-  `{source:"none", by, note:"why"}` — a blank is not a decision.
+- **limits** (2026-12-02) — how big the design may get: `maxX` / `maxY` / `maxZ` in mm, as an
+  OUTER EXTENT (hi − lo), not coordinates. A user can answer "it must fit a 600 mm drawer"; a
+  `[lo,hi]` range would also fix an assembly origin the user never chose. Axes are OPTIONAL:
+  "height ≤ 400" is a real answer, and an omitted axis is simply unconstrained. With no external
+  limit at all, write `{source:"none", by, note:"why"}` — a blank is not a decision. It is a
+  PREMISE, not a criterion, and it is NOT converted into the budget's `envelope`: an envelope is a
+  POSITIONED box a human declares; size and position are different questions, and converting one
+  needs exactly the origin assumption this avoids.
 
 A `brief` is written WHOLE: `merge` replaces the whole object, not field by field, so a partial
 brief is refused at the write (`write_assembly: a brief is written whole`), and a declared `limits`
