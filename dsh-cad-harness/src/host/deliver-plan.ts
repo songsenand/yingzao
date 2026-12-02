@@ -13,6 +13,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CLAIM_EVIDENCE, type DeliveryClaim } from './delivery-audit.ts';
+import { citedRunId } from './evidence-pointer.ts';
 import { flattenParts, type AssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
 import { listActiveParts, partRoleOf, type PartEntry } from './parts.ts';
 import { processCapability } from './process-catalog.ts';
@@ -605,9 +606,7 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
 
   for (const { owner, iface } of interfaces) {
     const result = resultByInterface.get(iface.id);
-    const motionRunId = typeof (iface.params as unknown as { runId?: unknown })?.runId === 'string'
-      ? ((iface.params as unknown as { runId: string }).runId)
-      : null;
+    const motionRunId = citedRunId(iface);
     const motionRun = motionRunId ? runs.find((r) => r.id === motionRunId) ?? null : null;
     const motionStale = motionRun
       ? !motionRun.sourceVersionIds.every((v) => versionSet.includes(v))
@@ -644,7 +643,7 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     if (iface.check === 'motion-clearance') {
       if (!motionRunId) {
         status = 'unobserved';
-        why = 'motion-clearance has no params.runId';
+        why = 'motion-clearance has no runId (evidence.runId, or the legacy params.runId)';
       } else if (!motionRun) {
         status = 'unobserved';
         why = `cited motion run ${motionRunId} does not exist`;

@@ -8,10 +8,11 @@
 //   node scripts/accept-delivery-audit.mjs [path-to-project-dir]
 
 import { existsSync, mkdtempSync, rmSync as rmVisualSidecar } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { auditDelivery } from '../src/host/delivery-audit.ts';
+import { buildDeliveryPlan } from '../src/host/deliver-plan.ts';
 import { projectStores } from '../src/host/project.ts';
 import { recordVisualReview } from '../src/host/visual-review.ts';
 
@@ -336,6 +337,34 @@ if (!existsSync(join(m5, 'cad-data', 'runs', 'manifest.json'))) {
     `${withOld.verdict}: ${JSON.stringify(withOld.unregistered.files)}`);
 
   rmSync(stray);
+}
+
+// The plan must read the DOCUMENTED evidence.runId, not only the legacy params.runId:
+// the checker (assembly-check) always used citedRunId, so a manifest that followed
+// the docs was checked but reported `unobserved` by the plan (found in the universal-joint run).
+{
+  const dir = await mkdtemp(join(tmpdir(), 'plan-evidence-'));
+  await mkdir(join(dir, 'assembly'), { recursive: true });
+  await mkdir(join(dir, 'cad-data/versions/v1'), { recursive: true });
+  await writeFile(join(dir, 'cad-data/versions/v1/datums.json'), JSON.stringify({
+    points: [{ name: 'p', point: [0, 0, 0] }], axes: [], planes: [], cylinders: [],
+  }));
+  await writeFile(join(dir, 'assembly/assembly.json'), JSON.stringify({
+    schemaVersion: 1, name: 'plan-evidence', unit: 'mm', up: 'z',
+    root: {
+      id: 'root', name: 'plan-evidence', kind: 'assembly',
+      children: [{ id: 'a', name: 'A', kind: 'part', version: 'v1' }],
+      interfaces: [{
+        id: 'I1', a: 'a.p', b: 'a.p', type: '滑动副', severity: 'intent', layer: 'L1',
+        check: 'motion-clearance', evidence: { runId: 'r999' },
+      }],
+    },
+  }));
+  const plan = JSON.stringify(await buildDeliveryPlan(dir));
+  check(/cited motion run r999 does not exist/.test(plan),
+    'the plan reads evidence.runId (the documented field), not only params.runId');
+  check(!/no runId/.test(plan), 'and does not claim the interface has no runId at all');
+  await rm(dir, { recursive: true, force: true });
 }
 
 console.log(`\n${failures === 0 ? 'OK' : `${failures} FAILURE(S)`}`);

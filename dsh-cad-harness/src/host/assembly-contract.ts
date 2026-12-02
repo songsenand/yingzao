@@ -385,6 +385,26 @@ function diffNode(before: ManifestNode, after: ManifestNode, basePath: string): 
 }
 
 /** Structured diff used by the writer response and the change record. */
+/**
+ * A diff must survive JSON: `{before: undefined}` round-trips to `{}`, which the
+ * tool-output contract rejects ("value.diff must be a lossless JSON object") even
+ * though the write already succeeded. Undefined appears naturally when a field is
+ * ADDED (no previous value) or a node has no `version` (BOM-only stock part).
+ * Dropping the key says the same thing losslessly: the field was absent.
+ */
+function pruneUndefined<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => pruneUndefined(v)) as unknown as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      out[key] = pruneUndefined(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function diffManifests(before: AssemblyManifest | null, after: AssemblyManifest): ManifestDiff {
   const rootFields = before
     ? diffFields(
@@ -395,7 +415,7 @@ export function diffManifests(before: AssemblyManifest | null, after: AssemblyMa
     )
     : [];
   if (!before) {
-    return {
+    return pruneUndefined({
       root: rootFields,
       children: { added: (after.root.children ?? []).map(nodeRef), removed: [], changed: [] },
       interfaces: {
@@ -403,10 +423,10 @@ export function diffManifests(before: AssemblyManifest | null, after: AssemblyMa
         removed: [],
         changed: [],
       },
-    };
+    });
   }
   const node = diffNode(before.root, after.root, 'root');
-  return { root: [...rootFields, ...node.fields], children: node.children, interfaces: node.interfaces };
+  return pruneUndefined({ root: [...rootFields, ...node.fields], children: node.children, interfaces: node.interfaces });
 }
 
 function assertReason(reason: string): string {

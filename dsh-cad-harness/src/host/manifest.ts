@@ -198,7 +198,13 @@ export interface ManifestBriefLimits {
   maxX?: number;
   maxY?: number;
   maxZ?: number;
-  source: (typeof BRIEF_LIMIT_SOURCES)[number];
+  /**
+   * Provenance of the number (space / mating / user-spec), or `none`.
+   * OPTIONAL since 2026-12-02: the first real project wrote maxX/maxY/maxZ + by +
+   * note and omitted it, and `by` already says whether a human decided. Only
+   * `none` is load-bearing — it is what distinguishes "no limit" from "forgot".
+   */
+  source?: (typeof BRIEF_LIMIT_SOURCES)[number];
   /** `user` = the user said it; `assumed` = the agent defaulted it (audit prints those). */
   by: 'user' | 'assumed';
   /** Required when source is "none": why there is no box. */
@@ -234,8 +240,8 @@ export function briefLimitProblems(limits: unknown): BriefLimitProblem[] {
     return [{ field: '', rule: 'an object {source, by} plus maxX/maxY/maxZ or a note', got: got(limits) }];
   }
   const source = limits.source;
-  if (!BRIEF_LIMIT_SOURCES.includes(source as (typeof BRIEF_LIMIT_SOURCES)[number])) {
-    problems.push({ field: 'source', rule: `one of ${BRIEF_LIMIT_SOURCES.join(' | ')}`, got: got(source) });
+  if (source !== undefined && !BRIEF_LIMIT_SOURCES.includes(source as (typeof BRIEF_LIMIT_SOURCES)[number])) {
+    problems.push({ field: 'source', rule: `one of ${BRIEF_LIMIT_SOURCES.join(' | ')} (or omit it)`, got: got(source) });
   }
   if (limits.by !== 'user' && limits.by !== 'assumed') {
     problems.push({ field: 'by', rule: '"user" or "assumed"', got: got(limits.by) });

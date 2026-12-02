@@ -89,6 +89,21 @@ try {
   const rootChange = merged.diff?.root?.find((c) => c.path === 'root.name');
   check(rootChange?.before === 'test assembly' && rootChange?.after === 'renamed root', 'diff names the root field change', JSON.stringify(rootChange));
 
+  // A field that did not exist yet used to land in the diff as `before: undefined`.
+  // JSON drops it, so the tool value stopped being lossless and the runtime rejected
+  // it ("value.diff must be a lossless JSON object") — after the write had succeeded.
+  const dryAdd = await writeAssemblyContract(project, {
+    mode: 'merge', expectedRevision: merged.contractRevision, reason: 'probe an added field', dryRun: true,
+    root: { id: 'asm', note: 'added by the acceptance probe' },
+  });
+  const undefinedKeys = [];
+  JSON.stringify(dryAdd.diff, (k, v) => { if (v === undefined) undefinedKeys.push(String(k)); return v; });
+  check(undefinedKeys.length === 0, 'the diff carries no undefined values (it must be lossless JSON)',
+    JSON.stringify(undefinedKeys));
+  const noteChange = dryAdd.diff?.root?.find((c) => c.path === 'root.note');
+  check(!!noteChange && !('before' in noteChange), 'a field that did not exist is omitted, not undefined',
+    JSON.stringify(noteChange));
+
   const tamperedText = (await readFile(manifestPath, 'utf8')).replace('renamed root', 'tampered root');
   await chmod(manifestPath, 0o644);
   await writeFile(manifestPath, tamperedText, 'utf8');

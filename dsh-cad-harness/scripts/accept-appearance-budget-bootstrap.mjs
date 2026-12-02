@@ -219,6 +219,17 @@ const root = (extra = {}) => ({
   } catch (e) { oneAxis = e; }
   check(oneAxis === null, 'one axis is enough — "height <= 400" is a real answer, no fake numbers needed',
     (oneAxis?.message ?? '').split('\n')[0] ?? '');
+  const noSourceDir = await fresh('nosource');
+  let noSource = null;
+  try {
+    await writeAssembly(projectStores(noSourceDir), {
+      mode: 'create',
+      root: root({ brief: brief({ maxX: 120, by: 'user' }) }),
+    });
+  } catch (e) { noSource = e; }
+  check(noSource === null, 'limits.source is optional — the first real project wrote extent + by and omitted it',
+    (noSource?.message ?? '').split('\n')[0] ?? '');
+  await rm(noSourceDir, { recursive: true, force: true });
   await rm(dir, { recursive: true, force: true });
 }
 
