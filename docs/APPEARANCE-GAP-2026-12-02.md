@@ -113,7 +113,9 @@
 
 ---
 
-**复核修复状态（2026-12-02 晚）：** G12/G13 已修——判决收敛到纯函数 `budgetVerdict`：没比较过、或 manifest 的组不在预算里，verdict 一律 `check` 并说明原因（7 项单测在 `accept-appearance-budget-bootstrap.mjs`）。G15/G16 已修——`limits` 改为 `maxX/maxY/maxZ` 外廓尺寸、逐轴可选、`source:"none"` 必须带 `note`。G14 随 G15 消解——不再从 limits 派生 `envelope`（位置盒子由人声明），前提与判据之间也就没有“过期副本”可漂移。
+**复核修复状态（2026-12-02 晚）：** G12/G13 已修——判决收敛到纯函数 `budgetVerdict`：没比较过、或 manifest 的组不在预算里，verdict 一律 `check` 并说明原因（7 项单测在 `accept-appearance-budget-bootstrap.mjs`）。修 G13 时又抓到一个**只有骨架项目会触发**的崩溃：未声明的 envelope 轴过去用 `±Infinity` 表示，而 `Infinity` 不是无损 JSON，工具输出契约会拒绝整个返回值——骨架的组本来就没有 envelope，所以任何拿到骨架的项目跑 `check_appearance` 都会失败。现在未声明的轴是 `null`、组的 verdict 是 `undeclared`，输出校验通过。
+
+**这四条走的是真机冒烟**（`smoke-check-appearance.mjs` + p1 夹具，需 pinned runtime）：基线 `not-excluded`／“包络合规”；加一个不在预算里的组 → `check`／“1 组未在预算内”；清掉组与包络 → `check`／“无可判包络”；用骨架形状（有组、无 envelope）→ `check`／“无可判包络”，且不再报错。G15/G16 已修——`limits` 改为 `maxX/maxY/maxZ` 外廓尺寸、逐轴可选、`source:"none"` 必须带 `note`。G14 随 G15 消解——不再从 limits 派生 `envelope`（位置盒子由人声明），前提与判据之间也就没有“过期副本”可漂移。
 
 ## 4. 下一步施工单（给新对话）
 

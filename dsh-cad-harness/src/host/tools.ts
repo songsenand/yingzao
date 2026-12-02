@@ -10376,9 +10376,20 @@ export function registerCadTools(
       let budget: any = null;
       if (budgetSpec) {
         const spec: any = budgetSpec;
-        const box = (b: any) => ({ x: [b?.x?.[0] ?? -Infinity, b?.x?.[1] ?? Infinity],
-                                   y: [b?.y?.[0] ?? -Infinity, b?.y?.[1] ?? Infinity],
-                                   z: [b?.z?.[0] ?? -Infinity, b?.z?.[1] ?? Infinity] });
+        // An axis that is not declared must stay null, never ±Infinity: Infinity is
+        // not lossless JSON (it serializes to null), so the tool-output contract
+        // rejects the whole value — which is exactly how a skeleton budget with no
+        // envelopes at all used to crash the check.
+        const pair = (v: any) => (Array.isArray(v) && v.length === 2
+          && v.every((n: any) => typeof n === 'number' && Number.isFinite(n)))
+          ? [v[0], v[1]] as [number, number]
+          : null;
+        const box = (b: any) => ({ x: pair(b?.x), y: pair(b?.y), z: pair(b?.z) });
+        /** null when no axis is declared: an empty envelope judges nothing. */
+        const declaredBox = (b: any) => {
+          const env = box(b);
+          return env.x || env.y || env.z ? env : null;
+        };
         const unionOf = (list: any[]) => {
           const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
           for (const f of list) {
@@ -10389,11 +10400,13 @@ export function registerCadTools(
           return [lo, hi];
         };
         const over = (env: any, act: number[][]) => {
-          const axes: any = {};
+          const axes: any = { x: null, y: null, z: null };
           let any = false;
           for (const [k, i] of [['x', 0], ['y', 1], ['z', 2]] as const) {
-            const loOver = Math.max(0, Math.round((env[k][0] - act[0][i]) * 10) / 10);
-            const hiOver = Math.max(0, Math.round((act[1][i] - env[k][1]) * 10) / 10);
+            const declared = env[k];
+            if (!declared) continue; // undeclared axis: not judged, and not "within" either
+            const loOver = Math.max(0, Math.round((declared[0] - act[0][i]) * 10) / 10);
+            const hiOver = Math.max(0, Math.round((act[1][i] - declared[1]) * 10) / 10);
             axes[k] = [loOver, hiOver];
             if (loOver > 0 || hiOver > 0) any = true;
           }
@@ -10404,21 +10417,27 @@ export function registerCadTools(
           const members = parts.filter((pt) => pt.group === g.id);
           const memberFindings = findings.filter((f: any) => members.some((m) => m.id === f.part));
           const act = unionOf(memberFindings);
+          const typed = { id: g.id, parts: members.map((m) => m.id) };
+          const env = declaredBox(g.envelope);
           if (!Number.isFinite(act[0][0])) {
-            return { id: g.id, parts: members.map((m) => m.id), measured: false,
+            return { ...typed, measured: false, declared: Boolean(env),
                      note: 'no judged member carried a bbox (purchased/reference members are not measured)' };
           }
-          const env = box(g.envelope);
+          const actual = { x: [act[0][0], act[1][0]], y: [act[0][1], act[1][1]], z: [act[0][2], act[1][2]] };
+          if (!env) {
+            // A group with no envelope was never judged; saying "within" would be
+            // the same false all-clear as an empty budget.
+            return { ...typed, measured: true, declared: false, envelope: null, actual, overBy: null, verdict: 'undeclared' };
+          }
           const res = over(env, act);
-          return { id: g.id, parts: members.map((m) => m.id), envelope: env,
-                   actual: { x: [act[0][0], act[1][0]], y: [act[0][1], act[1][1]], z: [act[0][2], act[1][2]] },
+          return { ...typed, measured: true, declared: true, envelope: env, actual,
                    overBy: res.overBy, verdict: res.over ? 'over' : 'within' };
         });
         const all = unionOf(findings);
-        const overall = Number.isFinite(all[0][0]) ? (() => {
-          const env = box(spec.envelope);
-          const res = over(env, all);
-          return { envelope: env, actual: { x: [all[0][0], all[1][0]], y: [all[0][1], all[1][1]], z: [all[0][2], all[1][2]] },
+        const overallEnv = declaredBox(spec.envelope);
+        const overall = Number.isFinite(all[0][0]) && overallEnv ? (() => {
+          const res = over(overallEnv, all);
+          return { envelope: overallEnv, actual: { x: [all[0][0], all[1][0]], y: [all[0][1], all[1][1]], z: [all[0][2], all[1][2]] },
                    overBy: res.overBy, verdict: res.over ? 'over' : 'within' };
         })() : null;
         const unassigned = parts.filter((pt) => !pt.group).map((pt) => pt.id);
@@ -10455,23 +10474,26 @@ export function registerCadTools(
           if (g.verdict !== 'over') continue;
           for (const axis of ['x', 'y', 'z'] as const) {
             const o = g.overBy?.[axis] ?? [0, 0];
-            if (o[0] > 0) pushOver(g.id, axis, 'below', o[0], g.actual[axis][0], g.envelope[axis][0]);
-            if (o[1] > 0) pushOver(g.id, axis, 'above', o[1], g.actual[axis][1], g.envelope[axis][1]);
+            if (o[0] > 0) pushOver(g.id, axis, 'below', o[0], g.actual[axis][0], g.envelope?.[axis]?.[0] ?? 0);
+            if (o[1] > 0) pushOver(g.id, axis, 'above', o[1], g.actual[axis][1], g.envelope?.[axis]?.[1] ?? 0);
           }
         }
         if (overall?.verdict === 'over') {
           for (const axis of ['x', 'y', 'z'] as const) {
             const o = overall.overBy?.[axis] ?? [0, 0];
-            if (o[0] > 0) pushOver('整机', axis, 'below', o[0], overall.actual[axis][0], overall.envelope[axis][0]);
-            if (o[1] > 0) pushOver('整机', axis, 'above', o[1], overall.actual[axis][1], overall.envelope[axis][1]);
+            if (o[0] > 0) pushOver('整机', axis, 'below', o[0], overall.actual[axis][0], overall.envelope?.[axis]?.[0] ?? 0);
+            if (o[1] > 0) pushOver('整机', axis, 'above', o[1], overall.actual[axis][1], overall.envelope?.[axis]?.[1] ?? 0);
           }
         }
         const blocking = overruns.filter((o) => o.status !== 'accepted');
-        const compared = overall !== null || groups.some((g: any) => g.measured !== false);
+        // "Compared" means an envelope was DECLARED and something was measured
+        // against it. A group with no envelope is not a comparison.
+        const compared = overall !== null
+          || groups.some((g: any) => g.declared === true && g.measured !== false);
         budget = {
           file: budgetAbs, product: overall, groups, unassigned, unbudgeted, compared, overruns,
           blocking: blocking.length,
-          verdict: overruns.length ? 'over' : 'within',
+          verdict: overruns.length ? 'over' : (compared ? 'within' : 'undeclared'),
           note: 'a group is a set of parts; its envelope is the union of its members. An over-run is a decision, ' +
                 'not a failure: it needs a reason (overruns[].reason) and an acceptance (status:"accepted" + acceptedBy).',
         };
@@ -10516,7 +10538,9 @@ export function registerCadTools(
           (budget
             ? (budget.overruns ?? []).length
               ? ` · 包络超 ${budget.overruns.length} 项` + (budget.blocking ? `（未批准 ${budget.blocking}）` : '（全部已批准）')
-              : ' · 包络合规'
+              : (budget.unbudgeted ?? []).length
+                ? ` · ${budget.unbudgeted.length} 组未在预算内`
+                : budget.compared ? ' · 包络合规' : ' · 无可判包络'
             : '') +
           (exposure?.conflicts?.length
             ? ` · 归属冲突 ${exposure.conflicts.length}（只报告）`
