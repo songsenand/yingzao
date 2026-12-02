@@ -1,0 +1,182 @@
+# 外观线：已实现与缺口报告（2026-12-02）
+
+> **范围**：只关于**外观子线**。项目主目标仍是机械设计 CAD harness；本报告不改变项目定位，也不包含长期项 L15。
+> **前身**：[`APPEARANCE-PLAN.md`](APPEARANCE-PLAN.md)（v1 设计与规则）、[`APPEARANCE-FRONTLOAD-PLAN.md`](APPEARANCE-FRONTLOAD-PLAN.md)（v2 前置化方案与 Q1–Q7）。
+> **决策**：[`DECISION-LOG.md`](DECISION-LOG.md) 2026-10-30/31、2026-12-01（两条）、2026-12-02（Q6）。
+> **证据等级**沿用 `AUDIT-2026-10-23.md` §0：`[实测]` / `[静态]` / `[推断]` / `[未测]`。
+
+---
+
+## 0. 一句话结论
+
+**判定能力够了，默认前置没达到。**
+现在的外观是“可选的只读检查 + 一句建模提醒”：愿意用就能完成“声明 → 建模 → 检查 → 带基线复验”；但**没有触发、没有模板、group 可选**，所以默认工作流不会前置。下一步只补“触发与默认值”，**不加 warning/block**（2026-12-01 已拍板）。
+
+---
+
+## 1. 已实现
+
+### 1.1 判定面（`check_appearance`）
+
+| 项 | 现状 | 位置 |
+|---|---|---|
+| 作用域 | **成套**（assembly manifest）；单件直接拒答（`a single part has no appearance to judge`） | `src/host/tools.ts` |
+| 可见性 | 默认 12 视角射线，阈值 0.25；低于阈值只计数，=0 排除但报数 | `python/cad_worker/worker.py` |
+| 锐边 | 可见凸锐边**长度**（不是条数：圆角让条数上升、长度下降） | 同上 |
+| 收口 | 细长构件端部的 90° 平端面 | 同上 |
+| 剪影 | 宽度剖面、腰、max/base、对称描述子；**只进注意力层** | 同上 |
+| 对称 | 扫 15° 方位，报失配面积最大的视角；需 `budget.json` 的 `"symmetry"` 声明 | 同上 |
+| 近共面 | 跨零件、法向相对、1–20 mm、投影重叠 >50% | 同上 |
+| 包络预算 | `assembly/budget.json` 的 `groups[]` + `envelope`；超界三态 `unjustified / pending / accepted`，`acceptedBy` 必须人填 | `src/host/tools.ts` |
+| 归属对账 | `groups[].exposure`（`exterior` / `mixed` / `internal`，省略 = mixed）vs 测得可见比例；冲突只报告 | `src/host/appearance-exposure.ts` |
+| 修复度量 | `baselineRunId` → 总/逐件 delta、`improved/regressed/added/removed`、±0.5 mm 死区；render 露最差簇坐标 | `src/host/appearance-delta.ts` |
+
+**判决语义**：只有声明过的数能判——包络超界、或显式 `maxVisibleSharpMm`；否则 `verdict: "check"`（缺阈值 ≠ 通过）。
+
+### 1.2 交付与流程行为（已拍板）
+
+- `brief.verify` 写 `appearance` **不产生任何 finding**（不 warn、不 info、不 block）——2026-12-01 决定。
+- 显式声明的 `appearance` **claim** 仍按 claim 机制要证据（`claim-without-evidence` 会 block）；这是 claim 规则，不是外观门禁。
+- 每版本 top+iso 的 `review_visual` 是**独立门**（缺复核会 blocked），但它是模型自审，不是规则判定。
+- 生成侧：modeling skill 只有一句（可见外露棱按需倒角/圆角；`datum` 声明的配合/基准/热床面不动）；**无 `style.scad`、无内核默认值**（Q5 决定）。
+
+### 1.3 提交与证据
+
+| 提交 | 内容 |
+|---|---|
+| `2da4b29`（2026-11-02） | v1：成套判定 + 包络预算 + 对称/近共面 |
+| `7c77cb9` | 面级归属 + `exposure` 对账（只报告）+ verify 告警（已回退） |
+| `9b4f71d` | 回退告警：外观不 warn、不 block；skill 收敛到两句 |
+| `b13497b` | Q6 Phase 0：`baselineRunId` → delta + 最差坐标；`topVisible` 只列可见簇 |
+
+**实测证据**：
+
+- 三台天平可见锐边 7160 / 4882 / 8764 mm，隐藏 29–39% `[实测]`。
+- P1 凳两跑：方腿 v002 → 圆腿 v003，**9360 → 7640 mm（−1720）**，`improved=["leg4"]`（1720 → 0），无 regressed `[实测]`。
+- 只改注释 → delta 0（单测）`[实测]`。
+- `accept-appearance-delta` 20 项、`accept-appearance-exposure` 24 项，均在 `npm run accept` 链上 `[实测]`。
+
+### 1.4 采用率（这是关键事实）
+
+| 指标 | 数值 |
+|---|---|
+| `examples/*/assembly/assembly.json` | **25** |
+| `examples/*/assembly/budget.json` | **5**（4 个 eval 夹具 + roberval） |
+| 声明 `groups[].exposure` 的语料 | **0** |
+| 声明 `maxVisibleSharpMm` 的语料 | **0** |
+| 真实 `appearance` run | 2（球阀 r013、后拨 r038），均为 `check` |
+
+结论：**几乎没有项目在“按外观规则判”**；绝大多数只拿读数。
+
+---
+
+## 2. 决策状态（Q1–Q7）
+
+| Q | 问题 | 状态 |
+|---|---|---|
+| Q1 | 归属声明到哪一级 | 已落：功能区 `budget.json` 的 `groups[].exposure` |
+| Q2 | 未声明默认 | 已落：`mixed`（两者都判，不豁免） |
+| Q3 | 冲突阈值 | 已落：`exterior` <0.25、`internal` >0.50（沿用可见性四档，未标定） |
+| Q4 | `internal` 是否从判决剔除 | **待拍板**；当前只报告，不剔除 |
+| Q5 | 生成侧默认值 | **已拍板：仅 skill**（不做 `style.scad`/内核默认值） |
+| Q6 | 修复路径 | **Phase 0 已落**（delta）；Phase 1（style 注入）暂缓 |
+| Q7 | 是否 warn/block | **已拍板：都不做**（纯只读，按需跑） |
+
+---
+
+## 3. 缺口
+
+> 优先级口径：**P0 = 挡住“默认前置”**；P1 = 影响读数/契约可信度；P2 = 待真实数据。
+
+| # | 缺口 | 现状与证据 | 对前置的影响 | 建议 | 验收（可证伪） |
+|---|---|---|---|---|---|
+| **G1** | **立项不问外观** | preset kickoff 只问 buy/make、processes、working（assembly/motion/strength）；`appearance` 不在问题里 | **挡住**（没有声明起点） | preset 加一问：“哪些功能区是用户可见的？”（**skill/preset 文本，需用户确认**） | 新会话 kickoff 出现该问题；回答后 `budget.json` 出现对应 `exposure` |
+| **G2** | **无预算模板** | 没有工具创建 `budget.json`；25/5/0（见 §1.4）；`write_assembly` 不生成 | **挡住**（没人会手写） | `write_assembly`（或 `init_project`）在缺失时生成**骨架**：`groups` 取自 manifest 的 `group`，`exposure` 默认 `mixed`，**`envelope` 留空**（自动填包络会让预算变成同义反复）；幂等，不覆盖已有 | 对已有 manifest 写入后 `budget.json` 存在、组与 manifest 一致、`exposure=mixed`、`envelope` 为空；二次调用不改文件；已有 budget 不被覆盖 |
+| **G3** | **生成侧只有一句 skill** | modeling skill 一句；v1 基线 24 个 `model.scad` 圆角 **0 处** | 挡住“生成时落实” | **不改**（Q5 决定）；除非 Phase 0 数据显示“改”仍是瓶颈 | — |
+| **G4** | **单件不可判** | `<2` 件直接拒答 | 边界（单件产品无外观检查） | 先不做；若做，需新决策（单件无参照系，只报可见锐边/比例描述子） | 若做：单件 manifest 返回 `visibleSharpMm` + “无参照系”note，不判美丑 |
+| **G5** | **可见性按锐边长度加权** | `visibleShare = 可见锐边长度 / 总长度`，不是表面积 | 读数偏差（大平面可能偏低） | 面积加权（栅格化）；需新算法与成本评估 | “边隐藏但面可见”夹具：面积加权读数高于长度加权，且不误判 |
+| **G6** | **阈值未标定** | 0.25 / 0.50 / 1.5 mm / 10 mm 都是声明值 | 判决可信度 | 5–10 对真实“丑/修好”样本；报余量 | 阈值表 + 每对样本可分性；不能只说“方向对” |
+| **G7** | **预算未封版** | `budget.json` 不进 assembly contract，改了没有 revision/hash | 契约可静默漂移 | 把预算纳入 contract revision 或单独 hash + audit | 改 budget 后 revision/hash 变化；audit 能看到旧/新 |
+| **G8** | **group 可选** | manifest 的 `group` 不是必填；没有提示 | 采用（exposure 挂不上） | `write_assembly` 对缺 group 的 **printed** 件给 **info**（不 block、不 warn finding） | 缺 group 的 printed 件在输出里有 info；`verdict` 不变 |
+| **G9** | **内部组豁免未定（Q4）** | 声明 `internal` 不换判决；灰区 10–30% 可见仍计数 | 不影响当前 | 先不做；等真实阈值 | 见 Q4 三态（同意/不确定/不同意） |
+| **G10** | **修复未自动化（Q6 Phase 1）** | delta 只度量；改还是改代码 | 不影响前置 | 暂缓；等真实数据 | 外观触发的重生成次数 / 修复轮数下降 |
+| **G11** | **无真实使用证据** | 没有“agent 会不会主动用”的统计 | 效果未知 | 在真实项目中统计：appearance 运行次数、delta、修复轮数 | ≥3 个真实任务的统计表 |
+
+---
+
+## 4. 下一步施工单（给新对话）
+
+### P0（只动工具，不碰 skill，不加 warn/block）
+
+1. **G2 预算骨架**：
+   - 入口：`write_assembly`（`src/host/tools.ts`）在写入 manifest 后，若 `assembly/budget.json` 不存在则创建；
+   - 内容：`{ schemaVersion: 1, product, groups: [{id, exposure: "mixed"}], overruns: [], note }`；
+   - **`envelope` 不自动填**（要人声明意图）；不覆盖已有文件；二次调用结果不变；
+   - 不改变任何判决。
+2. **G8 group 覆盖提示**：
+   - 同一入口，对缺 `group` 的 **printed** 件给一行 `info`（不是 finding，不进 `delivery_audit`）；
+   - 明确写“小件可以没有组”，不制造噪音。
+
+**验收**：新增 `accept-appearance-budget-bootstrap.mjs`（纯 Node，不需 Python），覆盖“生成 / 幂等 / 不覆盖 / exposure=mixed / envelope 空 / 缺 group info”六项；`typecheck` + `accept-tool-output` + `accept-docs-consistency` + 现有外观两项全绿。
+
+### P1（需要用户确认后再动）
+
+3. **G1 立项一问**：preset kickoff 增加“哪些功能区是用户可见的？”——**这是 skill/preset 文本，按 2026-12-01 约定，写入前必须先给用户确认文案**。
+
+### P2（等真实数据）
+
+4. G5 面积加权可见性；G6 阈值标定；G7 预算封版；G9（Q4）；G10（Q6 Phase 1）；G11 使用统计。
+
+### 明确不做（不要在新对话里“顺手”做）
+
+- 不加 appearance 的 warning / block（Q7）；
+- 不做 `style.scad` / 内核默认值（Q5）；
+- 不做 SaaS / 账号 / 权限 / 画布 / 评论 UI（场地原则 + L15 边界）；
+- 不新增 delegate agent（subagent 归 DSH）；
+- 不改机械主线（装配/运动/强度/工艺）。
+
+---
+
+## 5. 验收命令
+
+```bash
+cd dsh-cad-harness
+npm run typecheck
+node scripts/accept-appearance-delta.mjs
+node scripts/accept-appearance-exposure.mjs
+node scripts/accept-tool-contracts.mjs
+node scripts/accept-tool-output.mjs
+npm run accept:delivery-gate
+npm run accept:docs-consistency
+# 真实语料（需 pinned runtime）
+node scripts/smoke-check-appearance.mjs <corpus> assembly/assembly.json /tmp/report.json assembly/budget.json
+```
+
+**前置的判据（新对话结束时用）**：对一个**没有** `budget.json` 的既有 manifest 调 `write_assembly`，得到骨架；对骨架声明 `exposure` 后，`check_appearance` 报告“声明 N 组”，且未声明 `maxVisibleSharpMm` 时 `verdict` 仍为 `check`；全程无新增 warning/block。
+
+---
+
+## 6. 文件索引
+
+| 文件 | 作用 |
+|---|---|
+| `src/host/tools.ts` | `check_appearance` 的注册、参数、判决、render |
+| `src/host/appearance-exposure.ts` | 声明 vs 测量对账（纯函数） |
+| `src/host/appearance-delta.ts` | 修复基线 delta（纯函数） |
+| `python/cad_worker/worker.py` | 锐边/可见性/收口/剪影/对称/近共面 |
+| `scripts/accept-appearance-exposure.mjs` | 对账单测（24 项） |
+| `scripts/accept-appearance-delta.mjs` | delta 单测（20 项） |
+| `examples/appearance-eval/` | P1–P4 夹具（各有 budget） |
+| `docs/APPEARANCE-FRONTLOAD-PLAN.md` | Q1–Q7 与批次 |
+| `docs/DECISION-LOG.md` | 决策历史（append-only） |
+
+---
+
+## 7. 开工须知（给下一次对话）
+
+1. **先读**：本报告 → `APPEARANCE-FRONTLOAD-PLAN.md` → `HARNESS.md` §6.1 / §11.17 / §11.19。
+2. **场地原则**：不做产品、不做 SaaS、不追竞品功能表；新增能力的判据是“场地是否更可用”；缺口是否补由真实任务与 ROI 裁决。
+3. **外观的边界**：只读、按需、不 warn/block；判定在成套、修复在零件；生成侧只有 skill（Q5）。
+4. **写入前确认**：任何 skill/preset 文本改动，先给用户看文案，确认后再写。
+5. **提交纪律**：`git commit -s`；信息带 `Why / Verified / Risk / Decision`；文档改动跑 `accept-docs-consistency`。
+6. **不要碰**：机械主线（装配/运动/强度/工艺/交付门）；长期项 L15（独立、不排期）。
