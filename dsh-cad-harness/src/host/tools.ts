@@ -103,7 +103,7 @@ import {
   deriveNameFromFile, importGeometry, normalizeDatums, datumDirectionWarnings, type DatumInput, type Unit,
 } from './import.ts';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative } from 'node:path';
 
@@ -10207,6 +10207,9 @@ export function registerCadTools(
             `max/base ${i.edgeOnView ? '边视(不计)' : i.maxOverBase} · 对称 ${i.symmetryMatch}`)),
           ...((value?.attention?.items ?? []).filter((i: any) => i.kind === 'near-plane').map((i: any) =>
             `  [look] 近共面 ${i.parts.join(' / ')} · ${i.axis} 差 ${i.gapMm} mm · 重叠 ${i.overlap} @ ${JSON.stringify(i.atMm)}`)),
+          ...(value?.budget?.hash
+            ? [`  [budget] ${value.budget.file} · ${String(value.budget.hash).slice(0, 15)} · ${value.budget.modifiedAt}`]
+            : []),
           ...((value?.budget?.overruns ?? []).map((o: any) =>
             `  [budget] ${o.group} ${o.axis}${o.direction === 'above' ? '上' : '下'}+${o.overMm} — ` +
             (o.status === 'accepted' ? `已批准（${o.acceptedBy}）`
@@ -10334,6 +10337,14 @@ export function registerCadTools(
       // needs it before it can sweep the silhouettes.
       let budgetSpec: any = null;
       let budgetAbs = '';
+      // The CRITERION this run judged against, kept with the run.
+      //
+      // A hash alone is not enough: the project workspace is NOT required to be a
+      // git repository (it is any directory a user binds), so "look up the bytes by
+      // hash" would be an assumption borrowed from this repo's own checkout. The
+      // snapshot below is what makes a verdict reproducible later and lets an audit
+      // diff the criterion a run used against the file as it is now.
+      let budgetEvidence: { hash: string; modifiedAt: string; content: any } | null = null;
       // Default to the budget next to the manifest when one exists: the skeleton
       // write_assembly creates is only useful if the check reads it without the
       // caller remembering a second path. An explicit budgetPath still wins, and a
@@ -10342,7 +10353,13 @@ export function registerCadTools(
       if (budgetFile) {
         budgetAbs = budgetFile;
         try {
-          budgetSpec = JSON.parse(await readFile(budgetAbs, 'utf8'));
+          const budgetText = await readFile(budgetAbs, 'utf8');
+          budgetSpec = JSON.parse(budgetText);
+          budgetEvidence = {
+            hash: `sha256:${createHash('sha256').update(budgetText).digest('hex')}`,
+            modifiedAt: (await stat(budgetAbs)).mtime.toISOString(),
+            content: budgetSpec,
+          };
         } catch (err) {
           throw argError('check_appearance', 'budgetPath', 'budget file is not readable JSON',
             'a JSON file like assembly/budget.json', { received: String(err).slice(0, 120) });
@@ -10545,7 +10562,10 @@ export function registerCadTools(
         const compared = overall !== null
           || groups.some((g: any) => g.declared === true && g.measured !== false);
         budget = {
-          file: budgetAbs, product: overall, groups, unassigned, unbudgeted, compared, overruns,
+          file: budgetAbs,
+          hash: budgetEvidence?.hash ?? null,
+          modifiedAt: budgetEvidence?.modifiedAt ?? null,
+          product: overall, groups, unassigned, unbudgeted, compared, overruns,
           blocking: blocking.length,
           verdict: overruns.length ? 'over' : (compared ? 'within' : 'undeclared'),
           note: 'a group is a set of parts; its envelope is the union of its members. An over-run is a decision, ' +
@@ -10595,6 +10615,9 @@ export function registerCadTools(
         title: `外观检查 · ${manifest.name ?? resolved.path}`,
       });
       await run.json('report.json', raw);
+      // Keep the criterion, not a pointer to it: the run must be reproducible in a
+      // workspace that is not a git repo.
+      if (budgetEvidence) await run.json('budget-snapshot.json', { path: budgetAbs, ...budgetEvidence });
       // The declared-vs-measured ownership is part of the run's evidence: a future
       // audit must be able to see which groups were declared and what was measured.
       if (exposure) await run.json('exposure.json', exposure);
@@ -10603,6 +10626,7 @@ export function registerCadTools(
         judgement: verdict === 'excluded' ? 'excluded' : verdict === 'not-excluded' ? 'not-excluded' : 'difficult',
         status: verdict === 'excluded' ? 'fail' : verdict === 'not-excluded' ? 'pass' : 'check',
         summary: `可见锐边 ${j.visibleSharpMm} mm · 密度 ${j.visibleSharpPerKmm2} · 平端面 ${(raw.attention?.items ?? []).filter((i: any) => i.kind === 'termination').length}` +
+          (budgetEvidence ? ` · 预算 ${budgetEvidence.hash.slice(7, 15)}` : '') +
           (budget
             ? (budget.overruns ?? []).length
               ? ` · 包络超 ${budget.overruns.length} 项` + (budget.blocking ? `（未批准 ${budget.blocking}）` : '（全部已批准）')
