@@ -436,8 +436,9 @@ parity 断言在此 SKIP（有 runtime 的机器会跑）。
 URL 稳定且不可变，但服务端此前没有缓存头、客户端也没有缓存，于是同一个 47 MB 的 STL 会被
 重新下载。现在 `/api/cad/stl?v=`（仅显式版本；回退“最新版”仍是 `no-cache`）与
 `runFileRoute` / `/api/cad/run/frame` 发 `Cache-Control: immutable`；客户端
-`src/client/mesh-cache.ts` 按字节 LRU 保留 ArrayBuffer（版本 96 MB、运行 128 MB），命中只
-重新 parse（百万面 ~82 ms）。`accept-mesh-cache` 11 项。
+`src/client/mesh-cache.ts` 按字节 LRU 保留 ArrayBuffer，**一个共享 256 MB 池**（版本+运行共用；
+80 MB 的件可同时放 3 个，第 4 个只淘汰最旧的），命中只重新 parse（百万面 ~82 ms）。
+`accept-mesh-cache` 13 项。
 
 **检查重跑（U14，2026-11-27）**：`src/host/check-rerun.ts` 按「语料能否重建输入」给五种检查
 分类——制造/装配 `direct`（一键重跑，run 钉住当前版本），应力/运动/物理 `needs-args`

@@ -12,7 +12,7 @@ import {
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { fraction, readBodyWithProgress, type Progress } from './stream-progress';
-import { createMeshCache } from './mesh-cache';
+import { sharedMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, RunKeyframeStrip, type PartSpec } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
@@ -20,8 +20,9 @@ import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
 
-// U21 follow-up: version STLs are immutable; keep the bytes across view remounts.
-const versionMeshCache = createMeshCache(96 * 1024 * 1024);
+// U21 follow-up: version STLs are immutable; the shared 256 MB pool keeps them
+// across view remounts (and is shared with playback so 3×80 MB fits).
+const versionMeshCache = sharedMeshCache;
 import { EXPLODE_PREF_KEY, parseExplodePref, serializeExplodePref } from './explode';
 import { ViewportOverlay, type OverlayScene, type ViewportLabel } from './overlay';
 import { LocalFileDialog } from './local-file';

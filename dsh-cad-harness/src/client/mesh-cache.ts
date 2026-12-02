@@ -28,6 +28,12 @@ export interface MeshCache {
   clear(): void;
 }
 
+// One shared pool for versions AND runs: a per-kind cap let an 80 MB part sit
+// alone in each pool and get evicted by the next one. 256 MB holds three 80 MB
+// entries (240 MB) with room to spare, and bounds the whole viewport cache.
+export const MESH_CACHE_MAX_BYTES = 256 * 1024 * 1024;
+export const sharedMeshCache = createMeshCache(MESH_CACHE_MAX_BYTES);
+
 export function createMeshCache(maxBytes: number): MeshCache {
   const cap = Math.max(0, Math.floor(maxBytes));
   const map = new Map<string, ArrayBuffer>();

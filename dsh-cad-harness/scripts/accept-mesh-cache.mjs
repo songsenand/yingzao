@@ -6,7 +6,7 @@
 // and an entry that cannot fit is refused instead of clearing the cache.
 //
 //   node scripts/accept-mesh-cache.mjs
-import { createMeshCache } from '../src/client/mesh-cache.ts';
+import { createMeshCache, MESH_CACHE_MAX_BYTES } from '../src/client/mesh-cache.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`); };
@@ -54,6 +54,21 @@ const bytes = (n) => new ArrayBuffer(n);
   check(cache.stats().bytes === 7 && cache.stats().entries === 1, 'overwriting a key does not double-count bytes', JSON.stringify(cache.stats()));
   cache.clear();
   check(cache.stats().bytes === 0 && cache.stats().entries === 0 && !cache.has('k'), 'clear empties bytes and entries');
+}
+
+// ---------------------------------------------------------------- 3 × 80 MB in 256 MB
+{
+  const cache = createMeshCache(MESH_CACHE_MAX_BYTES);
+  const mb = 1024 * 1024;
+  // Only byteLength is read by the LRU, so the accounting can be pinned without
+  // allocating 240 MB in CI.
+  const shaped = (n) => ({ byteLength: n });
+  for (let i = 1; i <= 3; i++) cache.set(`p${i}`, shaped(80 * mb));
+  check(cache.stats().entries === 3 && cache.stats().bytes === 240 * mb,
+    'three 80 MB entries fit in the 256 MB pool', JSON.stringify(cache.stats()));
+  cache.set('p4', shaped(80 * mb));
+  check(!cache.has('p1') && cache.has('p2') && cache.has('p3') && cache.has('p4'),
+    'a fourth 80 MB entry evicts only the oldest', JSON.stringify(cache.stats()));
 }
 
 // ---------------------------------------------------------------- negative control

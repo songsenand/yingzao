@@ -19,7 +19,7 @@ import { attachStudioLights, configureStudioRenderer } from './lighting';
 import { withProject } from './project';
 import { placementEuler } from './placement';
 import { planExplosion } from './explode';
-import { createMeshCache } from './mesh-cache';
+import { sharedMeshCache } from './mesh-cache';
 import type { ShotFrame } from './shot-caption';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
 import { resolveCssColor } from './theme.ts';
@@ -28,8 +28,9 @@ import { runFacts, type RunEvent, type RunFact, type RunFacts, type RunKeyframe,
 import { buildRunChart, RunChart } from './run-chart';
 
 // U21 follow-up: run artifacts are immutable; switching playback back and forth
-// must not re-download the same part STLs.
-const runMeshCache = createMeshCache(128 * 1024 * 1024);
+// must not re-download the same part STLs. Shared with the version cache so the
+// whole client cache is one 256 MB pool, not two.
+const runMeshCache = sharedMeshCache;
 
 // ---------------------------------------------------------------- scene plumbing
 
