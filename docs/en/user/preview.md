@@ -89,7 +89,7 @@ Please include:
 ## After this release
 
 Near term: the remaining 0.1.2-line items (recorded example runs, the full STEP path,
-async render/simulation jobs, the catalogue tool entry) and visual sign-off; viewport
+async render/simulation jobs) and visual sign-off; viewport
 part picking waits until the viewport itself is more complete. Mid term is depth/quality
 (assembly v2, criterion calibration, example corpus reruns) and evaluating a third
 engine. Full order: [`docs/dev/TODO.md`](../../dev/TODO.md) (Chinese).

@@ -8,7 +8,7 @@
 > 是按发生时的事实留档的，其中出现的 `DESGIGN.md` 一律指本文件，**不回改**。
 > 活文档与代码里的引用已全部更新。
 
-**版本**：v2.34（2026-11-13；2026-11-30 回填 0.2.0 准备现状，逐版变更看 git log）
+**版本**：v2.35（2026-12-02；回填至 §41 与 12-02 的 brief/外观改动，逐版变更看 git log）
 > **版本记录 = git log（用户拍板 2026-10-23）。** §11 的逐版清单冻结于 v2.15：它写多读少，且
 > 每轮都滞后。此后"这一版改了什么"看 `git log --oneline -- DESIGN.md`，取舍看 `DECISION-LOG.md`。
 **目标读者**：编码 Agent
@@ -3247,7 +3247,8 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > 2026-11-25 再增 6 个 action（`cad_session kernel`、`cad_assembly suggest`、`cad_check sweep`、
 > `cad_simulate hotspots`、`cad_deliver affected/retire`）；2026-11-29 再增 `cad_part retire`（零件注销）；
 > 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控）；2026-12-01 再增
-> `cad_inspect versions`（项目索引），当前是 **9 个 surface / 49 个 op**；
+> `cad_inspect versions`（项目索引）；2026-12-02 再增 `cad_part library`（标准件目录 `list`/`get`/`import`），
+> 当前是 **9 个 surface / 49 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -4063,7 +4064,7 @@ npm run typecheck
 
 | 层 | 内容 | 能否阻止 |
 |---|---|---|
-| 判决 | 包络预算（比例） | 能：超出声明包络 = `excluded` |
+| 判决 | 包络预算（比例）；`brief.limits` 外廓尺寸（2026-12-02） | 能：超出声明包络或外廓上限 = `excluded`；**界内不翻成通过** |
 | 注意力 | 可见锐边、平端面、剪影、对称、近共面 | 不能，只给"看这里" |
 | 参照 | 参考图 / 人评审 | 由 `deliver_audit` 的 review claim 承载 |
 
