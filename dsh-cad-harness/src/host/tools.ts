@@ -66,6 +66,7 @@ import { selectAttachedViews } from './render-attachments.ts';
 import { recordVisualReview, REQUIRED_REVIEW_VIEWS, type VisualReviewImage } from './visual-review.ts';
 import { asJudgement } from '../shared/judgement.ts';
 import { classifyError } from '../shared/error-envelope.ts';
+import { budgetPathFor } from './budget-bootstrap.ts';
 import { runSubject } from '../shared/labels.ts';
 import { preflightSummary, type PreflightStep } from './preflight.ts';
 import { deliveryRevision, writeDeliveryReceipt } from './delivery-state.ts';
@@ -3066,7 +3067,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'write_assembly',
     description:
-      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, and every assumption) — delivery_audit prints the assumed ones. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
+      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, the external size limit `limits`, and every assumption) — delivery_audit prints the assumed ones. A brief is written WHOLE: `merge` replaces the object, so a partial `brief` is refused instead of silently dropping fields. A real write also creates `assembly/budget.json` next to the manifest when it is missing (groups from the manifest, exposure mixed, envelope derived from `brief.limits`); it never overwrites one, and `info` carries non-finding notes such as a printed part with no group. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
     parameters: {
       manifestPath: { type: 'string', description: 'Workspace-relative manifest path; default assembly/assembly.json. Must stay inside the project workspace.' },
       mode: { type: 'string', enum: ['create', 'merge', 'replace'], description: 'Default merge. merge/replace require expectedRevision (from the last write/check).' },
@@ -3128,6 +3129,20 @@ export function registerCadTools(
             properties: { children: { type: 'integer', required: true }, interfaces: { type: 'integer', required: true } },
           },
           warnings: { type: 'array', required: true, items: { type: 'string' } },
+          budget: {
+            type: 'object', additionalProperties: false,
+            description: 'Appearance budget skeleton (assembly/budget.json, next to the manifest): created on the first real write when absent, never overwritten. Absent under dryRun.',
+            properties: {
+              path: { type: 'string', required: true },
+              created: { type: 'boolean', required: true, description: 'true only on the call that created the file.' },
+              groups: { type: 'array', required: true, items: { type: 'string' }, description: 'Group ids written into the skeleton (empty when the file already existed).' },
+              envelopeFromLimits: { type: 'boolean', required: true, description: 'true when the envelope was derived from brief.limits — a declared premise, never a measured bbox.' },
+            },
+          },
+          info: {
+            type: 'array', items: { type: 'string' },
+            description: 'Non-finding notes for the model (e.g. a printed part with no group). These never enter delivery_audit and never change a verdict.',
+          },
         },
       },
       render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }],
@@ -10124,7 +10139,7 @@ export function registerCadTools(
       minFeatureMm: { type: 'number', description: 'Caps smaller than this in any direction are surface texture, not form ends. Default 1.5.' },
       budgetPath: {
         type: 'string',
-        description: 'Optional assembly/budget.json: per-group envelope {x,y,z:[lo,hi]}. A GROUP IS A PARTITION OF PARTS (the manifest `group` field), never a spatial region; its envelope is measured as the union of its members. At most one group per part, and a small part may have none. A group may declare `exposure` ("exterior" | "mixed" | "internal", omitted = mixed): it is compared with measured visibility and a mismatch is reported, never silently honoured.',
+        description: 'Optional assembly/budget.json: per-group envelope {x,y,z:[lo,hi]}, plus a top-level `envelope` for the whole machine. Defaults to the budget.json sitting next to the manifest when one exists (write_assembly creates the skeleton), so a project does not have to pass the path twice. A GROUP IS A PARTITION OF PARTS (the manifest `group` field), never a spatial region; its envelope is measured as the union of its members. At most one group per part, and a small part may have none. A group may declare `exposure` ("exterior" | "mixed" | "internal", omitted = mixed): it is compared with measured visibility and a mismatch is reported, never silently honoured.',
       },
       baselineRunId: {
         type: 'string',
@@ -10143,7 +10158,7 @@ export function registerCadTools(
           attention: { type: 'object', additionalProperties: true },
           budget: {
             type: 'object', additionalProperties: true,
-            description: 'Only when budgetPath was given: per-group envelope vs measured union of its member parts.',
+            description: 'Per-group envelope vs the measured union of its member parts. Present when budgetPath was given OR a budget.json sits next to the manifest.',
           },
           exposure: {
             type: 'object', additionalProperties: true,
@@ -10309,8 +10324,13 @@ export function registerCadTools(
       // needs it before it can sweep the silhouettes.
       let budgetSpec: any = null;
       let budgetAbs = '';
-      if (a.budgetPath) {
-        budgetAbs = isAbsolute(a.budgetPath) ? a.budgetPath : join(cwd, a.budgetPath);
+      // Default to the budget next to the manifest when one exists: the skeleton
+      // write_assembly creates is only useful if the check reads it without the
+      // caller remembering a second path. An explicit budgetPath still wins, and a
+      // missing sibling means "no declared criterion" — never an invented one.
+      const budgetFile = budgetPathFor(resolved.path, a.budgetPath, cwd);
+      if (budgetFile) {
+        budgetAbs = budgetFile;
         try {
           budgetSpec = JSON.parse(await readFile(budgetAbs, 'utf8'));
         } catch (err) {

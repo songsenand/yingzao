@@ -174,6 +174,95 @@ export interface HolePatternFeature {
 }
 export type ManifestFeature = HolePatternFeature;
 
+/** Where a declared size limit comes from. `none` = "there really is no box". */
+export const BRIEF_LIMIT_SOURCES = ['space', 'mating', 'user-spec', 'none'] as const;
+export const BRIEF_LIMIT_AXES = ['x', 'y', 'z'] as const;
+
+/**
+ * The EXTERNAL size limit declared at kickoff (2026-12-02 decision).
+ *
+ * This is a premise, not a judgement: "it must fit in this box" is known before
+ * modelling, so a wrong answer means redoing the whole machine. The judgement
+ * side stays in `assembly/budget.json` (`envelope`), which may be DERIVED from
+ * this — premise → criterion is meaningful; measured bbox → criterion is the
+ * tautology the budget deliberately refuses.
+ *
+ * v1 is one whole-machine box. Per-group envelopes belong to budget.groups.
+ */
+export interface ManifestBriefLimits {
+  x?: [number, number];
+  y?: [number, number];
+  z?: [number, number];
+  source: (typeof BRIEF_LIMIT_SOURCES)[number];
+  /** `user` = the user said it; `assumed` = the agent defaulted it (audit prints those). */
+  by: 'user' | 'assumed';
+  /** Required when source is "none": why there is no box. */
+  note?: string;
+}
+
+/**
+ * The kickoff alignment recorded on the ROOT node before modelling.
+ *
+ * Three items are required by the pre-work gate (`processes` / `verify` /
+ * `buyVsMake`); `limits` is required by the same gate since 2026-12-02. The
+ * write path refuses a brief that omits one of the three, so a `merge` carrying
+ * `brief` cannot silently wipe them (mergeNode replaces the whole object).
+ */
+export interface ManifestBrief {
+  processes: string[];
+  processesBy?: 'user' | 'assumed';
+  verify: string[];
+  verifyBy?: 'user' | 'assumed';
+  buyVsMake: { item: string; decision: 'buy' | 'make'; by?: 'user' | 'assumed'; note?: string }[];
+  assumptions?: { text: string; by?: 'user' | 'assumed' }[];
+  limits?: ManifestBriefLimits;
+}
+
+export interface BriefLimitProblem {
+  /** e.g. "note" or "x" — the field inside brief.limits. */
+  field: string;
+  /** What the field must be, in one sentence. */
+  rule: string;
+  got: string;
+}
+
+/**
+ * Everything wrong with a declared `brief.limits`, as field-addressed problems.
+ * Empty array = valid. Shared by the write path and the pre-work gate so both
+ * reject the same shapes.
+ */
+export function briefLimitProblems(limits: unknown): BriefLimitProblem[] {
+  const problems: BriefLimitProblem[] = [];
+  if (!isObj(limits)) {
+    return [{ field: '', rule: 'an object {source, by} plus x/y/z or a note', got: got(limits) }];
+  }
+  const source = limits.source;
+  if (!BRIEF_LIMIT_SOURCES.includes(source as (typeof BRIEF_LIMIT_SOURCES)[number])) {
+    problems.push({ field: 'source', rule: `one of ${BRIEF_LIMIT_SOURCES.join(' | ')}`, got: got(source) });
+  }
+  if (limits.by !== 'user' && limits.by !== 'assumed') {
+    problems.push({ field: 'by', rule: '"user" or "assumed"', got: got(limits.by) });
+  }
+  const note = typeof limits.note === 'string' ? limits.note.trim() : '';
+  if (source === 'none') {
+    if (!note) {
+      problems.push({ field: 'note', rule: 'one line saying why there is no size limit (source:"none" is a decision, not a blank)', got: got(limits.note) });
+    }
+  } else {
+    for (const axis of BRIEF_LIMIT_AXES) {
+      const pair = limits[axis];
+      const shapeOk = Array.isArray(pair) && pair.length === 2
+        && pair.every((n) => typeof n === 'number' && Number.isFinite(n));
+      if (!shapeOk) {
+        problems.push({ field: axis, rule: 'a [lo, hi] pair of numbers in mm (all three axes, or source:"none")', got: got(pair) });
+      } else if (pair[0] > pair[1]) {
+        problems.push({ field: axis, rule: 'lo <= hi', got: `[${pair[0]}, ${pair[1]}]` });
+      }
+    }
+  }
+  return problems;
+}
+
 export interface ManifestNode {
   id: string;
   name: string;
@@ -205,6 +294,12 @@ export interface ManifestNode {
    */
   group?: string;
   material?: string;
+  /**
+   * Kickoff alignment (root only). Written BEFORE modelling; the pre-work gate
+   * refuses design/evidence tools until the three agreed items and `limits` are
+   * present. See ManifestBrief and src/host/brief-gate.ts.
+   */
+  brief?: ManifestBrief;
   /**
    * Manufacturing process for this part, or the default for an assembly's children.
    * `source: user` is a settled decision; `source: agent` is a recommendation that
@@ -829,6 +924,24 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
           issues.push({ path: `${ptr}/datums/${i}`, expected: `{name: string, kind: ${DATUM_KINDS.join(' | ')}}`, got: got(d) });
         }
       });
+    }
+  }
+
+  if (node.brief !== undefined) {
+    if (!isObj(node.brief)) {
+      issues.push({ path: `${ptr}/brief`, expected: 'a kickoff brief object', got: got(node.brief) });
+    } else if (node.brief.limits !== undefined) {
+      // Only `limits` is checked here (read AND write): it is new data, so a
+      // read-path rejection cannot strand a historical file. The three agreed
+      // items are enforced on the WRITE path instead (assertBriefComplete) —
+      // a stricter load would make old partial briefs unreadable.
+      for (const p of briefLimitProblems(node.brief.limits)) {
+        issues.push({
+          path: `${ptr}/brief/limits${p.field ? `/${p.field}` : ''}`,
+          expected: p.rule,
+          got: p.got,
+        });
+      }
     }
   }
 

@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { withFileLock } from './file-lock.ts';
+import { ensureBudgetSkeleton, missingGroupNotes } from './budget-bootstrap.ts';
 import type { AssemblyManifest, ManifestNode } from './manifest.ts';
 import type { ProjectStores } from './project.ts';
 import {
@@ -485,6 +486,8 @@ export async function writeAssemblyContract(
       changeId: null,
       diff: null,
       dryRun: Boolean(input.dryRun),
+      ...(input.dryRun ? {} : { budget: await ensureBudgetSkeleton(prepared.manifestPath, prepared.next) }),
+      info: missingGroupNotes(prepared.next.root),
     };
   }
 
@@ -502,6 +505,7 @@ export async function writeAssemblyContract(
       changeId: null,
       diff,
       dryRun: true,
+      info: missingGroupNotes(prepared.next.root),
     };
   }
 
@@ -555,6 +559,8 @@ export async function writeAssemblyContract(
       changeId,
       diff,
       dryRun: false,
+      budget: await ensureBudgetSkeleton(target, prepared.next),
+      info: missingGroupNotes(prepared.next.root),
     };
   });
 }

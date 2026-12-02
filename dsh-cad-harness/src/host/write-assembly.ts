@@ -11,10 +11,13 @@ import { isAbsolute, join, relative, dirname } from 'node:path';
 import type { ProjectStores } from './project.ts';
 import { versionExists, readVersionDatums } from './version.ts';
 import { isPartRetired, listParts, normalizeName } from './parts.ts';
+import { ensureBudgetSkeleton, missingGroupNotes, type BudgetSkeletonResult } from './budget-bootstrap.ts';
 import {
   validateManifest,
   loadAssemblyManifest,
+  briefLimitProblems,
   type AssemblyManifest,
+  type ManifestBrief,
   type ManifestClaim,
   type ManifestInterface,
   type ManifestNode,
@@ -49,6 +52,13 @@ export interface WriteAssemblyResult {
   changed: boolean;
   counts: { children: number; interfaces: number };
   warnings: string[];
+  /**
+   * Appearance budget skeleton. Created on a real write when absent; reported
+   * on every write so the model knows the file exists. Omitted under dryRun.
+   */
+  budget?: BudgetSkeletonResult;
+  /** Notes that are not findings (e.g. printed parts with no group). */
+  info?: string[];
 }
 
 const DEFAULT_PATH = 'assembly/assembly.json';
@@ -402,6 +412,7 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
   if (issues.length) {
     throw new Error(`schema validation failed:\n${issues.map((i) => `- ${i.path}: expected ${i.expected}, got ${i.got}`).join('\n')}`);
   }
+  assertBriefComplete(next.root, existing?.root);
   const topIssues = validateTopLevel(next);
   if (topIssues.length) throw new Error(`manifest validation failed:\n${topIssues.map((i) => `- ${i}`).join('\n')}`);
   const endpointErrors = await validateEndpoints(project, root, warnings);
@@ -419,6 +430,46 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
     existing,
     existingText,
   };
+}
+
+/**
+ * A brief is written WHOLE, never in pieces.
+ *
+ * `mergeNode` shallow-replaces every non-children/interfaces key, so a merge
+ * carrying `root.brief` replaces the object instead of upserting fields. Before
+ * this check, `{brief: {limits: …}}` silently dropped processes / verify /
+ * buyVsMake, the write succeeded, and the failure surfaced on the NEXT tool call
+ * as a BOM gate — one call away from its cause. Rejecting it here keeps the
+ * error where the mistake is made.
+ *
+ * Only the SHAPE is required (arrays/objects); emptiness is the gate's job, so a
+ * project can create the file first and record the answers afterwards.
+ */
+function assertBriefComplete(root: ManifestNode, previous?: ManifestNode): void {
+  const brief = root.brief as Partial<ManifestBrief> | undefined;
+  if (brief === undefined) return; // no brief at all is allowed (the gate decides per session)
+  const missing: string[] = [];
+  if (!Array.isArray(brief.processes)) missing.push('processes: the SET of allowed process ids ([] is a valid set)');
+  if (!Array.isArray(brief.verify)) missing.push('verify: what "working" means, e.g. ["assembly", "motion"]');
+  if (!Array.isArray(brief.buyVsMake)) missing.push('buyVsMake: [] when nothing is bought');
+  if (brief.limits === undefined) {
+    // A limit may be recorded LATER (create the file, then ask), but an existing
+    // one is a premise: silently dropping it would re-close the gate and lose the
+    // numbers. Removing it on purpose means writing source:"none" + a note.
+    if (previous?.brief?.limits !== undefined) {
+      missing.push('limits: this write would DROP the declared size limit (keep it, or send source:"none" with a note)');
+    }
+  } else {
+    for (const p of briefLimitProblems(brief.limits)) {
+      missing.push(p.field ? `limits.${p.field}: ${p.rule}` : `limits: ${p.rule}`);
+    }
+  }
+  if (missing.length === 0) return;
+  throw new Error(
+    'write_assembly: a brief is written whole — this write would drop or corrupt fields the pre-work gate needs.\n'
+    + missing.map((m) => `  - ${m}`).join('\n')
+    + '\n  send the complete brief in one root.brief object (merge replaces the whole brief, it does not upsert).',
+  );
 }
 
 /**
@@ -489,5 +540,7 @@ export async function writeAssembly(project: ProjectStores, input: WriteAssembly
     changed: prepared.changed,
     counts: prepared.counts,
     warnings: prepared.warnings,
+    budget: await ensureBudgetSkeleton(prepared.manifestPath, prepared.next),
+    info: missingGroupNotes(prepared.next.root),
   };
 }

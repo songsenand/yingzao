@@ -2,8 +2,9 @@
 // Acceptance: the pre-work brief gate (2026-11-28).
 //
 // The rule: before a session-bound design/evidence tool runs, the project must
-// have a root `brief` with processes (non-empty), verify (non-empty) and
-// buyVsMake (present). The tools that CREATE the brief (`cad_assembly write/info`)
+// have a root `brief` with processes (non-empty), verify (non-empty),
+// buyVsMake (present) and limits (decided — a box, or source:"none" + a note,
+// 2026-12-02). The tools that CREATE the brief (`cad_assembly write/info`)
 // and reads are exempt; without that exemption the gate could never be satisfied.
 //
 //   node scripts/accept-brief-gate.mjs
@@ -71,6 +72,7 @@ const brief = {
   processes: ['fdm-pla-0.4'],
   verify: ['assembly'],
   buyVsMake: [],
+  limits: { source: 'space', by: 'assumed', x: [-50, 50], y: [-50, 50], z: [0, 100] },
 };
 const write = await call('cad_assembly', {
   action: 'write',
@@ -85,10 +87,40 @@ check(write.ok, 'cad_assembly write creates the brief (not blocked by its own ga
 const roleAfter = await call('cad_part', { action: 'role', args: { part: 'x', role: 'printed' } });
 check(!/BOM gate/.test(roleAfter.error ?? ''), 'after the brief, cad_part is no longer gated', roleAfter.error);
 
-console.log('--- a later edit that drops a required field closes the gate again ---');
+console.log('--- the size limit is a decision, not a blank (2026-12-02) ---');
 const manifestPath = join(PROJ, 'assembly', 'assembly.json');
-const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+const baseManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 chmodSync(manifestPath, 0o644); // test fixture: edit past the seal
+const withLimits = (limits) => {
+  const m = JSON.parse(JSON.stringify(baseManifest));
+  if (limits === undefined) delete m.root.brief.limits;
+  else m.root.brief.limits = limits;
+  writeFileSync(manifestPath, JSON.stringify(m, null, 2));
+};
+const gateText = async () => {
+  const r = await call('cad_part', { action: 'role', args: { part: 'x', role: 'printed' } });
+  return r.ok ? '' : r.error;
+};
+
+withLimits(undefined);
+check(/brief\.limits/.test(await gateText()), 'a brief without limits is refused, naming brief.limits');
+
+withLimits({ source: 'space', by: 'user', x: [-10, 10], y: [-10, 10] });
+check(/brief\.limits\.z/.test(await gateText()), 'a half-declared box is refused (all three axes or none)',
+  (await gateText()).split('\n').filter((l) => l.includes('limits')).join(' '));
+
+withLimits({ source: 'none', by: 'assumed' });
+check(/brief\.limits\.note/.test(await gateText()), 'source:"none" without a note is refused (a blank is not a decision)');
+
+withLimits({ source: 'none', by: 'assumed', note: 'free-standing model, no enclosure' });
+const noneText = await gateText();
+check(!/BOM gate/.test(noneText), 'source:"none" WITH a note opens the gate — "no limit" is a valid decision', noneText.split('\n').slice(0, 3).join(' | '));
+
+withLimits({ source: 'space', by: 'user', x: [-50, 50], y: [-50, 50], z: [0, 100] });
+check(!/BOM gate/.test(await gateText()), 'a declared box opens the gate');
+
+console.log('--- a later edit that drops a required field closes the gate again ---');
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 delete manifest.root.brief.verify;
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 const roleNoVerify = await call('cad_part', { action: 'role', args: { part: 'x', role: 'printed' } });

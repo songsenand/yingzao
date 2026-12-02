@@ -181,7 +181,8 @@
         "brief": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Kickoff alignment, recorded BEFORE modelling: what was decided with the user and what the agent assumed. `by=assumed` means nobody confirmed it — delivery_audit prints those entries so a human can see who decided what. REQUIRED by the pre-work gate: a session-bound design/evidence tool is refused until processes (non-empty), verify (non-empty) and buyVsMake (array) are present. cad_assembly write/info, cad_inspect, cad_see and cad_session are exempt.",
+          "required": ["processes", "verify", "buyVsMake"],
+          "description": "Kickoff alignment, recorded BEFORE modelling: what was decided with the user and what the agent assumed. `by=assumed` means nobody confirmed it — delivery_audit prints those entries so a human can see who decided what. REQUIRED by the pre-work gate: a session-bound design/evidence tool is refused until processes (non-empty), verify (non-empty), buyVsMake (array) and limits (decided) are present. cad_assembly write/info, cad_inspect, cad_see and cad_session are exempt. The write path also requires the three arrays to exist, so a merge carrying `brief` cannot silently wipe them (merge replaces the whole object). Loading is deliberately more lenient: historical partial briefs stay readable.",
           "properties": {
             "buyVsMake": {
               "type": "array",
@@ -210,6 +211,20 @@
               "description": "What \"working\" means for this deliverable; ENFORCED: a declared motion/strength needs a FRESH run citing the newest version, or delivery is blocked. Omitted entirely + a kinematic interface (转动副/滑动副/弹簧) => motion is required by derivation. Narrowing it (e.g. [\"assembly\"]) is a user decision and is printed as verify-waived, never as a pass."
             },
             "verifyBy": { "enum": ["user", "assumed"] },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["source", "by"],
+              "description": "The EXTERNAL size limit the design must fit in, decided at kickoff (2026-12-02). This is a PREMISE, not a judgement: `assembly/budget.json` may derive its envelope from it (premise -> criterion), but must never fill it from the measured bbox (that would be a tautology). v1 is one whole-machine box; per-group envelopes belong to budget.groups[]. All three axes are required unless source is \"none\".",
+              "properties": {
+                "x": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[lo, hi] in mm, assembly frame." },
+                "y": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[lo, hi] in mm." },
+                "z": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[lo, hi] in mm; z-up." },
+                "source": { "enum": ["space", "mating", "user-spec", "none"], "description": "space = must fit an enclosure/drawer; mating = must fit an existing part; user-spec = the user gave the numbers; none = there really is no box (then `note` is required)." },
+                "by": { "enum": ["user", "assumed"], "description": "user = the user said it; assumed = the agent defaulted it (delivery_audit prints assumed entries)." },
+                "note": { "type": "string", "description": "Required when source is \"none\": why there is no size limit. A blank is not a decision." }
+              }
+            },
             "assumptions": {
               "type": "array",
               "description": "Every reversible default the agent took instead of asking. Listed in the delivery report.",
