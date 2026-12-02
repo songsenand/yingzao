@@ -8,13 +8,14 @@
 // WHAT it does, on the FIRST successful write of a manifest:
 //   groups  — one per `group` already present on the parts (never invented)
 //   exposure— "mixed" (Q2: both exterior and internal are judged, no exemption)
-//   envelope— omitted, or DERIVED from `brief.limits`
+//   envelope— omitted, ALWAYS
 //   overruns— []
 //
-// Deriving the envelope is deliberate and not a tautology: `brief.limits` is a
-// PREMISE the user declared ("it must fit in this box"), so judging against it
-// says something. Filling it from the MEASURED bbox would make the budget agree
-// with whatever was modelled — that is the tautology G2 refuses.
+// The envelope is not derived from `brief.limits`: limits are SIZES ("at most
+// 600 mm wide"), and an envelope is a POSITIONED box — turning one into the other
+// needs an assembly origin the user never chose (2026-12-02). The size limit is
+// judged against the measured extent instead; a human writes `envelope` when the
+// machine must also sit somewhere in particular.
 //
 // It never overwrites: the file is created with O_EXCL, so a hand-written budget
 // (or a second call) is left byte-for-byte alone.
@@ -31,8 +32,6 @@ export interface BudgetSkeletonResult {
   created: boolean;
   /** Group ids written into the skeleton (empty when not created). */
   groups: string[];
-  /** True when the top-level envelope was derived from brief.limits. */
-  envelopeFromLimits: boolean;
 }
 
 /** Group ids present on parts, in first-seen order, without inventing any. */
@@ -64,19 +63,6 @@ export function missingGroupNotes(root: ManifestNode, cap = 8): string[] {
   return shown;
 }
 
-function envelopeOf(manifest: AssemblyManifest): Record<string, [number, number]> | null {
-  const limits = manifest.root.brief?.limits;
-  if (!limits || limits.source === 'none') return null;
-  const axes = ['x', 'y', 'z'] as const;
-  const out: Record<string, [number, number]> = {};
-  for (const axis of axes) {
-    const pair = limits[axis];
-    if (!Array.isArray(pair) || pair.length !== 2) return null;
-    out[axis] = [pair[0], pair[1]];
-  }
-  return out;
-}
-
 /**
  * Create the budget skeleton when it is missing. Idempotent; never overwrites.
  */
@@ -86,27 +72,23 @@ export async function ensureBudgetSkeleton(
 ): Promise<BudgetSkeletonResult> {
   const path = join(dirname(manifestPath), 'budget.json');
   const groups = groupIds(manifest.root);
-  const envelope = envelopeOf(manifest);
   const budget = {
     schemaVersion: 1,
     product: manifest.name || 'assembly',
     groups: groups.map((id) => ({ id, exposure: 'mixed' as const })),
     overruns: [] as unknown[],
-    ...(envelope ? { envelope } : {}),
-    note: envelope
-      ? 'skeleton: exposure defaults to mixed; envelope derived from brief.limits (a declared premise, not a measured bbox).'
-      : 'skeleton: exposure defaults to mixed; envelope left empty on purpose — declare a limit in brief.limits, do not fill it from the measured bbox.',
+    note: 'skeleton: exposure defaults to mixed. envelope is left empty on purpose: a whole-machine box is a POSITIONED criterion you declare (brief.limits is judged separately as a SIZE), and filling it from the measured bbox would make it agree with whatever was modelled.',
   };
   const text = `${JSON.stringify(budget, null, 2)}\n`;
   try {
     await writeFile(path, text, { encoding: 'utf8', flag: 'wx' });
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') {
-      return { path, created: false, groups: [], envelopeFromLimits: false };
+      return { path, created: false, groups: [] };
     }
     throw error;
   }
-  return { path, created: true, groups, envelopeFromLimits: envelope !== null };
+  return { path, created: true, groups };
 }
 
 /**

@@ -67,6 +67,7 @@ import { recordVisualReview, REQUIRED_REVIEW_VIEWS, type VisualReviewImage } fro
 import { asJudgement } from '../shared/judgement.ts';
 import { classifyError } from '../shared/error-envelope.ts';
 import { budgetPathFor } from './budget-bootstrap.ts';
+import { budgetVerdict } from './appearance-budget.ts';
 import { runSubject } from '../shared/labels.ts';
 import { preflightSummary, type PreflightStep } from './preflight.ts';
 import { deliveryRevision, writeDeliveryReceipt } from './delivery-state.ts';
@@ -3136,7 +3137,6 @@ export function registerCadTools(
               path: { type: 'string', required: true },
               created: { type: 'boolean', required: true, description: 'true only on the call that created the file.' },
               groups: { type: 'array', required: true, items: { type: 'string' }, description: 'Group ids written into the skeleton (empty when the file already existed).' },
-              envelopeFromLimits: { type: 'boolean', required: true, description: 'true when the envelope was derived from brief.limits — a declared premise, never a measured bbox.' },
             },
           },
           info: {
@@ -10422,6 +10422,13 @@ export function registerCadTools(
                    overBy: res.overBy, verdict: res.over ? 'over' : 'within' };
         })() : null;
         const unassigned = parts.filter((pt) => !pt.group).map((pt) => pt.id);
+        // A group the manifest declares but the budget does not list is in NO
+        // comparison below: it is not "unassigned" either (that list only holds
+        // parts without a group). Before this it was silently unmeasured while the
+        // verdict said "all groups within" — a pass for work nobody did.
+        const budgetGroupIds = new Set((spec.groups ?? []).map((g: any) => String(g?.id ?? '').trim()).filter(Boolean));
+        const manifestGroupIds = [...new Set(parts.map((pt) => pt.group).filter(Boolean))] as string[];
+        const unbudgeted = manifestGroupIds.filter((g) => !budgetGroupIds.has(g));
 
         // ---- overrun state machine ------------------------------------------
         // within | unjustified | pending | accepted. An over-run is ALLOWED, but only
@@ -10460,26 +10467,20 @@ export function registerCadTools(
           }
         }
         const blocking = overruns.filter((o) => o.status !== 'accepted');
+        const compared = overall !== null || groups.some((g: any) => g.measured !== false);
         budget = {
-          file: budgetAbs, product: overall, groups, unassigned, overruns,
+          file: budgetAbs, product: overall, groups, unassigned, unbudgeted, compared, overruns,
           blocking: blocking.length,
           verdict: overruns.length ? 'over' : 'within',
           note: 'a group is a set of parts; its envelope is the union of its members. An over-run is a decision, ' +
                 'not a failure: it needs a reason (overruns[].reason) and an acceptance (status:"accepted" + acceptedBy).',
         };
-        if (blocking.length) {
-          const tally = { unjustified: 0, pending: 0 } as Record<string, number>;
-          for (const o of blocking) tally[o.status] = (tally[o.status] ?? 0) + 1;
-          verdict = 'excluded';
-          note = `包络超界 ${overruns.length} 项：未声明 ${tally.unjustified ?? 0}、待批准 ${tally.pending ?? 0}。` +
-            '超预算是允许的，但必须写明理由并由人批准（budget.json 的 overruns 数组）。';
-        } else if (overruns.length) {
-          verdict = 'not-excluded';
-          note = `${overruns.length} 项超界全部已批准。`;
-        } else {
-          verdict = 'not-excluded';
-          note = '所有组都在声明包络内。';
-        }
+        // One place decides: an overrun needs a reason + a human acceptance, and
+        // "within" also requires that something was actually compared and that
+        // every manifest group was covered (see appearance-budget.ts).
+        const decision = budgetVerdict({ statuses: overruns.map((o: any) => o.status), compared, unbudgeted });
+        verdict = decision.verdict;
+        note = decision.note;
       }
 
       if (verdict === 'check' && typeof a.maxVisibleSharpMm === 'number') {

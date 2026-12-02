@@ -176,23 +176,28 @@ export type ManifestFeature = HolePatternFeature;
 
 /** Where a declared size limit comes from. `none` = "there really is no box". */
 export const BRIEF_LIMIT_SOURCES = ['space', 'mating', 'user-spec', 'none'] as const;
-export const BRIEF_LIMIT_AXES = ['x', 'y', 'z'] as const;
+/** The three extent fields. Size, not position — see ManifestBriefLimits. */
+export const BRIEF_LIMIT_AXES = ['maxX', 'maxY', 'maxZ'] as const;
 
 /**
- * The EXTERNAL size limit declared at kickoff (2026-12-02 decision).
+ * The EXTERNAL size limit declared at kickoff (2026-12-02; re-shaped the same
+ * day from coordinates to SIZES).
  *
- * This is a premise, not a judgement: "it must fit in this box" is known before
- * modelling, so a wrong answer means redoing the whole machine. The judgement
- * side stays in `assembly/budget.json` (`envelope`), which may be DERIVED from
- * this — premise → criterion is meaningful; measured bbox → criterion is the
- * tautology the budget deliberately refuses.
+ * Sizes, not coordinates, because that is what the user can answer: "it must fit
+ * in a 600 mm drawer" is an extent, while `x:[-300,300]` also silently fixes a
+ * placement the user never chose (and the assembly origin is the model's own
+ * choice). A box with an invented origin is a premise that looks precise and is
+ * wrong.
  *
- * v1 is one whole-machine box. Per-group envelopes belong to budget.groups.
+ * `maxX/maxY/maxZ` are per-axis OPTIONAL: knowing only "height <= 400" is a real
+ * answer, and forcing a number for the other axes invites a fake one. Omit an
+ * axis = that axis is unconstrained. `source:"none"` means there is no limit at
+ * all, and then `note` is required — a blank is not a decision.
  */
 export interface ManifestBriefLimits {
-  x?: [number, number];
-  y?: [number, number];
-  z?: [number, number];
+  maxX?: number;
+  maxY?: number;
+  maxZ?: number;
   source: (typeof BRIEF_LIMIT_SOURCES)[number];
   /** `user` = the user said it; `assumed` = the agent defaulted it (audit prints those). */
   by: 'user' | 'assumed';
@@ -200,14 +205,6 @@ export interface ManifestBriefLimits {
   note?: string;
 }
 
-/**
- * The kickoff alignment recorded on the ROOT node before modelling.
- *
- * Three items are required by the pre-work gate (`processes` / `verify` /
- * `buyVsMake`); `limits` is required by the same gate since 2026-12-02. The
- * write path refuses a brief that omits one of the three, so a `merge` carrying
- * `brief` cannot silently wipe them (mergeNode replaces the whole object).
- */
 export interface ManifestBrief {
   processes: string[];
   processesBy?: 'user' | 'assumed';
@@ -234,7 +231,7 @@ export interface BriefLimitProblem {
 export function briefLimitProblems(limits: unknown): BriefLimitProblem[] {
   const problems: BriefLimitProblem[] = [];
   if (!isObj(limits)) {
-    return [{ field: '', rule: 'an object {source, by} plus x/y/z or a note', got: got(limits) }];
+    return [{ field: '', rule: 'an object {source, by} plus maxX/maxY/maxZ or a note', got: got(limits) }];
   }
   const source = limits.source;
   if (!BRIEF_LIMIT_SOURCES.includes(source as (typeof BRIEF_LIMIT_SOURCES)[number])) {
@@ -243,21 +240,26 @@ export function briefLimitProblems(limits: unknown): BriefLimitProblem[] {
   if (limits.by !== 'user' && limits.by !== 'assumed') {
     problems.push({ field: 'by', rule: '"user" or "assumed"', got: got(limits.by) });
   }
+  const declaredAxes = BRIEF_LIMIT_AXES.filter((axis) => limits[axis] !== undefined);
+  for (const axis of declaredAxes) {
+    const value = limits[axis];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      problems.push({ field: axis, rule: 'an extent in mm: one positive number', got: got(value) });
+    } else if (value <= 0) {
+      problems.push({ field: axis, rule: 'a POSITIVE extent in mm', got: String(value) });
+    }
+  }
   const note = typeof limits.note === 'string' ? limits.note.trim() : '';
   if (source === 'none') {
     if (!note) {
       problems.push({ field: 'note', rule: 'one line saying why there is no size limit (source:"none" is a decision, not a blank)', got: got(limits.note) });
     }
-  } else {
-    for (const axis of BRIEF_LIMIT_AXES) {
-      const pair = limits[axis];
-      const shapeOk = Array.isArray(pair) && pair.length === 2
-        && pair.every((n) => typeof n === 'number' && Number.isFinite(n));
-      if (!shapeOk) {
-        problems.push({ field: axis, rule: 'a [lo, hi] pair of numbers in mm (all three axes, or source:"none")', got: got(pair) });
-      } else if (pair[0] > pair[1]) {
-        problems.push({ field: axis, rule: 'lo <= hi', got: `[${pair[0]}, ${pair[1]}]` });
-      }
+    if (declaredAxes.length > 0) {
+      problems.push({ field: declaredAxes[0], rule: 'no extents when source is "none" (a limit and no limit cannot both be true)', got: got(limits[declaredAxes[0]]) });
+    }
+  } else if (source !== undefined && BRIEF_LIMIT_SOURCES.includes(source as (typeof BRIEF_LIMIT_SOURCES)[number])) {
+    if (declaredAxes.length === 0) {
+      problems.push({ field: '', rule: 'at least one of maxX/maxY/maxZ (or source:"none" with a note)', got: 'none declared' });
     }
   }
   return problems;

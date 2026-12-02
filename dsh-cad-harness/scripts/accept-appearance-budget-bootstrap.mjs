@@ -17,6 +17,7 @@ import { projectStores } from '../src/host/project.ts';
 import { writeAssembly } from '../src/host/write-assembly.ts';
 import { writeAssemblyContract } from '../src/host/assembly-contract.ts';
 import { budgetPathFor } from '../src/host/budget-bootstrap.ts';
+import { budgetVerdict } from '../src/host/appearance-budget.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -37,7 +38,7 @@ async function fresh(tag) {
   return dir;
 }
 
-const LIMITS = { source: 'space', by: 'user', x: [-150, 150], y: [-150, 150], z: [0, 420] };
+const LIMITS = { source: 'space', by: 'user', maxX: 300, maxY: 300, maxZ: 420 };
 const brief = (limits = LIMITS) => ({
   processes: ['fdm-pla-0.4'], verify: ['assembly'], buyVsMake: [], limits,
 });
@@ -69,9 +70,11 @@ const root = (extra = {}) => ({
     JSON.stringify(b.groups.map((g) => g.id)));
   check(b.groups.every((g) => g.exposure === 'mixed'), 'exposure defaults to mixed (Q2: no exemption)',
     JSON.stringify(b.groups.map((g) => g.exposure)));
-  check(JSON.stringify(b.envelope) === JSON.stringify({ x: [-150, 150], y: [-150, 150], z: [0, 420] }),
-    'the envelope is DERIVED from brief.limits (a premise, not a measured bbox)', JSON.stringify(b.envelope));
-  check(res.budget?.envelopeFromLimits === true, 'and the result says where the envelope came from');
+  check(b.envelope === undefined,
+    'no envelope is derived: limits are SIZES, an envelope is a POSITIONED box (the origin is the model\'s choice)',
+    JSON.stringify(b.envelope));
+  check(/envelope is left empty on purpose/.test(b.note), 'and the note says why it is empty');
+  check(res.budget?.groups?.length === 2, 'and the result reports the groups it wrote');
   check(Array.isArray(b.overruns) && b.overruns.length === 0, 'overruns starts empty');
   await rm(dir, { recursive: true, force: true });
 }
@@ -126,7 +129,7 @@ const root = (extra = {}) => ({
   const b = await readJson(join(dir, 'assembly', 'budget.json'));
   check(b.envelope === undefined, 'source:"none" leaves the envelope empty (nothing to judge against)',
     JSON.stringify(b.envelope));
-  check(/envelope left empty on purpose/.test(b.note), 'and the note says why it is empty', b.note);
+  check(/envelope is left empty on purpose/.test(b.note), 'and the note says why it is empty', b.note);
   await rm(dir, { recursive: true, force: true });
 }
 
@@ -200,9 +203,9 @@ const root = (extra = {}) => ({
   const project = projectStores(dir);
   let threw = null;
   try {
-    await writeAssembly(project, { mode: 'create', root: root({ brief: brief({ source: 'space', by: 'user', x: [0, 1], y: [0, 1] }) }) });
+    await writeAssembly(project, { mode: 'create', root: root({ brief: brief({ source: 'space', by: 'user' }) }) });
   } catch (e) { threw = e; }
-  check(threw !== null && /brief\/limits\/z/.test(threw.message), 'a missing axis is rejected, addressed by path',
+  check(threw !== null && /brief\/limits/.test(threw.message), 'a limit with no axis is rejected, addressed by path',
     (threw?.message ?? '').split('\n')[1] ?? '');
   let noneNote = null;
   try {
@@ -210,6 +213,12 @@ const root = (extra = {}) => ({
   } catch (e) { noneNote = e; }
   check(noneNote !== null && /note/.test(noneNote.message), 'source:"none" with no note is rejected (a blank is not a decision)',
     (noneNote?.message ?? '').split('\n')[1] ?? '');
+  let oneAxis = null;
+  try {
+    await writeAssembly(project, { mode: 'create', root: root({ brief: brief({ source: 'space', by: 'user', maxZ: 400 }) }) });
+  } catch (e) { oneAxis = e; }
+  check(oneAxis === null, 'one axis is enough — "height <= 400" is a real answer, no fake numbers needed',
+    (oneAxis?.message ?? '').split('\n')[0] ?? '');
   await rm(dir, { recursive: true, force: true });
 }
 
@@ -243,6 +252,32 @@ const root = (extra = {}) => ({
   check(budgetPathFor(manifestPath, undefined, dir) === null,
     'no sibling -> no budget, so no criterion is invented');
   await rm(dir, { recursive: true, force: true });
+}
+
+
+// ---------------------------------------------------------------- 11. "nothing measured" is not "within"
+{
+  const ok = budgetVerdict({ statuses: [], compared: true, unbudgeted: [] });
+  check(ok.verdict === 'not-excluded', 'every declared group within -> not-excluded');
+
+  const empty = budgetVerdict({ statuses: [], compared: false, unbudgeted: [] });
+  check(empty.verdict === 'check' && /没量过不是通过/.test(empty.note),
+    'a budget that compared nothing is check, not a pass', empty.note);
+
+  const gap = budgetVerdict({ statuses: [], compared: true, unbudgeted: ['腿组'] });
+  check(gap.verdict === 'check' && /腿组/.test(gap.note),
+    'a manifest group the budget does not list keeps the verdict at check, and names it', gap.note);
+
+  const pending = budgetVerdict({ statuses: ['pending'], compared: true, unbudgeted: [] });
+  check(pending.verdict === 'excluded', 'an unaccepted overrun is excluded', pending.note);
+
+  const accepted = budgetVerdict({ statuses: ['accepted'], compared: true, unbudgeted: [] });
+  check(accepted.verdict === 'not-excluded' && /全部已批准/.test(accepted.note),
+    'an accepted overrun is not a failure (a decision with a name on it)', accepted.note);
+
+  const mixed = budgetVerdict({ statuses: ['accepted'], compared: true, unbudgeted: ['座面组'] });
+  check(mixed.verdict === 'check',
+    'accepted overruns do not paper over an unmeasured group', mixed.note);
 }
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL PASS — the budget skeleton is cheap, idempotent and never overwrites');

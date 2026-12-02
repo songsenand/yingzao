@@ -215,11 +215,11 @@
               "type": "object",
               "additionalProperties": false,
               "required": ["source", "by"],
-              "description": "The EXTERNAL size limit the design must fit in, decided at kickoff (2026-12-02). This is a PREMISE, not a judgement: `assembly/budget.json` may derive its envelope from it (premise -> criterion), but must never fill it from the measured bbox (that would be a tautology). v1 is one whole-machine box; per-group envelopes belong to budget.groups[]. All three axes are required unless source is \"none\".",
+              "description": "The EXTERNAL size limit the design must fit in, decided at kickoff (2026-12-02). SIZES, not coordinates: `maxX` is \"how wide may it be\", because that is what a user can answer and it does not smuggle in an assembly origin the user never chose. Per-axis optional (omit = unconstrained on that axis); `source:\"none\"` + `note` is the explicit \"no limit\". This is a PREMISE: it is recorded before modelling and judged on demand (check_appearance), never filled in from the measured bbox.",
               "properties": {
-                "x": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[lo, hi] in mm, assembly frame." },
-                "y": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[lo, hi] in mm." },
-                "z": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "[lo, hi] in mm; z-up." },
+                "maxX": { "type": "number", "exclusiveMinimum": 0, "description": "Maximum extent along x, mm (hi - lo)." },
+                "maxY": { "type": "number", "exclusiveMinimum": 0, "description": "Maximum extent along y, mm." },
+                "maxZ": { "type": "number", "exclusiveMinimum": 0, "description": "Maximum extent along z, mm (height)." },
                 "source": { "enum": ["space", "mating", "user-spec", "none"], "description": "space = must fit an enclosure/drawer; mating = must fit an existing part; user-spec = the user gave the numbers; none = there really is no box (then `note` is required)." },
                 "by": { "enum": ["user", "assumed"], "description": "user = the user said it; assumed = the agent defaulted it (delivery_audit prints assumed entries)." },
                 "note": { "type": "string", "description": "Required when source is \"none\": why there is no size limit. A blank is not a decision." }

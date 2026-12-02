@@ -10,8 +10,9 @@
 //   processes  — the SET of processes the user allows (non-empty strings)
 //   verify     — what "working" means (assembly / motion / strength / ...)
 //   buyVsMake  — the array must exist ([] is a valid "nothing is bought")
-//   limits     — the external size limit (2026-12-02): x/y/z box in mm, or
-//                source:"none" WITH a note. "No limit" is a decision, not a blank.
+//   limits     — the external size limit (2026-12-02): maxX/maxY/maxZ extents in
+//                mm (per-axis optional), or source:"none" WITH a note.
+//                "No limit" is a decision, not a blank.
 //
 // The four are gated because getting them wrong means redoing the whole machine
 // and nothing before modelling would catch it. Appearance is deliberately NOT
@@ -56,9 +57,9 @@ function gateError(missing: readonly string[], cwd: string): Error {
     '    cad_assembly({ action: "write", args: { mode: "create", expectedRevision: 0, reason: "kickoff brief",\n' +
     '      root: { kind: "assembly", id: "root", children: [],\n' +
     '        brief: { processes: ["fdm-pla-0.4"], verify: ["assembly"], buyVsMake: [],\n' +
-    '          limits: { source: "user-spec", by: "assumed", x: [-150, 150], y: [-150, 150], z: [0, 420] } } } } })\n' +
+    '          limits: { source: "user-spec", by: "assumed", maxX: 300, maxY: 300, maxZ: 420 } } } } })\n' +
     '  processes is the SET the user allows; verify says what "working" means; buyVsMake may be [].\n' +
-    '  limits is the box the design must fit in (all three axes), or source:"none" plus a note saying why there is none.\n' +
+    '  limits is how big it may get (maxX/maxY/maxZ, mm; one axis is enough), or source:"none" plus a note saying why there is none.\n' +
     '  Not gated: cad_assembly write/info, cad_inspect, cad_see, cad_session, cad_python.',
   );
 }
@@ -122,7 +123,7 @@ export async function assertBriefReady(exec: unknown): Promise<void> {
       missing.push('brief.buyVsMake: array missing (use [] when nothing is bought)');
     }
     if (brief.limits === undefined) {
-      missing.push('brief.limits: the external size limit was never decided (x/y/z in mm, or source:"none" with a note)');
+      missing.push('brief.limits: the external size limit was never decided (maxX/maxY/maxZ in mm, or source:"none" with a note)');
     } else {
       for (const p of briefLimitProblems(brief.limits)) {
         missing.push(p.field ? `brief.limits.${p.field}: ${p.rule}` : `brief.limits: ${p.rule}`);

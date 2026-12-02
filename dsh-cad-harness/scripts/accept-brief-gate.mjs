@@ -72,7 +72,7 @@ const brief = {
   processes: ['fdm-pla-0.4'],
   verify: ['assembly'],
   buyVsMake: [],
-  limits: { source: 'space', by: 'assumed', x: [-50, 50], y: [-50, 50], z: [0, 100] },
+  limits: { source: 'space', by: 'assumed', maxX: 100, maxY: 100, maxZ: 100 },
 };
 const write = await call('cad_assembly', {
   action: 'write',
@@ -105,9 +105,8 @@ const gateText = async () => {
 withLimits(undefined);
 check(/brief\.limits/.test(await gateText()), 'a brief without limits is refused, naming brief.limits');
 
-withLimits({ source: 'space', by: 'user', x: [-10, 10], y: [-10, 10] });
-check(/brief\.limits\.z/.test(await gateText()), 'a half-declared box is refused (all three axes or none)',
-  (await gateText()).split('\n').filter((l) => l.includes('limits')).join(' '));
+withLimits({ source: 'space', by: 'user' });
+check(/brief\.limits/.test(await gateText()), 'a limit with no axis at all is refused (it decides nothing)');
 
 withLimits({ source: 'none', by: 'assumed' });
 check(/brief\.limits\.note/.test(await gateText()), 'source:"none" without a note is refused (a blank is not a decision)');
@@ -116,8 +115,10 @@ withLimits({ source: 'none', by: 'assumed', note: 'free-standing model, no enclo
 const noneText = await gateText();
 check(!/BOM gate/.test(noneText), 'source:"none" WITH a note opens the gate — "no limit" is a valid decision', noneText.split('\n').slice(0, 3).join(' | '));
 
-withLimits({ source: 'space', by: 'user', x: [-50, 50], y: [-50, 50], z: [0, 100] });
-check(!/BOM gate/.test(await gateText()), 'a declared box opens the gate');
+withLimits({ source: 'space', by: 'user', maxZ: 400 });
+check(!/BOM gate/.test(await gateText()), 'a single declared axis opens the gate (per-axis optional)');
+withLimits({ source: 'space', by: 'user', maxX: 300, maxY: 300, maxZ: 420 });
+check(!/BOM gate/.test(await gateText()), 'a full box opens the gate');
 
 console.log('--- a later edit that drops a required field closes the gate again ---');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
