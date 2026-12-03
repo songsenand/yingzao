@@ -81,6 +81,47 @@ export interface PlanOptions {
   checks?: boolean;
 }
 
+/**
+ * The verify vocabulary (`pass | warn | fail | blocked | unobserved`) mapped onto
+ * the plan's (`not-excluded | difficult | blocked | excluded`), so the
+ * `corpus-vs-plan` gap compares STATES, not spellings.
+ *
+ * WHY: the two enums share only the word `blocked`. Comparing them raw made a
+ * clean design report `corpus-vs-plan` forever (`not-excluded` vs `pass`), and a
+ * gate that always fires is a gate nobody can clear — the 万向节 run hit exactly
+ * that. The mapping pairs states, not words: `fail` is a witness (`excluded`),
+ * `warn` is marginal (`difficult`), a clean `pass` is `not-excluded`, and
+ * `blocked` / `unobserved` both mean "nothing deliverable was evaluated" — the
+ * plan's `blocked`. An unknown word is never a pass.
+ *
+ * The two blocked words are kept apart on purpose: the plan's `blocked` is
+ * "nobody looked", the audit's `blocked` is "a blocked-severity finding"; both
+ * are non-deliverable, and collapsing either into `excluded` would fire the gap
+ * every time a project merely lacks evidence.
+ */
+export function planVerdictFromCorpus(verdict: string): DeliveryPlan['planVerdict'] {
+  switch (verdict) {
+    case 'fail':
+      return 'excluded';
+    case 'warn':
+      return 'difficult';
+    case 'blocked':
+    case 'unobserved':
+      return 'blocked';
+    case 'pass':
+      return 'not-excluded';
+    default:
+      return 'difficult';
+  }
+}
+
+/** Do the process-scoped plan and the corpus audit claim different states?
+ *  Compares mapped states (a clean `pass` is the plan's `not-excluded`), so the
+ *  gap names a real disagreement and never a spelling difference. */
+export function corpusDisagrees(planVerdict: DeliveryPlan['planVerdict'], corpusVerdict: string): boolean {
+  return planVerdict !== planVerdictFromCorpus(corpusVerdict);
+}
+
 interface RunReport {
   verdict?: string;
   profiles?: { profileId?: string }[];
@@ -810,7 +851,10 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   for (const r of rows) summary[r.status] += 1;
 
   const report = verification.report;
-  if (planVerdict !== report.verdict) {
+  // Same state, different spellings: a clean corpus `pass` IS the plan's
+  // `not-excluded`. Compare the mapped state, and keep the raw word in the
+  // message so a real disagreement stays diagnosable.
+  if (corpusDisagrees(planVerdict, report.verdict)) {
     gaps.push({
       code: 'corpus-vs-plan',
       what: `plan says ${planVerdict}, the corpus audit says ${report.verdict}`,

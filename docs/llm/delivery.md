@@ -141,7 +141,7 @@ is no N setting and no polling.
    look and the atomic tool call that would fill a gap. It runs no CAD and writes
    no run. `planVerdict` is scoped to the process you pass (or the per-part
    `process`); `corpusVerdict` is the audit. When they differ, the plan says so —
-   usually the audit is counting a run under a process the plan does not claim.
+   usually the audit is counting a run under a process the plan does not claim.两者按**状态**比较、不按拼写：`pass`=`not-excluded`、`warn`=`difficult`、`unobserved`/`blocked`=`blocked`、`fail`=`excluded`；只有状态真的不一致才报 `corpus-vs-plan`。
    Missing process/profile/run is `unobserved` with the declaration or call that
    fills it, never a pass. **Process is decided in at most three key-node choices,
    not per part:** (1) the BOM `manufacturing` policy — a user-approved allowed
