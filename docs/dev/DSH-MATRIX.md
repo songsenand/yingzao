@@ -1,12 +1,21 @@
 # DSH 版本矩阵（本地）
 
-最后完整运行：**2026-11-28** · Linux x64 · `node:22-bookworm` · kern 0.56.0 · 插件 `0.2.0` 候选构建（2026-11-28 时标记为 `0.2.0-preview.1`）
+最后完整运行：**2026-12-03** · Linux x64 · `node:22-bookworm` · kern 0.56.0 · 插件 **`0.2.1-preview.1`**
 
-> **0.2.0 候选构建的状态（2026-11-28）**：13 版全矩阵已用当前插件在 kern 里重跑；
-> 正式 0.2.0 发布前由 Q4 用最终包复跑本矩阵。
-> **12 PASS + 1 BLOCKED，整体 exit 0**。唯一 BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败，
-> 与插件无关。上次 `0.1.1-preview.1` 的运行保留在 git 历史与本机 `.tmp-matrix/sweep-all/`，
-> 本次原始结果在 `.tmp-matrix/sweep-current/2026-11-28T09-16-25-014Z.{json,md}`（均 gitignored）。
+> **2026-12-03 复跑（0.2.1-preview.1，发版前）**：13 版全矩阵在 kern 里重跑，
+> **12 PASS + 1 BLOCKED，整体 exit 0**。唯一 BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败
+> （`EntryValidationError` 未从 `cordis-plugin-loader` 导出），与插件无关。
+> 原始结果：`.tmp-matrix/full-2026-12-03/2026-12-03T00-52-17-300Z.{json,md}`（gitignored）。
+>
+> **这次复跑抓到一个真兼容性 bug，已修**：`src/host/index.ts` 直接读 `ctx.connection`，而
+> `inject` 只声明了 `tools` / `attachments` / `workingDirectory`。0.2.1-rc.2 的 Cordis 对未注入
+> 服务是硬错（`cannot get property "connection" without inject`），插件整个不激活，模型请求里
+> 只剩 `cad_session`（1/9），`tool-result` 也失败。改成 `ctx.reflect.get('connection')`（同文件
+> 第 107 行本来就是这么写的）后，下界恢复 **9/9**。
+> **结论：声明下界 `0.2.1-rc.2` 在这次修复之前实际不工作**；修复已进 `0.2.1-preview.1`。
+>
+> 上一次运行（`0.2.0` 候选构建，2026-11-28）保留在 `.tmp-matrix/sweep-current/2026-11-28T09-16-25-014Z.{json,md}`；
+> `0.1.1-preview.1` 的那次在 git 历史与本机 `.tmp-matrix/sweep-all/`。
 
 支持范围以 `dsh-cad-harness/package.json` 的 `engines.dsh` 为准：`>=0.2.1-rc.2 <0.3.0`。
 DSH 的插件管理器用 `semver.satisfies(..., { includePrerelease: true })` 判定，因此 0.2.x 中满足该范围的共 **13 个版本**；本表覆盖全部 13 个。
@@ -58,6 +67,22 @@ does not provide an export named 'EntryValidationError'
 恢复正常。这是上游发布包的依赖范围问题，发生在插件加载之前，不能归因于插件。
 矩阵保留该行并标为 BLOCKED，不做“已支持”的推断。`dsh-matrix.json` 的 `knownBlocked`
 记录了这个版本和原因；runner 仍会跑它，但把这一行算作已知上游阻塞，不让整轮 exit 1。
+
+## 本次运行的环境差异（2026-12-03）
+
+矩阵本身不变，但运行环境与 2026-11-28 那次不同，读结果时要带上这几条：
+
+- **无 systemd 用户总线**：用 `KERN_NO_SCOPE=1 KERN_ALLOW_UNCAPPED=1` 运行；`kern doctor` 报
+  ready（18 ok / 4 warning），内存上限不生效——这只影响资源上限，不影响隔离与断言。
+- **无 overlayfs**：`--image` 起不来（`mount(overlay): No such device`），改用
+  `--rootfs <抽出的镜像根> --bind-rootfs`（`accept-dsh-matrix.mjs` 为此新增 `--rootfs`）。
+- **测试盒 `--net none`**：setup 改为 `--python=off`（T0–T2 不需要 Python；此前会尝试下载并在
+  离线盒里失败）。
+- **headless one-shot 不能组合 agent preset**：生产配置是 `toolScope: preset`，而 one-shot
+  会话没有 preset，模型请求会只剩 `cad_session`。矩阵 profile 用 `cordis.patch.yml` 覆盖为
+  `toolScope: global`，因此 **T2 证明的是「这个 DSH 版本能注册 9 个面并完成一次调用」，
+  不证明 preset 门本身**。各版本的 `preset-cad: pending (waiting for service: agentPresets)`
+  告警是同一原因，非致命。
 
 ## 未覆盖
 

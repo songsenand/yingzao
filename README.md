@@ -272,7 +272,7 @@ node scripts/verify.mjs /path/to/project --advisory
 ### DSH 版本兼容（本地容器矩阵）
 
 支持的 DSH 范围写在 `dsh-cad-harness/package.json` 的 `engines.dsh`：
-`>=0.2.1-rc.2 <0.3.0`。范围内 13 个版本已用 **0.2.0 候选构建**（2026-11-28，当时标记为 `0.2.0-preview.1`）在 kern 容器里逐个实测（12 PASS + 1 上游阻塞，见 [DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)）；0.2.1-preview.1 发布前由 Q4 用最终包复跑，下表可直接用来挑版本：
+`>=0.2.1-rc.2 <0.3.0`。范围内 13 个版本已用 **`0.2.1-preview.1` 最终包**（2026-12-03）在 kern 容器里逐个实测（12 PASS + 1 上游阻塞，见 [DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)），下表可直接用来挑版本：
 
 | 状态 | DSH 版本 |
 |---|---|

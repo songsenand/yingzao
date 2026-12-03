@@ -61,7 +61,7 @@
 - 0.1.2 → 0.2.0 升级有步骤、有回滚；`doctor` 对 preset drift / runtime 缺失 / OpenSCAD 缺失
   给出可执行的 fix，而不是只报错。
 - 发布前 open P0/P1 = 0；已知问题全部进“已知边界”，不藏在 issue 里。
-- R3/R6：13 个 in-range DSH 版本矩阵回填 `DSH-MATRIX.md`。
+- R3/R6：**已完成（2026-12-03）** 13 个 in-range DSH 版本矩阵用 `0.2.1-preview.1` 复跑并回填 `DSH-MATRIX.md`（12 PASS + 1 上游 BLOCKED）；顺带修复 `connection` 未注入导致下界不激活的 bug。
 
 ### 1.5 用户文档基本完整，中英对照
 

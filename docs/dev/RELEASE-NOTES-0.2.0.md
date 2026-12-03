@@ -32,7 +32,7 @@
 | **U14** 检查一键重跑 | ✅ 收口 | `run.json` 记 `request`；`check-rerun` 三态 direct/replay/needs-args；`accept-check-rerun`（37）+ `accept-ui rerun-check`（11）+ **`accept-stress` 37/37**（提取后的 `runStressJob` 真跑） |
 | **U22** BOM CSV | ✅ 收口 | `accept-bom-csv`（22 项）+ `accept-ui bom-csv`（8 项，下载字节被截获校验） |
 | **Q3** 前向兼容契约 + 回归 | ⬜ 进行中 | 待写 `docs/dev/COMPATIBILITY.md`；待建 0.1.2 golden 项目回归、工具契约快照只增、未知 schemaVersion 拒绝 |
-| **Q4** 干净安装 / 升级 E2E + 问题收口 | ⬜ 进行中 | 待跑 Linux/macOS/Windows 干净安装与 0.1.2 → 0.2.0 升级；待用最终 0.2.0 包复跑 13 版 DSH 矩阵并回填 `DSH-MATRIX.md` |
+| **Q4** 干净安装 / 升级 E2E + 问题收口 | ⬜ 进行中 | 13 版 DSH 矩阵已于 2026-12-03 用最终包复跑并回填（12 PASS + 1 上游阻塞）；仍待 Linux/macOS/Windows 干净安装与 0.1.2 → 0.2.0 升级 |
 | **Q5** 用户文档覆盖 + 中英对照 | ⬜ 进行中 | 待补 0.2.0 覆盖矩阵（含零件注销/发布说明）；待建中英文件集/标题/版本 parity 门禁 |
 | **Q6** 0.2.0 发布工程 | ⬜ 进行中 | 待定稿版本号、迁移指南、tag、staged publish、发布后 doctor/verify/安装冒烟与回滚包 |
 
