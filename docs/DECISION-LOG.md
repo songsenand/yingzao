@@ -8411,3 +8411,30 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** 新增 `cad_part revert`（含 `dryRun`、`cad-data/journal.jsonl`）与写路径的「一零件一版本」校验（audit `mixed-part-versions` blocked）；方案与验收见 `docs/dev/REVERT-PLAN.md`。
 
 **状态：** 已合并（2026-12-03）。原条目「零件回退的语义」的状态行按 append-only 规则不回改，以本条为准。
+
+## 2026-12-03：干净机 E2E 进 `accept:preview`（用户拍板）
+
+**触发条件：** 第 1 条（用户拍板的取舍）+ 第 4 条（成为发版门禁的一部分，后续改动围绕它展开）。
+
+**要解决的问题：** `accept:install` 只验 tarball **形状**（解开 + `doctor --root`）：它不 `npm i`、不建项目、不调工具。
+于是"装得上"有门禁，"装上了能用"只有一次人工记录（`docs/dev/INSTALL-E2E-2026-12-02.md`）。
+0.2.1-preview.2 发布前手工补跑了一次（42 项），用户据此拍板把它变成常设项。
+
+**决策内容：** 新增 `scripts/accept-clean-room.mjs`，挂在 `accept:preview` **末尾**（不进主 `accept` 链）。
+动作：本地打 tarball（`--ignore-scripts`）→ 空前缀 + 空 `HOME` 下 `npm i` → 静态检查包内文件与
+skill 指针 → `import(lib/index.js)` 注册九面并与冻结账本逐面比对 `catalog` → 真开会话（init / brief /
+generate / printability / 两次回退拒绝 / 真回退 / 读回契约 / 交付审计）→ 干净机首跑 `doctor`→`setup`→`doctor`。
+
+**理由：** 这一段是唯一能证明"用户装到的东西自己能跑"的观察，且它的判断全由脚本给出
+（op 数来自账本、回退逐字节相同来自 `Buffer.compare`、首跑修好来自 `doctor` 的 ✓/✗）。
+放 `accept:preview` 而不是主 `accept`，是因为它要打包 + 安装 + 真跑，约 2.5 分钟；
+主 `accept` 已是合并门（~6 分钟），再加一段会拖慢每一次合并，而安装路径的变化主要落在发版节奏上。
+
+**依据：** 手工那次的数字（677 files / 10.2 MB、9 面 50 op、`v001`→`v002`→回退 `v003` 与 `v001` 逐字节相同、
+契约节点改指 `v003`、`doctor` 先 ✗ 后 ✓）；门禁化后本机一次全绿，且做过**证伪**：
+往账本 `cad_part` 塞 `bogus_op` 后门禁红并打印 `catalog […] vs ledger […]`（exit 1），恢复后转绿。
+
+**影响：** `dsh-cad-harness/package.json`（新增 `accept:clean-room`，`accept:preview` 末尾追加）；
+`docs/dev/INSTALL-E2E-2026-12-03.md`（手工记录 + 门禁说明）；`docs/dev/README.md` 索引。
+门禁依赖 Python 运行时与 `openscad`：缺任一时该段 `SKIP` 并写明缺什么（SKIP 不算通过）。
+CI 的 `preview.yml` 会 provision 这两样，所以矩阵上应全跑；只有 `dsh` 也找不到时，首跑段才 SKIP。
