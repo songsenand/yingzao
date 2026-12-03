@@ -723,6 +723,25 @@ cad_deliver({ action: "retire", args: { runId: "…", reason: "…" } })
 returns: `runId`, `kind`, `status`, `retiredAt`, `reason`, `retiredCount`, `activeCount`
 
 
+## `revert_part_version`
+
+Model-facing call: `cad_part` action `revert` (this section documents the internal op).
+
+Roll ONE part back to an earlier version. An ADDITION, not a rewrite: it creates a new version whose geometry is a byte copy of the target (parent = the part's current head, source.kind="revert"), then re-points EVERY contract node of that part to it in the same call. No evidence is copied — the new version has no runs, so the delivery gate re-requires the checks; that is the point, not a side effect. Refused when: the target is already the head; the part is retired (redraw it instead); the part has no node in the contract (a variant is not a rollback — use generate); the contract already mixes versions of the part; a merged body was built from the version being replaced; an interface datum would disappear; or the target mesh is not a watertight single solid. `dryRun` reports what would happen without writing anything.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `versionId` | string | **required** | The version to go back to, e.g. "v012". Must belong to a part that is in the contract. |
+| `reason` | string | — | Optional: why. Journaled to cad-data/journal.jsonl, never a gate. |
+| `dryRun` | boolean | — | Preview only: validate and report; writes nothing. |
+
+```js
+cad_part({ action: "revert", args: { versionId: "…" } })
+```
+
+returns: `dryRun`, `part`, `partId`, `fromVersion`, `newVersion`, `repointed`, `contractRevision`, `staleKinds`, `journal`, `next`
+
+
 ## `review_visual`
 
 Model-facing call: `cad_see` action `review` (this section documents the internal op).

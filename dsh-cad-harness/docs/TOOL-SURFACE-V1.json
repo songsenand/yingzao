@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-02",
-  "revision": 7,
+  "updatedAt": "2026-12-03",
+  "revision": 8,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -46,6 +46,7 @@
       "library",
       "merge",
       "retire",
+      "revert",
       "role"
     ],
     "cad_python": [
@@ -209,6 +210,10 @@
     "retire_run": {
       "surface": "cad_deliver",
       "action": "retire"
+    },
+    "revert_part_version": {
+      "surface": "cad_part",
+      "action": "revert"
     },
     "review_visual": {
       "surface": "cad_see",

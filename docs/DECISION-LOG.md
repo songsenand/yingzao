@@ -8379,3 +8379,25 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `scripts/ship-docs.mjs`（新）、`package.json`（build / docs:ship）、5 个 SKILL.md、`accept-docs-consistency.mjs`、`accept-install.mjs`、`dsh-cad-harness/README{,.en}.md`、`.gitignore`。包体积 +约 300 KB。
 
 **状态：** 已实现（2026-12-03）。验证：`ship-docs --check`、文档门禁 93/93、`accept-install` 的 tarball 形状与解包解析。未验证：发布后在干净环境的一次真实 `npm i` + DSH 会话端到端。
+
+## 2026-12-03：零件回退的语义（已定，未实现）
+
+**触发条件：** 第 1 条（用户拍板）。
+
+**要解决的问题：** 用户要求「回退到旧版本」只针对**单个零件**，并定下原则：回退必须重新走交付门与契约检测，不得豁免；注销件不可回退、也不能借回退恢复；不在契约里的件不叫回退。
+
+**决策内容：**
+
+1. 回退 = 造一个**旧几何的新版本**（目标版本字节复制，`parentVersion` = 当前 head），并在**同一操作**里把该零件的所有契约节点改指新版本；不复制证据、不豁免任何检查。
+2. 硬拒绝（任一不满足则零写入）：注销件；不在契约中；契约内同一零件已出现多个版本；merged 体建立在被替换版本上；接口 datum 在目标版本上缺失；目标网格不过 generate 的同一道门（watertight、单实体）。
+3. 理由**可选**，只写 `<project>/cad-data/journal.jsonl`；不参与 gate / claim / plan / audit 的任何判定。
+4. 回退先依赖 P1「一零件一版本」硬校验：写路径硬错误 + audit `mixed-part-versions` **blocked**。
+5. 实现放在分支 `feat/part-revert`，合并门与测试见 `docs/dev/REVERT-PLAN.md` §10。
+
+**理由：** 证据按 version id 记账；「回退必须重新验证」在实现上等价于「必须换 id」，新版本是唯一方式。契约直指旧版本会复用旧证据（否决）；用旧源码重新 generate 会漂移且丢 datums（否决）；只做薄封装缺少依赖预检、会把半新半旧写进语料（否决）。
+
+**依据：** 用户 2026-12-03 逐条拍板；18 个有本地语料项目扫描「同零件多版本」0 例（P1 兼容性）；`revertVersion`/`writeAssembly` 已存在且被测。
+
+**影响：** `src/host/write-assembly.ts`、`src/host/delivery-audit.ts`、`src/host/tools.ts`、`src/host/version.ts`、测试与文档；回退后该零件与装配/运动/claims 证据必须重跑。
+
+**状态：** 已定（2026-12-03），未实现。

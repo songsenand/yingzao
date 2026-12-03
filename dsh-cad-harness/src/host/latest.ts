@@ -23,10 +23,17 @@ import type { VersionManifestEntry } from './version.ts';
 export function newestVersionPerPart(versions: readonly VersionManifestEntry[]): Map<string, string> {
   const newest = new Map<string, string>();
   const ts = new Map(versions.map((v) => [v.id, v.timestamp]));
+  // Tie-break by id when two versions share a millisecond: ids are allocated in
+  // order, so the larger id is later. Without this the "newest" of a fast pair
+  // was whichever came first in the index — the rollback parent, the staleness
+  // check and the audit's "newest" could all point at the older version.
+  const num = (id: string): number => Number(/^v(\d+)$/.exec(id)?.[1] ?? -1);
   for (const v of versions) {
     if (!v.partId) continue;
     const cur = newest.get(v.partId);
-    if (!cur || (ts.get(cur) ?? '') < v.timestamp) newest.set(v.partId, v.id);
+    if (!cur) { newest.set(v.partId, v.id); continue; }
+    const curTs = ts.get(cur) ?? '';
+    if (curTs < v.timestamp || (curTs === v.timestamp && num(v.id) > num(cur))) newest.set(v.partId, v.id);
   }
   return newest;
 }

@@ -70,7 +70,19 @@ check(JOINT_DRIFT_TOLERANCE_MM === 2, 'the drift tolerance is exported and equal
 const motion = await readFile(join(ROOT, 'src', 'host', 'motion.ts'), 'utf8');
 const bareDrift = [/drift\s*>\s*2\b/, /maxJointDriftMm\s*<=\s*2\b/].filter((re) => re.test(motion));
 check(bareDrift.length === 0, 'motion.ts has no bare drift literal left', bareDrift.map(String).join(','));
-check((motion.match(/JOINT_DRIFT_TOLERANCE_MM/g) ?? []).length >= 2, 'and both comparison sites use it');
+// The motion engine moved to Python (2026-11-xx, `refactor(cad): 退役 motion 的 TS
+// 实现`); the TS constant is the name, the comparisons live in the worker. Check
+// that the two REAL comparison sites (final-pose drift and per-joint violation)
+// still use the same number, instead of counting identifiers in a file that no
+// longer compares anything — that assertion was green on a stale premise and red
+// on the truth.
+const worker = await readFile(join(ROOT, 'python', 'cad_worker', 'worker.py'), 'utf8');
+const pyDrift = [
+  ...worker.matchAll(/\bdrift\s*>\s*([0-9.]+)/g),
+  ...worker.matchAll(/\bmax_joint_drift\s*<=\s*([0-9.]+)/g),
+].map((m) => Number(m[1]));
+check(pyDrift.length >= 2 && pyDrift.every((n) => n === JOINT_DRIFT_TOLERANCE_MM),
+  'the Python motion engine compares drift against the same tolerance', JSON.stringify(pyDrift));
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nOK');
 process.exit(failures ? 1 : 0);

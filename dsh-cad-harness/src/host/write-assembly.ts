@@ -9,7 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, dirname } from 'node:path';
 import type { ProjectStores } from './project.ts';
-import { versionExists, readVersionDatums } from './version.ts';
+import { listVersions, versionExists, readVersionDatums } from './version.ts';
 import { isPartRetired, listParts, normalizeName } from './parts.ts';
 import { ensureBudgetSkeleton, missingGroupNotes, type BudgetSkeletonResult } from './budget-bootstrap.ts';
 import {
@@ -206,6 +206,55 @@ export async function validateEndpoints(
   };
   await walk(root, [root.id]);
   return errors;
+}
+
+export interface MixedPartVersionGroup {
+  partId: string;
+  partName: string;
+  /** Every version of this part the contract cites, with the nodes citing it. */
+  versions: { version: string; nodes: string[] }[];
+}
+
+/**
+ * ONE PART, ONE VERSION.
+ *
+ * A contract node names a VERSION, not a part; the part is one hop away
+ * (`version.partId`). So two nodes could cite v012 and v013 of the same part and
+ * every other check would pass — the design would silently be half old and half
+ * new, and no tool could say which half is current. This is the one place that
+ * groups a tree by part identity: the writer refuses such a contract, and the
+ * delivery audit blocks one that reached disk by hand.
+ *
+ * Versions without a `partId` (legacy rows) are skipped: they cannot be grouped,
+ * and inventing an identity is worse than leaving them to the endpoint checks.
+ */
+export async function mixedPartVersions(project: ProjectStores, root: ManifestNode): Promise<MixedPartVersionGroup[]> {
+  const versions = await listVersions(project.store);
+  const partOf = new Map(versions.map((v) => [v.id, v.partId ?? null]));
+  const partNames = new Map((await listParts(project.partStore)).map((p) => [p.id, p.name]));
+  const byPart = new Map<string, Map<string, string[]>>();
+  const walk = (node: ManifestNode): void => {
+    if (node.kind === 'part' && typeof node.version === 'string') {
+      const partId = partOf.get(node.version);
+      if (partId) {
+        const perVersion = byPart.get(partId) ?? new Map<string, string[]>();
+        perVersion.set(node.version, [...(perVersion.get(node.version) ?? []), String(node.name ?? node.id)]);
+        byPart.set(partId, perVersion);
+      }
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(root);
+  const out: MixedPartVersionGroup[] = [];
+  for (const [partId, perVersion] of byPart) {
+    if (perVersion.size <= 1) continue;
+    out.push({
+      partId,
+      partName: partNames.get(partId) ?? partId,
+      versions: [...perVersion].map(([version, nodes]) => ({ version, nodes })),
+    });
+  }
+  return out;
 }
 
 export function normalizeHash(value: string): string {
@@ -415,6 +464,20 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
   assertBriefComplete(next.root, existing?.root);
   const topIssues = validateTopLevel(next);
   if (topIssues.length) throw new Error(`manifest validation failed:\n${topIssues.map((i) => `- ${i}`).join('\n')}`);
+
+  // ONE PART, ONE VERSION: a contract cannot mix versions of the same part (see
+  // `mixedPartVersions`). Refuse at the writer, before anything is touched.
+  const mixed = await mixedPartVersions(project, root);
+  if (mixed.length > 0) {
+    throw new Error(
+      'write_assembly: one part, one version — this contract would mix versions of the same part.\n' +
+      mixed.map((g) => `  - ${g.partName} (${g.partId}): ` +
+        g.versions.map((v) => `${v.version} in ${v.nodes.join(', ')}`).join(' · ')).join('\n') +
+      '\n  Re-point every node of the part to one version. If you need two different shapes, ' +
+      'they are two parts: give each its own name and version chain.',
+    );
+  }
+
   const endpointErrors = await validateEndpoints(project, root, warnings);
   if (endpointErrors.length) throw new Error(`endpoint validation failed:\n${endpointErrors.map((e) => `- ${e}`).join('\n')}`);
 
