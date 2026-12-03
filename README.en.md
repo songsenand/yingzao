@@ -10,7 +10,7 @@ A dsh plugin for mechanical CAD: the agent writes parametric code to design, the
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/en/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/en/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.1-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.1--preview.2-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [中文](README.md) · [Quick start](#quick-start) · [Verification](#verification) · [Documentation](#documentation)
 
@@ -34,7 +34,7 @@ dsh plugin --profile <your-profile> add dsh-cad-harness
 - [Quick start](#quick-start)
 - [Usage](#usage)
 - [Verification](#verification)
-- [What's new](#whats-new-020)
+- [What's new](#whats-new-021-preview2)
 - [Known limits](#known-limits)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -319,12 +319,13 @@ by CI.
 > Run this from a normal terminal: kern needs the systemd user bus and cannot
 > start inside DSH's own bwrap sandbox.
 
-## What's new (0.2.1-preview.1)
+## What's new (0.2.1-preview.2)
 
-> The repository is at **0.2.1-preview.1 (unreleased, preparing)**; the latest published npm version is still 0.1.2-preview.1. `dsh plugin add dsh-cad-harness` installs the published version; use the release page for the exact tarball name.
+> The repository is at **0.2.1-preview.2 (unreleased, preparing)**; the latest published npm version is still 0.1.2-preview.1. `dsh plugin add dsh-cad-harness` installs the published version; use the release page for the exact tarball name.
 >
-> **0.2.0 is not released on its own; 0.2.1-preview.1 uses the same 17 gate items as its pre-release gate.**
+> **0.2.0 is not released on its own; 0.2.1-preview.2 uses the same 17 gate items as its pre-release gate.**
 
+- **The Agent reference ships in the package**: `docs/llm/` and its English mirror are part of the tarball, and skill pointers resolve as `../../docs/llm/<file>` from the skill directory — an installed plugin no longer needs a checkout. `npm pack --dry-run` also leaves the local checkout's CAD preset untouched.
 - **Four measurement families + history**: distance, three-point angle (measured AT the middle point), section area, and bore diameter; entries can be renamed, deleted, and travel with the screenshot caption.
 - **Viewport navigation**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; **per-part hide / isolate / highlight** in the assembly preview.
 - **Audit view**: the machine page answers "which step has not been run", ordered by judgement, and a row jumps to the run or version it names.

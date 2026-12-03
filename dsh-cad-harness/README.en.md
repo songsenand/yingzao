@@ -85,7 +85,7 @@ The `dsh-cad-*` binaries are declared in `package.json`; they are on `PATH` when
 the package is linked into a profile/tool installation. From an unpacked tarball,
 `node scripts/*.mjs` is the reliable form.
 
-## What's new in 0.2.1-preview.1 (unreleased)
+## What's new in 0.2.1-preview.2 (unreleased)
 
 - **Measurement**: distance, three-point angle, section area and hole diameter, with a renameable/deletable measurement history that travels with the screenshot.
 - **Viewport**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; per-part hide/isolate/highlight.

@@ -1,10 +1,15 @@
-# 0.2.1-preview.1 release notes
+# 0.2.1-preview.2 release notes
 
-> **Unreleased (preparing)**: the latest published npm version is 0.1.2-preview.1; this page describes the repository version 0.2.1-preview.1 (0.2.0 is not released on its own). Install the published version through the npm path; use the release page for the exact tarball name.
+> **Unreleased (preparing)**: the latest published npm version is 0.1.2-preview.1; this page describes the repository version 0.2.1-preview.2 (0.2.0 is not released on its own). Install the published version through the npm path; use the release page for the exact tarball name.
 
 [中文](../../user/preview.md) | English
 
 > **This is a near-production baseline, not a certification or release gate.** It installs, diagnoses itself, verifies and delivers, but it does not promise industrial tolerances, certified accuracy or long-term support. Treat it as a usable instrument, not a certificate.
+
+## What changed since 0.2.1-preview.1
+
+- **The Agent reference ships in the package**: `docs/llm/` and its English mirror are part of the tarball, and skill pointers resolve as `../../docs/llm/<file>` from the skill directory — an installed plugin no longer needs a checkout.
+- **Packing no longer breaks the local install**: `npm pack --dry-run` leaves the checkout's CAD preset untouched; a real pack snapshots it and `postpack` restores the exact bytes.
 
 ## What is in this release
 

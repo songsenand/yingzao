@@ -10,7 +10,7 @@ dsh 的机械 CAD 插件：Agent 写参数化代码做设计，插件用一组 C
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.1-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.1--preview.2-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [English](README.en.md) · [快速开始](#快速开始) · [验证](#验证) · [文档](#文档)
 
@@ -34,7 +34,7 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 - [快速开始](#快速开始)
 - [用法](#用法)
 - [验证](#验证)
-- [本版变化](#本版变化020)
+- [本版变化](#本版变化021-preview2)
 - [已知边界](#已知边界)
 - [文档](#文档)
 - [参与贡献](#参与贡献)
@@ -317,12 +317,13 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 
 > 必须在普通终端里跑：kern 需要 systemd 用户总线，不能嵌套在 DSH 自己的 bwrap 沙箱里。
 
-## 本版变化（0.2.1-preview.1）
+## 本版变化（0.2.1-preview.2）
 
-> 仓库当前版本是 **0.2.1-preview.1（未发布，准备中）**；npm 最新已发布版本仍是 0.1.2-preview.1。装已发布版时按 `dsh plugin add dsh-cad-harness` 即可，tarball 文件名以发布页为准。
+> 仓库当前版本是 **0.2.1-preview.2（未发布，准备中）**；npm 最新已发布版本仍是 0.1.2-preview.1。装已发布版时按 `dsh plugin add dsh-cad-harness` 即可，tarball 文件名以发布页为准。
 >
-> **0.2.0 不单独发布；0.2.1-preview.1 沿用 0.2.0 的 17 项门禁作为预发布门禁。**
+> **0.2.0 不单独发布；0.2.1-preview.2 沿用 0.2.0 的 17 项门禁作为预发布门禁。**
 
+- **Agent 深度文档随包发布**：`docs/llm/` 与英文镜像进 npm 包，技能指针改为按技能目录解析的 `../../docs/llm/<file>`；安装用户不必再克隆仓库。`npm pack --dry-run` 也不再改写本机 checkout 的 CAD 预设。
 - **测量四族 + 测量历史**：距离、三点角度（量中间点）、剖面面积、孔径；量过的条目可改名、可删除，随截图说明带走。
 - **视口导航**：「视图」菜单给前/后/左/右/顶/底 + 等轴，透视↔正交，复原/Home；**装配逐件显隐 / 隔离 / 高亮**。
 - **审计视图**：机器页直接回答"哪一步还没跑"，按判定分序列出，点一行跳回对应的运行或版本。
