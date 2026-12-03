@@ -70,19 +70,9 @@ does not provide an export named 'EntryValidationError'
 
 ## 本次运行的环境差异（2026-12-03）
 
-矩阵本身不变，但运行环境与 2026-11-28 那次不同，读结果时要带上这几条：
-
-- **无 systemd 用户总线**：用 `KERN_NO_SCOPE=1 KERN_ALLOW_UNCAPPED=1` 运行；`kern doctor` 报
-  ready（18 ok / 4 warning），内存上限不生效——这只影响资源上限，不影响隔离与断言。
-- **无 overlayfs**：`--image` 起不来（`mount(overlay): No such device`），改用
-  `--rootfs <抽出的镜像根> --bind-rootfs`（`accept-dsh-matrix.mjs` 为此新增 `--rootfs`）。
-- **测试盒 `--net none`**：setup 改为 `--python=off`（T0–T2 不需要 Python；此前会尝试下载并在
-  离线盒里失败）。
-- **headless one-shot 不能组合 agent preset**：生产配置是 `toolScope: preset`，而 one-shot
-  会话没有 preset，模型请求会只剩 `cad_session`。矩阵 profile 用 `cordis.patch.yml` 覆盖为
-  `toolScope: global`，因此 **T2 证明的是「这个 DSH 版本能注册 9 个面并完成一次调用」，
-  不证明 preset 门本身**。各版本的 `preset-cad: pending (waiting for service: agentPresets)`
-  告警是同一原因，非致命。
+与 2026-11-28 那次不同，这次是在没有 systemd 用户总线、也没有 overlayfs 的沙箱里跑的。
+开关、抽 rootfs 的命令与盒子内部的适配（`--python=off`、`toolScope: global`）见下节
+「在受限环境里跑」——那里是唯一一份写法说明。
 
 ## 未覆盖
 
@@ -106,6 +96,50 @@ node scripts/accept-dsh-matrix.mjs --versions \
 首次运行会把每个版本装进命名卷，单版约 1.2 GB；之后每版约 61–62 秒。完整 13 版约
 11 GB。默认结果写到 `verification/dsh-matrix/`（已 gitignore）；本次为便于对照写到
 `.tmp-matrix/sweep-current/`（同样 gitignore）。
+
+## 在受限环境里跑（无 systemd 总线 / 无 overlayfs）
+
+2026-12-03 在 DSH 自己的沙箱里跑通了全矩阵。默认路径（`--image` + systemd scope）在那种
+环境里起不来，要换三个开关。记在这里，下次照抄，不用再试错。
+
+**kern 在哪**：先 `command -v kern`，再找 `<--state>/bin/kern`，或用 `KERN_BIN=<绝对路径>`。
+本次用的二进制在 `.tmp-kern/bin/kern`；预热好的版本卷（13 个 DSH 版本，约 15 GB）在
+`.tmp-kern/data/kern/volumes/yingzao-dsh-versions`，重复运行不必重新下载。
+
+**没有 systemd 用户总线**：`kern box` 默认给每个盒子建 transient scope，会连用户总线；沙箱里
+连不上（`Failed to connect to user scope bus ... No data available`）。用 `KERN_NO_SCOPE=1`
+跳过 scope，再用 `KERN_ALLOW_UNCAPPED=1` 接受「内存上限不生效」。
+
+**没有 overlayfs**：`--image` 需要 overlay，报 `mount(overlay): No such device`；
+`kern doctor` 会写 `overlayfs not listed in /proc/filesystems`。一次性把镜像抽成 rootfs，
+之后用 `--rootfs ... --bind-rootfs`（`accept-dsh-matrix.mjs` 的 `--rootfs`）：
+
+```bash
+export KERN_NO_SCOPE=1 KERN_ALLOW_UNCAPPED=1
+export XDG_CACHE_HOME=$PWD/.tmp-kern/cache XDG_DATA_HOME=$PWD/.tmp-kern/data XDG_CONFIG_HOME=$PWD/.tmp-kern/config
+export KERN_BIN=$PWD/.tmp-kern/bin/kern
+
+$KERN_BIN doctor    # 期望最后一行 "ready - N ok, M warnings. `kern box` will run here."
+$KERN_BIN pull docker.m.daocloud.io/library/node:22-bookworm --dest "$PWD/.tmp-kern/rootfs/node22"   # 首次
+```
+
+**跑矩阵**（版本卷已预热时每版约 60 秒，13 版约 13 分钟）：
+
+```bash
+cd dsh-cad-harness
+node scripts/accept-dsh-matrix.mjs \
+  --rootfs   "$PWD/../.tmp-kern/rootfs/node22" \
+  --state    "$PWD/../.tmp-kern" \
+  --out      "$PWD/../.tmp-matrix/full-$(date +%F)" \
+  --versions 0.2.1-rc.2,0.2.1-rc.3,0.2.1-rc.4,0.2.1-rc.5,\
+0.2.2-rc.1,0.2.2-rc.2,0.2.2-rc.3,0.2.2-rc.4,0.2.2-rc.5,\
+0.2.2-alpha.2,0.2.2-alpha.3,0.2.3-alpha.1,0.2.3-alpha.2
+```
+
+盒子内部（`accept-dsh-matrix-box.sh`）还替环境做了两处适配，读结果时要记得：测试盒
+`--net none`，所以 setup 用 `--python=off`；headless one-shot 不能组合 agent preset，所以
+矩阵 profile 的 `cordis.patch.yml` 把 `toolScope` 覆盖为 `global`——**T2 证明的是「这个 DSH
+版本能注册 9 个面并完成一次调用」，不证明 preset 门本身**。
 
 ## 结论
 
