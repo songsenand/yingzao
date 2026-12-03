@@ -1150,9 +1150,15 @@ if (q.get('assert') === 'recent') {
     const stage = document.getElementById('stage');
     if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
     const crumb = document.querySelector('[aria-label="打开产物导航"]')?.textContent ?? '';
-    const ok = expect ? crumb.includes(expect) : crumb.length > 0;
+    // The address is only restored if it lands on a RECORD, not merely on the
+    // part: `cad.recent` stores part ids too, and reopening on "底座" with no
+    // record selected shows the empty-part view ("该零件还没有记录") under a
+    // breadcrumb that still names the part — the old check passed on that.
+    const landed = /·\s*[vr]\d{3,}/.test(crumb);
+    const ok = (expect ? crumb.includes(expect) : crumb.length > 0) && landed;
     pre.textContent = `recent restore (dock ${w}×${h})\n`
       + `${ok ? 'PASS' : 'FAIL'}  breadcrumb ${ok ? 'contains' : 'does NOT contain'} "${expect}"\n`
+      + `${landed ? 'PASS' : 'FAIL'}  and a record is selected, not just the part\n`
       + `      breadcrumb: ${crumb.replace(/\s+/g, ' ').trim()}`;
   }, 2600);
 }

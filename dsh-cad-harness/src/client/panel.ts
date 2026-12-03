@@ -1277,7 +1277,11 @@ export function CadPanel(): React.ReactElement {
     // a mode pretending to be a preference. The stale banner asks for attention
     // instead: "v067 已有更新" — and the user decides when to look.
     setRecordId((cur) => (cur && ids.includes(cur) ? cur : land));
-  }, [idsKey]);
+    // `subjectId` is a dependency too: the head of a part can be picked without
+    // the id LIST changing. Re-picking the part already on screen (and the MRU
+    // restore, which stores part ids) used to null the record while this effect
+    // never re-ran, leaving an empty viewport under "该零件还没有记录".
+  }, [idsKey, subjectId]);
 
   // A run's report is fetched on selection (and only for runs).
   useEffect(() => {
@@ -4297,7 +4301,19 @@ export function CadPanel(): React.ReactElement {
     return !q || text.toLowerCase().includes(q);
   };
   const navClose = () => { setNavOpen(false); setNavQuery(''); };
-  const navPickPart = (id: string) => { setRecent(pushRecent(id)); setKind('part'); setSubjectId(id); setRecordId(null); navClose(); };
+  const navPickPart = (id: string) => {
+    setRecent(pushRecent(id));
+    setKind('part');
+    setSubjectId(id);
+    // A part address means "its newest revision", so resolve it HERE instead of
+    // leaving the record null for the landing effect. That effect is keyed on the
+    // record list, and picking the part already on screen changes nothing it can
+    // observe — the viewport then stayed empty ("该零件还没有记录") even though the
+    // part had versions. The MRU restore (`cad.recent` stores part ids) hits the
+    // same path on every reopen.
+    setRecordId(parts.find((p) => p.id === id)?.versions[0]?.id ?? null);
+    navClose();
+  };
   const navPickVersion = (partId: string, vid: string) => { setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
   const navPickRun = (r: RunProduct) => { setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
   const navPickMachine = () => { setKind('machine'); setRecordId(null); navClose(); };
