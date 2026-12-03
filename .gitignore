@@ -122,3 +122,6 @@ dsh-cad-harness/docs/en/
 
 # npm pack 的产物（发版时现打现用，不入库）
 dsh-cad-harness-*.tgz
+
+# ---- prepack 的预设快照（postpack 恢复后删除；残留说明上次打包中断）----
+dsh-cad-harness/.preset-dev.backup
