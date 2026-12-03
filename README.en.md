@@ -10,7 +10,7 @@ A dsh plugin for mechanical CAD: the agent writes parametric code to design, the
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/en/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/en/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.3-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.1--preview.2-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [中文](README.md) · [Quick start](#quick-start) · [Verification](#verification) · [Documentation](#documentation)
 
@@ -319,9 +319,9 @@ by CI.
 > Run this from a normal terminal: kern needs the systemd user bus and cannot
 > start inside DSH's own bwrap sandbox.
 
-## What's new (0.2.1-preview.3)
+## What's new (0.2.1-preview.2)
 
-> **0.2.1-preview.3 is preparing (not yet published)**; npm `latest` is 0.2.1-preview.2. Use the release page for the exact tarball name.
+> **0.2.1-preview.2 is released (2026-12-03)** and is npm `latest`. Use the release page for the exact tarball name.
 >
 > **0.2.0 is not released on its own; 0.2.1-preview.2 uses the same 17 gate items as its pre-release gate.**
 

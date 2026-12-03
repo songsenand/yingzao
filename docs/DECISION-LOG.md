@@ -8438,3 +8438,26 @@ generate / printability / 两次回退拒绝 / 真回退 / 读回契约 / 交付
 `docs/dev/INSTALL-E2E-2026-12-03.md`（手工记录 + 门禁说明）；`docs/dev/README.md` 索引。
 门禁依赖 Python 运行时与 `openscad`：缺任一时该段 `SKIP` 并写明缺什么（SKIP 不算通过）。
 CI 的 `preview.yml` 会 provision 这两样，所以矩阵上应全跑；只有 `dsh` 也找不到时，首跑段才 SKIP。
+
+## 2026-12-03：不发布 0.2.1-preview.3，线上继续用 preview.2（用户拍板）
+
+**触发条件：** 第 1 条（用户拍板）。
+
+**要解决的问题：** `0.2.1-preview.2` 的 npm 页面 README 写着 `(unreleased)`——发布的是被标记为"待撤"的那个
+stage。npm 版本不可变，改这一句只能发新版本。当时已备好 `0.2.1-preview.3`（preflight 6/6、含错误码修复）。
+
+**决策内容：** **不发**。线上 `latest` 维持 `0.2.1-preview.2`；仓库版本号回到 `0.2.1-preview.2`，
+两个已修好的东西（随包 README 去掉发布状态词、错误码不再被路径劫持）留在 `main` 上，随下一次实质发布走。
+
+**理由：** 先回答"能不能用"——拿 registry 上的 tarball 实测（`accept:clean-room --tarball`，54 项全过：
+安装、九面 50 op、建模与回退逐字节一致、干净机首跑修复），**功能可用**，坏掉的只是一句文案和一个
+错误码分类。为一句文案消耗一个版本号不划算。另一个硬约束：版本号若不发就不能抬——根 `package.json`
+shim 的依赖范围会变成 `^0.2.1-preview.3`，而 npm 上没有这个版本，`dsh plugin add github:<repo>` 这条路
+会直接拉不到依赖。所以"不发布"等价于"版本号必须回退"。
+
+**依据：** `accept-clean-room --tarball dsh-cad-harness-0.2.1-preview.2.tgz`（从 npm 下载）54 项 PASS / 0 SKIP；
+`accept-docs-consistency` 93/93、`accept-docs-parity` OK、`verify-notes-counts` PASS；
+`sync-root-version --check` 通过。
+
+**影响：** npm 页面文案保持已知错误（本条即记录）；`main` 领先 npm 两个未发布修复；
+发布状态断言改为由 git tag 存在与否决定，所以下次发版时"文档说准备中/已发布"不会再靠人记。

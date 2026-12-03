@@ -10,7 +10,7 @@ dsh 的机械 CAD 插件：Agent 写参数化代码做设计，插件用一组 C
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.3-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.1--preview.2-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [English](README.en.md) · [快速开始](#快速开始) · [验证](#验证) · [文档](#文档)
 
@@ -317,9 +317,9 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 
 > 必须在普通终端里跑：kern 需要 systemd 用户总线，不能嵌套在 DSH 自己的 bwrap 沙箱里。
 
-## 本版变化（0.2.1-preview.3）
+## 本版变化（0.2.1-preview.2）
 
-> **0.2.1-preview.3 准备中（尚未发布）**；npm `latest` 当前是 0.2.1-preview.2。tarball 文件名以发布页为准。
+> **0.2.1-preview.2 已发布（2026-12-03）**，npm `latest` 就是它。tarball 文件名以发布页为准。
 >
 > **0.2.0 不单独发布；0.2.1-preview.2 沿用 0.2.0 的 17 项门禁作为预发布门禁。**
 
