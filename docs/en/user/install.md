@@ -19,7 +19,7 @@ The preview bundles the 99-part standard-parts catalogue but does **not** bundle
 
 ### A. npm (recommended; no build)
 
-> npm installs the latest published version (currently `0.2.1-preview.2`); when a newer preview ships, the same command upgrades.
+> npm installs the latest published version; when a newer preview ships, the same command upgrades.
 
 ```bash
 dsh plugin --profile <your-profile> add dsh-cad-harness
@@ -30,10 +30,10 @@ npx dsh-cad-backend --show
 
 ### B. Tarball (offline / intranet fallback; no build)
 
-> The current release is `0.2.1-preview.2`; take the tarball version from the release page.
+> Take the tarball version from the release page.
 
 ```bash
-tar -xzf dsh-cad-harness-<version>.tgz   # use the version on the release page; the latest published version is 0.2.1-preview.2
+tar -xzf dsh-cad-harness-<version>.tgz   # use the version on the release page
 dsh plugin --profile <your-profile> add -w "$PWD/package"
 cd package
 npx dsh-cad-setup

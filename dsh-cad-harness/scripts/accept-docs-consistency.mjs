@@ -102,7 +102,7 @@ const HEADLINES = [
   ['docs/en/user/preview.md', join(REPO, 'docs/en/user/preview.md'), /^# (\S+) release notes$/m],
   ['dsh-cad-harness/README.md', join(ROOT, 'README.md'), /^## What's new in (\S+)/m],
   ['dsh-cad-harness/README.en.md', join(ROOT, 'README.en.md'), /^## What's new in (\S+)/m],
-  ['DESIGN.md §7', join(REPO, 'DESIGN.md'), /仓库 (\S+) 已发布/],
+  ['DESIGN.md §7', join(REPO, 'DESIGN.md'), /仓库 (\S+) (?:已发布|准备中)/],
 ];
 for (const [label, file, pattern] of HEADLINES) {
   const match = read(file).match(pattern);
@@ -114,14 +114,28 @@ for (const [label, file] of [['README.md', join(REPO, 'README.md')], ['README.en
   const badged = match?.[1]?.replace(/--/g, '-');
   check(`${label} badge names ${version}`, badged === version, badged ? `says ${badged}` : 'no status badge found');
 }
-// The release state flips with every publish, so the assertion flips with it:
-// the headline must say THIS version is out (the `version` interpolation keeps
-// it from passing on a stale line about an older release) and must not still
-// call the repository version unreleased.
-check('README.md marks the repository version released',
-  has(join(REPO, 'README.md'), `${version} 已发布`) && !has(join(REPO, 'README.md'), '未发布'));
-check('README.en.md marks the repository version released',
-  has(join(REPO, 'README.en.md'), `${version} is released`) && !has(join(REPO, 'README.en.md'), 'unreleased'));
+// The release state is a FACT with an objective source: does the tag for this
+// version exist? Deriving it from memory is how 0.2.1-preview.2 shipped a README
+// that still said "(unreleased)" — the docs were flipped by hand, the ordering
+// went wrong, and nothing noticed. Now the tag decides, so the two states the
+// gate demands are:
+//   tagged   → the docs must say this version is out
+//   untagged → the docs must say it is still being prepared
+// and the wrong word for the current state fails, in the right direction whichever
+// way the release is going.
+const tagged = (() => {
+  const result = spawnSync('git', ['tag', '-l', `v${version}`], { cwd: REPO, encoding: 'utf8' });
+  return (result.stdout ?? '').trim().length > 0;
+})();
+const readmeZh = read(join(REPO, 'README.md'));
+const readmeEn = read(join(REPO, 'README.en.md'));
+if (tagged) {
+  check(`README.md names v${version} as released (tag exists)`, readmeZh.includes(`${version} 已发布`) && !readmeZh.includes(`${version} 准备中`));
+  check(`README.en.md names v${version} as released (tag exists)`, readmeEn.includes(`${version} is released`) && !readmeEn.includes(`${version} is preparing`));
+} else {
+  check(`README.md names v${version} as still preparing (no tag yet)`, readmeZh.includes(`${version} 准备中`) && !readmeZh.includes(`${version} 已发布`));
+  check(`README.en.md names v${version} as still preparing (no tag yet)`, readmeEn.includes(`${version} is preparing`) && !readmeEn.includes(`${version} is released`));
+}
 
 // ── 4. HARNESS.md and HARNESS.en.md are the same version and cover the same
 //       positioning statements that were added in v2.5 ─────────────────────

@@ -15,6 +15,8 @@
 // A missing Python runtime or OpenSCAD is reported as SKIP (not a pass).
 //
 //   node scripts/accept-clean-room.mjs
+//   node scripts/accept-clean-room.mjs --tarball <file.tgz>   # validate an artifact
+//                                                            # (e.g. the one on npm)
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -61,12 +63,22 @@ const runClean = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf
 // and a gate must not depend on the release machine. The unpacked preset then
 // carries this checkout's absolute skill path, which is exactly the state a new
 // machine starts from — step 6 asserts that path is repaired.
-check(existsSync(join(ROOT, 'lib/index.js')), 'the build output exists before packing (run npm run build)');
-const packed = run('npm', ['pack', '--ignore-scripts', '--pack-destination', PACK], { cwd: ROOT });
-const tgz = readdirSync(PACK).filter((f) => f.endsWith('.tgz'));
-check(packed.status === 0 && tgz.length === 1, 'the tarball packs', tgz[0] ?? (packed.stderr || '').slice(-160));
-if (!tgz.length) { console.error('accept-clean-room: nothing to install'); process.exit(1); }
-const tarball = join(PACK, tgz[0]);
+// `--tarball <file>` validates an ALREADY BUILT artifact instead of packing one:
+// the published package is immutable, so "does the version users can install
+// actually work" is a different question from "does this checkout pack".
+const tarballArg = process.argv.indexOf('--tarball');
+const given = tarballArg > -1 ? resolve(process.argv[tarballArg + 1] ?? '') : '';
+if (given) {
+  check(existsSync(given) && given.endsWith('.tgz'), `validating a given artifact: ${given}`, '');
+  if (!existsSync(given)) { console.error('accept-clean-room: --tarball file not found'); process.exit(1); }
+} else {
+  check(existsSync(join(ROOT, 'lib/index.js')), 'the build output exists before packing (run npm run build)');
+  const packed = run('npm', ['pack', '--ignore-scripts', '--pack-destination', PACK], { cwd: ROOT });
+  const tgz = readdirSync(PACK).filter((f) => f.endsWith('.tgz'));
+  check(packed.status === 0 && tgz.length === 1, 'the tarball packs', tgz[0] ?? (packed.stderr || '').slice(-160));
+  if (!tgz.length) { console.error('accept-clean-room: nothing to install'); process.exit(1); }
+}
+const tarball = given || join(PACK, readdirSync(PACK).filter((f) => f.endsWith('.tgz'))[0]);
 const entries = run('tar', ['-tzf', tarball]).stdout.trim().split('\n');
 check(!entries.some((e) => /\/src\//.test(e)), 'the artifact ships no src/');
 line('INFO', 'tarball', `${entries.length} entries · ${(statSync(tarball).size / 1048576).toFixed(1)} MB`);
@@ -78,8 +90,12 @@ const PKG = join(APP, 'node_modules', 'dsh-cad-harness');
 check(existsSync(PKG), 'the package lands in node_modules');
 if (!existsSync(PKG)) { console.error('accept-clean-room: install failed'); process.exit(1); }
 const installed = JSON.parse(readFileSync(join(PKG, 'package.json'), 'utf8'));
-check(installed.version === JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version,
-  'the installed version matches this checkout', `${installed.name}@${installed.version}`);
+const checkoutVersion = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+if (given) {
+  check(/^\d+\.\d+\.\d+/.test(installed.version), 'the artifact carries a version', `${installed.name}@${installed.version}`);
+} else {
+  check(installed.version === checkoutVersion, 'the installed version matches this checkout', `${installed.name}@${installed.version}`);
+}
 
 // ── 3. what the user receives ───────────────────────────────────────────────
 for (const rel of ['lib/index.js', 'lib/client.js', 'lib/verify.js', 'scripts/setup.mjs', 'scripts/doctor.mjs',

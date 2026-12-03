@@ -85,7 +85,7 @@ The `dsh-cad-*` binaries are declared in `package.json`; they are on `PATH` when
 the package is linked into a profile/tool installation. From an unpacked tarball,
 `node scripts/*.mjs` is the reliable form.
 
-## What's new in 0.2.1-preview.2 (released 2026-12-03)
+## What's new in 0.2.1-preview.3
 
 - **Measurement**: distance, three-point angle, section area and hole diameter, with a renameable/deletable measurement history that travels with the screenshot.
 - **Viewport**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; per-part hide/isolate/highlight.
@@ -95,6 +95,7 @@ the package is linked into a profile/tool installation. From an unpacked tarball
 - **Part retirement**: an abandoned half is retired (reversible), not deleted; the default removes its assembly nodes in one sealed contract revision and the navigator folds it away.
 - **Per-part rollback**: `cad_part` `revert` takes one part back to an older version by appending a NEW version with identical geometry and re-pointing every node of that part in the contract in one call. It does not bypass the gate: the part must be re-verified after the rollback. `dryRun: true` previews it, and the journal records `from`/`to`.
 - **One part, one version**: every instance of a part in one contract must point at the same version; a mixed write is refused and the delivery audit blocks a hand-edited mixed contract. Two different shapes are two parts.
+- **Error codes**: a filesystem path inside an error message no longer changes the code or the hint (a project under `.../ssl-rack/` used to report every refusal as a network failure).
 - **Standard-parts catalogue**: 99 specs / 14 families ship with the package; `cad_part` (`action: "library"`) lists, gets and imports them (`list` / `get` / `import`). `fit` is the assembly/contract geometry, `visual` is display-only, and the version records `libraryRef`.
 - **Delivery gate**: a CAD file can leave only through export or `cad_deliver` `present` (the latter takes `{versionId, format}` and the plugin generates the file and its sha256 receipt); bare `present` of an arbitrary CAD path is rejected. Hard blockers make the state `blocked`; soft findings are `warnings` (`difficult` is only a warning label, not a third state). Every warning must be explained in `evidence-exceptions.json` (`finding` + `reason` + `expiresAt`) before delivery; otherwise the gate refuses. A successful delivery writes a receipt.
 - **Kickoff gate**: a blank project must write its `brief` on the assembly root first (`processes` / `verify` / `buyVsMake` / `limits`; `limits` is `maxX`/`maxY`/`maxZ` in mm, or `{source:"none", note}`); without it the design/check/simulate tools are refused, and old projects need one brief.

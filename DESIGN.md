@@ -1216,7 +1216,7 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 
 ## 7. 安装与共享
 
-> **当前实作（仓库 0.2.1-preview.2 已发布；npm latest 即本版）**：npm 包 `dsh-cad-harness` 已发布，`dsh plugin add dsh-cad-harness` 是推荐路径；同时保留 GitHub Release tarball（离线/内网）与本地源码 `-w` 链接（虚拟 DSH 沙箱即此法）。定位见 HARNESS.md §1/§10。
+> **当前实作（仓库 0.2.1-preview.3 准备中；npm latest 为 0.2.1-preview.2）**：npm 包 `dsh-cad-harness` 已发布，`dsh plugin add dsh-cad-harness` 是推荐路径；同时保留 GitHub Release tarball（离线/内网）与本地源码 `-w` 链接（虚拟 DSH 沙箱即此法）。定位见 HARNESS.md §1/§10。
 
 ### 7.1 安装方式（0.2.1-preview.1）
 

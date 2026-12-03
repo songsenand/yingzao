@@ -1,10 +1,15 @@
-# 0.2.1-preview.2 release notes
+# 0.2.1-preview.3 release notes
 
-> **Released (2026-12-03)**: npm `latest` is 0.2.1-preview.2 (0.2.0 is not released on its own). Install it through the npm path; use the release page for the exact tarball name.
+> **Preparing (not yet published)**: npm `latest` is currently 0.2.1-preview.2; this page describes 0.2.1-preview.3. Install the published version through the npm path; use the release page for the exact tarball name.
 
 [中文](../../user/preview.md) | English
 
 > **This is a near-production baseline, not a certification or release gate.** It installs, diagnoses itself, verifies and delivers, but it does not promise industrial tolerances, certified accuracy or long-term support. Treat it as a usable instrument, not a certificate.
+
+## What changed since 0.2.1-preview.2
+
+- **The npm page no longer calls itself unreleased**: the shipped README heading carries no release-status word, so it cannot contradict the real state again.
+- **A path can no longer hijack an error code**: filesystem paths inside an error message do not take part in classification. A project under `.../ssl-rack/` used to have every refusal reported as a network failure with the wrong fix; our own `BOM gate` markers now win, and fuzzy network words are read from the first line only.
 
 ## What changed since 0.2.1-preview.1
 
