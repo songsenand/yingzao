@@ -13,7 +13,7 @@
 //   node scripts/accept-connectivity.mjs
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { connectedBodies, parseBinaryStl } from '../src/host/mesh.ts';
@@ -73,6 +73,11 @@ function cubeTris(x0, y0, z0, s) {
 // ── 2. tool level, against a real temp project store ─────────────────────────
 {
   const home = mkdtempSync(join(tmpdir(), 'cad-connectivity-'));
+  // measure() runs through the Python worker; the isolation override below must
+  // not hide the real runtime root (5a33599 refuses to cold-install inside a
+  // tool timeout, so a blank DSH_HOME turns every measure into "runtime absent").
+  process.env.DSH_CAD_PYTHON_ROOT = process.env.DSH_CAD_PYTHON_ROOT?.trim()
+    || join(process.env.DSH_HOME?.trim() || join(homedir(), '.dsh'), 'cad', 'runtime');
   process.env.DSH_HOME = home;
   const project = join(home, 'project');
   const { registerCadTools } = await import('../src/host/tools.ts');

@@ -8,12 +8,21 @@
 //
 //   node scripts/accept-lazy-path.mjs
 import { mkdtempSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+// compile goes through the Python worker (datum prelude + SCAD output parsing),
+// so the runtime must stay visible after the isolation override below. Capture
+// $DSH_HOME/cad/runtime first: a blank DSH_HOME made every generate fail with
+// "runtime is not ready (state: absent)" once the worker started refusing to
+// cold-install inside a tool timeout (5a33599).
+const INHERITED_RUNTIME = process.env.DSH_CAD_PYTHON_ROOT?.trim()
+  || join(process.env.DSH_HOME?.trim() || join(homedir(), '.dsh'), 'cad', 'runtime');
 
 const HOME = mkdtempSync(join(tmpdir(), 'cad-lazy-path-home-'));
 const WORK = mkdtempSync(join(tmpdir(), 'cad-lazy-path-work-'));
 process.env.DSH_HOME = HOME;
+process.env.DSH_CAD_PYTHON_ROOT = INHERITED_RUNTIME;
 const PROJ = join(WORK, 'project');
 mkdirSync(PROJ, { recursive: true });
 
