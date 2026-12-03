@@ -70,7 +70,8 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && node esbuild.mjs && npm run build:types",
+    "build": "npm run typecheck && node esbuild.mjs && npm run build:types && node scripts/ship-docs.mjs",
+    "docs:ship": "node scripts/ship-docs.mjs",
     "sync:root-version": "node scripts/sync-root-version.mjs",
     "watch": "node esbuild.mjs --watch",
     "accept:ui": "node scripts/accept-ui.mjs",

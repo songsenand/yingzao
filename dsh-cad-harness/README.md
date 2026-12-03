@@ -63,9 +63,12 @@ does not appear at all — no error, just a missing mode. `npx dsh-cad-doctor` r
 
 ## Documentation
 
-The user guide, Agent reference, and maintainer notes live in the source
-repository under `docs/` (`docs/user/`, `docs/llm/`, `docs/dev/`). This package
-keeps the package-local `docs/` (tool contracts) so the bundle is inspectable.
+The Agent reference ships inside the package (`docs/llm/`, English mirror in
+`docs/en/llm/`) beside the tool contracts (`docs/TOOL-CONTRACTS.md`): a skill
+points at `../../docs/llm/<file>` from its own directory, so an installed
+plugin's agent can read the long-form rules without a git checkout. The user
+guide and maintainer notes (`docs/user/`, `docs/dev/`) stay in the source
+repository.
 
 ## License
 

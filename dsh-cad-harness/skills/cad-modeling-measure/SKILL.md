@@ -1,12 +1,12 @@
 ---
 name: cad-modeling-measure
-description: "Authoring/importing/measuring geometry in short: CadQuery vs OpenSCAD authoring contracts, OpenSCAD degree-vs-radian traps, import formats and units, merge vs separate parts, genus/bodies. Full detail: docs/llm/modeling.md and docs/llm/cadquery.md."
+description: "Authoring/importing/measuring geometry in short: CadQuery vs OpenSCAD authoring contracts, OpenSCAD degree-vs-radian traps, import formats and units, merge vs separate parts, genus/bodies. Full detail: ../../docs/llm/modeling.md and ../../docs/llm/cadquery.md."
 whenToUse: "Authoring or importing a part, measuring geometry you did not create, or debugging a measurement that looks wrong."
 ---
 
 # Modeling and measurement: the short rules
 
-> **Kernel check first.** The session prompt states the effective kernel (`CAD authoring kernel: …`); `cad_session` (`action: "info"`) confirms it. If it is `cadquery`, author with `cad_part({ action: "generate", args: { code } })` and read `docs/llm/cadquery.md`; the OpenSCAD-specific traps below apply only when the kernel is `openscad`. Do not load SCAD workarounds for a CQ part.
+> **Kernel check first.** The session prompt states the effective kernel (`CAD authoring kernel: …`); `cad_session` (`action: "info"`) confirms it. If it is `cadquery`, author with `cad_part({ action: "generate", args: { code } })` and read `../../docs/llm/cadquery.md`; the OpenSCAD-specific traps below apply only when the kernel is `openscad`. Do not load SCAD workarounds for a CQ part.
 
 Router: `skills/cad-toolbox/SKILL.md` — this file assumes you loaded it.
 
@@ -46,4 +46,4 @@ The hard part is naming the thing you want measured. `cad_inspect` (`action: "fe
 - **A render that exits 0 may not have done what you asked.** OpenSCAD warns on unknown parameters and carries on (`rotate(m=…)` silently became identity). Read the renderer's warnings.
 - **The user's reference image is the oldest and gets pruned first.** When it is omitted, call `cad_see({ action: "reference", args: { path } })`; do not work from memory. Before claiming "matches the reference", make sure it is in vision.
 
-Full authoring traps, unit rules, format details and the microscope3/propeller cases: `docs/llm/modeling.md`.
+Full authoring traps, unit rules, format details and the microscope3/propeller cases: `../../docs/llm/modeling.md`.

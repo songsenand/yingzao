@@ -102,6 +102,8 @@ the package is linked into a profile/tool installation. From an unpacked tarball
 
 ## Documentation
 
-The full user, agent and maintainer docs live in the source repository under
-`docs/` (`docs/user/` with English mirrors, `docs/llm/`, `docs/dev/`); the
-maintainer docs remain Chinese for 0.2.0.
+The Agent reference (`docs/llm/`, English mirror in `docs/en/llm/`) ships inside
+the package beside the tool contracts, so an installed plugin's agent reads its
+long-form rules without a checkout. The user guide and maintainer notes
+(`docs/user/`, `docs/dev/`) stay in the source repository; the maintainer docs
+remain Chinese for 0.2.0.

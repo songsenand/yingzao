@@ -1,6 +1,6 @@
 ---
 name: cad-simulation
-description: "Simulation engines in short: motion (kinematics + interference), physics (rigid bodies + gravity), fluid (fixed-boundary MPM), LBM (lattice channel), stress (linear-elastic, the only one with a force). Full model boundaries: docs/llm/engines.md."
+description: "Simulation engines in short: motion (kinematics + interference), physics (rigid bodies + gravity), fluid (fixed-boundary MPM), LBM (lattice channel), stress (linear-elastic, the only one with a force). Full model boundaries: ../../docs/llm/engines.md."
 whenToUse: "Before running any `cad_simulate` action, or when asked whether a mechanism moves, topples, holds under friction, fills with fluid, or what the velocity profile in a duct looks like."
 ---
 
@@ -68,4 +68,4 @@ Motion is kinematics + an exact interference timeline; physics is rigid bodies u
 - **`trustworthy` / `whyUntrustworthy` decides what may be quoted**; a member thinner than the voxel comes back `check` with zero trustworthy regions and `meshIndependence: drifting`.
 - `excludeFromReport` drops support/load patches; cut sections away from supports and check `M = F·L`.
 
-Full model boundaries, refusal conditions and field semantics: `docs/llm/engines.md`.
+Full model boundaries, refusal conditions and field semantics: `../../docs/llm/engines.md`.

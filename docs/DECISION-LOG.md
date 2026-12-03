@@ -8358,3 +8358,24 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `assembly/assembly.json`（四个 pin 节点 → v012，rev 17）、`src/pin.scad` 回退、运动等效体 v020、`claims.json`、README（销几何、点胶副、可打印性数字、装配步骤）。
 
 **状态：** 已交付（2026-12-03）。未验证：CA 胶在 PLA 上的实际抗拉（按 >20 N 估）；胶对 Ø4.3 盲孔的毛细渗入深度未实测。
+
+## 2026-12-03：Agent 深度文档随 npm 包发布
+
+**触发条件：** 第 1 条（用户拍板：npm 用户装完就必须能读到深度文档，不能要求先放代码仓库）、第 4 条（影响 skills / 打包 / 门禁 / README）。
+
+**要解决的问题：** `docs/llm/` 只在仓库根。`package.json#files` 只带 package-local 的 `docs/`（TOOL-CONTRACTS 等），tarball 里没有任何 llm 文档；技能里的指针写的是 `docs/llm/<file>`，按技能目录解析不到任何文件。结果：`npm i` 用户的 Agent 第一次读深度文档就 ENOENT（万向节会话 679122fd 的 seq 65 / 75 / 79 / 82），只能靠 SKILL.md 的短规则——同一模型在仓库内（cwd = 仓库根）与库外（设计项目目录）拿到的上下文差 126 KB。
+
+**决策内容：**
+
+1. 构建时（`npm run build` → `scripts/ship-docs.mjs`）把 `docs/llm/` 与 `docs/en/llm/` 复制进 `dsh-cad-harness/docs/` 随包发布；复制件是生成物、进 gitignore，仓库根仍是唯一源。
+2. 技能指针改为相对技能目录的 `../../docs/llm/<file>`（加载器已声明相对路径按技能基点解析）；顺带把 `docs/TOOL-CONTRACTS.md` 改成 `../../docs/TOOL-CONTRACTS.md`——同一类失效。
+3. 门禁：`accept-docs-consistency` 新增“技能指针必须解析成功”与“随包副本必须与源一致”；`accept-install` 在 tarball 形状里加 `docs/llm/assembly.md`，并在解包后按技能基点逐条解析。
+4. 唯一的外链改写：`docs/llm/README.md` 指向 `../archive/` 的链接改成 GitHub 公开地址（tarball 不带 archive）。
+
+**理由：** 深度文档是 Agent 的运行时依赖，不是仓库读者的附加物。选“构建时复制”而不是“把 docs 搬进包”，是因为仓库根的 `docs/{user,llm,dev}` 三层、文档门禁和 30 余处引用都不用动；生成物 + gitignore + 门禁把“源与包漂移”变成可检测的失败，而不是静默发旧规则。
+
+**依据：** 会话 679122fd 的 seq 65（ENOENT）、75 / 82（“docs/llm doesn't exist”）、79（插件 `docs/` 只有 4 个文件）；`package.json#files` 与 tarball 形状；`docs/llm` 12 个文件 125,804 字节（en 镜像另计）。
+
+**影响：** `scripts/ship-docs.mjs`（新）、`package.json`（build / docs:ship）、5 个 SKILL.md、`accept-docs-consistency.mjs`、`accept-install.mjs`、`dsh-cad-harness/README{,.en}.md`、`.gitignore`。包体积 +约 300 KB。
+
+**状态：** 已实现（2026-12-03）。验证：`ship-docs --check`、文档门禁 93/93、`accept-install` 的 tarball 形状与解包解析。未验证：发布后在干净环境的一次真实 `npm i` + DSH 会话端到端。

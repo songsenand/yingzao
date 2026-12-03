@@ -8,8 +8,9 @@
 //
 // It is read-only. Failures must name the file and the missing/extra fact.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -237,6 +238,27 @@ for (const rel of linkFiles) {
   }
 }
 check('local Markdown links resolve', broken.length === 0, broken.slice(0, 8).join('; '));
+
+// ── 12. Skill doc pointers resolve, and the shipped Agent reference is current ──
+// A pointer is only honest if the file exists at the place the skill's base
+// directory resolves it to. The shipped copy is what an `npm i` user reads:
+// `docs/llm` at the repository root is generated into the package by
+// `scripts/ship-docs.mjs`, so a stale copy silently ships old rules.
+const skillFiles = readdirSync(join(ROOT, 'skills'))
+  .map((name) => join(ROOT, 'skills', name, 'SKILL.md'))
+  .filter((file) => existsSync(file));
+const dangling = [];
+for (const file of skillFiles) {
+  for (const match of read(file).matchAll(/(?:\.\.\/)+docs\/[A-Za-z0-9._/-]+\.md/g)) {
+    if (!existsSync(resolve(dirname(file), match[0]))) {
+      dangling.push(`${relative(REPO, file)} -> ${match[0]}`);
+    }
+  }
+}
+check('every skill doc pointer resolves from the skill directory', dangling.length === 0, dangling.slice(0, 6).join('; '));
+
+const shipped = spawnSync(process.execPath, [join(ROOT, 'scripts/ship-docs.mjs'), '--check'], { encoding: 'utf8' });
+check('the shipped Agent reference matches docs/llm', shipped.status === 0, `${(shipped.stderr ?? '').trim()}`.slice(0, 200));
 
 console.log(`\naccept-docs-consistency: ${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

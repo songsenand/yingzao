@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (49 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (49 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -87,7 +87,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "what angle is this", "are these faces parallel", "how far off axis is this bore" | `cad_inspect` (`measure`) `kind="angle"` |
 | "does the declared interface hold", "check the BOM's tolerances" | `cad_assembly` (`check`) |
 | "the check says N pairs are undeclared", "which interfaces should I declare" | `cad_assembly` (`suggest`) — ready-to-edit templates from the adjacency pass; review the datums it picked, it never writes |
-| "is the evidence fresh?", "what is still unobserved?" | `verify` (read-only); depth in `docs/llm/verify.md` |
+| "is the evidence fresh?", "what is still unobserved?" | `verify` (read-only); depth in `../../docs/llm/verify.md` |
 | "which checks did this change invalidate?", "what went stale after the new version" | `cad_deliver` (`affected`) — fresh vs stale per changed version, plus the calls that refresh them |
 | "write/update the assembly contract", "add an interface" | `cad_assembly` (`write`) |
 | "can this actually be printed", "is this wall too thin", "will it need supports" | `cad_check` (`printability`) |
@@ -123,7 +123,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 - **Datums** are declared `datum("name",[x,y,z])` at top level in final world coordinates; they do not affect the mesh. `datum_axis` / `datum_plane` / `datum_cyl` take `(name, point, dir)` — point first. `cad_assembly` (`datums`) lists or records; recording creates a new metadata version (mesh copied, no recompile), so point the manifest at the returned id.
 - **The manifest** is `<workspace>/assembly/assembly.json` by default. Edit it through `cad_assembly` (`write`): that call validates the schema, versions and endpoints, then seals the revision.
 - **BOSL2** is an OpenSCAD modelling library, not the standard-parts catalogue. Use it from `cad_part` (`generate`) with `scadCode` (`std`, `screws`, `gears`, `walls`, `threading`, `sliders`, `ball_bearings`) instead of hand-rolling a thread, gear or fillet.
-- **Standard parts are tool-exposed.** `cad_part` (`library`) lists / gets / imports the 99 bundled specs (`op: "list" | "get" | "import"`). `fit` is the assembly/contract geometry; `visual` is display-only and is marked on the version. A `library/parts/…/fit/model.step` path the user hands you can still be imported as `stock`; read `docs/llm/library.md` before answering catalogue questions.
+- **Standard parts are tool-exposed.** `cad_part` (`library`) lists / gets / imports the 99 bundled specs (`op: "list" | "get" | "import"`). `fit` is the assembly/contract geometry; `visual` is display-only and is marked on the version. A `library/parts/…/fit/model.step` path the user hands you can still be imported as `stock`; read `../../docs/llm/library.md` before answering catalogue questions.
 - **`judge` / `scan` / `both`:** `judge` (default) returns the verdict; `scan` returns the field with no verdict; `both` returns both. The run report always records both halves. In `judge`, the reply still carries `nextLook` (`{tool, args, why}`).
 - **Runtime:** measuring, checking and simulating use the pinned Python runtime (`cad_python` (`runtime`) provisions/repairs it; `cad_python` (`run`) shares it). `cad_deliver` (`audit`), `cad_part` (`create`), `cad_assembly` (`datums`), `cad_see` (`render`) and `cad_see` (`reference`) do not need it; `cad_assembly` (`check`) does.
 - **Images are the largest context spend.** Give a new or reshaped part all four views; give a numeric iteration `views: ["iso"]`. The user's reference image is pruned first, so recall it before claiming a match.
@@ -138,15 +138,17 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 
 ## Depth
 
+The paths below are resolved from **this skill's directory** (the loader prints that base directory); the same files ship inside the package, so they work in a checkout and after `npm i`. If one is missing, say the depth layer is unavailable instead of guessing.
+
 | Job | Skill | Long-form |
 | --- | --- | --- |
-| mechanism / rigid bodies / flow | `cad-simulation` | `docs/llm/engines.md` |
-| assembly contracts, datums, fit | `cad-assembly` | `docs/llm/assembly.md` |
-| authoring, importing, measuring | `cad-modeling-measure` | `docs/llm/modeling.md` |
-| can it be made / process profiles | `cad-manufacturing` | `docs/llm/manufacturing.md` |
-| conventions / delivery / traps | this file | `docs/llm/conventions.md` · `delivery.md` · `traps.md` |
-| freshness, claims, custom checks | — | `docs/llm/verify.md` |
-| process ids and evaluator status | — | `docs/llm/processes.md` |
-| standard-parts catalogue | — | `docs/llm/library.md` |
+| mechanism / rigid bodies / flow | `cad-simulation` | `../../docs/llm/engines.md` |
+| assembly contracts, datums, fit | `cad-assembly` | `../../docs/llm/assembly.md` |
+| authoring, importing, measuring | `cad-modeling-measure` | `../../docs/llm/modeling.md` |
+| can it be made / process profiles | `cad-manufacturing` | `../../docs/llm/manufacturing.md` |
+| conventions / delivery / traps | this file | `../../docs/llm/conventions.md` · `../../docs/llm/delivery.md` · `../../docs/llm/traps.md` |
+| freshness, claims, custom checks | — | `../../docs/llm/verify.md` |
+| process ids and evaluator status | — | `../../docs/llm/processes.md` |
+| standard-parts catalogue | — | `../../docs/llm/library.md` |
 
-Parameters and minimal calls: `docs/TOOL-CONTRACTS.md` (generated; do not hand-edit). Fields not listed there do not exist.
+Parameters and minimal calls: `../../docs/TOOL-CONTRACTS.md` (generated; do not hand-edit). Fields not listed there do not exist.

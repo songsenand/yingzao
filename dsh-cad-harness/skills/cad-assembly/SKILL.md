@@ -1,6 +1,6 @@
 ---
 name: cad-assembly
-description: "Assembly contracts: assembly-check judgement, datums as endpoints, pose vs rotate, undeclared adjacency, stock/imported parts. Full operator/threshold detail: docs/llm/assembly.md."
+description: "Assembly contracts: assembly-check judgement, datums as endpoints, pose vs rotate, undeclared adjacency, stock/imported parts. Full operator/threshold detail: ../../docs/llm/assembly.md."
 whenToUse: "Writing or debugging an assembly manifest, declaring datums, checking fit / coaxiality / interference, or reading an assembly-check report."
 ---
 
@@ -19,7 +19,7 @@ Four decisions, once, then recorded in `assembly.json` → `brief`:
 3. **What "working" means** — assembly / motion / strength. This decides which runs the delivery must carry.
 4. **The size box** — how wide / deep / tall it may be (drawer, shelf, enclosure, an existing part), in mm, as an outer extent: one axis is a real answer, all three is better — `limits: {maxX: 100, maxY: 100, maxZ: 100, by: "user"}`. No external limit is a decision too: `limits: {source: "none", note}` — a blank is not one.
 
-Each entry carries `by: "user"` or `by: "assumed"`; `cad_deliver` (`action: "audit"`) prints the assumed ones. Unasked assumptions are how a delivery drifts from the brief. Write the brief whole (`merge` replaces it) — shapes, gate and worked example: `docs/llm/assembly.md`.
+Each entry carries `by: "user"` or `by: "assumed"`; `cad_deliver` (`action: "audit"`) prints the assumed ones. Unasked assumptions are how a delivery drifts from the brief. Write the brief whole (`merge` replaces it) — shapes, gate and worked example: `../../docs/llm/assembly.md`.
 
 A constraint YOU inferred ("this process can't do X") is a question, not a premise: name what it eliminates before letting it eliminate anything.
 
@@ -28,7 +28,7 @@ A constraint YOU inferred ("this process can't do X") is a question, not a premi
 - **Read `judgement`, not `overallStatus`.** Any `hardViolation` → `excluded`; any `skipped` or `intentFlag` → `difficult` (a skipped check is never a pass); none of those → `not-excluded` (never "ok", never "safe"). `judgedBy` counts them.
 - **The facade caps the lists.** Default 20 rows per list (`hardViolations` / `intentFlags` / `skipped` / `features`; `undeclared` nearest-first) with `*Omitted`; `includeDetails: true` returns every row, `maxItems` changes the cap (1–100).
 - **No `tolerance` → `skipped`, never pass.** Read the `skipped` list before quoting a green verdict.
-- **`spring-behaviour` reports facts, not product limits.** It measures installed length, computes deflection/force from `elastic.freeLengthMm` + `elastic.stiffnessNPerMm`, and checks direction, solid height, travel, the force at the travel endpoint (not just the preload), and a slenderness attention. `elastic.standardId` fills missing spring fields from a **curated spring seed catalog** (one pen spring), not the 99-item `library/` standard-parts catalogue; explicit fields win, unknown ids are invalid, and the source is reported. See `docs/llm/assembly.md` and `docs/llm/library.md` for the distinction. Force carries an **order-of-magnitude band** (`forceDecadeN`, e.g. 18.7 N → 10–100 N) and, when declared, a k-tolerance band. Pass/fail only against the user-declared `elastic.forceBudgetN` / `tolerance` / `elastic.requiredTravelMm`; with no threshold it is `skipped`. Never invent child/adult or product thresholds.
+- **`spring-behaviour` reports facts, not product limits.** It measures installed length, computes deflection/force from `elastic.freeLengthMm` + `elastic.stiffnessNPerMm`, and checks direction, solid height, travel, the force at the travel endpoint (not just the preload), and a slenderness attention. `elastic.standardId` fills missing spring fields from a **curated spring seed catalog** (one pen spring), not the 99-item `library/` standard-parts catalogue; explicit fields win, unknown ids are invalid, and the source is reported. See `../../docs/llm/assembly.md` and `../../docs/llm/library.md` for the distinction. Force carries an **order-of-magnitude band** (`forceDecadeN`, e.g. 18.7 N → 10–100 N) and, when declared, a k-tolerance band. Pass/fail only against the user-declared `elastic.forceBudgetN` / `tolerance` / `elastic.requiredTravelMm`; with no threshold it is `skipped`. Never invent child/adult or product thresholds.
 - **`snap-fit` is a beam screening, not a contact sim.** Declare `lobeCount`, `lobeWidthMm`, `lobeThicknessMm`, `leverArmMm`, `radialInterferenceMm`, `youngModulusMPa`; add `leadAngleDeg`/`frictionCoeff` to get insertion force, `maxStrainPct` for strain, `retentionLoadN` for retention. Default output is L1 (headline + worst + `nextLook`); `detail:"checks"` adds the L2 utilization rows. `forceBudgetN` is the **insertion** budget. Complex undercut/self-contact is outside the domain.
 - **Alignment uses `"check": "coaxial"` with `datum_axis` / `datum_cyl` endpoints.** Two well-chosen points can pass while a bore is tilted; that is not a coaxial check.
 - **A meshing angle is a `pose`, not a whole-part `rotate`.** `"transform": {"pose": {"datum": "<axis>", "angleDeg": -40.1}}` rotates about the part's own datum axis and the datums follow; a whole-part `rotate` swings the D-flat/keyway too.
@@ -41,4 +41,4 @@ A constraint YOU inferred ("this process can't do X") is a question, not a premi
 - **Undeclared adjacency is a manifest gap, not noise.** Declare the interface or move the parts apart.
 - **`cad_deliver` (`action: "preflight"`) runs the assembly job.** It still is not a substitute for a deliberate `cad_assembly` (`action: "check"`) when you are testing a BOM change; a claim with no fresh check comes back as `claim-without-evidence`.
 
-Full document shape, the operator list, threshold details and the traps: `docs/llm/assembly.md`.
+Full document shape, the operator list, threshold details and the traps: `../../docs/llm/assembly.md`.

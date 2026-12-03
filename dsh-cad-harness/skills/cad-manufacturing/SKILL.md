@@ -1,6 +1,6 @@
 ---
 name: cad-manufacturing
-description: "Manufacturability: the printability screen, the wallMeasured gate, and process profiles (a threshold is a declared claim; the tool excludes with a witness, never ranks). Full checklist and profile-authoring norms: docs/llm/manufacturing.md."
+description: "Manufacturability: the printability screen, the wallMeasured gate, and process profiles (a threshold is a declared claim; the tool excludes with a witness, never ranks). Full checklist and profile-authoring norms: ../../docs/llm/manufacturing.md."
 whenToUse: "Before delivering a printable part, whenever a wall / threshold / tolerance question comes up, or when a design was changed to satisfy a manufacturing rule."
 ---
 
@@ -34,4 +34,4 @@ A screen answers "does this violate a declared rule". It never answers "which pr
 - **Declare the print frame.** `cad_check` (`action: "printability"`) accepts `printOrientationDeg` (`[rx,ry,rz]`, Rz·Ry·Rx); a part printed upside down must be screened in that frame, not the modelling pose.
 - **The delivery claim is manufacturing evidence, not FDM evidence.** `manufacturability` accepts a fresh `printability`, `machinability` (CNC), `turning` or `sheet2d` run per part. A turned brass shaft or a laser-cut plate does not need an FDM overhang screen; `cad_part({ action: "role" })` still has only `printed` / `stock` / `research` (there is no `machined` role — the run kind is the evidence).
 
-Full checklist, profile-authoring norms (direction, trust ladder, calibration coupons), and the sealed-cavity/tool-reach reasoning: `docs/llm/manufacturing.md`.
+Full checklist, profile-authoring norms (direction, trust ladder, calibration coupons), and the sealed-cavity/tool-reach reasoning: `../../docs/llm/manufacturing.md`.

@@ -16,9 +16,9 @@
 //   node scripts/accept-install.mjs
 //   node scripts/accept-install.mjs --upgrade
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,6 +59,7 @@ for (const [path, label] of [
   ['scripts/setup.mjs', 'setup CLI'], ['presets/cad/preset.patch.yml', 'CAD preset'],
   ['schemas/assembly-manifest.schema.json', 'manifest schema'], ['library/catalog.json', 'standard-parts catalogue'],
   ['python/cad_worker/worker.py', 'Python worker'], ['skills/cad-toolbox/SKILL.md', 'skills'],
+  ['docs/llm/assembly.md', 'the Agent reference'],
 ]) check(paths.has(path), `tarball ships ${label}`, path);
 check(![...paths].some((p) => p.startsWith('src/')), 'the tarball ships no src/');
 check(![...paths].some((p) => p.startsWith('pearls/') || p.startsWith('examples/pearls/')), 'the tarball ships no deleted pearl assets');
@@ -70,6 +71,18 @@ const tar = run('tar', ['-xzf', join(PACK_DEST, info.filename), '-C', extract], 
 check(tar.status === 0, 'the tarball extracts', (tar.stderr ?? '').slice(0, 120));
 const pkgRoot = join(extract, 'package');
 check(existsSync(join(pkgRoot, 'lib/index.js')), 'the extracted package has lib/index.js');
+
+// The reference must be where a skill's own directory resolves it: a shipped
+// skill whose pointer dead-ends is the defect this packaging exists to fix.
+const unresolved = [];
+for (const name of readdirSync(join(pkgRoot, 'skills'))) {
+  const file = join(pkgRoot, 'skills', name, 'SKILL.md');
+  if (!existsSync(file)) continue;
+  for (const match of readFileSync(file, 'utf8').matchAll(/(?:\.\.\/)+docs\/[A-Za-z0-9._/-]+\.md/g)) {
+    if (!existsSync(resolve(dirname(file), match[0]))) unresolved.push(`${name} -> ${match[0]}`);
+  }
+}
+check(unresolved.length === 0, 'every skill doc pointer resolves inside the extracted package', unresolved.slice(0, 4).join('; '));
 
 const home = join(WORK, 'home');
 mkdirSync(home);

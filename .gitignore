@@ -115,3 +115,7 @@ examples/*/.build/
 # 不是构建产物；上面的 lib/ 规则会吞掉新文件，这里只对这一层开口。
 !dsh-cad-harness/scripts/lib/
 !dsh-cad-harness/scripts/lib/**
+
+# ---- 随 npm 包发布的 Agent 参考（scripts/ship-docs.mjs 从仓库 docs/llm 生成）----
+dsh-cad-harness/docs/llm/
+dsh-cad-harness/docs/en/
