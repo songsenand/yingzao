@@ -119,3 +119,6 @@ examples/*/.build/
 # ---- 随 npm 包发布的 Agent 参考（scripts/ship-docs.mjs 从仓库 docs/llm 生成）----
 dsh-cad-harness/docs/llm/
 dsh-cad-harness/docs/en/
+
+# npm pack 的产物（发版时现打现用，不入库）
+dsh-cad-harness-*.tgz
