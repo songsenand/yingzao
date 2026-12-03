@@ -319,7 +319,7 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 
 ## 本版变化（0.2.1-preview.2）
 
-> 仓库当前版本是 **0.2.1-preview.2（未发布，准备中）**；npm 最新已发布版本仍是 0.1.2-preview.1。装已发布版时按 `dsh plugin add dsh-cad-harness` 即可，tarball 文件名以发布页为准。
+> **0.2.1-preview.2 已发布（2026-12-03）**，npm `latest` 就是它：`dsh plugin add dsh-cad-harness` 装到的即本版。tarball 文件名以发布页为准。
 >
 > **0.2.0 不单独发布；0.2.1-preview.2 沿用 0.2.0 的 17 项门禁作为预发布门禁。**
 

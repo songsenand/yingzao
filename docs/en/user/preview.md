@@ -1,6 +1,6 @@
 # 0.2.1-preview.2 release notes
 
-> **Unreleased (preparing)**: the latest published npm version is 0.1.2-preview.1; this page describes the repository version 0.2.1-preview.2 (0.2.0 is not released on its own). Install the published version through the npm path; use the release page for the exact tarball name.
+> **Released (2026-12-03)**: npm `latest` is 0.2.1-preview.2 (0.2.0 is not released on its own). Install it through the npm path; use the release page for the exact tarball name.
 
 [中文](../../user/preview.md) | English
 

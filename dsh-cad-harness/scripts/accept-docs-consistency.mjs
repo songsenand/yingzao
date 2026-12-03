@@ -102,7 +102,7 @@ const HEADLINES = [
   ['docs/en/user/preview.md', join(REPO, 'docs/en/user/preview.md'), /^# (\S+) release notes$/m],
   ['dsh-cad-harness/README.md', join(ROOT, 'README.md'), /^## What's new in (\S+)/m],
   ['dsh-cad-harness/README.en.md', join(ROOT, 'README.en.md'), /^## What's new in (\S+)/m],
-  ['DESIGN.md §7', join(REPO, 'DESIGN.md'), /仓库 (\S+) 准备中/],
+  ['DESIGN.md §7', join(REPO, 'DESIGN.md'), /仓库 (\S+) 已发布/],
 ];
 for (const [label, file, pattern] of HEADLINES) {
   const match = read(file).match(pattern);
@@ -114,8 +114,14 @@ for (const [label, file] of [['README.md', join(REPO, 'README.md')], ['README.en
   const badged = match?.[1]?.replace(/--/g, '-');
   check(`${label} badge names ${version}`, badged === version, badged ? `says ${badged}` : 'no status badge found');
 }
-check('README.md marks the repository version unreleased', has(join(REPO, 'README.md'), '未发布'));
-check('README.en.md marks the repository version unreleased', has(join(REPO, 'README.en.md'), 'unreleased'));
+// The release state flips with every publish, so the assertion flips with it:
+// the headline must say THIS version is out (the `version` interpolation keeps
+// it from passing on a stale line about an older release) and must not still
+// call the repository version unreleased.
+check('README.md marks the repository version released',
+  has(join(REPO, 'README.md'), `${version} 已发布`) && !has(join(REPO, 'README.md'), '未发布'));
+check('README.en.md marks the repository version released',
+  has(join(REPO, 'README.en.md'), `${version} is released`) && !has(join(REPO, 'README.en.md'), 'unreleased'));
 
 // ── 4. HARNESS.md and HARNESS.en.md are the same version and cover the same
 //       positioning statements that were added in v2.5 ─────────────────────

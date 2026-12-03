@@ -321,7 +321,7 @@ by CI.
 
 ## What's new (0.2.1-preview.2)
 
-> The repository is at **0.2.1-preview.2 (unreleased, preparing)**; the latest published npm version is still 0.1.2-preview.1. `dsh plugin add dsh-cad-harness` installs the published version; use the release page for the exact tarball name.
+> **0.2.1-preview.2 is released (2026-12-03)** and is npm `latest`: `dsh plugin add dsh-cad-harness` installs it. Use the release page for the exact tarball name.
 >
 > **0.2.0 is not released on its own; 0.2.1-preview.2 uses the same 17 gate items as its pre-release gate.**
 
