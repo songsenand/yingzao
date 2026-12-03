@@ -66,7 +66,11 @@ export function apply(ctx: any, config: ToolScopeConfig = {}) {
   const cadTools = [...registerCadToolsWithSurfaces(ctx, config)];
   applyDeliveryGate(ctx);
   applyPresentGate(ctx);
-  registerDeliveryRoutes(ctx.connection);
+  // `connection` is optional and deliberately NOT in `inject` (see the comment
+  // above the inject list): on a strict Cordis (0.2.1-rc.2) reading an uninjected
+  // service throws "cannot get property connection without inject" and the whole
+  // plugin fails to activate. reflect.get() reads it without that requirement.
+  registerDeliveryRoutes(ctx.reflect.get('connection'));
   warnIfSkillRootIsStale(ctx);
 
   // The bundled Python runtime (DECISION-LOG 2026-10-08). The mode comes from
