@@ -63,17 +63,38 @@ export function withEnvelope(error: Error, envelope: ErrorEnvelope): Error {
   return error;
 }
 
-/** Classify an error without hiding the original message. */
+/**
+ * Classify an error without hiding the original message.
+ *
+ * ORDER MATTERS, and so does WHERE a token is read. Two rules, both learned from
+ * a red release run on 2026-12-03:
+ *
+ *   1. OUR OWN distinctive markers (`backend_not_available`, `export-blocked`,
+ *      `BOM gate`) are checked BEFORE the fuzzy network words. They are strings
+ *      this plugin writes; nothing else can produce them, so they are never a
+ *      coincidence.
+ *   2. The fuzzy words (`network`, `TLS`, `SSL`, `certificate`) are read from the
+ *      FIRST LINE only. A multi-line cause carries filesystem paths on its later
+ *      lines, and a path is not a diagnosis: the brief-gate fixture happened to
+ *      be created in `/tmp/cad-brief-gate-work-udSSLL`, whose random suffix
+ *      contains `SSL`, so every refusal from that project was reported as a
+ *      network failure with "check network/proxy" as its hint — a wrong hint on
+ *      a correct refusal. A user's project under `.../ssl-rack/` would hit the
+ *      same thing on every call. Errno codes stay whole-message: `ECONNRESET` in
+ *      the middle of a stack is still a network fact.
+ */
 export function classifyError(error: unknown, stage: string): ErrorEnvelope {
   const cause = String((error as Error)?.message ?? error);
+  const head = cause.split('\n')[0] ?? cause;
+  const errno = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT/i.test(cause);
   const code: ErrorCode =
-    /timed out|timeout|deadline/i.test(cause) ? 'timeout'
+    /timed out|timeout|deadline/i.test(head) ? 'timeout'
     : /ENOENT|not found|no such file|unknown version|unknown project/i.test(cause) ? 'not-found'
     : /EACCES|EPERM|EROFS|permission denied|read-only/i.test(cause) ? 'permission'
-    : /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|network|TLS|SSL|certificate/i.test(cause) ? 'network'
     : /backend_not_available/i.test(cause) ? 'backend-not-available'
     : /export-blocked/i.test(cause) ? 'export-blocked'
     : /BOM gate/i.test(cause) ? 'brief-gate'
+    : errno || /network|TLS|SSL|certificate/i.test(head) ? 'network'
     : /invalid|expected|unknown argument|missing .* required|bad request/i.test(cause) ? 'invalid-input'
     : 'tool-failed';
   return { code, stage, hint: HINTS[code], cause, message: cause };

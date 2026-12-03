@@ -30,6 +30,22 @@ for (const [message, code] of cases) {
 check('stage is carried', classifyError(new Error('x'), 'import').stage === 'import');
 check('export-blocked is a code', classifyError(new Error('export-blocked'), 'export').code === 'export-blocked');
 
+// A path inside the message must not decide the code (2026-12-03): the brief-gate
+// fixture was created in /tmp/cad-brief-gate-work-udSSLL, and the `SSL` inside that
+// random suffix turned every BOM-gate refusal into "[network]" with a
+// "check network/proxy" hint. A user's project under .../ssl-rack/ would hit it
+// on every call, so this is pinned rather than dismissed as bad luck.
+const gateMessage = 'cad_part action=role: BOM gate: the project has no complete kickoff brief; the requested tool was not run.\n'
+  + '  project: /tmp/cad-brief-gate-work-udSSLL/project\n  missing:\n    - brief.processes: the allowed process set is missing';
+const hijacked = classifyError(new Error(gateMessage), 'cad_part action=role');
+check('a path containing SSL does not hijack the code', hijacked.code === 'brief-gate', hijacked.code);
+check('and the hint still asks for the brief', /kickoff brief/.test(hijacked.hint), hijacked.hint);
+const sslProject = 'cad_check failed\n  at /home/me/ssl-rack/project/cad-data/versions/v001/model.stl';
+check('a project path with ssl/tls is not a network error', classifyError(new Error(sslProject), 'inspect').code !== 'network',
+  classifyError(new Error(sslProject), 'inspect').code);
+check('our own markers beat a path token', classifyError(new Error('export-blocked\n  at /home/me/tls/x'), 'export').code === 'export-blocked');
+check('a genuine errno still counts on any line', classifyError(new Error('request failed\n  cause: ECONNRESET'), 'fetch').code === 'network');
+
 const wrapped = withOutputContract({
   name: 'test_tool',
   output: { schema: { type: 'object' } },
