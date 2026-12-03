@@ -89,7 +89,7 @@ if [ "$LINK_FAILED" -eq 0 ]; then
   STANDARD=$(node -e 'const { createRequire } = require("node:module"); const r = createRequire(process.argv[1]); process.stdout.write(r.resolve("@deepseek-ai/dsh-web-app/presets/standard.patch.yml"))' "$DSH_BIN" 2>/dev/null)
   [ -n "$STANDARD" ] || STANDARD=$(find "$DSH_PREFIX/node_modules" -path '*/dsh-web-app/presets/standard.patch.yml' 2>/dev/null | head -n 1)
   if [ -n "$STANDARD" ] && [ -f "$PLUGIN_COPY/scripts/setup.mjs" ]; then
-    if DSH_HOME="$DSH_HOME" node "$PLUGIN_COPY/scripts/setup.mjs" --root "$PLUGIN_COPY" --standard "$STANDARD" --openscad=off --kernel openscad --no-interactive > "$LOG_DIR/$VERSION.setup.out" 2> "$LOG_DIR/$VERSION.setup.err"; then
+    if DSH_HOME="$DSH_HOME" node "$PLUGIN_COPY/scripts/setup.mjs" --root "$PLUGIN_COPY" --standard "$STANDARD" --openscad=off --python=off --kernel openscad --no-interactive > "$LOG_DIR/$VERSION.setup.out" 2> "$LOG_DIR/$VERSION.setup.err"; then
       check setup pass "preset regenerated from this dsh's standard.patch.yml"
     else
       check setup fail "dsh-cad-setup failed (see $LOG_DIR/$VERSION.setup.err)"
@@ -111,7 +111,7 @@ node -e '
     name: "dsh-profile-matrix",
     private: true,
     dependencies: { "dsh-cad-harness": `link:${plugin}` },
-    dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", "dsh-cad-harness"] } },
+    dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", "dsh-cad-harness"], patchReload: "startup" } },
   }, null, 2)}\n`);
 ' "$PROFILE/package.json" "$PLUGIN_COPY" || check profile fail "could not write $PROFILE/package.json"
 
@@ -119,6 +119,30 @@ if [ ! -f "$PROFILE/package.json" ]; then
   echo "RESULT version=$VERSION failed=$FAILED"
   exit 1
 fi
+
+# The matrix boots a ONE-SHOT headless session, and the headless runner refuses
+# to compose an agent preset. Production scopes the CAD catalog to the `cad`
+# preset (toolScope: preset), so a one-shot session would see only cad_session
+# and T2 would be measuring the preset gate, not whether this DSH version can
+# register the 9 surfaces at all. Override the scope for this profile only.
+cat > "$PROFILE/cordis.patch.yml" <<'PATCH'
+- id: cad-harness-host
+  config:
+    toolScope: global
+    presets:
+      - cad
+    toolSurfaces:
+      - session
+      - part
+      - assembly
+      - check
+      - simulate
+      - inspect
+      - see
+      - python
+      - deliver
+    hideLegacy: all
+PATCH
 
 # --- expected markers and tools -------------------------------------------
 MARKERS=$(node -e 'process.stdout.write(require(process.argv[1]).markers.join(" "))' "$CONFIG" 2>/dev/null)

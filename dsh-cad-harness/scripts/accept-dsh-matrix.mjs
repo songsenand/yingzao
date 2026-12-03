@@ -52,7 +52,14 @@ const versions = (argValue('--versions') ?? CONFIG.versions.join(','))
 const state = resolve(argValue('--state') ?? process.env.DSH_MATRIX_HOME ?? join(homedir(), '.cache', 'yingzao-dsh-matrix'));
 const outRoot = resolve(argValue('--out') ?? join(ROOT, 'verification', 'dsh-matrix'));
 const image = argValue('--image') ?? process.env.DSH_MATRIX_IMAGE ?? CONFIG.image;
+const rootfs = argValue('--rootfs');
 const memory = argValue('--memory') ?? process.env.DSH_MATRIX_MEMORY ?? '4g';
+// Where there is no overlayfs (a nested sandbox, `kern doctor` says so), bind an
+// extracted root instead: mutable and shared, which is fine because boxes here
+// run one at a time.
+const boxRoot = () => (rootfs
+  ? ['--rootfs', resolve(rootfs), '--bind-rootfs']
+  : ['--image', image, '--pull', 'missing']);
 const asJson = process.argv.includes('--json');
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
@@ -64,6 +71,8 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
   --state DIR           cache for images/version volume (default: ~/.cache/yingzao-dsh-matrix)
   --out DIR             result directory (default: verification/dsh-matrix)
   --image REF           container image (default: dsh-matrix.json)
+  --rootfs DIR          run that image's extracted root instead of an overlay
+                        (use where the kernel has no overlayfs: nested sandboxes)
   --memory SIZE         box memory cap (default: 4g; npm install needs more than 512m)
   --json                print only the aggregate JSON
 `);
@@ -176,8 +185,7 @@ function prepareKernVersions(kern) {
   const script = installCommands(versions);
   const box = `yingzao-matrix-install-${stamp}`;
   const result = run(kern, [
-    'box', box, '--image', image, '--privileged', '--net', 'host', '--memory', memory, '--rm',
-    '--pull', 'missing',
+    'box', box, ...boxRoot(), '--privileged', '--net', 'host', '--memory', memory, '--rm',
     '-v', `${VERSION_VOLUME}:/opt/dsh`,
     '--', 'sh', '-c', script,
   ], { timeout: 4 * 60 * 60_000, env: kernEnv(), label: 'kern install box' });
@@ -227,7 +235,7 @@ function runVersionInBox(kern, version) {
   const logFile = join(runDir, `${version}.box.log`);
   const started = Date.now();
   const result = run(kern, [
-    'box', box, '--image', image, '--privileged', '--net', 'none', '--memory', memory, '--rm',
+    'box', box, ...boxRoot(), '--privileged', '--net', 'none', '--memory', memory, '--rm',
     '-v', `${ROOT}:/work:ro`,
     '-v', `${VERSION_VOLUME}:/opt/dsh:ro`,
     '-v', `${runDir}:/out`,
