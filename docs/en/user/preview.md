@@ -10,6 +10,8 @@
 
 - **The Agent reference ships in the package**: `docs/llm/` and its English mirror are part of the tarball, and skill pointers resolve as `../../docs/llm/<file>` from the skill directory — an installed plugin no longer needs a checkout.
 - **Packing no longer breaks the local install**: `npm pack --dry-run` leaves the checkout's CAD preset untouched; a real pack snapshots it and `postpack` restores the exact bytes.
+- **Rolling one part back**: new `cad_part revert` — it takes one part back to an earlier version by **adding a new version whose geometry is identical to the old one**, and re-points every contract node of that part in the same call. It is **not a way around the delivery checks**: the part must be verified again (printability, assembly, motion, …) before delivery, and the old versions and their evidence stay in history. `dryRun: true` previews it first.
+- **One version per part in a contract**: every instance of a part must cite the same version; a mixed contract is refused at write time, and the delivery audit blocks one that was edited by hand. Two different shapes are two parts.
 
 ## What is in this release
 

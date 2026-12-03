@@ -8401,3 +8401,13 @@ agent 可以通过文件工具写 exception，尚无专用 CAD action；exceptio
 **影响：** `src/host/write-assembly.ts`、`src/host/delivery-audit.ts`、`src/host/tools.ts`、`src/host/version.ts`、测试与文档；回退后该零件与装配/运动/claims 证据必须重跑。
 
 **状态：** 已定（2026-12-03），未实现。
+
+## 2026-12-03：零件回退已实现并合并（补记）
+
+**触发条件：** 第 4 条（影响多模块，状态变化需要可追溯）。
+
+**决策内容：** 与同日「零件回退的语义」一致，无新增取舍。实现于分支 `feat/part-revert`，合并提交 `c8e71c5`（`--no-ff`）；`main` 上全量 `npm run accept` 通过，真实项目首次使用通过（底座 v045→v046，契约 rev 51，r102–r105 重跑后门禁 ready）。
+
+**影响：** 新增 `cad_part revert`（含 `dryRun`、`cad-data/journal.jsonl`）与写路径的「一零件一版本」校验（audit `mixed-part-versions` blocked）；方案与验收见 `docs/dev/REVERT-PLAN.md`。
+
+**状态：** 已合并（2026-12-03）。原条目「零件回退的语义」的状态行按 append-only 规则不回改，以本条为准。
