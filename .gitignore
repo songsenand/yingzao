@@ -104,3 +104,9 @@ dsh-cad-harness/verification/dsh-matrix/
 
 # 示例里的本地几何试验产物（各 README 已注明“未登记”）
 examples/*/.build/
+
+# 兼容性回归夹具是一个被签入的 0.1.2 项目；除它之外所有 cad-data/ 都是生成物。
+# 没有这三行，夹具的 project.json 只存在于开发机，CI 的干净 checkout 会缺文件
+# （accept-compat 在 2026-12-03 因此红过）。
+!dsh-cad-harness/scripts/fixtures/compat/0.1.2/cad-data/
+!dsh-cad-harness/scripts/fixtures/compat/0.1.2/cad-data/**
