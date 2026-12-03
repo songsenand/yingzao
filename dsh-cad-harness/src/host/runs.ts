@@ -141,6 +141,17 @@ export async function readRun(store: RunStore, id: string): Promise<RunEntry | n
 }
 
 /**
+ * `retiredAt` is the third state: the run stays readable as history, but it is
+ * never current evidence. EVERY consumer that asks "what does the corpus say
+ * now" must filter on this — the plan used not to, so a retired assembly
+ * snapshot still counted as a second state and blocked delivery forever
+ * (universal-joint run, 2026-12-03).
+ */
+export function isRunRetired(entry: { retiredAt?: string } | null | undefined): boolean {
+  return Boolean(entry?.retiredAt);
+}
+
+/**
  * Retire a run: keep every artifact, but stop counting it as current evidence.
  *
  * WHY this is a first-class operation and not "delete the directory": a failed

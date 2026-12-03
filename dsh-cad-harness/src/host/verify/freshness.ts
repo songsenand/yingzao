@@ -6,7 +6,7 @@
 // In both cases the run must be at or after the latest cited version's timestamp.
 // A run without sourceVersionIds cannot prove freshness (blocked, never pass).
 
-import type { RunEntry } from '../runs.ts';
+import { isRunRetired, type RunEntry } from '../runs.ts';
 import { CLAIM_EVIDENCE } from '../delivery-audit.ts';
 import type { VerifyClaim } from './types.ts';
 
@@ -82,7 +82,7 @@ export function latestFreshRun(
   scope: RunScope,
 ): RunEntry | undefined {
   const candidates = runs
-    .filter((r) => kinds.includes(r.kind))
+    .filter((r) => kinds.includes(r.kind) && !isRunRetired(r))
     .slice()
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
   return candidates.find((r) => isFresh(r, versions, versionTimes, scope).fresh);
@@ -114,6 +114,13 @@ export function checkClaim(
   if (claim.runId) {
     const run = runs.find((r) => r.id === claim.runId);
     if (!run) return { checked: true, ok: false, code: 'claim-run-missing', detail: `run ${claim.runId} is not in the run store` };
+    if (isRunRetired(run)) {
+      return {
+        checked: true, ok: false, code: 'claim-run-retired',
+        detail: `run ${run.id} was retired (${run.retiredAt}); a retired run is history, not a witness`,
+        run,
+      };
+    }
     if (!kinds.includes(run.kind)) {
       return { checked: true, ok: false, code: 'claim-kind-mismatch', detail: `run ${run.id} is ${run.kind}; claim "${claim.kind}" needs ${kinds.join('/')}` };
     }

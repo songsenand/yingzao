@@ -17,7 +17,7 @@ import { citedRunId } from './evidence-pointer.ts';
 import { flattenParts, type AssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
 import { listActiveParts, partRoleOf, type PartEntry } from './parts.ts';
 import { processCapability } from './process-catalog.ts';
-import { listRuns, type RunEntry } from './runs.ts';
+import { isRunRetired, listRuns, type RunEntry } from './runs.ts';
 import { readVisualReview, reviewCoversRequiredViews, reviewIsFresh } from './visual-review.ts';
 import { loadClaims } from './verify/claims.ts';
 import { verify } from './verify/index.ts';
@@ -208,7 +208,9 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   });
 
   const stores = project.stores;
-  const runs = stores ? await listRuns(stores.runStore) : [];
+  // A retired run is history, not current evidence (see `isRunRetired`): the
+  // plan counts states, cites witnesses and reads failures from active runs only.
+  const runs = stores ? (await listRuns(stores.runStore)).filter((r) => !isRunRetired(r)) : [];
   // Retired parts are out of the design: a plan that still asks to print them is noise.
   const parts = stores ? await listActiveParts(stores.partStore) : [];
   const assembly = project.assembly;
