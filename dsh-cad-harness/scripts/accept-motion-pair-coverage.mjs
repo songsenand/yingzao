@@ -27,6 +27,8 @@ import { projectStores } from '../src/host/project.ts';
 import { listVersions, openVersionStore } from '../src/host/version.ts';
 import { newestVersionPerPart } from '../src/host/latest.ts';
 
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const execFileAsync = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
@@ -35,7 +37,7 @@ const argOf = (flag, fallback) => {
   const i = args.indexOf(flag);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
-process.env.DSH_CAD_PYTHON_ROOT = resolve(argOf('--runtime', process.env.DSH_CAD_PYTHON_ROOT?.trim() || join(REPO, '.tmp-measure-runtime')));
+process.env.DSH_CAD_PYTHON_ROOT = resolve(argOf('--runtime', resolveRuntimeDir(REPO)));
 const venvPython = process.platform === 'win32'
   ? join(process.env.DSH_CAD_PYTHON_ROOT, 'venv', 'Scripts', 'python.exe')
   : join(process.env.DSH_CAD_PYTHON_ROOT, 'venv', 'bin', 'python');

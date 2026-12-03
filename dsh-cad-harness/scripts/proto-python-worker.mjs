@@ -25,6 +25,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const REPO = resolve(ROOT, '..');
@@ -33,7 +35,7 @@ const argOf = (flag, fallback) => {
   const index = args.indexOf(flag);
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
-const RUNTIME_ROOT = resolve(argOf('--runtime', process.env.DSH_CAD_PYTHON_ROOT?.trim() || join(REPO, '.tmp-measure-runtime')));
+const RUNTIME_ROOT = resolve(argOf('--runtime', resolveRuntimeDir(REPO)));
 const OUT = resolve(argOf('--out', join(ROOT, 'data', 'bench', 'python-worker-protocol.json')));
 const WORK = join(REPO, '.tmp-proto-worker');
 const VENV_PYTHON = process.platform === 'win32'

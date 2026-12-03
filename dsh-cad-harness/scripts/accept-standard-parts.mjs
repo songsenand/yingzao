@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { STANDARD_SPRINGS, standardSpring } from '../src/host/standard-parts.ts';
 import { resolveStandardSpring } from '../src/host/assembly-check.ts';
 
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN = resolve(HERE, '..');
 const REPO = resolve(PLUGIN, '..');
@@ -24,7 +26,7 @@ const argOf = (flag, fallback) => {
   const index = args.indexOf(flag);
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
-const runtime = resolve(argOf('--runtime', resolve(REPO, '.tmp-measure-runtime')));
+const runtime = resolve(argOf('--runtime', resolveRuntimeDir(REPO)));
 const python = process.platform === 'win32'
   ? resolve(runtime, 'venv', 'Scripts', 'python.exe')
   : resolve(runtime, 'venv', 'bin', 'python');

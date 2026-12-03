@@ -23,6 +23,8 @@ import { runMotion } from '../src/host/motion.ts';
 import { resetPythonWorker } from '../src/host/python-worker.ts';
 import { pythonRuntimeRoot } from '../src/host/python-runtime.ts';
 
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
 const args = process.argv.slice(2);
@@ -30,7 +32,7 @@ const argOf = (flag, fallback) => {
   const i = args.indexOf(flag);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
-const localRuntime = join(REPO, '.tmp-measure-runtime');
+const localRuntime = resolveRuntimeDir(REPO);
 const explicitRuntime = argOf('--runtime', process.env.DSH_CAD_PYTHON_ROOT?.trim());
 if (explicitRuntime) process.env.DSH_CAD_PYTHON_ROOT = resolve(explicitRuntime);
 else if (existsSync(join(localRuntime, 'venv'))) process.env.DSH_CAD_PYTHON_ROOT = localRuntime;

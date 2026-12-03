@@ -26,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 import { compileStlOnly, datumPrelude, parseParams, scadParseOutput } from '../src/host/compile.ts';
 import { resetPythonWorker } from '../src/host/python-worker.ts';
 
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const REPO = resolve(ROOT, '..');
@@ -35,7 +37,7 @@ const argOf = (flag, fallback) => {
   if (index >= 0 && args[index + 1]) return args[index + 1];
   return fallback;
 };
-process.env.DSH_CAD_PYTHON_ROOT = resolve(argOf('--runtime', process.env.DSH_CAD_PYTHON_ROOT?.trim() || join(REPO, '.tmp-measure-runtime')));
+process.env.DSH_CAD_PYTHON_ROOT = resolve(argOf('--runtime', resolveRuntimeDir(REPO)));
 
 const venvPython = process.platform === 'win32'
   ? join(process.env.DSH_CAD_PYTHON_ROOT, 'venv', 'Scripts', 'python.exe')

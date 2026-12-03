@@ -15,6 +15,8 @@ import { pythonRuntimeRoot } from '../src/host/python-runtime.ts';
 import { saveVersion, openVersionStore } from '../src/host/version.ts';
 import { writeBinaryStl } from '../src/host/mesh.ts';
 
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN = resolve(HERE, '..');
 const REPO = resolve(PLUGIN, '..');
@@ -22,7 +24,7 @@ const argOf = (flag, fallback) => {
   const index = process.argv.indexOf(flag);
   return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : fallback;
 };
-const localRuntime = join(REPO, '.tmp-measure-runtime');
+const localRuntime = resolveRuntimeDir(REPO);
 const explicitRuntime = argOf('--runtime', process.env.DSH_CAD_PYTHON_ROOT?.trim());
 if (explicitRuntime) process.env.DSH_CAD_PYTHON_ROOT = resolve(explicitRuntime);
 else if (existsSync(join(localRuntime, 'venv'))) process.env.DSH_CAD_PYTHON_ROOT = localRuntime;

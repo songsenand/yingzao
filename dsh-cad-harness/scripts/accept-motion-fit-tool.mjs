@@ -21,8 +21,10 @@ import { fileURLToPath } from 'node:url';
 // $DSH_HOME/cad/runtime. A workspace checkout may carry its own copy (the read-only
 // sandbox cannot write the profile's tmp), so prefer that copy only when it exists;
 // otherwise leave the default alone and let the profile's runtime serve the test.
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const localRuntime = join(REPO, '.tmp-measure-runtime');
+const localRuntime = resolveRuntimeDir(REPO);
 if (!process.env.DSH_CAD_PYTHON_ROOT?.trim() && existsSync(join(localRuntime, 'venv'))) {
   process.env.DSH_CAD_PYTHON_ROOT = localRuntime;
 }

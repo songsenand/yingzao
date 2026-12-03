@@ -10,8 +10,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const localRuntime = join(REPO, '.tmp-measure-runtime');
+const localRuntime = resolveRuntimeDir(REPO);
 if (!process.env.DSH_CAD_PYTHON_ROOT?.trim() && existsSync(join(localRuntime, 'venv'))) {
   process.env.DSH_CAD_PYTHON_ROOT = localRuntime;
 }

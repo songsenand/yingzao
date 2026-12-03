@@ -110,3 +110,8 @@ examples/*/.build/
 # （accept-compat 在 2026-12-03 因此红过）。
 !dsh-cad-harness/scripts/fixtures/compat/0.1.2/cad-data/
 !dsh-cad-harness/scripts/fixtures/compat/0.1.2/cad-data/**
+
+# scripts/lib/ 是验收脚本的共享模块（已签入 section-oracle.mjs / section-probe.mjs），
+# 不是构建产物；上面的 lib/ 规则会吞掉新文件，这里只对这一层开口。
+!dsh-cad-harness/scripts/lib/
+!dsh-cad-harness/scripts/lib/**
