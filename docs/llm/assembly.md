@@ -228,6 +228,11 @@ working, not an error.
   either declare the interface or move the parts apart. It is the one check that
   catches what nobody thought to declare.
 
+## 一个零件一个版本；回退一个零件（2026-12-03）
+
+- **契约里同一零件只能有一个版本。** 节点写的是 `version`，不是 part；零件身份由 `version.partId` 反查。两个节点分别写 v012/v013 会让设计一半新一半旧。`cad_assembly write` 会**硬拒绝**这种契约；交付审计给 `mixed-part-versions` **blocked**（手改文件也拦）。需要两个不同形状，就是两个零件：各自命名、各自版本链。
+- **回退单个零件**：`cad_part revert {versionId}`。它不把指针拨回去，而是**追加一个旧几何的新版本**（字节复制、`source.kind="revert"`），并在同一调用里把该零件的**所有**契约节点改指过去。新版本没有任何 run，所以必须重跑检查——回退不豁免门禁，这是它的目的。注销的零件不能回退（重新绘制）；不在契约里的件不叫回退（那是 variant，用 `generate`）；被 merged 体吃掉的版本、或会丢失接口 datum 的版本，都会被拒绝。`dryRun:true` 先看后做。
+
 ## Traps that have cost real iterations
 
 - **A coaxial claim checked as two points is not checked.** Two well-chosen

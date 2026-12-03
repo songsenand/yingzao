@@ -250,6 +250,11 @@ working, not an error.
   either declare the interface or move the parts apart. It is the one check that
   catches what nobody thought to declare.
 
+## One part, one version; rolling one part back (2026-12-03)
+
+- **A contract may cite one version per part.** A node names a `version`, not a part; the part is one hop away (`version.partId`). Two nodes citing v012 and v013 make the design half old and half new. `cad_assembly write` **refuses** such a contract, and the delivery audit raises `mixed-part-versions` as **blocked** (hand edits included). Two different shapes are two parts: separate names, separate version chains.
+- **Rolling one part back**: `cad_part revert {versionId}`. It does not move a pointer back — it **appends a new version carrying the old geometry** (byte copy, `source.kind="revert"`) and re-points **every** contract node of that part in the same call. The new version has no runs, so the checks must be re-run: a rollback is never an exemption, that is the point. Refused for a retired part (redraw it), a part outside the contract (a variant is not a rollback — use `generate`), a version a merged body was built from, and a version that would lose an interface datum. `dryRun:true` shows the plan before anything is written.
+
 ## Traps that have cost real iterations
 
 - **A coaxial claim checked as two points is not checked.** Two well-chosen

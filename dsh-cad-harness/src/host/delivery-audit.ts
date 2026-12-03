@@ -342,6 +342,8 @@ export async function auditDelivery(
   };
   let contractPath: string | null = null;
   let contractError: string | null = null;
+  /** Parts the contract cites at more than one version (one part, one version). */
+  const mixedManifestParts: { part: string; versions: string[] }[] = [];
   /** Delivered versions named by the manifest: the visual gate's subject. */
   const manifestVersions = new Map<string, string>();
   let brief: DeliveryAudit['brief'] = { manifest: false, present: false, processes: [], verify: [], assumed: [] };
@@ -388,6 +390,31 @@ export async function auditDelivery(
       for (const child of node?.children ?? []) walk(child);
     };
     walk(root);
+
+    // ONE PART, ONE VERSION: the writer refuses a mixed contract, but a
+    // hand-edited (unsealed) manifest can still reach disk — block it here too.
+    const manifestByPart = new Map<string, { name: string; versions: Map<string, string[]> }>();
+    const collectMixed = (node: any): void => {
+      if (node?.kind === 'part' && typeof node.version === 'string') {
+        const partId = versionById.get(node.version)?.partId;
+        if (partId) {
+          const entry = manifestByPart.get(partId)
+            ?? { name: parts.find((p) => p.id === partId)?.name ?? partId, versions: new Map<string, string[]>() };
+          entry.versions.set(node.version, [...(entry.versions.get(node.version) ?? []), String(node.name ?? node.id ?? '')]);
+          manifestByPart.set(partId, entry);
+        }
+      }
+      for (const child of node?.children ?? []) collectMixed(child);
+    };
+    collectMixed(root);
+    for (const entry of manifestByPart.values()) {
+      if (entry.versions.size > 1) {
+        mixedManifestParts.push({
+          part: entry.name,
+          versions: [...entry.versions].map(([version, nodes]) => `${version} (${nodes.join(', ')})`),
+        });
+      }
+    }
 
     // Kickoff alignment (2026-11-14). The 减速器 session chose "FDM → worm drive"
     // without asking buy-vs-make or which processes were allowed, and the frog
@@ -846,6 +873,12 @@ export async function auditDelivery(
       `${contract.staleNodes.length} manifest node(s) point at a replaced version: ` +
       contract.staleNodes.map((n) => `${n.name} ${n.version}→${n.newest}` +
         (n.newestDatums === 0 ? ' (newest declares no datums — declare anchors before moving the contract)' : '')).join(', '));
+  }
+  if (mixedManifestParts.length > 0) {
+    push('blocked', 'mixed-part-versions',
+      `${mixedManifestParts.length} part(s) appear at more than one version in the contract: ` +
+      mixedManifestParts.map((m) => `${m.part} — ${m.versions.join(' vs ')}`).join('; ') +
+      ' — one part has one version; re-point every node of the part to the same version');
   }
   const nameList = (list: UnregisteredFile[]): string =>
     `${list.slice(0, 5).map((f) => f.path).join(', ')}${list.length > 5 ? ` … (+${list.length - 5})` : ''}`;

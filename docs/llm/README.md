@@ -6,12 +6,12 @@
 
 ## 调用面（2026-11-16 起）
 
-生产会话只暴露 **9 个 surface / 49 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
+生产会话只暴露 **9 个 surface / 50 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
 
 | surface | actions |
 |---|---|
 | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
-| `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `library` |
+| `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
 | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` |
 | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `stress` · `hotspots` |

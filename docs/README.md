@@ -45,7 +45,7 @@
 | `docs/llm/` | Agent 参考：引擎边界、陷阱、交付纪律、约定（长解释） |
 | `docs/dev/` | 维护者入口：架构、设计、决策历史、UI 计划、审计 |
 | `skills/` | Agent 的任务入口（短规则 + 路由 + 指针） |
-| `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 49 个内部 op 的参数/字段权威（生成表覆盖 47 个旧工具；surface-only `cad_deliver present` / `defer` 见 `docs/llm/delivery.md`） |
+| `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 50 个内部 op 的参数/字段权威（生成表覆盖 47 个旧工具；surface-only `cad_deliver present` / `defer` 见 `docs/llm/delivery.md`） |
 | `README.md` | 项目门面：安装、快速开始、常见问题 |
 
 ## 迁移状态

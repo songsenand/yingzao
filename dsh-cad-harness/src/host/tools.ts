@@ -61,6 +61,7 @@ import { FluidJobRegistry } from './fluid-jobs.ts';
 import { canExecute, planCheckRerun, type CheckKind } from './check-rerun.ts';
 import { checkManifestFeatures } from './features.ts';
 import { affectedChecks, auditDelivery } from './delivery-audit.ts';
+import { revertPartVersion } from './revert.ts';
 import { deliveryAuditValue } from './deliver-audit-value.ts';
 import { selectAttachedViews } from './render-attachments.ts';
 import { recordVisualReview, REQUIRED_REVIEW_VIEWS, type VisualReviewImage } from './visual-review.ts';
@@ -3063,6 +3064,69 @@ export function registerCadTools(
       };
     },
   }), { id: 'cad_part', action: 'retire' });
+
+  // --- revert_part_version: roll one part back, as a NEW version -------------
+  //
+  // WHY NOT "point the contract at v012": evidence is keyed by version id, so
+  // reusing v012 leaves its old runs fresh and the rollback would be exempt from
+  // re-verification. A new version carrying the old geometry is the only way to
+  // make "re-verify" true. The contract is re-pointed in the SAME call: a head
+  // the design does not use is an ambiguity, not a decision. The refusals live in
+  // src/host/revert.ts (retired part, variant, mixed contract, merged dependents,
+  // lost datums, non-solid mesh) — see docs/dev/REVERT-PLAN.md.
+  registerTool(defineTool({
+    name: 'revert_part_version',
+    description:
+      'Roll ONE part back to an earlier version. An ADDITION, not a rewrite: it creates a new version whose geometry is a byte copy of the target ' +
+      '(parent = the part\'s current head, source.kind="revert"), then re-points EVERY contract node of that part to it in the same call. No evidence ' +
+      'is copied — the new version has no runs, so the delivery gate re-requires the checks; that is the point, not a side effect. Refused when: the ' +
+      'target is already the head; the part is retired (redraw it instead); the part has no node in the contract (a variant is not a rollback — use ' +
+      'generate); the contract already mixes versions of the part; a merged body was built from the version being replaced; an interface datum would ' +
+      'disappear; or the target mesh is not a watertight single solid. `dryRun` reports what would happen without writing anything.',
+    parameters: {
+      versionId: { type: 'string', required: true, description: 'The version to go back to, e.g. "v012". Must belong to a part that is in the contract.' },
+      reason: { type: 'string', description: 'Optional: why. Journaled to cad-data/journal.jsonl, never a gate.' },
+      dryRun: { type: 'boolean', description: 'Preview only: validate and report; writes nothing.' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          dryRun: { type: 'boolean', required: true },
+          part: { type: 'string', required: true },
+          partId: { type: 'string', required: true },
+          fromVersion: { type: 'string', required: true, description: 'The version the contract used (the one this rollback replaces).' },
+          newVersion: { type: 'string', required: true, description: 'The version now used (a predicted id under dryRun).' },
+          repointed: {
+            type: 'array', required: true,
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: { id: { type: 'string', required: true }, name: { type: 'string', required: true } },
+            },
+          },
+          contractRevision: { type: 'integer', description: 'New sealed contract revision (absent under dryRun).' },
+          staleKinds: { type: 'array', required: true, items: { type: 'string' }, description: 'Check kinds whose only evidence is the replaced version — they must be re-run.' },
+          journal: { type: 'string', description: 'Path of the appended journal line (absent under dryRun).' },
+          next: { type: 'array', required: true, items: { type: 'string' } },
+        },
+      },
+      render: (_a: unknown, v: unknown) => [{ type: 'text', text: JSON.stringify(v) }],
+    },
+    timeoutMs: 120_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as { versionId?: string; reason?: string; dryRun?: boolean };
+      if (!a.versionId?.trim()) {
+        throw argError('revert_part_version', 'versionId', 'is required', 'a version id such as "v012"', { received: a?.versionId });
+      }
+      const project = await allStores(exec);
+      return revertPartVersion(project, {
+        versionId: a.versionId.trim(),
+        ...(a.reason ? { reason: a.reason } : {}),
+        ...(a.dryRun ? { dryRun: true } : {}),
+        actor: { sessionId: sessionIdOf(exec), source: 'cad_part.revert' },
+      });
+    },
+  }), { id: 'cad_part', action: 'revert' });
 
   // --- write_assembly: typed assembly-manifest writer ---
   registerTool(defineTool({
