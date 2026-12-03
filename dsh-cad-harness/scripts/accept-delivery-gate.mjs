@@ -7,7 +7,7 @@
 //   - the agent is reminded first (inject by default, followup on a completion
 //     claim / delivery attempt), and only an ineffective reminder escalates;
 //   - `cad_deliver defer` stops the ladder for that revision.
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -21,7 +21,22 @@ const {
 } = await import('../src/host/delivery-state.ts');
 const { applyDeliveryGate } = await import('../src/host/delivery-gate.ts');
 const { createDeferDeliveryTool } = await import('../src/host/deliver-defer.ts');
-const { createProjectMarker, bindSessionToProject } = await import('../src/host/project.ts');
+const { createProjectMarker, bindSessionToProject, projectStores } = await import('../src/host/project.ts');
+const { createPart, attachVersion } = await import('../src/host/parts.ts');
+const { saveVersion } = await import('../src/host/version.ts');
+const { writeBinaryStl } = await import('../src/host/mesh.ts');
+
+// A 10 mm cube, written here so the fixture needs no runtime and no local corpus.
+function cubeStl(size = 10) {
+  const h = size / 2;
+  const v = [[-h,-h,-h],[h,-h,-h],[h,h,-h],[-h,h,-h],[-h,-h,h],[h,-h,h],[h,h,h],[-h,h,h]];
+  const vertProperties = new Float32Array(v.flat());
+  const faces = [
+    [0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],
+    [1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7],
+  ];
+  return writeBinaryStl({ vertProperties, triVerts: new Uint32Array(faces.flat()) });
+}
 
 let passed = 0;
 let failed = 0;
@@ -33,8 +48,26 @@ const check = (ok, label, detail = '') => {
 let sessionNo = 0;
 async function freshProject() {
   const dir = mkdtempSync(join(tmpdir(), 'cad-delivery-proj-'));
-  cpSync(join(process.cwd(), '..', 'examples', 'rocket-3part'), dir, { recursive: true });
   await createProjectMarker(dir, 'delivery fixture');
+  // Self-contained fixture. This used to copy examples/rocket-3part, which
+  // .gitignore excludes: the corpus existed only on a developer machine, so the
+  // test died in a fresh clone (CI). Delivery state needs one printed part, one
+  // version and a one-part assembly — all writable here without a runtime.
+  const project = projectStores(dir);
+  const part = await createPart(project.partStore, 'body', 'agent');
+  const versionId = await saveVersion(project.store, {
+    scadCode: 'cube(10);', stl: cubeStl(10), userIntent: 'gate fixture', partId: part.id,
+  });
+  await attachVersion(project.partStore, part.id, versionId);
+  mkdirSync(join(dir, 'assembly'), { recursive: true });
+  writeFileSync(join(dir, 'assembly', 'assembly.json'), JSON.stringify({
+    schemaVersion: 1,
+    name: 'gate fixture',
+    root: {
+      kind: 'assembly', id: 'root',
+      children: [{ id: 'body', kind: 'part', part: part.name, version: versionId }],
+    },
+  }, null, 2));
   return dir;
 }
 

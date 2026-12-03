@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Acceptance: the DSH tools/pre-execute veto for CAD files on `present`.
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,7 +9,6 @@ const WORK = mkdtempSync(join(tmpdir(), 'cad-present-work-'));
 process.env.DSH_HOME = HOME;
 const PROJ = join(WORK, 'project');
 mkdirSync(PROJ, { recursive: true });
-cpSync(join(process.cwd(), '..', 'examples', 'rocket-3part'), PROJ, { recursive: true });
 
 const { applyPresentGate, isCadDelivery, sniffCadFile } = await import('../src/host/present-gate.ts');
 const { writeBinaryStl } = await import('../src/host/mesh.ts');
