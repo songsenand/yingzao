@@ -7,7 +7,7 @@
 //   - the agent is reminded first (inject by default, followup on a completion
 //     claim / delivery attempt), and only an ineffective reminder escalates;
 //   - `cad_deliver defer` stops the ladder for that revision.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -139,6 +139,22 @@ const syntheticReport = formatDeliveryReport(synthetic);
 check(/UNEXPLAINED/.test(syntheticReport) && /exception ex-1/.test(syntheticReport), 'warnings report explained vs unexplained', syntheticReport);
 check(typeof state.revision === 'string' && state.revision.length === 16, 'the revision is a stable 16-char hash', state.revision);
 
+// An explained warning must keep its exception id through the delivery state:
+// auditExport carries it, and dropping it here is what made every warning print
+// UNEXPLAINED forever and present() refuse.
+const warnCodes = [...new Set(state.warnings.map((w) => w.id))];
+writeFileSync(join(PROJ, 'evidence-exceptions.json'), JSON.stringify({
+  schemaVersion: 1,
+  exceptions: warnCodes.map((code, i) => ({
+    id: `EX-F${i + 1}`, finding: code, reason: 'fixture', expiresAt: '2030-01-01T00:00:00.000Z',
+  })),
+}, null, 2));
+const explained = await computeDeliveryState(PROJ);
+const kept = explained.warnings.filter((w) => w.exceptionId);
+check(kept.length > 0, 'an explained warning keeps its exception id', JSON.stringify(explained.warnings.map((w) => [w.id, w.exceptionId])));
+check(!/UNEXPLAINED/.test(formatDeliveryReport(explained)), 'the report stops calling an explained warning UNEXPLAINED');
+rmSync(join(PROJ, 'evidence-exceptions.json'));
+
 check(await hasDeliverySubject(PROJ), 'a project with printed parts has a delivery subject');
 const EMPTY = mkdtempSync(join(tmpdir(), 'cad-delivery-empty-'));
 check(!(await hasDeliverySubject(EMPTY)), 'an empty project has no delivery subject');
@@ -178,6 +194,10 @@ check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer reco
   check(agent.injects.length === 0, 'the active reminder does not also inject');
   check(agent.followups[0]?.source?.kind === 'cad-delivery-gate', 'the followup is not attributed to the user');
   check(agent.followups[0]?.source?.form === 'notice', 'the followup is a notice-form context');
+  const followText = String(agent.followups[0]?.content?.[0]?.text ?? '');
+  check(/a check, not a work order/i.test(followText), 'the reminder frames itself as a check, not a work order');
+  check(/STOP/.test(followText) && /do not re-run/i.test(followText), 'it says to stop when the gate is already done');
+  check(/Re-read the CURRENT state/.test(followText), 'it tells the agent to re-read instead of trusting the snapshot');
   check((await readDeliveryReminder(project))?.remindedAt !== undefined, 'the reminder is recorded');
 
   await runTurn(agent, 2, {

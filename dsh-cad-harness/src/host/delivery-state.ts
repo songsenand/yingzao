@@ -134,7 +134,13 @@ export async function computeDeliveryState(projectRoot: string): Promise<Deliver
     .map((finding) => ({ id: finding.code, target: finding.code, check: 'delivery', why: finding.detail }));
   const warnings: DeliveryGap[] = gate.findings
     .filter((finding) => finding.severity === 'warn')
-    .map((finding) => ({ id: finding.code, target: finding.code, check: 'delivery', why: finding.detail }));
+    .map((finding) => ({
+      id: finding.code, target: finding.code, check: 'delivery', why: finding.detail,
+      // auditExport already carries the id (verify applies evidence-exceptions.json).
+      // Dropping it here printed every explained warning as UNEXPLAINED forever,
+      // and `present` refused on `warnings.some(w => !w.exceptionId)`.
+      ...(finding.exceptionId ? { exceptionId: finding.exceptionId } : {}),
+    }));
   // `classifyExport` can block on the audit verdict alone (excluded/blocked/fail)
   // or call a corpus difficult without a matching finding. Keep the state and the
   // report honest: every non-ready verdict has at least one named row.

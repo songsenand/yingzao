@@ -131,12 +131,18 @@ function gateSource(summary: string): any {
 
 function gateText(state: DeliveryState, kind: 'reminder' | 'context'): string {
   const head = kind === 'reminder'
-    ? `Delivery gate is not complete for revision ${state.revision}.`
-    : `Delivery state for revision ${state.revision}: not delivered.`;
-  const tail = kind === 'reminder'
-    ? 'Fix the gaps and deliver through the CAD delivery gate. If you are still iterating and not delivering, call cad_deliver({action:"defer", reason:"..."}) so the gate stops reminding you for this revision.'
-    : 'This is context for your next step; if you are still iterating, call cad_deliver({action:"defer", reason:"..."}).';
-  return `[${REMINDER_SOURCE}] ${head}\n\n${formatDeliveryReport(state)}\n\n${tail}`;
+    ? `Delivery gate CHECK for revision ${state.revision} — a check, not a work order.`
+    : `Delivery state for revision ${state.revision}: not delivered (context, not a work order).`;
+  const steps = kind === 'reminder'
+    ? [
+      'Do this, in order:',
+      '1. Re-read the CURRENT state with cad_deliver({action:"audit"}) (and {action:"plan"} if the gaps are plan rows). The report below is a snapshot, not the current state.',
+      '2. If it is ready, or this revision is already delivered, STOP. Do not re-run checks and do not redo finished work.',
+      '3. If gaps remain, fix only those gaps, blockers first. A gap that is already closed by newer work is not a gap.',
+      '4. Still iterating and not delivering? cad_deliver({action:"defer", reason:"..."}) — a decision, not a pass.',
+    ].join('\n')
+    : 'Before acting, re-read with cad_deliver({action:"audit"}); if it is ready or already delivered, stop. If gaps remain, fix only those. Still iterating? cad_deliver({action:"defer", reason:"..."}).';
+  return `[${REMINDER_SOURCE}] ${head}\n\n${formatDeliveryReport(state)}\n\nSnapshot taken ${new Date().toISOString()}.\n\n${steps}`;
 }
 
 function gateMessage(state: DeliveryState, kind: 'reminder' | 'context'): any {
