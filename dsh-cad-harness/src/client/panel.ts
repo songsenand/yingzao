@@ -801,6 +801,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [attentionOpen, setAttentionOpen] = useState(false);
   /** Pin key the human navigated away from: the strip yields, the inbox keeps it. */
   const [attentionMuted, setAttentionMuted] = useState('');
+  /** Who owns the current selection: the human's own gesture, or an agent target. */
+  const selectionSourceRef = useRef<'user' | 'agent'>('agent');
+  /** Latest selection, readable from effects that must not re-subscribe. */
+  const selectionRef = useRef<{ subject: string; record: string | null }>({ subject: '', record: null });
+  selectionRef.current = { subject: subjectId, record: recordId };
   /** Where to return after an agent jump (the "← 退回" button). */
   const [attentionBack, setAttentionBack] = useState<
     { project: string; kind: string; subject: string; record: string | null } | null
@@ -810,6 +815,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const attentionFor = (pin: AttentionPinView) => parts.find((part) => part.id === pin.partId) ?? null;
   const attentionName = (pin: AttentionPinView) => attentionFor(pin)?.name ?? pin.partId;
   const goToAttention = (pin: AttentionPinView) => {
+    selectionSourceRef.current = 'agent';
     setAttentionBack({ project: workspaceCwd, kind, subject: subjectId, record: recordId });
     if (pin.project && pin.project !== currentViewProject()) {
       setWorkspaceCwd(pin.project);
@@ -1150,6 +1156,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const attentionLive = liveAttentionPins(attention.pins, attention.spent, currentViewProject(), parts, deliveredVersions);
   /** Manual navigation yields the strip but keeps the row in the inbox. */
   const muteAttention = () => {
+    selectionSourceRef.current = 'user';
     const top = attentionLive[0];
     if (top) setAttentionMuted(top.key);
   };
@@ -1417,6 +1424,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const key = `${tabInfo?.tab?.id ?? ''}#${navRevision}`;
     if (navAppliedRef.current === key) return;
     navAppliedRef.current = key;
+    selectionSourceRef.current = 'agent';
     pendingNavRef.current = { partId: navPartId, versionId: navVersionId };
     if (!navProject) return;
     // Same door the project dropdown uses: explicit selection, drop the old
@@ -1443,6 +1451,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // reliable one, and the reason the panel used to open with nothing selected.
   useEffect(() => {
     const apply = (target: { project: string; partId: string; versionId?: string }) => {
+      // A target never overwrites a selection the human made by hand; the strip
+      // is the notice in that case. An agent-owned selection (or none) yields.
+      const current = selectionRef.current;
+      const same = current.subject === target.partId
+        && (target.versionId === undefined || current.record === target.versionId);
+      if (selectionSourceRef.current === 'user' && !same) {
+        takePanelTarget();
+        return;
+      }
+      selectionSourceRef.current = 'agent';
       setWorkspaceCwd(target.project);
       setProjectOverride(target.project);
       pendingNavRef.current = { partId: target.partId, versionId: target.versionId };
