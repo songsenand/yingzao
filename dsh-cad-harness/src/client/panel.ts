@@ -703,7 +703,7 @@ const iconBtnStyle = (active: boolean, color = T.active): React.CSSProperties =>
   background: active ? T.dangerSoft : T.plate, color: T.ink, flex: 'none', whiteSpace: 'nowrap',
 });
 
-export function CadPanel(): React.ReactElement {
+export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement {
   useLocaleRevision();
   // The browse tree is 零件 → 记录(版本|运行). Two choices, both explicit: which
   // part you are working on, and which of its records you are looking at. The
@@ -751,6 +751,21 @@ export function CadPanel(): React.ReactElement {
   const [sessionDir, setSessionDir] = useState('');
   /** Last session identity the panel painted; a switch must not reuse its scene. */
   const lastSessionRef = useRef('');
+  /**
+   * The sidebar seat hands the tab body its framework-bound readers as props
+   * (`useTabInfo`), the sandbox preview mounts the same component with none.
+   * Navigation params ride that reader; the effect below applies each revision
+   * once. Declared here because `applyProducts` consumes the pending target.
+   */
+  const useTabInfo = (props as { useTabInfo?: () => any } | undefined)?.useTabInfo;
+  const tabInfo = useTabInfo ? useTabInfo() : undefined;
+  const navigation = tabInfo?.tab?.navigation as
+    | { revision: number; params?: { project?: string; partId?: string; versionId?: string } }
+    | undefined;
+  /** The navigation revision already applied; a remount must not replay it. */
+  const navAppliedRef = useRef('');
+  /** Part waiting for the tree of the project a navigation named. */
+  const pendingNavRef = useRef<{ partId: string; versionId?: string } | null>(null);
   /**
    * What the host says about tool visibility (null until it answers). The
    * panel's own half of this plugin is global while the model's half is
@@ -1207,6 +1222,21 @@ export function CadPanel(): React.ReactElement {
         setRecordId(pending);
       }
     }
+    // A navigation (`@p003` click, later an agent pin) names a part; it lands as
+    // soon as the tree of THAT project arrives. A tick still carrying the
+    // previous project never matches the part, so the target simply waits.
+    const nav = pendingNavRef.current;
+    if (nav) {
+      const owner = list.find((p) => p.id === nav.partId);
+      if (owner) {
+        pendingNavRef.current = null;
+        setKind('part');
+        setSubjectId(owner.id);
+        setRecordId(nav.versionId && owner.versions.some((v) => v.id === nav.versionId)
+          ? nav.versionId
+          : (owner.versions[0]?.id ?? null));
+      }
+    }
   };
   // The subscription is created once; this ref always points at the latest closure.
   const applyProductsRef = useRef(applyProducts);
@@ -1282,6 +1312,39 @@ export function CadPanel(): React.ReactElement {
     // restore, which stores part ids) used to null the record while this effect
     // never re-ran, leaving an empty viewport under "该零件还没有记录".
   }, [idsKey, subjectId]);
+
+  // An external navigation (the `@` menu's part check, later an agent pin): the
+  // tab body receives `navigation.params` from the sidebar seat. Apply each
+  // revision exactly once — the body remounts on hide/show and would otherwise
+  // replay an old target over whatever the human picked afterwards.
+  const navRevision = navigation?.revision ?? 0;
+  const navPartId = navigation?.params?.partId;
+  const navProject = navigation?.params?.project;
+  const navVersionId = navigation?.params?.versionId;
+  useEffect(() => {
+    if (!navPartId) return;
+    const key = `${tabInfo?.tab?.id ?? ''}#${navRevision}`;
+    if (navAppliedRef.current === key) return;
+    navAppliedRef.current = key;
+    pendingNavRef.current = { partId: navPartId, versionId: navVersionId };
+    if (!navProject) return;
+    // Same door the project dropdown uses: explicit selection, drop the old
+    // corpus, fetch now instead of waiting for the 3 s poll.
+    setWorkspaceCwd(navProject);
+    setProjectOverride(navProject);
+    prevIdsRef.current = new Set();
+    subjectRef.current = '';
+    setParts([]);
+    setScene([]);
+    setSubjectId('');
+    setRecordId(null);
+    setError(null);
+    setUnregistered([]);
+    setFileSubject('');
+    setFileMeta(null);
+    void refreshProducts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navRevision, navPartId, navProject, navVersionId]);
 
   // A run's report is fetched on selection (and only for runs).
   useEffect(() => {

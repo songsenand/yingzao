@@ -1,0 +1,395 @@
+// The `@` menu's third group: one row per PART, resolved to its head version.
+//
+// WHY A ROW PER PART, NOT PER VERSION. The human's unit of work is the part
+// ("测试-凳腿"), the agent's unit is the artifact. A row per version would make
+// every message carry `v010` — a revision pinned by accident, and stale the
+// moment the part is regenerated. The row names the part and shows its head
+// version as a hint; the reference itself stays a pointer to the part.
+//
+// WHY PLAIN TEXT, NOT A COMPOSER CHIP. DSH's reference chips own exactly three
+// appearances (file / folder / session); dressing a part as a file would claim
+// the file icon for something that is not a file. Instead this source inserts
+// `@pNNN` text and declares a lexicon: DSH's text-ref layer styles an
+// exactly-matching `@name` token with no icon, and a click on it routes back to
+// this source's `openReference` (see ui-input-trigger's reference activation).
+//
+// WHY SESSION-SCOPED. `@` sources are global in the trigger pipeline, so
+// without a filter every conversation in every workspace would list THIS
+// project's parts. `candidates()` reads the session's own cwd and answers
+// nothing when that workspace has no CAD corpus: in a non-CAD conversation the
+// group does not exist at all (an empty source renders no header).
+//
+// WHY THE PANEL IS OPENED BY KIND + PARAMS. The CAD viewer is one sidebar tab
+// (the same one the "模型预览" button opens). `openTab(kind, { params })`
+// navigates that tab; the body reads `navigation.params` and selects the part.
+// No new tab type, no resource address, no host route.
+
+import type { ProductsResponse } from '../shared/types.ts';
+import { coerceProducts } from '../shared/products-wire.ts';
+import { t } from './i18n.ts';
+
+/**
+ * The menu group's title. The trigger contract has no separate label field —
+ * the source `name` IS the header text — so this one string is not localized.
+ */
+const SOURCE_NAME = '零件';
+
+/** After DSH's own `@` source (files, then sessions: order 30). */
+const SOURCE_ORDER = 40;
+
+/** A part as the menu offers it: identity + the head version it resolves to. */
+export interface MentionPart {
+  readonly id: string;
+  readonly name: string;
+  /** Newest version id. A part with no version never becomes a row. */
+  readonly head: string;
+}
+
+/** One menu row, in the shape the trigger pipeline reads. */
+export interface PartMentionCandidate {
+  /** Identity: menu key, search key, and the pick payload. */
+  name: string;
+  /** Display title (the part's human name). */
+  label: string;
+  /** Right-aligned hint: which version this row currently points at. */
+  description: string;
+  value: string;
+}
+
+/** The session projection the pipeline hands a source. */
+export interface PartMentionSession {
+  readonly sessionId: string;
+}
+
+/** What a candidate request carries. */
+export interface PartMentionRequest {
+  readonly query: string;
+  readonly signal: AbortSignal;
+}
+
+export interface PartMentionDeps {
+  /** cwd of the session that owns the composer; '' when the session is unknown. */
+  cwdOf(sessionId: string): string;
+  /** One workspace's products payload (read-only host route). */
+  fetchParts(cwd: string): Promise<unknown>;
+  /** Open the CAD tab on one part. The body resolves the head version itself. */
+  openPart(target: { project: string; partId: string }): void;
+}
+
+export interface PartMentionSource {
+  readonly trigger: '@';
+  readonly name: string;
+  readonly order: number;
+  readonly showGroupTitle: boolean;
+  warm(session: PartMentionSession): void;
+  candidates(session: PartMentionSession, req: PartMentionRequest): Promise<readonly PartMentionCandidate[]>;
+  onPick(pick: { readonly candidate: { readonly name: string; readonly value?: string; readonly label?: string } }): { text: string };
+  lexicon(session: PartMentionSession): readonly string[] | undefined;
+  subscribeLexicon(session: PartMentionSession, listener: () => void): () => void;
+  openReference(session: PartMentionSession, reference: { readonly ref: string }): boolean;
+}
+
+/** How long a good read is reused; a menu keystroke must not refetch the tree. */
+const TTL_READY = 15_000;
+/** A failed read retries sooner: the host may just have restarted. */
+const TTL_FAILED = 3_000;
+
+/**
+ * Fold a products payload into one row per live part.
+ *
+ * Retired parts are excluded: they are out of the current design, and the menu
+ * must not pull a human back into history by accident. A part with no version
+ * has nothing to open, so it produces no row either.
+ *
+ * @param payload - wire or inflated `/api/cad/products` body.
+ * @returns the parts in corpus order (the panel's newest-first part order).
+ */
+export function mentionPartsOf(payload: unknown): readonly MentionPart[] {
+  let tree: ProductsResponse;
+  try {
+    tree = coerceProducts(payload);
+  } catch {
+    return [];
+  }
+  const parts = Array.isArray(tree?.parts) ? tree.parts : [];
+  const out: MentionPart[] = [];
+  for (const part of parts) {
+    if (part.retiredAt) continue;
+    const head = Array.isArray(part.versions) ? part.versions[0] : undefined;
+    if (!head?.id) continue;
+    out.push({ id: part.id, name: part.name || part.id, head: head.id });
+  }
+  return out;
+}
+
+/**
+ * The project root a products payload names, when it echoes one.
+ *
+ * The route answers with the resolved corpus root, which is what the panel
+ * addresses; the session cwd is only the lookup start.
+ *
+ * @param payload - `/api/cad/products` body.
+ * @returns the absolute project cwd, or '' when the payload does not carry one.
+ */
+export function projectOf(payload: unknown): string {
+  const project = (payload as { project?: unknown } | null)?.project;
+  return typeof project === 'string' ? project : '';
+}
+
+/**
+ * Filter rows by the typed query: id or name, case-insensitive substring.
+ *
+ * @param parts - one row per part.
+ * @param query - text between `@` and the caret.
+ * @returns the matching rows in their original order.
+ */
+export function matchMentionParts(parts: readonly MentionPart[], query: string): readonly MentionPart[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return parts;
+  return parts.filter((part) =>
+    part.id.toLowerCase().includes(needle) || part.name.toLowerCase().includes(needle));
+}
+
+/**
+ * Build one menu row.
+ *
+ * The title is the human name and the id rides along as the alias the pipeline
+ * prints beside it, so the row reads `测试-凳腿 p003` — both units of work in
+ * one line.
+ *
+ * @param part - the part to offer.
+ * @returns the row in trigger-candidate shape.
+ */
+export function mentionRow(part: MentionPart): PartMentionCandidate {
+  return {
+    name: part.id,
+    label: part.name,
+    description: t('mention.latest', { version: part.head }),
+    value: part.id,
+  };
+}
+
+/**
+ * What a pick inserts: `@p003 测试-凳腿 ` (trailing space for the next word).
+ *
+ * The id is the stable half — a rename is allowed, the id is not — so it leads.
+ *
+ * @param id - part id.
+ * @param label - part name, may be '' when the caller only knows the id.
+ * @returns the draft text.
+ */
+export function mentionText(id: string, label: string): string {
+  return `${[`@${id}`, label].filter(Boolean).join(' ')} `;
+}
+
+/**
+ * The part id inside a clicked `@pNNN` token, or '' when the text is not one.
+ *
+ * Deliberately narrow: the lexicon already guarantees `p003` is a part, and a
+ * broad parser would claim file tokens that merely start with `@`.
+ *
+ * @param text - the clicked token, e.g. `@p003`.
+ * @returns the id, or ''.
+ */
+export function partIdOf(text: string): string {
+  const match = /^@(\S+)/.exec(typeof text === 'string' ? text : '');
+  return match ? match[1] : '';
+}
+
+/**
+ * Assemble the source. Split from `installPartMention` so the cache, the hide
+ * rule, the pick text and the click path can be exercised with fake deps (see
+ * scripts/accept-part-mention.mjs).
+ *
+ * @param deps - cwd lookup, the products read, and the panel open.
+ * @returns the trigger source.
+ */
+export function createPartMentionSource(deps: PartMentionDeps): PartMentionSource {
+  interface Entry {
+    readonly at: number;
+    readonly ok: boolean;
+    /** Resolved corpus root; the panel must address this, not the session cwd. */
+    readonly project: string;
+    readonly parts: readonly MentionPart[];
+  }
+  const settled = new Map<string, Entry>();
+  const inflight = new Map<string, Promise<Entry>>();
+  const listeners = new Map<string, Set<() => void>>();
+
+  const alive = (entry: Entry): boolean =>
+    Date.now() - entry.at < (entry.ok ? TTL_READY : TTL_FAILED);
+
+  const notify = (cwd: string): void => {
+    for (const listener of listeners.get(cwd) ?? []) {
+      try { listener(); } catch { /* one listener must not break the others */ }
+    }
+  };
+
+  const cwdOf = (session: PartMentionSession): string => {
+    try { return deps.cwdOf(session.sessionId) || ''; } catch { return ''; }
+  };
+
+  /** One read per cwd per TTL, shared by every session looking at that corpus. */
+  const load = (cwd: string): Promise<Entry> => {
+    const hit = settled.get(cwd);
+    if (hit && alive(hit)) return Promise.resolve(hit);
+    const running = inflight.get(cwd);
+    if (running) return running;
+    const request = deps.fetchParts(cwd)
+      .then((payload) => {
+        const entry: Entry = {
+          at: Date.now(),
+          ok: true,
+          project: projectOf(payload) || cwd,
+          parts: mentionPartsOf(payload),
+        };
+        settled.set(cwd, entry);
+        return entry;
+      }, () => {
+        // A route that is down or older than this build is not an error row:
+        // the group simply stays absent, and the retry is the next keystroke.
+        const entry: Entry = { at: Date.now(), ok: false, project: cwd, parts: [] };
+        settled.set(cwd, entry);
+        return entry;
+      })
+      .finally(() => {
+        inflight.delete(cwd);
+        notify(cwd);
+      });
+    inflight.set(cwd, request);
+    return request;
+  };
+
+  return {
+    trigger: '@',
+    name: SOURCE_NAME,
+    order: SOURCE_ORDER,
+    // The title row is what makes it read as a group of parts, not stray rows.
+    showGroupTitle: true,
+
+    warm(session: PartMentionSession): void {
+      const cwd = cwdOf(session);
+      if (cwd) void load(cwd);
+    },
+
+    async candidates(session: PartMentionSession, req: PartMentionRequest): Promise<readonly PartMentionCandidate[]> {
+      const cwd = cwdOf(session);
+      // No cwd = cannot name a corpus; no corpus = no rows (see module note).
+      if (!cwd) return [];
+      const entry = await load(cwd);
+      if (req.signal.aborted) return [];
+      return matchMentionParts(entry.parts, req.query).map(mentionRow);
+    },
+
+    onPick({ candidate }): { text: string } {
+      return { text: mentionText(candidate.value ?? candidate.name, candidate.label ?? '') };
+    },
+
+    lexicon(session: PartMentionSession): readonly string[] | undefined {
+      const cwd = cwdOf(session);
+      const entry = cwd ? settled.get(cwd) : undefined;
+      // Undefined = not read yet: no decoration, never a fetch (render path).
+      if (!entry) return undefined;
+      return entry.ok ? entry.parts.map((part) => part.id) : [];
+    },
+
+    subscribeLexicon(session: PartMentionSession, listener: () => void): () => void {
+      const cwd = cwdOf(session);
+      if (!cwd) return () => {};
+      const set = listeners.get(cwd) ?? new Set<() => void>();
+      listeners.set(cwd, set);
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+        if (set.size === 0) listeners.delete(cwd);
+      };
+    },
+
+    /**
+     * A click on the draft's `@p003` token: open the CAD tab on that part.
+     *
+     * The click can arrive before the first read (a session opened on a warm
+     * cache gets it instantly; a cold one must not silently swallow the
+     * gesture), so a cold cache loads first and opens only if the part is real.
+     *
+     * @param session - the session owning the composer.
+     * @param reference - the clicked token text, e.g. `@p003`.
+     * @returns whether this source claims the gesture.
+     */
+    openReference(session: PartMentionSession, reference: { readonly ref: string }): boolean {
+      const id = partIdOf(reference?.ref ?? '');
+      if (!id) return false;
+      const cwd = cwdOf(session);
+      if (!cwd) return false;
+      const open = (entry: Entry): void => {
+        if (!entry.parts.some((part) => part.id === id)) return;
+        deps.openPart({ project: entry.project, partId: id });
+      };
+      const hit = settled.get(cwd);
+      if (hit && alive(hit)) {
+        if (!hit.parts.some((part) => part.id === id)) return false;
+        open(hit);
+        return true;
+      }
+      void load(cwd).then(open, () => { /* nothing to open */ });
+      return true;
+    },
+  };
+}
+
+/**
+ * The cwd of one session from the sessions list snapshot.
+ *
+ * Same reader the panel uses (see project.ts): `list.getSnapshot()` is the real
+ * one in this DSH; `.get?.()` / `.value` stay as shape fallbacks.
+ *
+ * @param ctx - the injected scope.
+ * @param sessionId - the session that owns the composer.
+ * @returns its working directory, or '' when it cannot be told.
+ */
+function sessionCwd(ctx: any, sessionId: string): string {
+  try {
+    const list = ctx.sessions?.list?.getSnapshot?.()
+      ?? ctx.sessions?.list?.get?.()
+      ?? ctx.sessions?.list?.value;
+    const cwd = list?.byId?.[sessionId]?.cwd;
+    return typeof cwd === 'string' ? cwd : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Read one workspace's products tree. Same route the panel polls. */
+async function fetchProducts(cwd: string): Promise<unknown> {
+  const response = await fetch(`/api/cad/products?project=${encodeURIComponent(cwd)}`, {
+    headers: { accept: 'application/json' },
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+/**
+ * Register the group in the client `@` pipeline.
+ *
+ * Injected on `inputTriggers` rather than added to the plugin's required list:
+ * this source is an addition to the panel, and a host without the trigger
+ * pipeline (a non-web profile) must lose the group, not the whole plugin.
+ *
+ * @param ctx - the client plugin context.
+ * @param options.tabKind - the sidebar tab kind the panel is declared under.
+ */
+export function installPartMention(ctx: any, options: { tabKind: string }): void {
+  ctx.inject(['inputTriggers', 'sidebarRight'], (scope: any) => {
+    const source = createPartMentionSource({
+      cwdOf: (sessionId) => sessionCwd(scope, sessionId),
+      fetchParts: (cwd) => fetchProducts(cwd),
+      openPart: ({ project, partId }) => {
+        scope.sidebarRight.openTab(options.tabKind, { params: { project, partId } });
+      },
+    });
+    scope.effect(
+      () => scope.inputTriggers.registerSource(source),
+      'cad-harness: @part mention source',
+    );
+  });
+}

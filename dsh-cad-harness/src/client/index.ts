@@ -12,6 +12,7 @@ import { subscribeProducts } from './products-store';
 import { decideActivityOpen } from './activity';
 import { installCadLocale, t } from './i18n.ts';
 import { installCadTheme } from './theme.ts';
+import { installPartMention } from './part-mention.ts';
 
 /** Required services (cordis fiber inject). */
 export const inject = ['connection', 'slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'conversation', 'locale'];
@@ -31,6 +32,10 @@ export function apply(ctx: any) {
   ctx.effect(() => installCadTheme(), 'cad-harness: theme tokens');
   setClientServices({ connection: ctx.connection, sessions: ctx.sessions, conversation: ctx.conversation, root: ctx });
   setProjectServices({ sessions: ctx.sessions });
+  // The `@` menu's third group: one row per part, click → this same panel tab.
+  // Optional on the trigger service so a host without the web pipeline loses the
+  // group, not the whole panel.
+  installPartMention(ctx, { tabKind: TAB_KIND });
 
   ctx.effect(() => {
     // 1. Declare the tab type (page kind, opened by openTab).
