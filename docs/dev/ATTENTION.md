@@ -158,6 +158,11 @@
 - `$DSH_HOME/cad/sessions/<id>.json` 已存在（存项目绑定）；注意力放在同目录的
   `<id>.attention.json`。面板经 `/api/cad/attention-pins`（+ `/spend`）读写——
   `/api/cad/attention` 已被几何 attention 占用，别再撞这个路径。
+- **客户端 bundle 的取用方式是"启动时缓存"**：`dsh-client-modules` 在 reconcile 时读盘并把
+  bundle 按 rev 存进内存（`bundleResource` 只从内存表返回，没有文件监视）。所以改了
+  `lib/client.js` **必须重启宿主**，刷新页面不够（除非跑着 dev:web 的 bundle 监听）——
+  2026-12-04 的"提示出现但不拉起"就是这一条：宿主停在 10:37 的客户端，11:00 的自动打开
+  根本没在页面上。
 - pin 记录 raise 时的会话 `seq`；聊天侧用回合的 `turn/start`、`turn/end` 事件 seq 界定
   "哪个回合的 pin"，因此历史回合不会重复显示最新一条。
 
