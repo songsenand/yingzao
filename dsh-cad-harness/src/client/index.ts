@@ -63,16 +63,16 @@ export function apply(ctx: any) {
         if (pin.kind !== 'version' || snapshot.spent.includes(pin.key)) continue;
         const raisedAt = Date.parse(pin.at);
         if (!Number.isFinite(raisedAt) || raisedAt < bootAt) continue;
-        requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
         // "Closed" means no CAD tab exists in the dock. If it is merely behind
-        // another tab, do not yank focus: the strip is waiting when the human
-        // comes back to it.
+        // another tab, do not yank focus — and do NOT queue a target either:
+        // the panel must keep the human's own selection and just raise the strip.
         let cadOpen = false;
         try {
           const tabs = ctx.sidebarRight.openTabs?.getSnapshot?.() ?? [];
           cadOpen = Array.isArray(tabs) && tabs.some((tab: any) => tab?.kind === TAB_KIND);
         } catch { /* no dock yet */ }
         if (cadOpen) continue;
+        requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
         try {
           ctx.sidebarRight.openTab(TAB_KIND, {
             params: { project: pin.project, partId: pin.partId, versionId: pin.id },
