@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 51 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 52 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -3257,7 +3257,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
 > | `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
 > | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
-> | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` |
+> | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 > | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `stress` · `hotspots` |
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 > | `cad_see` | `render` · `review` · `reference` |

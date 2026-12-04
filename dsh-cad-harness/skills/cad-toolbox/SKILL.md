@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (51 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (52 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 

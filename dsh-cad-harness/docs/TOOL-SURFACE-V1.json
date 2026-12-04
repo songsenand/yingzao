@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
   "updatedAt": "2026-12-04",
-  "revision": 9,
+  "revision": 10,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -18,6 +18,7 @@
       "edm",
       "parts",
       "printability",
+      "retention",
       "sheet2d",
       "sweep",
       "turning"
@@ -115,6 +116,10 @@
     "check_printability": {
       "surface": "cad_check",
       "action": "printability"
+    },
+    "check_retention": {
+      "surface": "cad_check",
+      "action": "retention"
     },
     "check_sheet2d": {
       "surface": "cad_check",

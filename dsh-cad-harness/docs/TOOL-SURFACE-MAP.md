@@ -2,7 +2,7 @@
 
 > `node scripts/audit-tool-surface.mjs --write`
 >
-> **Frozen** 2026-11-26, revision 9 (2026-12-04).
+> **Frozen** 2026-11-26, revision 10 (2026-12-04).
 > Under the 0.2.0 contract the nine surface names and every action name below are
 > **frozen: add only**. `docs/TOOL-SURFACE-V1.json` is the machine copy this page is
 > rendered from; `accept-tool-surface` and `accept-cad-all-surfaces` compare the live
@@ -43,6 +43,7 @@ Call the surface/action on the right, not the tool on the left.
 | `check_edm_access` | `cad_check` action `edm` |
 | `check_parts` | `cad_check` action `parts` |
 | `check_printability` | `cad_check` action `printability` |
+| `check_retention` | `cad_check` action `retention` |
 | `check_sheet2d` | `cad_check` action `sheet2d` |
 | `check_sweep` | `cad_check` action `sweep` |
 | `check_turning` | `cad_check` action `turning` |
@@ -90,7 +91,7 @@ Call the surface/action on the right, not the tool on the left.
 | surface | ops | actions |
 |---|---|---|
 | `cad_assembly` | 5 | `check`, `datums`, `suggest`, `validate`, `write` |
-| `cad_check` | 8 | `appearance`, `cnc`, `edm`, `parts`, `printability`, `sheet2d`, `sweep`, `turning` |
+| `cad_check` | 9 | `appearance`, `cnc`, `edm`, `parts`, `printability`, `retention`, `sheet2d`, `sweep`, `turning` |
 | `cad_deliver` | 8 | `affected`, `audit`, `defer`, `invite`, `plan`, `preflight`, `present`, `retire` |
 | `cad_inspect` | 5 | `analyze`, `attention`, `features`, `measure`, `versions` |
 | `cad_part` | 9 | `appearance`, `create`, `generate`, `import`, `library`, `merge`, `retire`, `revert`, `role` |

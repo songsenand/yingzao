@@ -8343,6 +8343,98 @@ export function registerCadTools(
     },
   }), { id: 'cad_check', action: 'sweep' });
 
+  // --- check_retention: 几何保持性 —— 这个件能不能被拔出来 -----------------
+  //
+  // 2026-12-04。两个理由让 physics 单独不够：A 的 C 形卡口在 1g 下只沉降 0.022mm
+  // （通过），是 0.2N 轴向拉才失效的；而且脱出方向未必是接口轴——A 的接口轴是 Y，
+  // 真正脱出方向是 X（C 形口的开口）。所以这里只做几何：沿一组方向平移，报告第一次
+  // 被挡的位置和挡住它的零件。"FREE" 是"没有正锁"，不是"会掉"：摩擦/胶/过盈在这一层
+  // 不可见，由声明负责。几何算法在 worker 的 op_retention（Python canonical）。
+  registerTool(defineTool({
+    name: 'check_retention',
+    description:
+      'Geometric retention: can each part be pulled out of the assembly? For every part it tries a set of escape ' +
+      'directions (6 world axes + the part\'s principal axes + any you name), translates it up to travelMm, and ' +
+      'reports the first blocking distance and the part that blocks it. FREE means no POSITIVE LOCK along that ' +
+      'direction — not that the part will fall out: friction, adhesive and press fits are invisible here, so a glued ' +
+      'joint reads FREE and the mechanism is your declaration. A part held only by parts that are themselves free is ' +
+      'not held. Geometry only: no gravity, no force, no contact.',
+    parameters: {
+      parts: {
+        type: 'array', required: true,
+        description: 'At least two parts, each a saved version plus its world transform (R = Rz·Ry·Rx, then translate).',
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            name: { type: 'string', description: 'Report label; defaults to the version id.' },
+            versionId: { type: 'string', required: true, description: 'Saved version id.' },
+            rotate: { type: 'array', items: { type: 'number' }, description: 'Euler degrees [rx,ry,rz] in the manifest convention.' },
+            translate: { type: 'array', items: { type: 'number' }, description: 'World translation, mm, applied after the rotation.' },
+          },
+        },
+      },
+      ground: { type: 'array', items: { type: 'string' }, description: 'Names of parts that do not move (base / the end you hold). Never tested; always block.' },
+      travelMm: { type: 'number', description: 'How far out counts as free. Default 5.' },
+      stepMm: { type: 'number', description: 'Sweep step. Default 0.5.' },
+      directions: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'Extra world directions, e.g. a hole axis the part geometry does not suggest.' },
+      includePartAxes: { type: 'boolean', description: 'Add the moving part\'s principal axes. Default true.' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: true,
+        properties: {
+          travelMm: { type: 'number', required: true },
+          stepMm: { type: 'number', required: true },
+          freeParts: { type: 'array', required: true, items: { type: 'string' } },
+          parts: { type: 'array', required: true, items: { type: 'object', additionalProperties: true } },
+          note: { type: 'string' },
+        },
+      },
+      render: (_args: unknown, value: any) => [{
+        type: 'text',
+        text: `retention: ${(value.freeParts ?? []).length} free part(s)` +
+          ((value.freeParts ?? []).length ? ` (${value.freeParts.join(', ')})` : '') + ' — ' +
+          (value.parts ?? []).map((r: any) => `${r.name}:${r.verdict}`).join('; '),
+      }],
+    },
+    timeoutMs: 300_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as {
+        parts?: { name?: string; versionId?: string; rotate?: number[]; translate?: number[] }[];
+        ground?: string[]; travelMm?: number; stepMm?: number;
+        directions?: number[][]; includePartAxes?: boolean;
+      };
+      const list = a.parts ?? [];
+      if (list.length < 2) throw new Error('check_retention: parts needs at least two entries');
+      const { store } = await allStores(exec);
+      const pathOf = (id: string) => join(store.root, 'versions', id, 'model.stl');
+      const seen = new Set<string>();
+      const parts = list.map((p, index) => {
+        const id = p.versionId?.trim();
+        if (!id) throw new Error(`check_retention: parts[${index}].versionId is required`);
+        if (!existsSync(pathOf(id))) throw new Error(versionNotFound(store, id));
+        const name = p.name?.trim() || id;
+        if (seen.has(name)) throw new Error(`check_retention: duplicate part name "${name}"`);
+        seen.add(name);
+        return {
+          name,
+          path: pathOf(id),
+          rotate: p.rotate ?? [0, 0, 0],
+          translate: p.translate ?? [0, 0, 0],
+        };
+      });
+      const worker = await ensurePythonWorker();
+      return await worker.request('retention', {
+        parts,
+        ground: a.ground ?? [],
+        travelMm: a.travelMm ?? 5,
+        stepMm: a.stepMm ?? 0.5,
+        directions: a.directions ?? [],
+        includePartAxes: a.includePartAxes ?? true,
+      }) as never;
+    },
+  }), { id: 'cad_check', action: 'retention' });
+
   // --- simulate_stress: 内部应力的"注意力场"（DECISION-LOG 2026-10-19）--------
   //
   // 与 check_printability 共用 attention 形状：同一个场对象既画热力图、也给 LLM 读

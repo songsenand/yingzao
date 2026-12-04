@@ -5,7 +5,7 @@
 > 长解释参考；短规则在 `skills/cad-toolbox/SKILL.md`。
 
 **99 个预生成标准件（14 families）随包分发，通过 `cad_part` 的 `library` op 访问。**
-当前生产调用面是 9 个 surface / 51 个 op。
+当前生产调用面是 9 个 surface / 52 个 op。
 它不是 BOSL2，也不是装配清单里弹簧的 `standardId` seed。
 
 ## 三个不同的东西

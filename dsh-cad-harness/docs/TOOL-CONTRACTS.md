@@ -268,6 +268,28 @@ cad_check({ action: "sweep", args: { versionId: "…", againstVersionIds: [], jo
 returns: `moving`, `joint`, `rows`, `overall`, `rule`, `notes`
 
 
+## `check_retention`
+
+Model-facing call: `cad_check` action `retention` (this section documents the internal op).
+
+Geometric retention: for each part, translate it along a set of escape directions (six world axes, the part's principal axes, plus any declared) and report the first distance at which the path is blocked and the part that blocks it. GEOMETRY ONLY: no gravity, no force, no contact, so friction / adhesive / press fit are invisible and read FREE. FREE therefore means "no positive lock", not "will fall out"; a part held only by parts that are themselves free is not held (the group leaves together).
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `parts` | array | **required** | `[{name?, versionId, rotate?, translate?}]`, at least two; world transform is R = Rz·Ry·Rx then translate. |
+| `ground` | array | `[]` | Names of parts that do not move (base / the end you hold). Never tested; always block. |
+| `travelMm` | number | 5 | How far a part must come out to count as free. |
+| `stepMm` | number | 0.5 | Sweep step. |
+| `directions` | array | `[]` | Extra world directions, e.g. a hole axis the part geometry does not suggest. |
+| `includePartAxes` | boolean | true | Add the moving part's principal axes. |
+
+```js
+cad_check({ action: "retention", args: { parts: [{ name: "…", versionId: "…" }], ground: ["…"] } })
+```
+
+returns: `travelMm`, `stepMm`, `ground`, `freeParts`, `parts` (per part: `verdict` free|retained|ground, `tested`, `freeDirections`, `blocked`, `heldOnlyByFree`), `note`
+
+
 ## `check_turning`
 
 Model-facing call: `cad_check` action `turning` (this section documents the internal op).
