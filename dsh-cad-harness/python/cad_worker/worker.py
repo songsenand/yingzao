@@ -110,6 +110,7 @@ OPS = [
     "simulate_physics",
     "simulate_motion",
     "measure_part",
+    "retention",
     "check_printability",
     "scan_attention",
     "check_appearance",
@@ -9308,6 +9309,163 @@ def op_check_appearance(params: dict) -> dict:
     return _app_json_safe(result)
 
 
+def op_retention(params: dict) -> dict:
+    """Can each part be pulled out of the assembly?
+
+    Pure geometry: no joints, no forces, no contact. For each listed part, translate
+    it along a set of candidate directions and ask whether the path is blocked by the
+    other parts. Free in at least one direction means nothing in the geometry holds
+    it; blocked everywhere means a positive lock. It does NOT model friction,
+    adhesive or press fit: for those the answer is "free", and the holding mechanism
+    is the caller's declaration, not a geometric fact.
+
+    params:
+      parts           [{name, path, rotate?, translate?}]  at least two, world frame
+      travelMm        how far to try (default 5.0)
+      stepMm          sweep step (default 0.5)
+      directions      optional extra world directions [[x,y,z], ...]
+      includePartAxes default true: add the moving part's principal axes
+    returns:
+      {travelMm, stepMm, parts: [{name, verdict, freeDirections, blocked, tested}]}
+    """
+    import numpy as np
+    from manifold3d import Error, Manifold, Mesh
+
+    parts = params.get("parts") or []
+    if len(parts) < 2:
+        raise ValueError("retention needs at least two parts; a part alone can be neither held nor escape")
+    travel = float(params.get("travelMm", 5.0))
+    step = float(params.get("stepMm", 0.5))
+    if travel <= 0 or step <= 0 or step > travel:
+        raise ValueError(f"travelMm (={travel}) and stepMm (={step}) must be positive, with stepMm <= travelMm")
+    include_axes = bool(params.get("includePartAxes", True))
+    extra = [np.array([float(v) for v in d], dtype=float) for d in (params.get("directions") or [])]
+    ground = {str(name) for name in (params.get("ground") or [])}
+    unknown_ground = ground - {str(p["name"]) for p in parts}
+    if unknown_ground:
+        raise ValueError(f"ground names not in parts: {sorted(unknown_ground)}")
+
+    def euler_zyx(deg):
+        rx, ry, rz = np.radians([float(v) for v in deg])
+        Rx = np.array([[1, 0, 0], [0, np.cos(rx), -np.sin(rx)], [0, np.sin(rx), np.cos(rx)]])
+        Ry = np.array([[np.cos(ry), 0, np.sin(ry)], [0, 1, 0], [-np.sin(ry), 0, np.cos(ry)]])
+        Rz = np.array([[np.cos(rz), -np.sin(rz), 0], [np.sin(rz), np.cos(rz), 0], [0, 0, 1]])
+        return Rz @ Ry @ Rx
+
+    solids, vertices = [], []
+    for part in parts:
+        mesh = _load(part["path"])
+        R = euler_zyx(part.get("rotate") or [0, 0, 0])
+        shift = np.array([float(v) for v in (part.get("translate") or [0, 0, 0])], dtype=float)
+        V = np.asarray(mesh.vertices, dtype=np.float64) @ R.T + shift
+        m = Mesh(V.astype(np.float32), np.asarray(mesh.faces, dtype=np.uint32))
+        m.merge()
+        solid = Manifold(m)
+        status = solid.status()
+        if status != Error.NoError:
+            raise ValueError(f'part {part["name"]!r}: the mesh is not a valid manifold solid ({status})')
+        solids.append(solid)
+        vertices.append(V)
+
+    def unit(v):
+        n = float(np.linalg.norm(v))
+        if n < 1e-9:
+            raise ValueError("a zero-length direction was given")
+        return v / n
+
+    def add_unique(dirs, v):
+        u = unit(v)
+        for d in dirs:
+            # Antipodal directions are NOT duplicates: "blocked inward" and "free
+            # outward" is exactly the half-lock this op exists to expose.
+            if float(np.dot(d, u)) > 0.999:
+                return
+        dirs.append(u)
+
+    def blocked_at(solid, union, direction):
+        for k in range(1, int(round(travel / step)) + 1):
+            t = min(k * step, travel)
+            if abs((solid.translate(tuple(direction * t)) ^ union).volume()) > 1e-3:
+                return round(float(t), 3)
+            if t >= travel:
+                break
+        return None
+
+    base_dirs = []
+    for axis in ([1, 0, 0], [0, 1, 0], [0, 0, 1]):
+        for sign in (1, -1):
+            add_unique(base_dirs, np.array(axis, dtype=float) * sign)
+    for d in extra:
+        add_unique(base_dirs, d)
+
+    rows = []
+    for index, part in enumerate(parts):
+        if str(part["name"]) in ground:
+            rows.append({"name": part["name"], "verdict": "ground", "tested": 0,
+                         "freeDirections": [], "blocked": []})
+            continue
+        dirs = [d.copy() for d in base_dirs]
+        if include_axes:
+            V = vertices[index]
+            if len(V) >= 4:
+                centred = V - V.mean(axis=0)
+                _, _, vt = np.linalg.svd(centred, full_matrices=False)
+                for axis in vt:
+                    add_unique(dirs, axis)
+                    add_unique(dirs, -axis)
+        others = [s for j, s in enumerate(solids) if j != index]
+        union = others[0]
+        for other in others[1:]:
+            union = union + other
+        free, blocked = [], []
+        for direction in dirs:
+            at = blocked_at(solids[index], union, direction)
+            if at is None:
+                free.append([round(float(c), 4) for c in direction])
+            else:
+                by = None
+                probe = solids[index].translate(tuple(direction * at))
+                worst = 0.0
+                for j, other in enumerate(solids):
+                    if j == index:
+                        continue
+                    vol = abs((probe ^ other).volume())
+                    if vol > worst:
+                        worst, by = vol, parts[j]["name"]
+                blocked.append({"direction": [round(float(c), 4) for c in direction], "atMm": at, "by": by})
+        rows.append(
+            {
+                "name": part["name"],
+                "verdict": "free" if free else "retained",
+                "tested": len(dirs),
+                "travelMm": travel,
+                "freeDirections": free,
+                "blocked": blocked[:6],
+                "blockedOmitted": max(0, len(blocked) - 6),
+            }
+        )
+    free_names = {row["name"] for row in rows if row["verdict"] == "free"}
+    for row in rows:
+        if row["verdict"] != "blocked":
+            continue
+        blockers = {b.get("by") for b in row["blocked"] if b.get("by")}
+        # A part held only by parts that can themselves leave is not held: the
+        # group comes out together. This is one hop, not a full removal sequence.
+        row["heldOnlyByFree"] = bool(blockers) and blockers <= free_names
+    return {
+        "travelMm": travel,
+        "stepMm": step,
+        "ground": sorted(ground),
+        "freeParts": sorted(free_names),
+        "parts": rows,
+        "note": (
+            "PURE GEOMETRY: a free direction means no positive lock along it. Friction, adhesive and "
+            "press fits are invisible here by construction — 'retained' is a lock, 'free' is not a verdict "
+            "that the part will fall out."
+        ),
+    }
+
+
 HANDLERS = {
     "ping": op_ping,
     "versions": op_versions,
@@ -9315,6 +9473,7 @@ HANDLERS = {
     "closest_points": op_closest_points,
     "closest_mesh_mesh": op_closest_mesh_mesh,
     "screen_sweep": op_screen_sweep,
+    "retention": op_retention,
     "closest_mesh_sphere": op_closest_mesh_sphere,
     "support_map": op_support_map,
     "connectivity": op_connectivity,
