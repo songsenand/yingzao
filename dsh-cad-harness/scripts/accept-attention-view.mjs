@@ -6,7 +6,7 @@
 // only being observable by clicking around a panel.
 //
 //   node scripts/accept-attention-view.mjs
-import { liveAttentionPins, pinsOfTurn } from '../src/client/attention-view.ts';
+import { liveAttentionPins, pinsOfTurn, shouldOpenPanel } from '../src/client/attention-view.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -81,6 +81,16 @@ check(pinsOfTurn(turnPins, 40, undefined).length === 2, 'an open turn (no end ev
 check(pinsOfTurn(turnPins, undefined, 50).length === 0, 'a turn with no start event shows nothing');
 check(pinsOfTurn([pin('version:v002', 'p001', PROJECT, 'version', 'v002')], 0, 99).length === 0,
   'a pin without a seq belongs to no turn (older pins stay in the inbox)');
+
+// ── auto-open: fresh invitations only ──────────────────────────────────────
+const NOW = Date.parse('2026-12-04T10:00:00.000Z');
+const fresh = { ...pin('version:v002', 'p001', PROJECT, 'version', 'v002'), at: '2026-12-04T09:59:00.000Z' };
+const old = { ...pin('version:v002', 'p001', PROJECT, 'version', 'v002'), at: '2026-12-04T09:40:00.000Z' };
+check(shouldOpenPanel(fresh, [], NOW), 'a fresh invitation may open the panel');
+check(!shouldOpenPanel(old, [], NOW), 'an old invitation waits in the inbox instead of stealing a fresh page');
+check(!shouldOpenPanel(fresh, ['version:v002'], NOW), 'a spent pin never opens the panel');
+check(!shouldOpenPanel({ ...fresh, kind: 'run' }, [], NOW), 'a run pin does not auto-open (the tool only raises versions)');
+check(!shouldOpenPanel({ ...fresh, at: 'not-a-date' }, [], NOW), 'a pin with no parseable time does not auto-open');
 
 console.log(failures === 0 ? '\nOK' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

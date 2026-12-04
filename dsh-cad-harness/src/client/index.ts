@@ -16,6 +16,7 @@ import { installPartMention } from './part-mention.ts';
 import { AttentionTurnTail, setAttentionOpener } from './attention-turn-tail';
 import { requestPanelTarget } from './panel-target';
 import { attentionSnapshot, subscribeAttention } from './attention-store';
+import { shouldOpenPanel } from './attention-view';
 
 /** Required services (cordis fiber inject). */
 export const inject = ['connection', 'slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'conversation', 'locale'];
@@ -48,11 +49,10 @@ export function apply(ctx: any) {
     ctx.sidebarRight.openTab(TAB_KIND, { params: { project: pin.project, partId: pin.partId, versionId: pin.id } });
   });
 
-  // A NEW pin (raised while this page is open) pulls the panel up and lands on
-  // the record — but only when the CAD tab is not what the human is already
-  // looking at. Pins raised before this page loaded are left to the chat tail /
-  // inbox: a reload must not steal the view.
-  const bootAt = Date.now();
+  // A fresh invitation pulls the panel up and lands on the record. Two bugs
+  // lived here: the pin had to be raised after this page loaded (so "invite,
+  // then refresh" did nothing), and `openTabs` is a CROSS-SESSION union — a CAD
+  // tab open in any other session made this session look "already open".
   ctx.effect(() => {
     const seen = new Set<string>();
     return subscribeAttention(() => {
@@ -60,19 +60,8 @@ export function apply(ctx: any) {
       for (const pin of snapshot.pins) {
         if (seen.has(pin.key)) continue;
         seen.add(pin.key);
-        if (pin.kind !== 'version' || snapshot.spent.includes(pin.key)) continue;
-        const raisedAt = Date.parse(pin.at);
-        if (!Number.isFinite(raisedAt) || raisedAt < bootAt) continue;
-        // The target always ships: a mounted panel applies it unless the human's
-        // own selection owns the view (the panel decides; the strip is the
-        // notice). Focus is only taken when no CAD tab exists at all.
+        if (!shouldOpenPanel(pin, snapshot.spent, Date.now())) continue;
         requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
-        let cadOpen = false;
-        try {
-          const tabs = ctx.sidebarRight.openTabs?.getSnapshot?.() ?? [];
-          cadOpen = Array.isArray(tabs) && tabs.some((tab: any) => tab?.kind === TAB_KIND);
-        } catch { /* no dock yet */ }
-        if (cadOpen) continue;
         try {
           ctx.sidebarRight.openTab(TAB_KIND, {
             params: { project: pin.project, partId: pin.partId, versionId: pin.id },

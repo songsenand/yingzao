@@ -91,3 +91,32 @@ export function liveAttentionPins(
     return part.runs.some((run) => run.id === pin.id);
   });
 }
+
+
+/** A fresh invitation still deserves the panel; an old one waits in the inbox. */
+const FRESH_MS = 5 * 60_000;
+
+/**
+ * Should a pin open the CAD panel by itself?
+ *
+ * True for an unspent VERSION pin raised in the last few minutes. The window is
+ * not the attention's lifetime (that is the corpus rule above); it only decides
+ * whether a page that was just opened should act on a pending invitation
+ * instead of leaving it for the strip. Pins older than this stay visible in the
+ * inbox and never steal a freshly loaded page.
+ *
+ * @param pin - the pin to consider.
+ * @param spent - keys the human already acknowledged.
+ * @param now - current epoch ms.
+ * @returns whether the entry may open the panel for it.
+ */
+export function shouldOpenPanel(
+  pin: AttentionPinView,
+  spent: readonly string[],
+  now: number,
+): boolean {
+  if (pin.kind !== 'version') return false;
+  if (spent.includes(pin.key)) return false;
+  const raisedAt = Date.parse(pin.at);
+  return Number.isFinite(raisedAt) && now - raisedAt <= FRESH_MS;
+}

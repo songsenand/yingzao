@@ -30,10 +30,11 @@ export function createInviteTool(_ctx: unknown): LegacyTool {
     name: 'raise_attention',
     description:
       'Ask the human to look at ONE specific version: "this is worth your eyes". It writes a durable attention ' +
-      'entry for this conversation, which the CAD panel lists under 待关注 with the note you give. It does not open ' +
-      'the panel, does not move the human\'s view, and is not delivery or review evidence. The entry stops being ' +
-      'relevant on its own once that version is no longer the part\'s newest, the part is retired, the delivery is ' +
-      'accepted, or the human acknowledges it — never re-raise the same point to "make sure".',
+      'entry for this conversation, which the CAD panel lists under 待关注 with the note you give. A FRESH invitation ' +
+      'opens the CAD panel (or brings it forward) and shows that version; it never overwrites a selection the human ' +
+      'made by hand, and it is not review or delivery evidence. The entry stops being relevant on its own once that ' +
+      'version is no longer the part\'s newest, the part is retired, the delivery is accepted, or the human ' +
+      'acknowledges it — never re-raise the same point to "make sure".',
     parameters: {
       versionId: {
         type: 'string', required: true,
@@ -103,7 +104,7 @@ export function createInviteTool(_ctx: unknown): LegacyTool {
         ...(typeof seq === 'number' ? { seq } : {}),
       });
       return {
-        effect: `attention raised on ${part.name} ${version.id} — the human sees it under 待关注; do not claim they looked`,
+        effect: `attention raised on ${part.name} ${version.id} — the panel shows it (opens if closed); do not claim they looked`,
         versionId: version.id,
         partId: part.id,
         partName: part.name,
