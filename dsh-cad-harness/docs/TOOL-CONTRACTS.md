@@ -218,6 +218,29 @@ cad_check({ action: "printability", args: { versionId: "…" } })
 returns: `versionId`, `nextLook`, `verdict`, `minWallMm`, `wallMeasured`, `thinSamples`, `sampled`, `thinAreaMm2`, `thinAreaPct`, `edgeOnlyThinPct`, `surfaceAreaMm2`, `overhangAreaMm2`, `printOrientationDeg`, `overhangZRange`, `findings`, `minWallAtMm`, `watertight`, `attention`, `profileSource`, `profiles`
 
 
+## `check_retention`
+
+Model-facing call: `cad_check` action `retention` (this section documents the internal op).
+
+Geometric retention: can each part be pulled out of the assembly? For every part it tries a set of escape directions (6 world axes + the part's principal axes + any you name), translates it up to travelMm, and reports the first blocking distance and the part that blocks it. FREE means no POSITIVE LOCK along that direction — not that the part will fall out: friction, adhesive and press fits are invisible here, so a glued joint reads FREE and the mechanism is your declaration. A part held only by parts that are themselves free is not held. Geometry only: no gravity, no force, no contact.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `parts` | array | **required** | At least two parts, each a saved version plus its world transform (R = Rz·Ry·Rx, then translate). |
+| `ground` | array | — | Names of parts that do not move (base / the end you hold). Never tested; always block. |
+| `acceptedFree` | array | — | Parts whose FREEDOM you accept because a declared mechanism holds them (adhesive, friction, press fit, a strap). A free part not listed here fails the run — that is what makes this evidence rather than a screen. |
+| `travelMm` | number | — | How far out counts as free. Default 5. |
+| `stepMm` | number | — | Sweep step. Default 0.5. |
+| `directions` | array | — | Extra world directions, e.g. a hole axis the part geometry does not suggest. |
+| `includePartAxes` | boolean | — | Add the moving part's principal axes. Default true. |
+
+```js
+cad_check({ action: "retention", args: { parts: [] } })
+```
+
+returns: `travelMm`, `stepMm`, `freeParts`, `parts`, `note`
+
+
 ## `check_sheet2d`
 
 Model-facing call: `cad_check` action `sheet2d` (this section documents the internal op).
@@ -266,29 +289,6 @@ cad_check({ action: "sweep", args: { versionId: "…", againstVersionIds: [], jo
 ```
 
 returns: `moving`, `joint`, `rows`, `overall`, `rule`, `notes`
-
-
-## `check_retention`
-
-Model-facing call: `cad_check` action `retention` (this section documents the internal op).
-
-Geometric retention: for each part, translate it along a set of escape directions (six world axes, the part's principal axes, plus any declared) and report the first distance at which the path is blocked and the part that blocks it. GEOMETRY ONLY: no gravity, no force, no contact, so friction / adhesive / press fit are invisible and read FREE. FREE therefore means "no positive lock", not "will fall out"; a part held only by parts that are themselves free is not held (the group leaves together).
-
-| parameter | type | default | meaning |
-|---|---|---|---|
-| `parts` | array | **required** | `[{name?, versionId, rotate?, translate?}]`, at least two; world transform is R = Rz·Ry·Rx then translate. |
-| `ground` | array | `[]` | Names of parts that do not move (base / the end you hold). Never tested; always block. |
-| `acceptedFree` | array | `[]` | Parts whose freedom you accept because a declared mechanism holds them (adhesive, friction, press fit, strap). A step-0 free part not listed here FAILS the run; parts that only come free after another part is removed are held by it and need no entry. |
-| `travelMm` | number | 5 | How far a part must come out to count as free. |
-| `stepMm` | number | 0.5 | Sweep step. |
-| `directions` | array | `[]` | Extra world directions, e.g. a hole axis the part geometry does not suggest. |
-| `includePartAxes` | boolean | true | Add the moving part's principal axes. |
-
-```js
-cad_check({ action: "retention", args: { parts: [{ name: "…", versionId: "…" }], ground: ["…"] } })
-```
-
-returns: `status` (pass|fail), `travelMm`, `stepMm`, `ground`, `freeParts` (free in the assembled pose), `acceptedFree`, `unacceptedFree`, `core` (parts a removal sequence can never take out), `sequence` (per step: `name`, `direction`, `removedBefore`), `parts` (per part: `verdict` free|retained|ground, `tested`, `freeDirections`, `blocked`, `removableAtStep`, `heldOnlyByFree`), `runId`, `note`
 
 
 ## `check_turning`
@@ -358,7 +358,7 @@ Audit the corpus before delivering: failing runs that are still the newest of th
 | parameter | type | default | meaning |
 |---|---|---|---|
 | `manifestPath` | string | — | Assembly manifest to audit against. Defaults to assembly/assembly.json in the session workspace. |
-| `claims` | array | — | Delivery CLAIMS to back with evidence: {kind, statement}. kind is strength \| motion \| assembly \| manufacturability \| appearance \| review \| flow. A claim with no fresh run of the kind it needs is reported as claim-without-evidence (blocked). Omit it and the audit declines to judge any delivery claim — it only says whether the CORPUS is coherent. |
+| `claims` | array | — | Delivery CLAIMS to back with evidence: {kind, statement}. kind is strength \| motion \| retention \| assembly \| manufacturability \| appearance \| review \| flow. A claim with no fresh run of the kind it needs is reported as claim-without-evidence (blocked). Omit it and the audit declines to judge any delivery claim — it only says whether the CORPUS is coherent. |
 | `scanPaths` | array | — | Workspace-relative roots scanned for mesh files no version accounts for. Default ["."] (whole workspace, skipping the corpus, nested projects and common build dirs); pass [] to disable. A found file NEWER than the newest version is blocked — register it with import_part or declare it exempt. |
 | `exempt` | array | — | Declared exceptions for files intentionally left as files (e.g. bought/reference geometry): {path, reason}. Reported as info, never blocked, and the reason is echoed. Use it instead of narrowing scanPaths when the file is a legitimate non-version. |
 | `visualReview` | string (required \| off) | — | Per-version LLM visual review gate. "required" (default): every printed part in the assembly must have a fresh top+iso review of the EXACT version (review_visual), or delivery is blocked. "off" is a declared opt-out for legacy/bench corpora and is reported as info. |
@@ -595,7 +595,7 @@ Run the mandatory delivery sequence in one call: printability for every part (ne
 
 | parameter | type | default | meaning |
 |---|---|---|---|
-| `claims` | array | — | Delivery claims to back with evidence: {kind, statement}. kind = strength \| motion \| assembly \| manufacturability \| appearance \| review \| flow. |
+| `claims` | array | — | Delivery claims to back with evidence: {kind, statement}. kind = strength \| motion \| retention \| assembly \| manufacturability \| appearance \| review \| flow. |
 | `profileIds` | array | — | Declared process profiles to screen against (same meaning as in check_printability). |
 | `scanPaths` | array | — | Workspace-relative roots for the unregistered-geometry scan (same meaning as in delivery_audit). Default ["."]; [] disables it. |
 | `exempt` | array | — | Declared exceptions for files intentionally left as files: {path, reason} (same meaning as in delivery_audit). |
