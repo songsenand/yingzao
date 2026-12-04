@@ -8612,3 +8612,33 @@ r106 重力仿真 t=0.166 s 脱落。本轮证据：`accept-token-budget` 固定
 `verify-unexplained`、retention 几何检查与 physics 三维位移字段。
 
 **状态：** 规则与棘轮已实现；schema、审计与 retention 检查待实现。
+
+## 2026-12-04：交付门提醒不读文本——回合结束就引导核对，而不是判断"它说完成了"
+
+**触发条件：** 第 1 条（用户拍板）；第 4 条（影响交付提醒的触发条件与消息语义）。
+
+**要解决的问题：** 2026-11-30 的提醒阶梯用文本判断"本回合声称完成或尝试交付"（`DELIVERY_WORDS` /
+`COMPLETION_WORDS`）才 `followup`。压水井那次暴露两个后果：① 正文是 "Fix the gaps and deliver"，
+像派活，agent 收到后把已经做过的工作又做了一遍；② 用词判断完成本身就不可靠——安静结束的回合
+也是未完成的工作，而"完成"两个字可以出现在任何地方。
+
+**决策内容：**
+
+1. **不读文本**：删掉两个词表；触发只看结构——回合结束、有设计/验证活动、当前 revision 没有
+   凭证/defer、门没完成。
+2. **唯一的结构性豁免**：本回合**已经查过门**（`cad_deliver` `audit`/`plan`/`preflight`）→ 只
+   `inject` 一次上下文，不再 `followup`（它已经打印过缺口，重复是噪音）。
+3. **正文是核查指令**：先重读当前状态（消息里的报告只是快照）；ready 或已交付就停、不重跑；
+   只修仍存在的缺口；仍在迭代就 `defer`。
+4. 提醒阶梯的其余部分（每 revision 一次、无效则升级、defer 停止）不变。
+
+**理由：** 门是产物门，"完成"不是文本事实；把注意力引导到"核对交付门是否跑完"，而不是判断
+agent 说了什么。上一次的复跑不是模型懒，是提示词让它"修缺口"。
+
+**依据：** 会话 `session-67f9cc95`（压水井）最后一轮：follow-up 后 agent 重跑了 claims/检查；
+用户 2026-12-04 原话："只要结束了就直接引导注意力去检查交付门是否跑了……不要检查文本了"。
+`accept-delivery-gate` 41 项（普通迭代设计回合现在也得到一次核查回合；审计回合不重复；
+follow-up 正文含 "a check, not a work order" / "STOP" / "Re-read the CURRENT state"）。
+
+**影响：** `src/host/delivery-gate.ts`、`scripts/accept-delivery-gate.mjs`、`DESIGN.md` §23.6。
+2026-11-30 条目中"本回合声称完成或尝试交付才 followup"的触发条件被本条取代，阶梯结构保留。

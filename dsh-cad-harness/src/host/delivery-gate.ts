@@ -27,8 +27,6 @@ import {
 } from './delivery-state.ts';
 
 const REMINDER_SOURCE = 'cad-delivery-gate';
-const DELIVERY_WORDS = /交付|导出|发货|验收|完成了吗|可以打印|deliver|ship|export|done|ready/i;
-const COMPLETION_WORDS = /完成|做好了|画好了|搞定|可以打印|可交付|交付|deliver(?:ed)?|done|ready|finished/i;
 
 const DESIGN_SURFACES = new Set(['cad_part', 'cad_assembly', 'cad_check', 'cad_simulate', 'cad_see', 'cad_deliver']);
 const LEGACY_DESIGN = /^(?:generate_part|import_part|merge_parts|create_part|set_part_role|write_assembly|check_assembly|validate_assembly|check_|simulate_|render_part|review_visual|delivery_audit|deliver|preflight|measure(?:_|$)|scan_|analyze_|request_review|set_datums)/;
@@ -182,6 +180,9 @@ async function onUserTurn(agent: any, view: TurnView): Promise<void> {
   const cwd = await projectOf(agent);
   if (!cwd) return;
   const hasDeliveryCall = view.toolCalls.some((call) => isDeliveryAttempt(call, cwd));
+  const hasCheckCall = view.toolCalls.some(
+    (call) => call.name === 'cad_deliver' && ['audit', 'plan', 'preflight'].includes(call.action),
+  );
   const hasDesignCall = view.toolCalls.some(isDesignTool);
   if (!hasDesignCall && !hasDeliveryCall) return;
   if (!(await hasDeliverySubject(cwd))) return;
@@ -206,21 +207,20 @@ async function onUserTurn(agent: any, view: TurnView): Promise<void> {
     return;
   }
 
-  const active = hasDeliveryCall
-    || DELIVERY_WORDS.test(view.userText)
-    || COMPLETION_WORDS.test(view.assistantText);
-  if (active) {
-    await writeDeliveryReminder(cwd, revision, { remindedAt: new Date().toISOString() });
-    if (typeof agent.followup === 'function') agent.followup(gateMessage(state, 'reminder'));
+  // The gate does not read the turn's text (2026-12-04): a completion claim is not
+  // evidence, and a design turn that ends quietly is still unfinished work. The
+  // trigger is structural — the turn ended with the gate incomplete. The ONE
+  // exclusion is a turn that already checked: it printed its own gaps, so the
+  // context is all it needs.
+  if (hasCheckCall) {
+    if (!sameRevision?.injectedAt) {
+      await writeDeliveryReminder(cwd, revision, { injectedAt: new Date().toISOString() });
+      if (typeof agent.inject === 'function') agent.inject(gateMessage(state, 'context'));
+    }
     return;
   }
-
-  // Silent rung: put the gaps in the next context once per revision, without
-  // waking the agent. This is the default for ordinary iteration turns.
-  if (!sameRevision?.injectedAt) {
-    await writeDeliveryReminder(cwd, revision, { injectedAt: new Date().toISOString() });
-    if (typeof agent.inject === 'function') agent.inject(gateMessage(state, 'context'));
-  }
+  await writeDeliveryReminder(cwd, revision, { remindedAt: new Date().toISOString() });
+  if (typeof agent.followup === 'function') agent.followup(gateMessage(state, 'reminder'));
 }
 
 /**

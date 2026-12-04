@@ -210,7 +210,9 @@ check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer reco
   check((await readDeliveryReminder(project))?.escalatedAt !== undefined, 'an ineffective reminder escalates to the user');
 }
 
-// Ordinary iteration: design activity, no completion claim -> inject only.
+// Ordinary iteration: the gate does NOT read the turn's text. A design turn that
+// ends without claiming anything is still unfinished work, so it gets the same
+// check turn; the message itself says "still iterating? defer".
 {
   const project = await freshProject();
   const agent = await makeAgent(project);
@@ -219,9 +221,9 @@ check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer reco
     tools: [{ name: 'cad_part', args: { action: 'generate', args: { part: 'link' } } }],
     assistant: '已改，继续看下一处。',
   });
-  check(agent.followups.length === 0, 'an ordinary design turn does not get a followup');
-  check(agent.injects.length === 1, 'an ordinary design turn gets one injected context');
-  check((await readDeliveryReminder(project))?.injectedAt !== undefined, 'the injected context is recorded');
+  check(agent.followups.length === 1, 'an ordinary design turn gets the check turn', String(agent.followups.length));
+  check(agent.injects.length === 0, 'the check turn does not also inject');
+  check((await readDeliveryReminder(project))?.remindedAt !== undefined, 'the reminder is recorded');
 }
 
 // A fresh receipt or a fresh defer means the ladder is over for this revision.
