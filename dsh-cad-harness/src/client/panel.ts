@@ -19,7 +19,7 @@ import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption'
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
 import { subscribeAttention, attentionSnapshot, spendAttentionNow, type AttentionPinView } from './attention-store';
-import { subscribePanelTarget, takePanelTarget } from './panel-target';
+import { shouldApplyPanelTarget, subscribePanelTarget, takePanelTarget } from './panel-target';
 import { liveAttentionPins } from './attention-view';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
 
@@ -803,6 +803,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [attentionMuted, setAttentionMuted] = useState('');
   /** Who owns the current selection: the human's own gesture, or an agent target. */
   const selectionSourceRef = useRef<'user' | 'agent'>('agent');
+  /** Latest tab info (visible? expanded?), readable from effects. */
+  const tabInfoRef = useRef<any>(null);
+  tabInfoRef.current = tabInfo;
   /** Latest selection, readable from effects that must not re-subscribe. */
   const selectionRef = useRef<{ subject: string; record: string | null }>({ subject: '', record: null });
   selectionRef.current = { subject: subjectId, record: recordId };
@@ -1456,7 +1459,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const current = selectionRef.current;
       const same = current.subject === target.partId
         && (target.versionId === undefined || current.record === target.versionId);
-      if (selectionSourceRef.current === 'user' && !same) {
+      const info = tabInfoRef.current;
+      const visible = Boolean(info?.tab?.visible && info?.sidebar?.expanded);
+      if (!shouldApplyPanelTarget({ visible, source: selectionSourceRef.current, same })) {
         takePanelTarget();
         return;
       }
