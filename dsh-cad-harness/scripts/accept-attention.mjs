@@ -98,6 +98,46 @@ check(mixedState.spent.length === 1, 'a non-string spent entry is dropped', Stri
 const doc = JSON.parse(await readFile(attentionPath(S1), 'utf8'));
 check(Array.isArray(doc.pins) && Array.isArray(doc.spent), 'the file is {pins, spent}');
 
+// ── the panel's routes ─────────────────────────────────────────────────────
+// The panel talks to these, not to the file. A route that forgets the session
+// would leak one conversation's list into every other one.
+const routes = new Map();
+process.env.DSH_CAD_PYTHON = 'off';
+const { registerCadToolsWithSurfaces } = await import('../src/host/register-with-surfaces.ts');
+const connection = { fetch: { register: (route) => { routes.set(route.path, route); return () => {}; } } };
+registerCadToolsWithSurfaces({
+  tools: { register: () => () => {} },
+  connection,
+  attachments: { saveImages: async () => [] },
+  // The route block polls for the connection through reflect (web profiles only).
+  reflect: { get: (key) => (key === 'connection' ? connection : undefined) },
+  on: () => () => {},
+  effect: (fn) => { try { fn(); } catch { /* registration effects are not under test */ } },
+  logger: { debug() {}, info() {}, warn() {}, error() {} },
+}, { toolSurfaces: ['session', 'part', 'assembly', 'check', 'simulate', 'inspect', 'see', 'python', 'deliver'] });
+
+const list = routes.get('/api/cad/attention-pins');
+check(Boolean(list) && list.methods.includes('GET'), 'the list route is registered');
+const listed = await list.fetch(new Request(`http://local/api/cad/attention-pins?session=${encodeURIComponent(S1)}`));
+const listedBody = await listed.json();
+check(listed.status === 200 && Array.isArray(listedBody.pins), 'GET returns the pins', String(listed.status));
+check(listedBody.pins.length === 3, 'the list is the session\'s own', String(listedBody.pins?.length));
+const missing = await list.fetch(new Request('http://local/api/cad/attention-pins'));
+check(missing.status === 400, 'GET without a session is refused', String(missing.status));
+
+const spend = routes.get('/api/cad/attention-pins/spend');
+check(Boolean(spend) && spend.methods.includes('POST'), 'the spend route is registered');
+const spentRes = await spend.fetch(new Request('http://local/api/cad/attention-pins/spend', {
+  method: 'POST', body: JSON.stringify({ session: S1, key: 'version:v010' }),
+}));
+const spentBody = await spentRes.json();
+check(spentRes.status === 200 && spentBody.spent.includes('version:v010'), 'POST marks the key spent', JSON.stringify(spentBody.spent));
+check((await readAttention(S1)).spent.includes('version:v010'), 'the spend reached the store');
+const badSpend = await spend.fetch(new Request('http://local/api/cad/attention-pins/spend', {
+  method: 'POST', body: JSON.stringify({ session: S1 }),
+}));
+check(badSpend.status === 400, 'POST without a key is refused', String(badSpend.status));
+
 await rm(home, { recursive: true, force: true });
 console.log(failures === 0 ? '\nOK' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

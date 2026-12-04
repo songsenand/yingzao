@@ -18,6 +18,8 @@ import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, R
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
+import { subscribeAttention, attentionSnapshot, spendAttentionNow, type AttentionPinView } from './attention-store';
+import { liveAttentionPins } from './attention-view';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
 
 // U21 follow-up: version STLs are immutable; the shared 256 MB pool keeps them
@@ -574,6 +576,23 @@ const S: Record<string, React.CSSProperties> = {
     padding: '4px 8px', borderRadius: 6, fontSize: 12,
     background: T.dangerSoft, border: `1px solid ${T.dangerLine}`, color: T.dangerText,
   },
+  // Agent attention: a standing strip, not an overlay. It costs one row above
+  // the bar, and it yields to manual navigation (the inbox keeps the row).
+  attention: {
+    display: 'flex', alignItems: 'center', gap: 6, flex: 'none', minWidth: 0,
+    padding: '3px 8px', borderRadius: 6, fontSize: 11,
+    background: T.warnSoft, border: `1px solid ${T.warnLine}`, color: T.warnInk,
+  },
+  attentionInbox: {
+    display: 'flex', flexDirection: 'column', gap: 2, flex: 'none',
+    maxHeight: 120, overflow: 'auto', padding: '4px 6px',
+    border: `1px solid ${T.line}`, borderRadius: 6, background: T.plate,
+  },
+  attentionRow: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: T.ink, minWidth: 0 },
+  attentionBtn: {
+    fontSize: 10, padding: '1px 6px', borderRadius: 4, flex: 'none',
+    border: `1px solid ${T.line}`, background: T.plate, color: T.ink, cursor: 'pointer',
+  },
   // Same slot as `error` but amber: a standing condition, not a failure.
   notice: {
     position: 'absolute', top: 4, left: 8, right: 8, zIndex: 30,
@@ -766,6 +785,63 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const navAppliedRef = useRef('');
   /** Part waiting for the tree of the project a navigation named. */
   const pendingNavRef = useRef<{ partId: string; versionId?: string } | null>(null);
+
+  /**
+   * The agent's "please look at this" pins for THIS conversation.
+   *
+   * The panel derives liveness on every render: a pin is live only while its
+   * record is still current (version is the part's head, part not retired) and
+   * the human has not spent it. Superseded pins vanish without a cleanup job —
+   * that lifecycle was agreed with the user, and the store deliberately does
+   * not know what "current" means.
+   */
+  const [attention, setAttention] = useState(() => attentionSnapshot());
+  useEffect(() => subscribeAttention(() => setAttention(attentionSnapshot())), []);
+  const [attentionOpen, setAttentionOpen] = useState(false);
+  /** Pin key the human navigated away from: the strip yields, the inbox keeps it. */
+  const [attentionMuted, setAttentionMuted] = useState('');
+  /** Where to return after an agent jump (the "← 退回" button). */
+  const [attentionBack, setAttentionBack] = useState<
+    { project: string; kind: string; subject: string; record: string | null } | null
+  >(null);
+  /** The project the panel is showing: the explicit selection, else none. */
+  const currentViewProject = () => workspaceCwd || currentProject();
+  const attentionFor = (pin: AttentionPinView) => parts.find((part) => part.id === pin.partId) ?? null;
+  const attentionName = (pin: AttentionPinView) => attentionFor(pin)?.name ?? pin.partId;
+  // The expiry rule itself lives in ./attention-view (pure, and tested).
+  const attentionLive = liveAttentionPins(attention.pins, attention.spent, currentViewProject(), parts);
+  /** Manual navigation yields the strip but keeps the row in the inbox. */
+  const muteAttention = () => {
+    const top = attentionLive[0];
+    if (top) setAttentionMuted(top.key);
+  };
+  const goToAttention = (pin: AttentionPinView) => {
+    setAttentionBack({ project: workspaceCwd, kind, subject: subjectId, record: recordId });
+    if (pin.project && pin.project !== currentViewProject()) {
+      setWorkspaceCwd(pin.project);
+      setProjectOverride(pin.project);
+      pendingNavRef.current = { partId: pin.partId, versionId: pin.id };
+      void refreshProducts();
+    } else {
+      setKind('part');
+      setSubjectId(pin.partId);
+      setRecordId(pin.id);
+    }
+    void spendAttentionNow(pin.key);
+  };
+  const backFromAttention = () => {
+    const back = attentionBack;
+    if (!back) return;
+    setAttentionBack(null);
+    if (back.project && back.project !== currentViewProject()) {
+      setWorkspaceCwd(back.project);
+      setProjectOverride(back.project);
+      void refreshProducts();
+    }
+    setKind(back.kind as typeof kind);
+    setSubjectId(back.subject);
+    setRecordId(back.record);
+  };
   /**
    * What the host says about tool visibility (null until it answers). The
    * panel's own half of this plugin is global while the model's half is
@@ -3222,7 +3298,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         return React.createElement('button', {
           key: vid,
           type: 'button',
-          onClick: () => { setSubjectId(owner?.id ?? SCENE); setRecordId(vid); },
+          onClick: () => { muteAttention(); setSubjectId(owner?.id ?? SCENE); setRecordId(vid); },
           title: owner ? t('ui.report.openPart', { name: owner.name, version: vid }) : t('ui.report.openVersion', { version: vid }),
           style: S.smallBtn,
         }, `${owner?.name ?? t('ui.report.uncategorized')} · ${vid}`);
@@ -3524,7 +3600,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         + (r.summary ? `\n${r.summary}` : '')
         + (r.staleVersionIds?.length ? tr('ui.run.old', { versions: r.staleVersionIds.join(', ') }) : '')
         + (r.supersededBy ? tr('ui.run.superseded', { id: r.supersededBy }) : ''),
-      onClick: () => { setKind(browseKindOf(r)); setRecordId(r.id); },
+      onClick: () => { muteAttention(); setKind(browseKindOf(r)); setRecordId(r.id); },
       style: {
         display: 'flex', flexDirection: 'column', gap: 2, width: '100%', textAlign: 'left',
         padding: '5px 6px', border: 'none', borderBottom: `1px solid ${T.divider}`,
@@ -4365,6 +4441,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   };
   const navClose = () => { setNavOpen(false); setNavQuery(''); };
   const navPickPart = (id: string) => {
+    muteAttention();
     setRecent(pushRecent(id));
     setKind('part');
     setSubjectId(id);
@@ -4377,11 +4454,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setRecordId(parts.find((p) => p.id === id)?.versions[0]?.id ?? null);
     navClose();
   };
-  const navPickVersion = (partId: string, vid: string) => { setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
-  const navPickRun = (r: RunProduct) => { setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
-  const navPickMachine = () => { setKind('machine'); setRecordId(null); navClose(); };
+  const navPickVersion = (partId: string, vid: string) => { muteAttention(); setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
+  const navPickRun = (r: RunProduct) => { muteAttention(); setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
+  const navPickMachine = () => { muteAttention(); setKind('machine'); setRecordId(null); navClose(); };
 
-  const navPickFile = (path: string) => { setRecent(pushRecent(`f:${path}`)); setKind('unregistered'); setRecordId(null); setFileSubject(path); setFileMeta(null); navClose(); refreshUnregistered(); };
+  const navPickFile = (path: string) => { muteAttention(); setRecent(pushRecent(`f:${path}`)); setKind('unregistered'); setRecordId(null); setFileSubject(path); setFileMeta(null); navClose(); refreshUnregistered(); };
 
   /**
    * Resolve a stored address against the CURRENT tree. An address that no longer
@@ -5008,6 +5085,58 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       },
     }),
 
+    // ── attention: what the agent asked you to look at ───────────────────────
+    // The strip yields to manual navigation (muteAttention), the inbox keeps
+    // every live row; a row expires on its own once its record is no longer
+    // current, so nothing here is cleaned up by hand.
+    (attentionLive.length > 0 || attentionBack) && React.createElement(
+      'div',
+      { style: S.attention },
+      attentionLive.length > 0 && React.createElement('span', { style: { fontWeight: 600, flex: 'none' } },
+        `${t('ui.attention.title')} ${attentionLive.length}`),
+      attentionLive.length > 0 && React.createElement('button', {
+        type: 'button',
+        style: S.attentionBtn,
+        title: t('ui.attention.title'),
+        onClick: () => setAttentionOpen((open) => !open),
+      }, attentionOpen ? '▾' : '▸'),
+      attentionBack && React.createElement('button', {
+        type: 'button', style: S.attentionBtn, onClick: backFromAttention,
+      }, t('ui.attention.back')),
+      attentionLive[0] && attentionLive[0].key !== attentionMuted && React.createElement(
+        React.Fragment,
+        null,
+        React.createElement('span', {
+          style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          title: attentionLive[0].note ?? '',
+        }, tr('ui.attention.strip', { name: attentionName(attentionLive[0]), version: attentionLive[0].id })
+          + (attentionLive[0].note ? ` — ${attentionLive[0].note}` : '')),
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => goToAttention(attentionLive[0]),
+        }, t('ui.attention.open')),
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(attentionLive[0].key); },
+        }, t('ui.attention.ack')),
+      ),
+    ),
+    attentionOpen && attentionLive.length > 0 && React.createElement(
+      'div',
+      { style: S.attentionInbox },
+      attentionLive.map((pin) => React.createElement(
+        'div',
+        { key: pin.key, style: S.attentionRow },
+        React.createElement('span', {
+          style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        }, `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`),
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => goToAttention(pin),
+        }, t('ui.attention.open')),
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(pin.key); },
+        }, t('ui.attention.ack')),
+      )),
+    ),
+
     // ── one row: WHERE YOU ARE, and the one way in ────────────────────────────
     // 类别 is gone from this row. Its buckets still exist, as SECTIONS inside the
     // navigator this breadcrumb opens: nothing has to be declared before you can
@@ -5024,6 +5153,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           onChange: (e: any) => {
             const next = e.target.value;
             if (!next) return;
+            muteAttention();
             setWorkspaceCwd(next);
             setProjectOverride(next);
             // Nothing from the previous corpus survives the switch.
@@ -5116,7 +5246,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           t('ui.stale.banner', { version: version.id, latest: latestVersionId }),
           React.createElement('button', {
             type: 'button',
-            onClick: () => { setRecordId(latestVersionId); },
+            onClick: () => { muteAttention(); setRecordId(latestVersionId); },
             style: { ...S.smallBtn, marginLeft: 'auto', padding: '1px 8px' },
           }, t('ui.stale.backLatest')),
         ),

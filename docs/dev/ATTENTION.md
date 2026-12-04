@@ -145,7 +145,9 @@
   全部 op 的卡片。
 - `/api/cad/products?project=` 是只读的；head = `versions[0]`，退役零件带 `retiredAt`。
 - `cad-data/` 在 `.gitignore`；项目 ZIP 是精选内容（不打包任意文件）。
-- `$DSH_HOME/cad/sessions/<id>.json` 已存在（存项目绑定）。
+- `$DSH_HOME/cad/sessions/<id>.json` 已存在（存项目绑定）；注意力放在同目录的
+  `<id>.attention.json`。面板经 `/api/cad/attention-pins`（+ `/spend`）读写——
+  `/api/cad/attention` 已被几何 attention 占用，别再撞这个路径。
 
 待实验（实现第 1 块时先验）：
 
