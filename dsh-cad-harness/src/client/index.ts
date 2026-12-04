@@ -14,6 +14,8 @@ import { installCadLocale, t } from './i18n.ts';
 import { installCadTheme } from './theme.ts';
 import { installPartMention } from './part-mention.ts';
 import { AttentionTurnTail, setAttentionOpener } from './attention-turn-tail';
+import { requestPanelTarget } from './panel-target';
+import { attentionSnapshot, subscribeAttention } from './attention-store';
 
 /** Required services (cordis fiber inject). */
 export const inject = ['connection', 'slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'conversation', 'locale'];
@@ -42,8 +44,45 @@ export function apply(ctx: any) {
   // it. Opening it goes through the same panel navigation as the `@` click, so a
   // cold panel (no project selected yet) still lands on the pinned version.
   setAttentionOpener((pin) => {
+    requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
     ctx.sidebarRight.openTab(TAB_KIND, { params: { project: pin.project, partId: pin.partId, versionId: pin.id } });
   });
+
+  // A NEW pin (raised while this page is open) pulls the panel up and lands on
+  // the record — but only when the CAD tab is not what the human is already
+  // looking at. Pins raised before this page loaded are left to the chat tail /
+  // inbox: a reload must not steal the view.
+  const bootAt = Date.now();
+  ctx.effect(() => {
+    const seen = new Set<string>();
+    return subscribeAttention(() => {
+      const snapshot = attentionSnapshot();
+      for (const pin of snapshot.pins) {
+        if (seen.has(pin.key)) continue;
+        seen.add(pin.key);
+        if (pin.kind !== 'version' || snapshot.spent.includes(pin.key)) continue;
+        const raisedAt = Date.parse(pin.at);
+        if (!Number.isFinite(raisedAt) || raisedAt < bootAt) continue;
+        requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
+        // "Closed" means no CAD tab exists in the dock. If it is merely behind
+        // another tab, do not yank focus: the strip is waiting when the human
+        // comes back to it.
+        let cadOpen = false;
+        try {
+          const tabs = ctx.sidebarRight.openTabs?.getSnapshot?.() ?? [];
+          cadOpen = Array.isArray(tabs) && tabs.some((tab: any) => tab?.kind === TAB_KIND);
+        } catch { /* no dock yet */ }
+        if (cadOpen) continue;
+        try {
+          ctx.sidebarRight.openTab(TAB_KIND, {
+            params: { project: pin.project, partId: pin.partId, versionId: pin.id },
+          });
+        } catch (e) {
+          console.warn('[cad-harness] attention openTab failed:', e);
+        }
+      }
+    });
+  }, 'cad-harness: open panel on attention');
   ctx.effect(() => {
     const dispose = ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register(
       { name: 'conversation.chat.turnTail', id: 'cad-attention', order: 60 },

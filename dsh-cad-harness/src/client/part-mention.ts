@@ -27,6 +27,7 @@
 import type { ProductsResponse } from '../shared/types.ts';
 import { coerceProducts } from '../shared/products-wire.ts';
 import { t } from './i18n.ts';
+import { requestPanelTarget } from './panel-target.ts';
 
 /**
  * The menu group's title. The trigger contract has no separate label field —
@@ -386,6 +387,9 @@ export function installPartMention(ctx: any, options: { tabKind: string }): void
       cwdOf: (sessionId) => sessionCwd(scope, sessionId),
       fetchParts: (cwd) => fetchProducts(cwd),
       openPart: ({ project, partId }) => {
+        // Two channels on purpose: params navigate a mounted body, the queued
+        // target survives a body that mounts (or is opened by hand) later.
+        requestPanelTarget({ project, partId });
         scope.sidebarRight.openTab(options.tabKind, { params: { project, partId } });
       },
     });

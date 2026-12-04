@@ -117,6 +117,7 @@
     "accept:attention": "node scripts/accept-attention.mjs",
     "accept:invite": "node scripts/accept-invite.mjs",
     "accept:attention-view": "node scripts/accept-attention-view.mjs",
+    "accept:panel-target": "node scripts/accept-panel-target.mjs",
     "accept:motion-fit-tool": "node scripts/accept-motion-fit-tool.mjs",
     "accept:project-root": "node scripts/accept-project-root.mjs",
     "accept:workspaces": "node scripts/accept-workspaces.mjs",

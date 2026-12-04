@@ -19,6 +19,7 @@ import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption'
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
 import { subscribeAttention, attentionSnapshot, spendAttentionNow, type AttentionPinView } from './attention-store';
+import { subscribePanelTarget, takePanelTarget } from './panel-target';
 import { liveAttentionPins } from './attention-view';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
 
@@ -1435,6 +1436,24 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     void refreshProducts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navRevision, navPartId, navProject, navVersionId]);
+
+  // A queued target (an `@` click, or an attention pin's auto-open) applies as
+  // soon as the body exists — including when the human opens the tab by hand a
+  // minute later. The navigation params above are the fast path; this is the
+  // reliable one, and the reason the panel used to open with nothing selected.
+  useEffect(() => {
+    const apply = (target: { project: string; partId: string; versionId?: string }) => {
+      setWorkspaceCwd(target.project);
+      setProjectOverride(target.project);
+      pendingNavRef.current = { partId: target.partId, versionId: target.versionId };
+      void refreshProducts();
+      takePanelTarget();
+    };
+    const queued = takePanelTarget();
+    if (queued) apply(queued);
+    return subscribePanelTarget(apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // A run's report is fetched on selection (and only for runs).
   useEffect(() => {
