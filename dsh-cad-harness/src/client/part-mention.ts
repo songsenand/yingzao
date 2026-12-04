@@ -71,6 +71,13 @@ export interface PartMentionRequest {
 export interface PartMentionDeps {
   /** cwd of the session that owns the composer; '' when the session is unknown. */
   cwdOf(sessionId: string): string;
+  /**
+   * The corpus this CONVERSATION is bound to (`cad_session bind`), else its cwd.
+   *
+   * Why not the cwd: a session can be bound to a sub-project, and the group must
+   * list THAT corpus's parts. The binding lives on the host, so this is async.
+   */
+  projectOf(sessionId: string): Promise<string>;
   /** One workspace's products payload (read-only host route). */
   fetchParts(cwd: string): Promise<unknown>;
   /** Open the CAD tab on one part. The body resolves the head version itself. */
@@ -93,6 +100,8 @@ export interface PartMentionSource {
 /** How long a good read is reused; a menu keystroke must not refetch the tree. */
 const TTL_READY = 15_000;
 /** A failed read retries sooner: the host may just have restarted. */
+const TTL_SESSION = 10_000;
+/** Failure TTL */
 const TTL_FAILED = 3_000;
 
 /**
@@ -217,19 +226,50 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
   }
   const settled = new Map<string, Entry>();
   const inflight = new Map<string, Promise<Entry>>();
-  const listeners = new Map<string, Set<() => void>>();
+  /** Session → its corpus + when we learned it (a re-bind must be picked up). */
+  const projects = new Map<string, { at: number; cwd: string }>();
+  const resolving = new Map<string, Promise<string>>();
+  const listeners = new Set<() => void>();
 
   const alive = (entry: Entry): boolean =>
     Date.now() - entry.at < (entry.ok ? TTL_READY : TTL_FAILED);
 
-  const notify = (cwd: string): void => {
-    for (const listener of listeners.get(cwd) ?? []) {
+  const notify = (): void => {
+    for (const listener of listeners) {
       try { listener(); } catch { /* one listener must not break the others */ }
     }
   };
 
-  const cwdOf = (session: PartMentionSession): string => {
-    try { return deps.cwdOf(session.sessionId) || ''; } catch { return ''; }
+  const projectNow = (session: PartMentionSession): string => {
+    const hit = projects.get(session.sessionId);
+    return hit && Date.now() - hit.at < TTL_SESSION ? hit.cwd : '';
+  };
+
+  /**
+   * Resolve (and cache) the corpus this session is bound to.
+   *
+   * The binding is what the agent bound the conversation to; the cwd is only the
+   * fallback for sessions that never bound one. A re-bind lands within
+   * `TTL_SESSION` because a cached answer expires instead of living forever.
+   */
+  const resolveProject = (session: PartMentionSession): Promise<string> => {
+    const hit = projects.get(session.sessionId);
+    if (hit && Date.now() - hit.at < TTL_SESSION) return Promise.resolve(hit.cwd);
+    const running = resolving.get(session.sessionId);
+    if (running) return running;
+    const fallback = ((): string => { try { return deps.cwdOf(session.sessionId) || ''; } catch { return ''; } })();
+    const request = Promise.resolve()
+      .then(() => deps.projectOf(session.sessionId))
+      .catch(() => fallback)
+      .then((value) => {
+        const cwd = typeof value === 'string' && value ? value : fallback;
+        projects.set(session.sessionId, { at: Date.now(), cwd });
+        notify();
+        return cwd;
+      })
+      .finally(() => { resolving.delete(session.sessionId); });
+    resolving.set(session.sessionId, request);
+    return request;
   };
 
   /** One read per cwd per TTL, shared by every session looking at that corpus. */
@@ -257,7 +297,7 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
       })
       .finally(() => {
         inflight.delete(cwd);
-        notify(cwd);
+        notify();
       });
     inflight.set(cwd, request);
     return request;
@@ -271,12 +311,11 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
     showGroupTitle: true,
 
     warm(session: PartMentionSession): void {
-      const cwd = cwdOf(session);
-      if (cwd) void load(cwd);
+      void resolveProject(session).then((cwd) => { if (cwd) void load(cwd); });
     },
 
     async candidates(session: PartMentionSession, req: PartMentionRequest): Promise<readonly PartMentionCandidate[]> {
-      const cwd = cwdOf(session);
+      const cwd = await resolveProject(session);
       // No cwd = cannot name a corpus; no corpus = no rows (see module note).
       if (!cwd) return [];
       const entry = await load(cwd);
@@ -289,23 +328,18 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
     },
 
     lexicon(session: PartMentionSession): readonly string[] | undefined {
-      const cwd = cwdOf(session);
+      const cwd = projectNow(session);
       const entry = cwd ? settled.get(cwd) : undefined;
       // Undefined = not read yet: no decoration, never a fetch (render path).
       if (!entry) return undefined;
       return entry.ok ? entry.parts.map((part) => part.id) : [];
     },
 
-    subscribeLexicon(session: PartMentionSession, listener: () => void): () => void {
-      const cwd = cwdOf(session);
-      if (!cwd) return () => {};
-      const set = listeners.get(cwd) ?? new Set<() => void>();
-      listeners.set(cwd, set);
-      set.add(listener);
-      return () => {
-        set.delete(listener);
-        if (set.size === 0) listeners.delete(cwd);
-      };
+    subscribeLexicon(_session: PartMentionSession, listener: () => void): () => void {
+      // Not keyed by corpus: the corpus may only resolve after the subscribe, and
+      // a re-bind must wake the decoration too. There are one or two composers.
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
     },
 
     /**
@@ -322,19 +356,28 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
     openReference(session: PartMentionSession, reference: { readonly ref: string }): boolean {
       const id = partIdOf(reference?.ref ?? '');
       if (!id) return false;
-      const cwd = cwdOf(session);
-      if (!cwd) return false;
       const open = (entry: Entry): void => {
         if (!entry.parts.some((part) => part.id === id)) return;
         deps.openPart({ project: entry.project, partId: id });
       };
-      const hit = settled.get(cwd);
-      if (hit && alive(hit)) {
-        if (!hit.parts.some((part) => part.id === id)) return false;
-        open(hit);
+      const cached = projectNow(session);
+      if (cached) {
+        const hit = settled.get(cached);
+        if (hit && alive(hit)) {
+          if (!hit.parts.some((part) => part.id === id)) return false;
+          open(hit);
+          return true;
+        }
+        void load(cached).then(open, () => { /* nothing to open */ });
         return true;
       }
-      void load(cwd).then(open, () => { /* nothing to open */ });
+      // Cold: without any workspace this session has no corpus to claim.
+      let fallback = '';
+      try { fallback = deps.cwdOf(session.sessionId) || ''; } catch { fallback = ''; }
+      if (!fallback) return false;
+      void resolveProject(session)
+        .then((cwd) => (cwd ? load(cwd).then(open) : undefined))
+        .catch(() => { /* nothing to open */ });
       return true;
     },
   };
@@ -362,6 +405,32 @@ function sessionCwd(ctx: any, sessionId: string): string {
   }
 }
 
+/**
+ * The corpus this conversation is bound to (`cad_session bind`), else its cwd.
+ *
+ * MUST be the binding, not the cwd: a conversation can be bound to a sub-project
+ * and the `@` group has to list that sub-project's parts (2026-12-04 report).
+ *
+ * @param ctx - the injected scope (sessions list for the cwd fallback).
+ * @param sessionId - the session owning the composer.
+ * @returns the bound project root, or the cwd when nothing is bound (or the
+ *   host predates the binding route).
+ */
+async function sessionProject(ctx: any, sessionId: string): Promise<string> {
+  const cwd = sessionCwd(ctx, sessionId);
+  try {
+    const response = await fetch(`/api/cad/binding?session=${encodeURIComponent(sessionId)}`, {
+      headers: { accept: 'application/json' },
+    });
+    if (response.ok) {
+      const data = await response.json();
+      const root = typeof data?.projectRoot === 'string' ? data.projectRoot.trim() : '';
+      if (root) return root;
+    }
+  } catch { /* older host without the route: the cwd is the best answer we have */ }
+  return cwd;
+}
+
 /** Read one workspace's products tree. Same route the panel polls. */
 async function fetchProducts(cwd: string): Promise<unknown> {
   const response = await fetch(`/api/cad/products?project=${encodeURIComponent(cwd)}`, {
@@ -385,6 +454,7 @@ export function installPartMention(ctx: any, options: { tabKind: string }): void
   ctx.inject(['inputTriggers', 'sidebarRight'], (scope: any) => {
     const source = createPartMentionSource({
       cwdOf: (sessionId) => sessionCwd(scope, sessionId),
+      projectOf: (sessionId) => sessionProject(scope, sessionId),
       fetchParts: (cwd) => fetchProducts(cwd),
       openPart: ({ project, partId }) => {
         // Two channels on purpose: params navigate a mounted body, the queued

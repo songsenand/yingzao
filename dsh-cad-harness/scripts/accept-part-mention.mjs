@@ -53,10 +53,17 @@ check(partIdOf('p001') === '', 'a token without @ claims nothing');
 
 // ── the source ─────────────────────────────────────────────────────────────
 const makeSource = (opts = {}) => {
-  const calls = { fetch: 0, opened: [] };
+  const calls = { fetch: 0, opened: [], cwd: '' };
   const source = createPartMentionSource({
     cwdOf: opts.cwdOf ?? (() => '/work/ToyMarker'),
-    fetchParts: async () => { calls.fetch += 1; if (opts.fail) throw new Error('HTTP 500'); return payload; },
+    // Default: the session never bound a corpus, so the cwd is the answer.
+    projectOf: opts.projectOf ?? (async () => (opts.cwdOf ? opts.cwdOf() : '/work/ToyMarker')),
+    fetchParts: async (cwd) => {
+      calls.fetch += 1;
+      calls.cwd = cwd;
+      if (opts.fail) throw new Error('HTTP 500');
+      return opts.payload ?? payload;
+    },
     openPart: (target) => calls.opened.push(target),
   });
   return { source, calls };
@@ -93,6 +100,26 @@ check(source.openReference(session, { ref: '@p999' }) === false, 'an unknown tok
 check(source.openReference(session, { ref: 'p001' }) === false, 'a token without @ is refused');
 check(calls.opened.length === 1, 'a refused token opens nothing');
 
+// ── the corpus is the CONVERSATION's binding, not its cwd ──────────────────
+// A session bound to a sub-project must list the SUB-project's parts: the cwd
+// corpus is the wrong tree (2026-12-04 report).
+const subPayload = {
+  project: '/proj/ToyMarker/sub',
+  seq: 1,
+  parts: [{ id: 'p900', name: '子项目件', nameSource: 'agent', lastActiveAt: '2026-12-01T00:00:00Z', versions: [{ id: 'v001' }], runIds: [] }],
+  runs: [],
+  sceneRunIds: [],
+};
+const bound = makeSource({
+  cwdOf: () => '/work/ToyMarker',
+  projectOf: async () => '/proj/ToyMarker/sub',
+  payload: subPayload,
+});
+const subRows = await bound.source.candidates(session, req(''));
+check(subRows.length === 1 && subRows[0].name === 'p900',
+  'the group lists the bound sub-project, not the cwd corpus', subRows.map((row) => row.name).join(','));
+check(bound.calls.cwd === '/proj/ToyMarker/sub', 'the read addresses the bound corpus', bound.calls.cwd);
+
 // ── hidden outside a CAD session ───────────────────────────────────────────
 const none = makeSource({ cwdOf: () => '' });
 check((await none.source.candidates(session, req(''))).length === 0, 'no cwd → no rows (the group does not exist)');
@@ -102,6 +129,7 @@ check(none.calls.fetch === 0, 'no cwd → no host request');
 // A workspace without a corpus answers with an empty tree.
 const emptySource = createPartMentionSource({
   cwdOf: () => '/work/plain',
+  projectOf: async () => '/work/plain',
   fetchParts: async () => ({ project: '/work/plain', parts: [], runs: [], sceneRunIds: [] }),
   openPart: () => {},
 });

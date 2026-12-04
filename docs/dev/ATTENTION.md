@@ -127,7 +127,9 @@
 1. **注意力底座**：pin 契约 + host 校验 + 客户端通知表 + 状态条 + 「待关注」分区 + 退回。
    不碰 `@`、不碰工具卡。
 2. **人的入口**：`@` 第三组（`order` 排在文件/会话之后）+ `lexicon` + `openReference`
-   + 已发送消息的 user-text 规则与渲染器。
+   + 已发送消息的 user-text 规则与渲染器。**语料取会话绑定**（`cad_session bind` 的
+   `projectRoot`，经 `/api/cad/binding` 读），不是会话 cwd——对话绑到子项目时，列表必须是
+   子项目自己的零件（2026-12-04 用户报告）。
 3. **agent 的入口**：回合尾小条（`conversation.chat.turnTail`，list 槽）上的按钮 + 面板状态条
    （**C 形态**，见 §9.1）。pin 契约不变；不接管 `cad_deliver` 的工具卡。
 

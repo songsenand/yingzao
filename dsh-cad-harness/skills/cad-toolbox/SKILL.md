@@ -40,8 +40,10 @@ Delivery acts: `cad_deliver` (`present`) takes `{versionId, format}`, generates 
 
 ## Part mentions in the chat box
 
-A user message may carry `@pNNN` (for example `@p003`). It is a **part reference**, not a file path and not a version:
-resolve it through `cad-data/manifest.json` — the version whose `partId` is `pNNN` with the newest `timestamp` — then read
+A user message may carry `@pNNN` (for example `@p003`). It is a **part reference**, not a file path and not a version.
+The `@` menu lists the parts of the corpus THIS CONVERSATION is bound to (`cad_session bind`), so a session bound to a
+sub-project sees that sub-project's ids — resolve `@pNNN` in that same corpus (the bound project root), and through
+`cad-data/manifest.json` — the version whose `partId` is `pNNN` with the newest `timestamp` — then read
 `cad-data/versions/<versionId>/model.scad` if you need the geometry. The panel's `@` menu inserts one per part and always
 points at the head, so a message that names a version explicitly means the human picked history on purpose.
 

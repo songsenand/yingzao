@@ -36,7 +36,7 @@ import { flattenParts, loadAssemblyManifest, resolveAssemblyManifestPath } from 
 import { processCapability } from './process-catalog.ts';
 import { buildAssemblyStl, buildProjectZip, planProjectExport } from './project-export.ts';
 import { registerUsageObserver, usageReport } from './usage.ts';
-import { projectStores, projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, resolveProjectCwd, type ProjectStores } from './project.ts';
+import { projectStores, projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, resolveProjectCwd, readSessionBindingRecord, type ProjectStores } from './project.ts';
 import { discoverWorkspaces, workspaceRootOf } from './workspaces.ts';
 import { checkPrintability, measureVersion, renderStlViews, renderVersionFrame, scanAttention, type AttentionFieldSamples, type RenderPartRequest, type SectionCut } from './inspect.ts';
 import { analyzeSheet2d, type SheetSection } from './sheet2d.ts';
@@ -11464,6 +11464,23 @@ export function registerCadTools(
         return new Response(JSON.stringify(payload), {
           status: 200,
           headers: { 'content-type': 'application/json', etag, 'cache-control': 'no-cache' },
+        });
+      },
+    });
+
+    // --- session binding: which corpus THIS conversation is bound to ----------
+    // The `@` picker needs it: a conversation bound to a sub-project must list
+    // that sub-project's parts, not its cwd's. Read-only, one small JSON.
+    connection.fetch.register({
+      path: '/api/cad/binding',
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: async (request: Request) => {
+        const session = new URL(request.url).searchParams.get('session') ?? '';
+        const record = session ? readSessionBindingRecord(session) : undefined;
+        return new Response(JSON.stringify({ projectRoot: record?.projectRoot ?? null }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
         });
       },
     });

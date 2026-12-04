@@ -216,10 +216,12 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
   `ctx.reflect.get('connection')` 取得（不声明 inject；headless 无该服务则整段跳过）。
-  当前 21 条，按用途分五类：
+  当前 36 条（`src/host/*.ts` 去重后的 path 数），按用途分七类：
   - **产物浏览**：`/products`、`/manifest`、`/run`、`/run/frame`、`/stl`、`/file`、`/unregistered`、`/projects`、`/attention`
+  - **会话与注意力**：`/binding`（会话绑定到哪个语料，`@` 组据此取零件）、`/attention-pins`（+ `/attention-pins/spend`）
+  - **交付与审查**：`/deliver/state`、`/deliver/audit`、`/review/queue`、`/review/status`、`/review/approve`
   - **导出与导入**：`/export`（单版本）、`/project/export`（整项目：ZIP / 装配 STL）、`/import`
-  - **人工发起**（三发起路径②）：`/physics/run`、`/motion/run`、`/fluid/run`、`/fluid/frame`、`/assembly/run`
+  - **人工发起**（三发起路径②）：`/physics/run`、`/motion/run`、`/fluid/run`、`/fluid/frame`、`/fluid/job`（+ `/fluid/job/cancel`）、`/assembly/run`、`/check/rerun`、`/jobs`（+ `/jobs/one`、`/jobs/compile`、`/jobs/cancel`）
   - **装配清单**：`/assembly/manifest`、`/assembly/check`（顺指针读运行，回报 `runId`）
   - **运维**：`/scope`（两半作用域的判据）、`/usage`（遥测）
 - **RPC**：业务**不用** RPC；M0 的 `cad/echo` 拦截器与 `/api/cad/test.stl` 已于 2026-10-23 删除（无人调用）。
