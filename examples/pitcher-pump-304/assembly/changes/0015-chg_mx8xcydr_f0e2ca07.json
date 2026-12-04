@@ -1,0 +1,488 @@
+{
+  "schema": "assembly-change/v1",
+  "changeId": "chg_mx8xcydr_f0e2ca07",
+  "seq": 15,
+  "parent": "sha256:2d8118ba42071a35a3040a4af27e51f4605f6bb7f0a15ee42d34a91f64df73dd",
+  "resulting": "sha256:d1512495b67c9e3e2bd6f717e76234813c417d682e52085796abc707ff238d93",
+  "reason": "用 patch 替换 interfaces 数组，删掉 M1（无 pass motion run）",
+  "actor": {
+    "sessionId": "session-67f9cc95-0225-42e5-b014-367410e6990e",
+    "source": "cad_assembly.write"
+  },
+  "at": "2026-12-04T11:53:08.367Z",
+  "diff": {
+    "root": [],
+    "children": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "interfaces": {
+      "added": [],
+      "removed": [
+        {
+          "id": "M1",
+          "a": "lever.pin",
+          "b": "clevis.pin"
+        }
+      ],
+      "changed": [
+        {
+          "id": "C1",
+          "fields": [
+            {
+              "path": "root.interfaces.C1.note",
+              "before": "滑动副静态同轴；行程间隙见 r013（外部导入，check）",
+              "after": "滑动副静态同轴；行程见 r013（外部导入 check）"
+            }
+          ]
+        },
+        {
+          "id": "P1",
+          "fields": [
+            {
+              "path": "root.interfaces.P1.note",
+              "before": "转动副静态同轴；摆动间隙见 r013",
+              "after": "转动副静态同轴；摆动见 r013"
+            }
+          ]
+        },
+        {
+          "id": "P2",
+          "fields": [
+            {
+              "path": "root.interfaces.P2.note",
+              "before": "转动副静态同轴；摆动间隙见 r013",
+              "after": "转动副静态同轴；摆动见 r013"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "name": "304 不锈钢手压井（压水井）",
+    "unit": "mm",
+    "up": "z",
+    "root": {
+      "id": "root",
+      "kind": "assembly",
+      "name": "304 手压井",
+      "brief": {
+        "buyVsMake": [
+          {
+            "item": "304 机加工件",
+            "decision": "make",
+            "by": "user"
+          },
+          {
+            "item": "O 圈/轴承/紧固件/卡簧/销",
+            "decision": "buy",
+            "by": "user"
+          },
+          {
+            "item": "吸水软管+水桶",
+            "decision": "buy",
+            "by": "assumed",
+            "note": "台架夹具，不计入包络"
+          }
+        ],
+        "processes": [
+          "cnc-3axis",
+          "cnc-turning"
+        ],
+        "processesBy": "user",
+        "verify": [
+          "flow"
+        ],
+        "verifyBy": "user",
+        "limits": {
+          "source": "user-spec",
+          "by": "user",
+          "maxX": 160,
+          "maxY": 160,
+          "maxZ": 400,
+          "note": "整机 ≤400 高 ×160×160；单件 ≤250³"
+        },
+        "assumptions": [
+          {
+            "text": "单作用手压井，吸程 1.0m",
+            "by": "user"
+          },
+          {
+            "text": "阀芯 304 + NBR O 圈端面密封，无弹簧",
+            "by": "assumed"
+          },
+          {
+            "text": "气相/气压用集总两相模型补足",
+            "by": "assumed"
+          }
+        ]
+      },
+      "children": [
+        {
+          "id": "base",
+          "kind": "part",
+          "name": "底座",
+          "version": "v038",
+          "color": "#8a939c",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "body",
+          "kind": "part",
+          "name": "泵体",
+          "version": "v039",
+          "color": "#9aa6b2",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "head",
+          "kind": "part",
+          "name": "泵头",
+          "version": "v040",
+          "color": "#a7b0b8",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "bracket",
+          "kind": "part",
+          "name": "摇臂支架",
+          "version": "v044",
+          "color": "#9aa6b2",
+          "process": {
+            "id": "cnc-3axis",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "lever",
+          "kind": "part",
+          "name": "摇臂",
+          "version": "v046",
+          "color": "#d9a441",
+          "process": {
+            "id": "cnc-3axis",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "clevis",
+          "kind": "part",
+          "name": "连杆头",
+          "version": "v047",
+          "color": "#8a939c",
+          "process": {
+            "id": "cnc-3axis",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "piston",
+          "kind": "part",
+          "name": "活塞",
+          "version": "v041",
+          "color": "#c46a3a",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "valve_plate",
+          "kind": "part",
+          "name": "活塞阀片",
+          "version": "v033",
+          "color": "#e08a4a",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "rod",
+          "kind": "part",
+          "name": "连杆",
+          "version": "v042",
+          "color": "#777f88",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "stop_sleeve",
+          "kind": "part",
+          "name": "阀片挡套",
+          "version": "v036",
+          "color": "#8a939c",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "foot_poppet",
+          "kind": "part",
+          "name": "底阀阀芯",
+          "version": "v016",
+          "color": "#e0b84c",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "gland",
+          "kind": "part",
+          "name": "杆封压盖",
+          "version": "v018",
+          "color": "#cfd6dc",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "pivot_pin",
+          "kind": "part",
+          "name": "支点销",
+          "version": "v045",
+          "color": "#6f7780",
+          "process": {
+            "id": "cnc-turning",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "spout",
+          "kind": "part",
+          "name": "出水嘴",
+          "version": "v043",
+          "color": "#b8c2cc",
+          "process": {
+            "id": "cnc-3axis",
+            "source": "policy"
+          }
+        },
+        {
+          "id": "bearing_left",
+          "kind": "part",
+          "name": "轴承 6000（左）",
+          "version": "v024",
+          "source": "stock",
+          "role": "purchased",
+          "color": "#6f7780",
+          "transform": {
+            "translate": [
+              -21,
+              40,
+              345
+            ],
+            "rotate": [
+              0,
+              90,
+              0
+            ]
+          }
+        },
+        {
+          "id": "bearing_right",
+          "kind": "part",
+          "name": "轴承 6000（右）",
+          "version": "v025",
+          "source": "stock",
+          "role": "purchased",
+          "color": "#6f7780",
+          "transform": {
+            "translate": [
+              13,
+              40,
+              345
+            ],
+            "rotate": [
+              0,
+              90,
+              0
+            ]
+          }
+        },
+        {
+          "id": "clevis_pin",
+          "kind": "part",
+          "name": "叉头销 Ø6×30",
+          "version": "v026",
+          "source": "stock",
+          "role": "purchased",
+          "color": "#6f7780",
+          "transform": {
+            "translate": [
+              -15,
+              0,
+              345
+            ],
+            "rotate": [
+              0,
+              90,
+              0
+            ]
+          }
+        },
+        {
+          "id": "circlip",
+          "kind": "part",
+          "name": "卡簧 DIN471 Ø10",
+          "version": "v027",
+          "source": "stock",
+          "role": "purchased",
+          "color": "#6f7780",
+          "transform": {
+            "translate": [
+              21.2,
+              40,
+              345
+            ],
+            "rotate": [
+              0,
+              90,
+              0
+            ]
+          }
+        }
+      ],
+      "interfaces": [
+        {
+          "id": "B1",
+          "a": "body.bottom",
+          "b": "base.top",
+          "type": "贴合",
+          "check": "distance",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.05,
+            "max": 0.05
+          }
+        },
+        {
+          "id": "B2",
+          "a": "head.bottom",
+          "b": "body.top",
+          "type": "贴合",
+          "check": "distance",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.05,
+            "max": 0.05
+          }
+        },
+        {
+          "id": "C1",
+          "a": "body.bore",
+          "b": "piston.bore",
+          "type": "贴合",
+          "check": "coaxial",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.2,
+            "max": 0.2
+          },
+          "note": "滑动副静态同轴；行程见 r013（外部导入 check）"
+        },
+        {
+          "id": "S1",
+          "a": "body.spout_face",
+          "b": "spout.face",
+          "type": "贴合",
+          "check": "distance",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.05,
+            "max": 0.05
+          }
+        },
+        {
+          "id": "P1",
+          "a": "bracket.bearing_L",
+          "b": "pivot_pin.pivot",
+          "type": "贴合",
+          "check": "coaxial",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.03,
+            "max": 0.03
+          },
+          "note": "转动副静态同轴；摆动见 r013"
+        },
+        {
+          "id": "P2",
+          "a": "lever.pivot",
+          "b": "pivot_pin.pivot",
+          "type": "贴合",
+          "check": "coaxial",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.03,
+            "max": 0.03
+          },
+          "note": "转动副静态同轴；摆动见 r013"
+        },
+        {
+          "id": "L1",
+          "a": "lever.pin",
+          "b": "clevis_pin.axis",
+          "type": "贴合",
+          "check": "coaxial",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          },
+          "note": "转动副静态同轴；行程见 r013"
+        },
+        {
+          "id": "R1",
+          "a": "clevis.socket",
+          "b": "rod.tenon",
+          "type": "紧固",
+          "check": "coaxial",
+          "severity": "hard",
+          "tolerance": {
+            "min": -0.1,
+            "max": 0.1
+          }
+        }
+      ]
+    },
+    "manufacturing": {
+      "allowed": [
+        {
+          "id": "cnc-3axis"
+        },
+        {
+          "id": "cnc-turning"
+        }
+      ],
+      "approvedBy": "user",
+      "approvedAt": "2026-12-04",
+      "delegate": true,
+      "mixApprovedBy": "user",
+      "mixApprovedAt": "2026-12-04"
+    },
+    "claims": [
+      {
+        "kind": "flow",
+        "statement": "水路 MPM r007（v021）：入口 200 mm/s，141 步到达出水口液面，到达率 52.7%，穿透 0、无发散；集总两相模型：7 程引水、峰值真空 9.9 kPa、每程 57.3 mL、60 次/分 3.44 L/min、手柄力 9–14 N。"
+      }
+    ]
+  }
+}

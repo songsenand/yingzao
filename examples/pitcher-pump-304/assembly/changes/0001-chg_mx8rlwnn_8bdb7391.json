@@ -1,0 +1,103 @@
+{
+  "schema": "assembly-change/v1",
+  "changeId": "chg_mx8rlwnn_8bdb7391",
+  "seq": 1,
+  "parent": "genesis",
+  "resulting": "sha256:006e3b03b5ce7feda58f61cc2a101c6152b5423fb9046f42d9ec983cac7723c0",
+  "reason": "kickoff brief",
+  "actor": {
+    "sessionId": "session-67f9cc95-0225-42e5-b014-367410e6990e",
+    "source": "cad_assembly.write"
+  },
+  "at": "2026-12-04T09:12:08.339Z",
+  "diff": {
+    "root": [],
+    "children": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "interfaces": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    }
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "name": "304 不锈钢手压井（压水井）",
+    "unit": "mm",
+    "up": "z",
+    "root": {
+      "kind": "assembly",
+      "id": "root",
+      "name": "304 不锈钢手压井（压水井）",
+      "brief": {
+        "buyVsMake": [
+          {
+            "item": "泵体/头/活塞/连杆/摇臂等 304 机加工件",
+            "decision": "make",
+            "by": "user",
+            "note": "304 不锈钢，CNC 车/铣"
+          },
+          {
+            "item": "NBR 70 O 圈（ISO 3601）",
+            "decision": "buy",
+            "by": "user"
+          },
+          {
+            "item": "6000 深沟球轴承（Ø10×Ø26×8）",
+            "decision": "buy",
+            "by": "user"
+          },
+          {
+            "item": "M3/M4/M5/M6 紧固件、DIN 471 卡簧、ISO 2338 圆柱销",
+            "decision": "buy",
+            "by": "user",
+            "note": "标准件目录内"
+          },
+          {
+            "item": "Ø25 吸水软管 + 水桶（台架）",
+            "decision": "buy",
+            "by": "assumed",
+            "note": "台架夹具，不建模、不计入包络"
+          }
+        ],
+        "processes": [
+          "cnc-3axis",
+          "cnc-turning"
+        ],
+        "processesBy": "user",
+        "verify": [
+          "assembly",
+          "motion",
+          "fluid"
+        ],
+        "verifyBy": "user",
+        "limits": {
+          "source": "user-spec",
+          "by": "user",
+          "maxX": 160,
+          "maxY": 160,
+          "maxZ": 400,
+          "note": "整机外廓（含手柄/出水嘴）≤400 高 ×160×160；单件 ≤250×250×250"
+        },
+        "assumptions": [
+          {
+            "text": "单作用立式手压井：摇臂—连杆—活塞，上/下各一个单向阀；吸程 1.0 m（台架水面到泵进口）",
+            "by": "user"
+          },
+          {
+            "text": "阀芯为 304 阀盘 + NBR O 圈端面密封，无弹簧（重力+压差关闭）",
+            "by": "assumed"
+          },
+          {
+            "text": "内燃机式两相证据：内置流体引擎只做单相水路；气相/气压用自建集总两相循环模型（cad_python）",
+            "by": "assumed"
+          }
+        ]
+      },
+      "children": []
+    }
+  }
+}

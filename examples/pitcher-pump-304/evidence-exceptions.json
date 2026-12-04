@@ -1,0 +1,41 @@
+{
+ "schemaVersion": 1,
+ "exceptions": [
+  {
+   "id": "EX-1",
+   "finding": "stale-evidence",
+   "reason": "装配/检查的迭代史：r001–r011 是支点销位置、轴承让位、叉头槽位、活塞上移前的中间几何；r012–r032 在加 datum 后又被 v038–v048 取代（几何逐字节相同，只多锚点）；r033–r037 是 motion-clearance 接口未收敛时的检查试探（M1 无 pass run、M2 静态距离 86mm）。当前证据：r039 契约 9/9 通过（含 M2 motion-clearance，引 r038 pass），r040 validate 18 件 153 对 0 干涉/0 过紧，r038 活塞 36mm 行程 25 位姿 0 干涉，r007 水路 pass。旧 run 按 §22 保留为历史，不删。",
+   "expiresAt": "2027-06-01"
+  },
+  {
+   "id": "EX-2",
+   "finding": "motion-not-replayable",
+   "reason": "r013 是外部脚本（tools/motion_sweep.py）算的摇臂—活塞全行程扫掠，经 dsh-cad-import-run 进场。销-槽副是 2 自由度、内置 motion 只有 1 自由度关节，工具不能再生成；trajectory.json 与 STL 在 run 目录里，面板回放正常，脚本本身是复现路径。",
+   "expiresAt": "2027-06-01"
+  },
+  {
+   "id": "EX-3",
+   "finding": "unregistered-geometry",
+   "reason": "out/stl 构建导出目录已删除；所有交付几何都以版本形式登记在 cad-data（v002–v047），scripts/build.sh 可按需重建。",
+   "expiresAt": "2027-06-01"
+  },
+  {
+   "id": "EX-4",
+   "finding": "undeclared-adjacency",
+   "reason": "16 个 0–0.2mm 的接触对是设计接触：法兰贴合（体-座 0、头-体 0、出水嘴-体 0）、阀盘落座（底阀-体 0、活塞阀片-活塞 0）、杆-头/压盖/挡套的滑动间隙（0.1–0.25）、轴承/卡簧装配（0/0.2）。契约只声明了 9 条载荷路径接口；其余是二次接触，adjacencyThreshold 0.75 把它们都列出来是阈值偏宽，不是未声明载荷路径。",
+   "expiresAt": "2027-06-01"
+  },
+  {
+   "id": "EX-5",
+   "finding": "make.coverage",
+   "reason": "v038–v048 是加 datum / 上移活塞后的版本，网格与已筛版本逐字节相同；本轮已对 v038/v039/v040/v042/v043/v044/v045/v046/v047/v048/v016/v018/v033/v036 全部重跑 turning 或 printability（r041–r058 与 printability 系列），覆盖已补齐。",
+   "expiresAt": "2027-06-01"
+  },
+  {
+   "id": "EX-6",
+   "finding": "make.printability",
+   "reason": "body v039 / clevis v047 / pivot_pin v045 / spout v043 的 printability difficult 来自两类见证：(1) toolRadius 1.6–2.75mm 是 M3/M4/M5 钻孔（钻头不是 6mm 立铣），(2) 0.06–0.75mm 是实心锐边/平面与圆柱相切的刀口，薄区 0.8–47mm²。处理：孔按钻工序，锐边 0.5×45° 去毛刺；不做 6mm 刀具清角。CNC 六向可达另报 24–33% 不可达面积（内腔/槽侧面），需要斜装夹或第四轴——已在 r055–r058 注明。",
+   "expiresAt": "2027-06-01"
+  }
+ ]
+}

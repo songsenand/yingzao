@@ -1,0 +1,775 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T12:34:46.604Z",
+  "project": "/home/songsenand/Project/ToyMarker/examples/pitcher-pump-304",
+  "claims": [],
+  "verdict": "difficult",
+  "findings": [
+    {
+      "severity": "info",
+      "code": "brief-assumed",
+      "detail": "3 item(s) were decided by the agent, not the user: buyVsMake: 吸水软管+水桶 → buy; assumption: 阀芯 304 + NBR O 圈端面密封，无弹簧; assumption: 气相/气压用集总两相模型补足"
+    },
+    {
+      "severity": "info",
+      "code": "verify-waived",
+      "detail": "the ICD declares kinematic interfaces but `brief.verify` does not include \"motion\": motion is treated as OUT of scope by the user's declaration — that is a decision, not a pass"
+    },
+    {
+      "severity": "info",
+      "code": "versions-uncited-history",
+      "detail": "11 superseded/unreferenced version(s) have no run: v049, v023, v019, v017, v010, v009, v008, v005, v004, v003 … — history, not a delivery gap"
+    },
+    {
+      "severity": "warn",
+      "code": "stale-evidence",
+      "detail": "34/77 runs cite geometry that has since been replaced — e.g. r010(assembly, superseded v002/v006/v011/v012/v013/v014/v015/v020/v022/v028/v030/v031), r009(assembly, superseded v002/v006/v011/v012/v013/v014/v015/v020/v022/v028/v030/v031), r003(motion, superseded v002/v006/v011/v012/v013/v014/v015/v020/v022/v028/v031), r002(assembly, superseded v002/v006/v011/v012/v013/v014/v015/v020/v022/v028/v030/v031), r001(assembly, superseded v002/v006/v007/v011/v012/v013/v014/v015/v020/v022/v028/v029)"
+    },
+    {
+      "severity": "info",
+      "code": "motion-not-replayable",
+      "detail": "3/5 motion run(s) predate motion-spec.json and cannot be replayed: r074, r013, r003 — re-running them means rebuilding the joints/drive by hand"
+    },
+    {
+      "severity": "info",
+      "code": "role-exempt-parts",
+      "detail": "5 part(s) declared stock/research and exempt from the printability and newest-version-validated checks: flow_domain (research), circlip (stock), clevis_pin (stock), bearing_right (stock), bearing_left (stock) — if one of these IS delivered as a printed part, set its role back to printed"
+    },
+    {
+      "severity": "info",
+      "code": "overlay-backed-runs",
+      "detail": "77 run(s) were computed with packages from the user overlay: attrs==26.1.0, bpy==5.2.3, cattrs==26.2.1, certifi==2026.10.23, charset-normalizer==3.5.2, Cython==3.3.0 … (+7) — reproducible only where the same overlay is installed"
+    }
+  ],
+  "visual": {
+    "required": true,
+    "checked": 14,
+    "missing": [],
+    "stale": []
+  },
+  "versions": {
+    "total": 50,
+    "neverCited": [
+      "v049",
+      "v023",
+      "v019",
+      "v017",
+      "v010",
+      "v009",
+      "v008",
+      "v005",
+      "v004",
+      "v003",
+      "v001"
+    ],
+    "currentUncited": [],
+    "supersededUncited": [
+      "v049",
+      "v023",
+      "v019",
+      "v017",
+      "v010",
+      "v009",
+      "v008",
+      "v005",
+      "v004",
+      "v003",
+      "v001"
+    ],
+    "newest": "v050",
+    "newestTimestamp": "2026-12-04T12:29:11.576Z"
+  },
+  "parts": {
+    "total": 19,
+    "retired": 0,
+    "newestNeverValidated": []
+  },
+  "runs": {
+    "total": 77,
+    "retired": [
+      {
+        "id": "r078",
+        "kind": "fluid",
+        "reason": "dx=2 窄种床仍不驱动（0 到达、截面速度≈0、outsideSnapshot 18）：与 r008 同因，保留为反例；液态单相主证据仍是 r007（dx=3，52.7%）",
+        "retiredAt": "2026-12-04T12:33:43.332Z"
+      },
+      {
+        "id": "r008",
+        "kind": "fluid",
+        "reason": "dx=2 的入口窄种床设置没有驱动（0 到达、全部被壁吸收），保留为“更细网格不一定更真”的反例，不作为流水路证据；主证据是 r007（pass）",
+        "retiredAt": "2026-12-04T09:48:09.915Z"
+      }
+    ],
+    "stale": [
+      {
+        "id": "r073",
+        "kind": "assembly-check",
+        "status": "check",
+        "superseded": [
+          "v046"
+        ]
+      },
+      {
+        "id": "r060",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v046"
+        ]
+      },
+      {
+        "id": "r056",
+        "kind": "machinability",
+        "status": "check",
+        "superseded": [
+          "v046"
+        ]
+      },
+      {
+        "id": "r052",
+        "kind": "machinability",
+        "status": "fail",
+        "superseded": [
+          "v046"
+        ]
+      },
+      {
+        "id": "r040",
+        "kind": "assembly",
+        "status": "pass",
+        "superseded": [
+          "v046"
+        ]
+      },
+      {
+        "id": "r039",
+        "kind": "assembly-check",
+        "status": "check",
+        "superseded": [
+          "v046"
+        ]
+      },
+      {
+        "id": "r037",
+        "kind": "assembly-check",
+        "status": "fail",
+        "superseded": [
+          "v046"
+        ]
+      },
+      {
+        "id": "r036",
+        "kind": "assembly-check",
+        "status": "fail",
+        "superseded": [
+          "v041",
+          "v046"
+        ]
+      },
+      {
+        "id": "r035",
+        "kind": "motion",
+        "status": "pass",
+        "superseded": [
+          "v041"
+        ]
+      },
+      {
+        "id": "r034",
+        "kind": "assembly-check",
+        "status": "check",
+        "superseded": [
+          "v041",
+          "v046"
+        ]
+      },
+      {
+        "id": "r033",
+        "kind": "assembly-check",
+        "status": "fail",
+        "superseded": [
+          "v041",
+          "v046"
+        ]
+      },
+      {
+        "id": "r032",
+        "kind": "assembly",
+        "status": "pass",
+        "superseded": [
+          "v041",
+          "v046"
+        ]
+      },
+      {
+        "id": "r031",
+        "kind": "assembly-check",
+        "status": "check",
+        "superseded": [
+          "v041",
+          "v046"
+        ]
+      },
+      {
+        "id": "r030",
+        "kind": "assembly-check",
+        "status": "check",
+        "superseded": [
+          "v041",
+          "v046"
+        ]
+      },
+      {
+        "id": "r029",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v037"
+        ]
+      },
+      {
+        "id": "r028",
+        "kind": "printability",
+        "status": "check",
+        "superseded": [
+          "v020"
+        ]
+      },
+      {
+        "id": "r027",
+        "kind": "printability",
+        "status": "check",
+        "superseded": [
+          "v020"
+        ]
+      },
+      {
+        "id": "r026",
+        "kind": "printability",
+        "status": "check",
+        "superseded": [
+          "v031"
+        ]
+      },
+      {
+        "id": "r025",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v006"
+        ]
+      },
+      {
+        "id": "r024",
+        "kind": "printability",
+        "status": "pass",
+        "superseded": [
+          "v028"
+        ]
+      },
+      {
+        "id": "r023",
+        "kind": "turning",
+        "status": "pass",
+        "superseded": [
+          "v030"
+        ]
+      },
+      {
+        "id": "r019",
+        "kind": "turning",
+        "status": "pass",
+        "superseded": [
+          "v034"
+        ]
+      },
+      {
+        "id": "r017",
+        "kind": "turning",
+        "status": "pass",
+        "superseded": [
+          "v032"
+        ]
+      },
+      {
+        "id": "r016",
+        "kind": "turning",
+        "status": "check",
+        "superseded": [
+          "v012"
+        ]
+      },
+      {
+        "id": "r015",
+        "kind": "turning",
+        "status": "check",
+        "superseded": [
+          "v011"
+        ]
+      },
+      {
+        "id": "r014",
+        "kind": "turning",
+        "status": "check",
+        "superseded": [
+          "v002"
+        ]
+      },
+      {
+        "id": "r013",
+        "kind": "motion",
+        "status": "check",
+        "superseded": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v020",
+          "v028",
+          "v031",
+          "v032",
+          "v034"
+        ]
+      },
+      {
+        "id": "r012",
+        "kind": "assembly",
+        "status": "pass",
+        "superseded": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v020",
+          "v028",
+          "v030",
+          "v031",
+          "v032",
+          "v034"
+        ]
+      },
+      {
+        "id": "r011",
+        "kind": "assembly",
+        "status": "fail",
+        "superseded": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v020",
+          "v028",
+          "v030",
+          "v031",
+          "v032",
+          "v034",
+          "v035"
+        ]
+      },
+      {
+        "id": "r010",
+        "kind": "assembly",
+        "status": "pass",
+        "superseded": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v020",
+          "v022",
+          "v028",
+          "v030",
+          "v031"
+        ]
+      },
+      {
+        "id": "r009",
+        "kind": "assembly",
+        "status": "fail",
+        "superseded": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v020",
+          "v022",
+          "v028",
+          "v030",
+          "v031"
+        ]
+      },
+      {
+        "id": "r003",
+        "kind": "motion",
+        "status": "check",
+        "superseded": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v020",
+          "v022",
+          "v028",
+          "v031"
+        ]
+      },
+      {
+        "id": "r002",
+        "kind": "assembly",
+        "status": "fail",
+        "superseded": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v020",
+          "v022",
+          "v028",
+          "v030",
+          "v031"
+        ]
+      },
+      {
+        "id": "r001",
+        "kind": "assembly",
+        "status": "fail",
+        "superseded": [
+          "v002",
+          "v006",
+          "v007",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v020",
+          "v022",
+          "v028",
+          "v029"
+        ]
+      }
+    ],
+    "failing": [
+      {
+        "id": "r054",
+        "kind": "machinability",
+        "summary": "32.262% 面积从 ±X/±Y/±Z 都不可达：可能是倒扣/封闭腔，也可能只是需要一个斜装夹或第四轴。默认是警告；若要求三轴六面全可达，设 requireAllAccessible:true。",
+        "sourceVersionIds": [
+          "v043"
+        ],
+        "current": false
+      },
+      {
+        "id": "r053",
+        "kind": "machinability",
+        "summary": "32.719% 面积从 ±X/±Y/±Z 都不可达：可能是倒扣/封闭腔，也可能只是需要一个斜装夹或第四轴。默认是警告；若要求三轴六面全可达，设 requireAllAccessible:true。",
+        "sourceVersionIds": [
+          "v047"
+        ],
+        "current": false
+      },
+      {
+        "id": "r052",
+        "kind": "machinability",
+        "summary": "7.751% 面积从 ±X/±Y/±Z 都不可达：可能是倒扣/封闭腔，也可能只是需要一个斜装夹或第四轴。默认是警告；若要求三轴六面全可达，设 requireAllAccessible:true。",
+        "sourceVersionIds": [
+          "v046"
+        ],
+        "current": false
+      },
+      {
+        "id": "r051",
+        "kind": "machinability",
+        "summary": "24.02% 面积从 ±X/±Y/±Z 都不可达：可能是倒扣/封闭腔，也可能只是需要一个斜装夹或第四轴。默认是警告；若要求三轴六面全可达，设 requireAllAccessible:true。",
+        "sourceVersionIds": [
+          "v044"
+        ],
+        "current": false
+      },
+      {
+        "id": "r037",
+        "kind": "assembly-check",
+        "summary": "9 接口 · 通过 8 · 硬冲突 1 · 未声明 16",
+        "sourceVersionIds": [
+          "v016",
+          "v018",
+          "v024",
+          "v025",
+          "v026",
+          "v027",
+          "v033",
+          "v036",
+          "v038",
+          "v039",
+          "v040",
+          "v042",
+          "v043",
+          "v044",
+          "v045",
+          "v046",
+          "v047",
+          "v048"
+        ],
+        "current": false
+      },
+      {
+        "id": "r036",
+        "kind": "assembly-check",
+        "summary": "9 接口 · 通过 8 · 硬冲突 1 · 未声明 16",
+        "sourceVersionIds": [
+          "v016",
+          "v018",
+          "v024",
+          "v025",
+          "v026",
+          "v027",
+          "v033",
+          "v036",
+          "v038",
+          "v039",
+          "v040",
+          "v041",
+          "v042",
+          "v043",
+          "v044",
+          "v045",
+          "v046",
+          "v047"
+        ],
+        "current": false
+      },
+      {
+        "id": "r033",
+        "kind": "assembly-check",
+        "summary": "9 接口 · 通过 8 · 硬冲突 1 · 未声明 15",
+        "sourceVersionIds": [
+          "v016",
+          "v018",
+          "v024",
+          "v025",
+          "v026",
+          "v027",
+          "v033",
+          "v036",
+          "v038",
+          "v039",
+          "v040",
+          "v041",
+          "v042",
+          "v043",
+          "v044",
+          "v045",
+          "v046",
+          "v047"
+        ],
+        "current": false
+      },
+      {
+        "id": "r011",
+        "kind": "assembly",
+        "summary": "153 对 · 干涉 1 · 过紧 0",
+        "sourceVersionIds": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v016",
+          "v018",
+          "v020",
+          "v024",
+          "v025",
+          "v026",
+          "v027",
+          "v028",
+          "v030",
+          "v031",
+          "v032",
+          "v033",
+          "v034",
+          "v035"
+        ],
+        "current": false
+      },
+      {
+        "id": "r009",
+        "kind": "assembly",
+        "summary": "153 对 · 干涉 0 · 过紧 12",
+        "sourceVersionIds": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v016",
+          "v018",
+          "v020",
+          "v022",
+          "v024",
+          "v025",
+          "v026",
+          "v027",
+          "v028",
+          "v030",
+          "v031"
+        ],
+        "current": false
+      },
+      {
+        "id": "r002",
+        "kind": "assembly",
+        "summary": "153 对 · 干涉 2 · 过紧 12",
+        "sourceVersionIds": [
+          "v002",
+          "v006",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v016",
+          "v018",
+          "v020",
+          "v022",
+          "v024",
+          "v025",
+          "v026",
+          "v027",
+          "v028",
+          "v030",
+          "v031"
+        ],
+        "current": false
+      },
+      {
+        "id": "r001",
+        "kind": "assembly",
+        "summary": "153 对 · 干涉 2 · 过紧 11",
+        "sourceVersionIds": [
+          "v002",
+          "v006",
+          "v007",
+          "v011",
+          "v012",
+          "v013",
+          "v014",
+          "v015",
+          "v016",
+          "v018",
+          "v020",
+          "v022",
+          "v024",
+          "v025",
+          "v026",
+          "v027",
+          "v028",
+          "v029"
+        ],
+        "current": false
+      }
+    ],
+    "duplicateGroups": [],
+    "latestByKind": {
+      "assembly-check": {
+        "id": "r079",
+        "status": "check",
+        "timestamp": "2026-12-04T12:34:46.593Z"
+      },
+      "machinability": {
+        "id": "r077",
+        "status": "check",
+        "timestamp": "2026-12-04T12:32:08.519Z"
+      },
+      "printability": {
+        "id": "r076",
+        "status": "pass",
+        "timestamp": "2026-12-04T12:32:08.379Z"
+      },
+      "assembly": {
+        "id": "r075",
+        "status": "pass",
+        "timestamp": "2026-12-04T12:32:01.608Z"
+      },
+      "motion": {
+        "id": "r074",
+        "status": "check",
+        "timestamp": "2026-12-04T12:31:32.594Z"
+      },
+      "turning": {
+        "id": "r050",
+        "status": "pass",
+        "timestamp": "2026-12-04T11:57:47.510Z"
+      },
+      "fluid": {
+        "id": "r007",
+        "status": "pass",
+        "timestamp": "2026-12-04T09:31:09.877Z"
+      }
+    }
+  },
+  "brief": {
+    "manifest": true,
+    "present": true,
+    "processes": [
+      "cnc-3axis",
+      "cnc-turning"
+    ],
+    "verify": [
+      "flow"
+    ],
+    "assumed": [
+      {
+        "item": "buyVsMake: 吸水软管+水桶 → buy",
+        "kind": "buyVsMake"
+      },
+      {
+        "item": "assumption: 阀芯 304 + NBR O 圈端面密封，无弹簧",
+        "kind": "assumption"
+      },
+      {
+        "item": "assumption: 气相/气压用集总两相模型补足",
+        "kind": "assumption"
+      }
+    ]
+  },
+  "contract": {
+    "name": "304 不锈钢手压井（压水井）",
+    "interfaces": 9,
+    "kinematicInterfaces": 1,
+    "byCheck": {
+      "distance": 3,
+      "coaxial": 5,
+      "motion-clearance": 1
+    },
+    "staleNodes": [],
+    "retiredNodes": [],
+    "geometryNewerThanCheck": false,
+    "revision": 23,
+    "hash": "sha256:440f23e4db055171f45e0820036c0635793a45034a3a426c5f64b80884f0c3a6",
+    "changedSinceCheck": false,
+    "checkRevision": 23,
+    "checkHash": "sha256:440f23e4db055171f45e0820036c0635793a45034a3a426c5f64b80884f0c3a6"
+  },
+  "unregistered": {
+    "scanned": 0,
+    "files": [],
+    "exempt": [],
+    "missingExempt": [],
+    "truncated": false
+  },
+  "judgement": "difficult",
+  "summary": "DIFFICULT · 0 blocked · 1 warn · 6 info · 0 current failing · 0 current uncited · 50 versions / 19 parts / 77 runs · stale runs 34"
+}

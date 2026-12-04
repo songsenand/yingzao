@@ -1,0 +1,10 @@
+{
+  "runId": "r079",
+  "checkedAt": "2026-12-04T12:34:46.467Z",
+  "manifestPath": "/home/songsenand/Project/ToyMarker/examples/pitcher-pump-304/assembly/assembly.json",
+  "manifestHash": "440f23e4",
+  "contractRevision": 23,
+  "contractHash": "sha256:440f23e4db055171f45e0820036c0635793a45034a3a426c5f64b80884f0c3a6",
+  "contractStatus": "sealed",
+  "schema": "assembly-check-pointer/v1"
+}

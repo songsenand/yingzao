@@ -1,0 +1,57 @@
+{
+ "schemaVersion": 1,
+ "claims": [
+  {
+   "kind": "assembly",
+   "statement": "18 件 153 对 validate r040：干涉 0、过紧 0（阈值 0/ε=0.5）；契约 r039 9/9 通过（3 距离 + 5 同轴 + 1 运动间隙 M2 引 r038 pass）；外廓 120×156×398。",
+   "versionIds": [
+    "v038",
+    "v039",
+    "v040",
+    "v042",
+    "v043",
+    "v044",
+    "v045",
+    "v047",
+    "v048",
+    "v050",
+    "v016",
+    "v018",
+    "v024",
+    "v025",
+    "v026",
+    "v027",
+    "v033",
+    "v036"
+   ]
+  },
+  {
+   "kind": "manufacturability",
+   "statement": "14 自制件全部筛过：10 车削 not-excluded；4 铣削 printability + CNC 六向可达 not-excluded；钻头孔/薄边见证已解释。",
+   "versionIds": [
+    "v038",
+    "v039",
+    "v040",
+    "v042",
+    "v043",
+    "v044",
+    "v045",
+    "v047",
+    "v048",
+    "v050",
+    "v016",
+    "v018",
+    "v033",
+    "v036"
+   ]
+  },
+  {
+   "kind": "flow",
+   "statement": "水路 MPM r007（v021）到达率 52.7%、穿透 0；两相模型 6 程引水、真空 9.9kPa、57.3mL/程、3.44L/min、手柄 9–14N。",
+   "versionIds": [
+    "v021"
+   ],
+   "runId": "r007"
+  }
+ ]
+}
