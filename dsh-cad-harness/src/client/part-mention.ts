@@ -28,6 +28,7 @@ import type { ProductsResponse } from '../shared/types.ts';
 import { coerceProducts } from '../shared/products-wire.ts';
 import { t } from './i18n.ts';
 import { requestPanelTarget } from './panel-target.ts';
+import { currentProject } from './project.ts';
 
 /**
  * The menu group's title. The trigger contract has no separate label field —
@@ -418,6 +419,9 @@ function sessionCwd(ctx: any, sessionId: string): string {
  */
 async function sessionProject(ctx: any, sessionId: string): Promise<string> {
   const cwd = sessionCwd(ctx, sessionId);
+  const panel = currentProject();
+  let resolved = '';
+  let source = 'cwd';
   try {
     const response = await fetch(`/api/cad/binding?session=${encodeURIComponent(sessionId)}`, {
       headers: { accept: 'application/json' },
@@ -425,10 +429,26 @@ async function sessionProject(ctx: any, sessionId: string): Promise<string> {
     if (response.ok) {
       const data = await response.json();
       const root = typeof data?.projectRoot === 'string' ? data.projectRoot.trim() : '';
-      if (root) return root;
+      if (root) {
+        resolved = root;
+        source = 'binding';
+      }
+    } else {
+      source = `binding-route-${response.status}`;
     }
-  } catch { /* older host without the route: the cwd is the best answer we have */ }
-  return cwd;
+  } catch {
+    source = 'binding-route-down';
+  }
+  // A host that predates the binding route cannot answer "which corpus is this
+  // conversation bound to"; the panel's own selection is the next best answer
+  // (in a CAD conversation the human is looking at exactly that corpus).
+  if (!resolved && panel) {
+    resolved = panel;
+    source = 'panel';
+  }
+  if (!resolved) resolved = cwd;
+  console.info('[cad-harness] mention corpus', source, resolved);
+  return resolved;
 }
 
 /** Read one workspace's products tree. Same route the panel polls. */
