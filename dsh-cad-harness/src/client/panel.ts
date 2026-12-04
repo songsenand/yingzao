@@ -5194,21 +5194,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       attentionBack && React.createElement('button', {
         type: 'button', style: S.attentionBtn, onClick: backFromAttention,
       }, t('ui.attention.back')),
-      attentionLive[0] && attentionLive[0].key !== attentionMuted && React.createElement(
-        React.Fragment,
-        null,
-        React.createElement('span', {
-          style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-          title: attentionLive[0].note ?? '',
-        }, tr('ui.attention.strip', { name: attentionName(attentionLive[0]), version: attentionLive[0].id })
-          + (attentionLive[0].note ? ` — ${attentionLive[0].note}` : '')),
+      // The sentence yields to manual navigation (the select already names the
+      // record); the ACTIONS never do — hiding 打开/知道了 behind the same mute
+      // flag made the strip look broken (2026-12-04, user screenshot).
+      attentionLive[0] && attentionLive[0].key !== attentionMuted && React.createElement('span', {
+        style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        title: attentionLive[0].note ?? '',
+      }, tr('ui.attention.strip', { name: attentionName(attentionLive[0]), version: attentionLive[0].id })
+        + (attentionLive[0].note ? ` — ${attentionLive[0].note}` : '')),
+      attentionLive[0] && React.createElement(React.Fragment, null,
         React.createElement('button', {
           type: 'button', style: S.attentionBtn, onClick: () => goToAttention(attentionLive[0]),
         }, t('ui.attention.open')),
         React.createElement('button', {
           type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(attentionLive[0].key); },
-        }, t('ui.attention.ack')),
-      ),
+        }, t('ui.attention.ack'))),
       React.createElement('button', {
         type: 'button',
         style: S.attentionBtn,
