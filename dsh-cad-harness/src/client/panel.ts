@@ -584,6 +584,10 @@ const S: Record<string, React.CSSProperties> = {
     padding: '3px 8px', borderRadius: 6, fontSize: 11,
     background: T.warnSoft, border: `1px solid ${T.warnLine}`, color: T.warnInk,
   },
+  attentionPick: {
+    maxWidth: 260, minWidth: 120, flex: '0 1 auto', fontSize: 11, height: 22,
+    color: T.ink, background: T.plate, border: `1px solid ${T.line}`, borderRadius: 4,
+  },
   attentionInbox: {
     display: 'flex', flexDirection: 'column', gap: 2, flex: 'none',
     maxHeight: 120, overflow: 'auto', padding: '4px 6px',
@@ -799,6 +803,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [attention, setAttention] = useState(() => attentionSnapshot());
   useEffect(() => subscribeAttention(() => setAttention(attentionSnapshot())), []);
   const [attentionOpen, setAttentionOpen] = useState(false);
+  /** Newest pin time the human dismissed the strip for; a newer raise shows it again. */
+  const [attentionDismissedAt, setAttentionDismissedAt] = useState(0);
   /** Pin key the human navigated away from: the strip yields, the inbox keeps it. */
   const [attentionMuted, setAttentionMuted] = useState('');
   /** Who owns the current selection: the human's own gesture, or an agent target. */
@@ -1157,6 +1163,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   })();
   // The expiry rule itself lives in ./attention-view (pure, and tested).
   const attentionLive = liveAttentionPins(attention.pins, attention.spent, currentViewProject(), parts, deliveredVersions);
+  const attentionNewestAt = attentionLive.length > 0 ? (Date.parse(attentionLive[0].at) || 0) : 0;
+  // Dismissed for THIS raise only: a newer invitation (or a re-raise, which
+  // refreshes `at`) brings the strip back. No timer involved.
+  const attentionDismissed = attentionLive.length > 0 && attentionNewestAt <= attentionDismissedAt;
   /** Manual navigation yields the strip but keeps the row in the inbox. */
   const muteAttention = () => {
     selectionSourceRef.current = 'user';
@@ -5145,7 +5155,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // The strip yields to manual navigation (muteAttention), the inbox keeps
     // every live row; a row expires on its own once its record is no longer
     // current, so nothing here is cleaned up by hand.
-    (attentionLive.length > 0 || attentionBack) && React.createElement(
+    !attentionDismissed && (attentionLive.length > 0 || attentionBack) && React.createElement(
       'div',
       { style: S.attention },
       attentionLive.length > 0 && React.createElement('span', { style: { fontWeight: 600, flex: 'none' } },
@@ -5156,6 +5166,23 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         title: t('ui.attention.title'),
         onClick: () => setAttentionOpen((open) => !open),
       }, attentionOpen ? '▾' : '▸'),
+      // Pick another live invitation without opening the inbox: one click on the
+      // native list right after the caret, then it jumps (the same goToAttention).
+      attentionLive.length > 0 && React.createElement(
+        'select',
+        {
+          key: 'attention-pick',
+          style: S.attentionPick,
+          value: attentionLive[0].key,
+          title: t('ui.attention.title'),
+          onChange: (e: any) => {
+            const pin = attentionLive.find((row) => row.key === e.target.value);
+            if (pin) goToAttention(pin);
+          },
+        },
+        attentionLive.map((pin) => React.createElement('option', { key: pin.key, value: pin.key },
+          `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`)),
+      ),
       attentionBack && React.createElement('button', {
         type: 'button', style: S.attentionBtn, onClick: backFromAttention,
       }, t('ui.attention.back')),
@@ -5174,8 +5201,19 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(attentionLive[0].key); },
         }, t('ui.attention.ack')),
       ),
+      React.createElement('button', {
+        type: 'button',
+        style: S.attentionBtn,
+        title: t('ui.attention.close'),
+        'aria-label': t('ui.attention.close'),
+        onClick: () => {
+          setAttentionDismissedAt(attentionNewestAt || Date.now());
+          setAttentionBack(null);
+          setAttentionOpen(false);
+        },
+      }, '×'),
     ),
-    attentionOpen && attentionLive.length > 0 && React.createElement(
+    !attentionDismissed && attentionOpen && attentionLive.length > 0 && React.createElement(
       'div',
       { style: S.attentionInbox },
       attentionLive.map((pin) => React.createElement(

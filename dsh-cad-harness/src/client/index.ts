@@ -26,7 +26,7 @@ export const name = 'cad-harness-client';
 // A one-line build marker: the client bundle is served from the host's startup
 // cache (dsh-client-modules), so "did the page actually load the new build?"
 // is a question that must be answerable from the console alone.
-const CLIENT_BUILD = '2026-12-04.attention.4';
+const CLIENT_BUILD = '2026-12-04.attention.5';
 
 /** Tab type identity; also the slot key for the tab body. */
 const TAB_ID = 'cad-harness:viewer';
