@@ -1,16 +1,18 @@
 // Acceptance for check_retention: the geometric "can this part be pulled out?"
-// check. The geometry lives in python/cad_worker/worker.py (op_retention); this
-// test proves the TOOL path (version resolution, transforms, ground) and the two
+// check. Geometry lives in python/cad_worker/worker.py (op_retention); this test
+// proves the TOOL path (version resolution, transforms, ground) and the three
 // answers that matter:
 //
 //   * a cube sealed inside a hollow shell cannot travel 5mm in ANY direction
-//     → verdict "blocked" (a positive lock, geometrically);
-//   * a cube standing beside the shell is free → verdict "free" (nothing holds it).
+//     → verdict "retained", and it stays in `core` (geometry cannot take it apart);
+//   * a cube beside the shell is free → verdict "free";
+//   * a cube under a removable lid is blocked at t=0 but becomes free once the lid
+//     is removed → it appears LATER in `sequence`, which is the transitivity that
+//     "blocked by a free part" has to get right.
 //
-// Fixture: v001 = 12mm shell with an 8mm cubic cavity (2mm walls, inner cube sits
-// with 2mm clearance each way; at 2.5mm of travel it overlaps the wall, so the
-// first block must land in 2..3mm). v002 = 4mm cube at the origin. v003 = 4mm cube
-// at x=30.
+// Fixtures are plain cube soups: v001 = 12mm shell with an 8mm cavity (2mm walls);
+// v002 = 4mm cube; v003 = 4mm cube at x=30; v010..v014 = an open-top box built
+// from a floor + four walls (separate ground parts); v005 = its lid at z=8..10.
 //
 //   node scripts/accept-retention.mjs
 
@@ -34,7 +36,7 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
 };
 
-/** Triangles of a cube centred at (cx,cy,cz); `invert` flips the winding (a cavity). */
+/** Triangles of a cube of size s centred at (cx,cy,cz); `invert` flips the winding (a cavity). */
 function cubeTriangles(cx, cy, cz, s, invert = false) {
   const h = s / 2;
   const v = [[-h, -h, -h], [h, -h, -h], [h, h, -h], [-h, h, -h], [-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]]
@@ -66,13 +68,22 @@ function stl(triangles) {
 }
 
 const root = await mkdtemp(join(tmpdir(), 'retention-accept-'));
-await mkdir(join(root, 'cad-data', 'versions', 'v001'), { recursive: true });
-await mkdir(join(root, 'cad-data', 'versions', 'v002'), { recursive: true });
-await mkdir(join(root, 'cad-data', 'versions', 'v003'), { recursive: true });
-await writeFile(join(root, 'cad-data', 'versions', 'v001', 'model.stl'),
-  stl([...cubeTriangles(0, 0, 0, 12), ...cubeTriangles(0, 0, 0, 8, true)]));
-await writeFile(join(root, 'cad-data', 'versions', 'v002', 'model.stl'), stl(cubeTriangles(0, 0, 0, 4)));
-await writeFile(join(root, 'cad-data', 'versions', 'v003', 'model.stl'), stl(cubeTriangles(30, 0, 0, 4)));
+const versions = {
+  v001: [...cubeTriangles(0, 0, 0, 12), ...cubeTriangles(0, 0, 0, 8, true)], // sealed shell
+  v002: cubeTriangles(0, 0, 0, 4),                                          // the cube under test
+  v003: cubeTriangles(30, 0, 0, 4),                                         // far away, free
+  v004: cubeTriangles(0, 0, 4, 4),                                          // sits on the floor, z=2..6
+  v010: cubeTriangles(0, 0, -1, 2),                                         // floor  z=-2..0
+  v011: cubeTriangles(-5, 0, 3, 2),                                         // wall x=-6..-4, z=-2..8
+  v012: cubeTriangles(5, 0, 3, 2),                                          // wall x=4..6
+  v013: cubeTriangles(0, -5, 3, 2),                                         // wall y=-6..-4
+  v014: cubeTriangles(0, 5, 3, 2),                                          // wall y=4..6
+  v005: cubeTriangles(0, 0, 9, 2),                                          // lid  z=8..10
+};
+for (const [id, tris] of Object.entries(versions)) {
+  await mkdir(join(root, 'cad-data', 'versions', id), { recursive: true });
+  await writeFile(join(root, 'cad-data', 'versions', id, 'model.stl'), stl(tris));
+}
 
 const { registerCadTools } = await import('../src/host/tools.ts');
 const tools = new Map();
@@ -92,7 +103,8 @@ await call('init_project', { dir: root });
 
 check(tools.has('check_retention'), 'check_retention is registered');
 
-const report = await call('check_retention', {
+// ── scenario 1: sealed cavity vs. a free cube ───────────────────────────────
+const sealed = await call('check_retention', {
   parts: [
     { name: 'shell', versionId: 'v001' },
     { name: 'inner', versionId: 'v002' },
@@ -102,13 +114,12 @@ const report = await call('check_retention', {
   travelMm: 5,
   stepMm: 0.5,
 });
-const row = (name) => (report.parts ?? []).find((p) => p.name === name) ?? {};
-const inner = row('inner');
-const outside = row('outside');
-const shell = row('shell');
+const rowOf = (report, name) => (report.parts ?? []).find((p) => p.name === name) ?? {};
+const inner = rowOf(sealed, 'inner');
+const outside = rowOf(sealed, 'outside');
 
-check(report.travelMm === 5 && report.stepMm === 0.5, 'travel and step are echoed', `${report.travelMm}/${report.stepMm}`);
-check(shell.verdict === 'ground', 'a ground part is not tested', String(shell.verdict));
+check(sealed.travelMm === 5 && sealed.stepMm === 0.5, 'travel and step are echoed', `${sealed.travelMm}/${sealed.stepMm}`);
+check(rowOf(sealed, 'shell').verdict === 'ground', 'a ground part is not tested', String(rowOf(sealed, 'shell').verdict));
 check(inner.verdict === 'retained', 'a part sealed in a cavity is retained', String(inner.verdict));
 check((inner.freeDirections ?? []).length === 0, 'it has no free direction', String((inner.freeDirections ?? []).length));
 check(inner.tested >= 6, 'at least the six world axes were tried', String(inner.tested));
@@ -116,12 +127,38 @@ const firstBlock = inner.blocked?.[0] ?? {};
 check(typeof firstBlock.atMm === 'number' && firstBlock.atMm > 2 && firstBlock.atMm < 3,
   'the first block lands in the 2mm cavity gap', String(firstBlock.atMm));
 check(firstBlock.by === 'shell', 'the report names the part that blocks it', String(firstBlock.by));
-
+check((sealed.core ?? []).includes('inner'), 'it stays in core (nothing can take it out)', JSON.stringify(sealed.core));
 check(outside.verdict === 'free', 'a part beside the shell is free', String(outside.verdict));
 check((outside.freeDirections ?? []).length > 0, 'and its free direction is reported', JSON.stringify(outside.freeDirections?.[0]));
-check((report.freeParts ?? []).includes('outside') && !(report.freeParts ?? []).includes('inner'),
-  'freeParts lists exactly the parts with no lock', JSON.stringify(report.freeParts));
+check((sealed.freeParts ?? []).includes('outside') && !(sealed.freeParts ?? []).includes('inner'),
+  'freeParts lists exactly the parts with no lock', JSON.stringify(sealed.freeParts));
 
+// ── scenario 2: blocked now, free after the lid is removed ──────────────────
+const boxed = await call('check_retention', {
+  parts: [
+    { name: 'floor', versionId: 'v010' },
+    { name: 'wall-x-', versionId: 'v011' },
+    { name: 'wall-x+', versionId: 'v012' },
+    { name: 'wall-y-', versionId: 'v013' },
+    { name: 'wall-y+', versionId: 'v014' },
+    { name: 'lid', versionId: 'v005' },
+    { name: 'boxed', versionId: 'v004' },
+  ],
+  ground: ['floor', 'wall-x-', 'wall-x+', 'wall-y-', 'wall-y+'],
+  travelMm: 5,
+  stepMm: 0.5,
+});
+const boxedRow = rowOf(boxed, 'boxed');
+const lidRow = rowOf(boxed, 'lid');
+const seq = boxed.sequence ?? [];
+check(boxedRow.verdict === 'retained', 'the boxed cube is blocked while the lid is on', String(boxedRow.verdict));
+check(boxedRow.removableAtStep === 1, 'it becomes removable at step 1', String(boxedRow.removableAtStep));
+check(lidRow.verdict === 'free' && lidRow.removableAtStep === 0, 'the lid comes off first', `${lidRow.verdict}/${lidRow.removableAtStep}`);
+check(seq[0]?.name === 'lid' && seq[1]?.name === 'boxed', 'the sequence is lid then boxed', JSON.stringify(seq.map((s) => s.name)));
+check((boxed.core ?? []).length === 0, 'the boxed assembly comes fully apart', JSON.stringify(boxed.core));
+check((seq[1]?.removedBefore ?? []).includes('lid'), 'the sequence records what was removed before', JSON.stringify(seq[1]?.removedBefore));
+
+// ── refusals ────────────────────────────────────────────────────────────────
 let threw = false;
 try { await call('check_retention', { parts: [{ versionId: 'v001' }] }); } catch { threw = true; }
 check(threw, 'one part is refused (a part alone cannot be held or escape)');

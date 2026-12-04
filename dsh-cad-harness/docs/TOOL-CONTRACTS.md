@@ -287,7 +287,7 @@ Geometric retention: for each part, translate it along a set of escape direction
 cad_check({ action: "retention", args: { parts: [{ name: "…", versionId: "…" }], ground: ["…"] } })
 ```
 
-returns: `travelMm`, `stepMm`, `ground`, `freeParts`, `parts` (per part: `verdict` free|retained|ground, `tested`, `freeDirections`, `blocked`, `heldOnlyByFree`), `note`
+returns: `travelMm`, `stepMm`, `ground`, `freeParts`, `core` (parts a removal sequence can never take out), `sequence` (per step: `name`, `direction`, `removedBefore`), `parts` (per part: `verdict` free|retained|ground, `tested`, `freeDirections`, `blocked`, `removableAtStep`, `heldOnlyByFree`), `note`
 
 
 ## `check_turning`

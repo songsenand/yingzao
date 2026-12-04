@@ -9310,23 +9310,31 @@ def op_check_appearance(params: dict) -> dict:
 
 
 def op_retention(params: dict) -> dict:
-    """Can each part be pulled out of the assembly?
+    """Can each part be pulled out of the assembly, and in what order?
 
-    Pure geometry: no joints, no forces, no contact. For each listed part, translate
-    it along a set of candidate directions and ask whether the path is blocked by the
-    other parts. Free in at least one direction means nothing in the geometry holds
-    it; blocked everywhere means a positive lock. It does NOT model friction,
-    adhesive or press fit: for those the answer is "free", and the holding mechanism
-    is the caller's declaration, not a geometric fact.
+    Pure geometry: no joints, no forces, no contact. It answers three things:
+
+    * the ASSEMBLED-POSE verdict per part: is there a direction it can travel
+      `travelMm` without touching anything (free), or is every direction blocked;
+    * a REMOVAL SEQUENCE: repeatedly take out any part that is free given what is
+      still in place, until nothing moves. That is what makes "blocked by a part
+      that can itself leave" come out right — the pins come out first, then the
+      yoke, then the cross. A part that never becomes free is the CORE: geometry
+      alone cannot take the assembly apart.
+    * the direction and the first blocking distance, so a report can say why.
+
+    It does NOT model friction, adhesive or press fit: for those the answer is
+    "free", and the holding mechanism is the caller's declaration, not a fact.
 
     params:
       parts           [{name, path, rotate?, translate?}]  at least two, world frame
+      ground          names that do not move (base / the end you hold)
       travelMm        how far to try (default 5.0)
       stepMm          sweep step (default 0.5)
       directions      optional extra world directions [[x,y,z], ...]
-      includePartAxes default true: add the moving part's principal axes
+      includePartAxes default true: add each part's principal axes
     returns:
-      {travelMm, stepMm, parts: [{name, verdict, freeDirections, blocked, tested}]}
+      {travelMm, stepMm, ground, freeParts, core, sequence, parts, note}
     """
     import numpy as np
     from manifold3d import Error, Manifold, Mesh
@@ -9382,15 +9390,6 @@ def op_retention(params: dict) -> dict:
                 return
         dirs.append(u)
 
-    def blocked_at(solid, union, direction):
-        for k in range(1, int(round(travel / step)) + 1):
-            t = min(k * step, travel)
-            if abs((solid.translate(tuple(direction * t)) ^ union).volume()) > 1e-3:
-                return round(float(t), 3)
-            if t >= travel:
-                break
-        return None
-
     base_dirs = []
     for axis in ([1, 0, 0], [0, 1, 0], [0, 0, 1]):
         for sign in (1, -1):
@@ -9398,12 +9397,8 @@ def op_retention(params: dict) -> dict:
     for d in extra:
         add_unique(base_dirs, d)
 
-    rows = []
+    part_dirs = []
     for index, part in enumerate(parts):
-        if str(part["name"]) in ground:
-            rows.append({"name": part["name"], "verdict": "ground", "tested": 0,
-                         "freeDirections": [], "blocked": []})
-            continue
         dirs = [d.copy() for d in base_dirs]
         if include_axes:
             V = vertices[index]
@@ -9413,55 +9408,109 @@ def op_retention(params: dict) -> dict:
                 for axis in vt:
                     add_unique(dirs, axis)
                     add_unique(dirs, -axis)
-        others = [s for j, s in enumerate(solids) if j != index]
-        union = others[0]
-        for other in others[1:]:
-            union = union + other
+        part_dirs.append(dirs)
+
+    def blocked_at(index, present, direction):
+        moving = solids[index]
+        union = solids[present[0]]
+        for j in present[1:]:
+            union = union + solids[j]
+        for k in range(1, int(round(travel / step)) + 1):
+            t = min(k * step, travel)
+            if abs((moving.translate(tuple(direction * t)) ^ union).volume()) > 1e-3:
+                return round(float(t), 3)
+            if t >= travel:
+                break
+        return None
+
+    def blocking_part(index, present, direction, at):
+        probe = solids[index].translate(tuple(direction * at))
+        worst, by = 0.0, None
+        for j in present:
+            vol = abs((probe ^ solids[j]).volume())
+            if vol > worst:
+                worst, by = vol, parts[j]["name"]
+        return by
+
+    ground_idx = {i for i, p in enumerate(parts) if str(p["name"]) in ground}
+
+    # 1) The assembled pose: free / blocked, and the first blocker per part.
+    rows = []
+    for index, part in enumerate(parts):
+        if index in ground_idx:
+            rows.append({"name": part["name"], "verdict": "ground", "tested": 0,
+                         "freeDirections": [], "blocked": [], "removableAtStep": None})
+            continue
+        present = [j for j in range(len(parts)) if j != index]
         free, blocked = [], []
-        for direction in dirs:
-            at = blocked_at(solids[index], union, direction)
+        for direction in part_dirs[index]:
+            at = blocked_at(index, present, direction)
             if at is None:
                 free.append([round(float(c), 4) for c in direction])
             else:
-                by = None
-                probe = solids[index].translate(tuple(direction * at))
-                worst = 0.0
-                for j, other in enumerate(solids):
-                    if j == index:
-                        continue
-                    vol = abs((probe ^ other).volume())
-                    if vol > worst:
-                        worst, by = vol, parts[j]["name"]
-                blocked.append({"direction": [round(float(c), 4) for c in direction], "atMm": at, "by": by})
-        rows.append(
-            {
-                "name": part["name"],
-                "verdict": "free" if free else "retained",
-                "tested": len(dirs),
-                "travelMm": travel,
-                "freeDirections": free,
-                "blocked": blocked[:6],
-                "blockedOmitted": max(0, len(blocked) - 6),
-            }
-        )
-    free_names = {row["name"] for row in rows if row["verdict"] == "free"}
+                blocked.append({"direction": [round(float(c), 4) for c in direction], "atMm": at,
+                                "by": blocking_part(index, present, direction, at)})
+        rows.append({
+            "name": part["name"],
+            "verdict": "free" if free else "retained",
+            "tested": len(part_dirs[index]),
+            "freeDirections": free,
+            "blocked": blocked[:6],
+            "blockedOmitted": max(0, len(blocked) - 6),
+            "removableAtStep": 0 if free else None,
+        })
+
+    # 2) The removal sequence: take out anything free given what is still there.
+    removed = set()
+    sequence = []
+    step_index = 0
+    while True:
+        # A PASS removes everything that is free AT THE START of the pass. Removing
+        # inside the scan would let one pass cascade (lid and boxed both "step 0"),
+        # which hides the very ordering this answer exists to show.
+        before = sorted(removed)
+        due = []
+        for index in range(len(parts)):
+            if index in ground_idx or index in removed:
+                continue
+            present = [j for j in range(len(parts)) if j != index and j not in removed]
+            for direction in part_dirs[index]:
+                if blocked_at(index, present, direction) is None:
+                    due.append((index, direction))
+                    break
+        if not due:
+            break
+        for index, direction in due:
+            sequence.append({
+                "step": step_index,
+                "name": parts[index]["name"],
+                "direction": [round(float(c), 4) for c in direction],
+                "removedBefore": [parts[j]["name"] for j in before],
+            })
+            removed.add(index)
+            rows[index]["removableAtStep"] = step_index
+        step_index += 1
+
+    core = [parts[i]["name"] for i in range(len(parts)) if i not in ground_idx and i not in removed]
+    free_names = [row["name"] for row in rows if row["verdict"] == "free"]
     for row in rows:
-        if row["verdict"] != "blocked":
+        if row["verdict"] != "retained":
             continue
         blockers = {b.get("by") for b in row["blocked"] if b.get("by")}
-        # A part held only by parts that can themselves leave is not held: the
-        # group comes out together. This is one hop, not a full removal sequence.
-        row["heldOnlyByFree"] = bool(blockers) and blockers <= free_names
+        row["heldOnlyByFree"] = bool(blockers) and blockers <= set(free_names)
     return {
         "travelMm": travel,
         "stepMm": step,
         "ground": sorted(ground),
-        "freeParts": sorted(free_names),
+        "freeParts": free_names,
+        "core": core,
+        "sequence": sequence,
         "parts": rows,
         "note": (
-            "PURE GEOMETRY: a free direction means no positive lock along it. Friction, adhesive and "
-            "press fits are invisible here by construction — 'retained' is a lock, 'free' is not a verdict "
-            "that the part will fall out."
+            "PURE GEOMETRY. free = no positive lock along that direction; retained = blocked in the assembled "
+            "pose. 'sequence' removes one part at a time and re-tests what is left, so a part held only by a "
+            "part that can leave comes out later; 'core' is what geometry alone cannot take apart. Friction, "
+            "adhesive and press fits are invisible here — a glued joint reads free."
         ),
     }
 
