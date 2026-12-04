@@ -119,7 +119,11 @@ export async function pinAttention(
   const pins = [next, ...state.pins.filter((row) => row.key !== next.key)]
     .sort((left, right) => right.at.localeCompare(left.at))
     .slice(0, MAX_PINS);
-  await write(sessionId, { pins, spent: state.spent });
+  // A re-raise is a NEW ask: the previous acknowledgement spent the old one,
+  // not this one. Keeping it spent would make the agent's second invitation
+  // invisible with no way to tell why.
+  const spent = state.spent.filter((key) => key !== next.key);
+  await write(sessionId, { pins, spent });
   return next;
 }
 

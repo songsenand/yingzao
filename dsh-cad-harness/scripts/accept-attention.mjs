@@ -71,6 +71,9 @@ check(spent.filter((k) => k === 'version:v011').length === 1, 'spending twice ad
 const afterSpend = await readAttention(S1);
 check(afterSpend.spent.includes('version:v011'), 'the spent list survives a re-read');
 check(afterSpend.pins.length === 3, 'spending does not delete the pin (history stays addressable)');
+// A re-raise is a new ask: the acknowledgement spent the OLD one.
+await pinAttention(S1, { partId: 'p003', project: '/work/ToyMarker', kind: 'version', id: 'v011', note: '再看一眼' });
+check(!(await readAttention(S1)).spent.includes('version:v011'), 're-raising a spent record makes it live again');
 
 // ── corrupt files are tolerated ────────────────────────────────────────────
 const corrupt = attentionPath('broken');
