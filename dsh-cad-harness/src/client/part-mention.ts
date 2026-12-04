@@ -170,16 +170,18 @@ export function mentionRow(part: MentionPart): PartMentionCandidate {
 }
 
 /**
- * What a pick inserts: `@p003 测试-凳腿 ` (trailing space for the next word).
+ * What a pick inserts: `@p003` plus one trailing space for the next word.
  *
- * The id is the stable half — a rename is allowed, the id is not — so it leads.
+ * DELIBERATELY NO NAME. DSH scans a text reference as `@` + `[\w-]+`: a space —
+ * or any CJK character — ends the token, so `@p003 两 个 词` renders as one
+ * styled token plus stray plain text. The name therefore lives in the menu row
+ * and the panel, where it is free-form; the draft keeps the stable identity.
  *
  * @param id - part id.
- * @param label - part name, may be '' when the caller only knows the id.
  * @returns the draft text.
  */
-export function mentionText(id: string, label: string): string {
-  return `${[`@${id}`, label].filter(Boolean).join(' ')} `;
+export function mentionText(id: string): string {
+  return `@${id} `;
 }
 
 /**
@@ -282,7 +284,7 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
     },
 
     onPick({ candidate }): { text: string } {
-      return { text: mentionText(candidate.value ?? candidate.name, candidate.label ?? '') };
+      return { text: mentionText(candidate.value ?? candidate.name) };
     },
 
     lexicon(session: PartMentionSession): readonly string[] | undefined {

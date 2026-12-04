@@ -45,8 +45,8 @@ check(matchMentionParts(parts, 'P00').length === 1, 'query matches the id, case-
 check(matchMentionParts(parts, 'zzz').length === 0, 'no match yields no rows');
 
 // ── the inserted text ──────────────────────────────────────────────────────
-check(mentionText('p001', '凳面') === '@p001 凳面 ', 'pick inserts id + name + trailing space', JSON.stringify(mentionText('p001', '凳面')));
-check(mentionText('p001', '') === '@p001 ', 'a nameless part still inserts a usable token');
+check(mentionText('p001') === '@p001 ', 'pick inserts the bare id + one trailing space', JSON.stringify(mentionText('p001')));
+check(mentionText('p001').trim() === '@p001', 'the token carries no name (a space or CJK char would end it)', JSON.stringify(mentionText('p001')));
 check(partIdOf('@p001') === 'p001', 'a bare token names its part');
 check(partIdOf('@p001 凳面') === 'p001', 'a token with the name alias still names its part');
 check(partIdOf('p001') === '', 'a token without @ claims nothing');
@@ -83,7 +83,7 @@ check(typeof off === 'function', 'subscribeLexicon returns a disposer');
 off();
 
 const pick = source.onPick({ candidate: rows[0] });
-check(pick.text === '@p001 凳面 ', 'onPick inserts plain text, not a chip', JSON.stringify(pick.text));
+check(pick.text === '@p001 ', 'onPick inserts plain text, not a chip', JSON.stringify(pick.text));
 
 // Click → open the panel on exactly that part, addressed by the RESOLVED project.
 check(source.openReference(session, { ref: '@p001' }) === true, 'a known token is claimed');

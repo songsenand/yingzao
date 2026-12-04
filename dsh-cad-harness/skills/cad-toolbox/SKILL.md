@@ -36,6 +36,13 @@ Deliver only when every check has no `block`; **every `warning` must have an `ev
 
 Delivery acts: `cad_deliver` (`present`) takes `{versionId, format}`, generates the file through the gate and hands it to the user; `cad_deliver` (`defer`) says "not delivering yet" for the current revision and stops the reminder. Core `present` of a CAD path is rejected unless it is the plugin's one-shot handoff. A single-version export of a version outside the current assembly is unverified: it needs confirm and carries the unverified mark. The gate is on the artifact: a blocked design cannot be presented or exported; `warnings` travel with a ready delivery and are recorded, but `difficult` is not a separate state. The panel shows undelivered / deferred / escalated.
 
+## Part mentions in the chat box
+
+A user message may carry `@pNNN` (for example `@p003`). It is a **part reference**, not a file path and not a version:
+resolve it through `cad-data/manifest.json` — the version whose `partId` is `pNNN` with the newest `timestamp` — then read
+`cad-data/versions/<versionId>/model.scad` if you need the geometry. The panel's `@` menu inserts one per part and always
+points at the head, so a message that names a version explicitly means the human picked history on purpose.
+
 ## Project selection
 
 **There is no default project.** Every CAD tool that needs a corpus — everything except `cad_session` (`info` / `init` / `bind`) — refuses until this session selects one:
