@@ -23,6 +23,11 @@ export const inject = ['connection', 'slots', 'sidebarRight', 'sidebarRightTabs'
 
 export const name = 'cad-harness-client';
 
+// A one-line build marker: the client bundle is served from the host's startup
+// cache (dsh-client-modules), so "did the page actually load the new build?"
+// is a question that must be answerable from the console alone.
+const CLIENT_BUILD = '2026-12-04.attention.3';
+
 /** Tab type identity; also the slot key for the tab body. */
 const TAB_ID = 'cad-harness:viewer';
 const TAB_KIND = 'cad-viewer';
@@ -66,8 +71,12 @@ export function apply(ctx: any) {
         console.info('[cad-harness] attention', signature);
       }
       for (const pin of snapshot.pins) {
-        if (seen.has(pin.key)) continue;
-        seen.add(pin.key);
+        // Key alone is not enough: re-inviting the same version updates `at`,
+        // and that is a new ask (the host even un-spends it). Deduping by key
+        // made every retry after the first invisible.
+        const stamp = `${pin.key}@${pin.at}`;
+        if (seen.has(stamp)) continue;
+        seen.add(stamp);
         if (!shouldOpenPanel(pin, snapshot.spent, Date.now())) continue;
         console.info('[cad-harness] attention: opening panel', pin.key, pin.project);
         requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
@@ -81,6 +90,7 @@ export function apply(ctx: any) {
       }
     });
   }, 'cad-harness: open panel on attention');
+  console.info('[cad-harness] client applied', CLIENT_BUILD);
   ctx.effect(() => {
     const dispose = ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register(
       { name: 'conversation.chat.turnTail', id: 'cad-attention', order: 60 },
