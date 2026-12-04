@@ -278,6 +278,7 @@ Geometric retention: for each part, translate it along a set of escape direction
 |---|---|---|---|
 | `parts` | array | **required** | `[{name?, versionId, rotate?, translate?}]`, at least two; world transform is R = Rz·Ry·Rx then translate. |
 | `ground` | array | `[]` | Names of parts that do not move (base / the end you hold). Never tested; always block. |
+| `acceptedFree` | array | `[]` | Parts whose freedom you accept because a declared mechanism holds them (adhesive, friction, press fit, strap). A step-0 free part not listed here FAILS the run; parts that only come free after another part is removed are held by it and need no entry. |
 | `travelMm` | number | 5 | How far a part must come out to count as free. |
 | `stepMm` | number | 0.5 | Sweep step. |
 | `directions` | array | `[]` | Extra world directions, e.g. a hole axis the part geometry does not suggest. |
@@ -287,7 +288,7 @@ Geometric retention: for each part, translate it along a set of escape direction
 cad_check({ action: "retention", args: { parts: [{ name: "…", versionId: "…" }], ground: ["…"] } })
 ```
 
-returns: `travelMm`, `stepMm`, `ground`, `freeParts`, `core` (parts a removal sequence can never take out), `sequence` (per step: `name`, `direction`, `removedBefore`), `parts` (per part: `verdict` free|retained|ground, `tested`, `freeDirections`, `blocked`, `removableAtStep`, `heldOnlyByFree`), `note`
+returns: `status` (pass|fail), `travelMm`, `stepMm`, `ground`, `freeParts` (free in the assembled pose), `acceptedFree`, `unacceptedFree`, `core` (parts a removal sequence can never take out), `sequence` (per step: `name`, `direction`, `removedBefore`), `parts` (per part: `verdict` free|retained|ground, `tested`, `freeDirections`, `blocked`, `removableAtStep`, `heldOnlyByFree`), `runId`, `note`
 
 
 ## `check_turning`

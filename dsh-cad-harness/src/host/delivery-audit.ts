@@ -45,7 +45,7 @@ export interface AuditFinding {
  * gap by name. That is the machine-enforceable half of "we looked at it / we checked it".
  */
 export interface DeliveryClaim {
-  kind: 'strength' | 'motion' | 'assembly' | 'manufacturability' | 'appearance' | 'review' | 'flow';
+  kind: 'strength' | 'motion' | 'retention' | 'assembly' | 'manufacturability' | 'appearance' | 'review' | 'flow';
   statement: string;
 }
 
@@ -69,6 +69,7 @@ export const MANUFACTURING_RUN_KINDS: ReadonlySet<string> = new Set([
 export const CLAIM_EVIDENCE: Record<DeliveryClaim['kind'], { kinds: string[]; label: string }> = {
   strength: { kinds: ['stress'], label: 'a fresh stress run citing the newest version' },
   motion: { kinds: ['motion', 'physics'], label: 'a fresh motion/physics run' },
+  retention: { kinds: ['retention'], label: 'a fresh retention run' },
   assembly: { kinds: ['assembly-check'], label: 'a fresh assembly check' },
   manufacturability: { kinds: ['printability', 'machinability', 'turning', 'sheet2d'], label: 'a fresh manufacturing run (printability / CNC access / turning / sheet2d) for EVERY fabricated part (stock/research roles are exempt by declaration)' },
   appearance: { kinds: ['appearance', 'assembly'], label: 'a fresh appearance run (check_appearance), or an assembly run carrying the renders' },
@@ -679,7 +680,7 @@ export async function auditDelivery(
     // `appearance` is deliberately absent (2026-12-01 user decision): declaring it
     // adds neither a warning nor a block. It is scope information only; the check
     // is run on demand. See docs/APPEARANCE-FRONTLOAD-PLAN.md Q7.
-    const ENFORCED = new Set(['motion', 'strength', 'flow']);
+    const ENFORCED = new Set(['motion', 'strength', 'flow', 'retention']);
     for (const kind of [...required].filter((k) => ENFORCED.has(k))) {
       const spec = CLAIM_EVIDENCE[kind as keyof typeof CLAIM_EVIDENCE];
       if (!spec) continue; // unknown kinds are surfaced by the claims loop
@@ -689,7 +690,9 @@ export async function auditDelivery(
         : `the ICD declares ${contract.kinematicInterfaces} kinematic interface(s)`;
       const tail = kind === 'flow'
         ? 'a flow scope with no fresh fluid run is not a flow check.'
-        : 'a mechanism that was never run is not a delivered mechanism.';
+        : kind === 'retention'
+          ? 'a part nobody checked for escape is not a captured part.'
+          : 'a mechanism that was never run is not a delivered mechanism.';
       const any = freshOfKind(spec.kinds);
       const coverageNote = any.length > 0 && kind === 'motion'
         ? ` ${any.length} fresh motion run(s) exist but none is a PASS with complete joint-pair coverage ` +
@@ -703,6 +706,10 @@ export async function auditDelivery(
       push('info', 'verify-derived',
         `motion coverage is required because the ICD declares ${contract.kinematicInterfaces} kinematic interface(s); ` +
         'declare `brief.verify` to state the scope yourself');
+    }
+    if (declared && derivedMotion && !declared.includes('retention')) {
+      push('info', 'verify-waived',
+        'the ICD declares kinematic interfaces but `brief.verify` does not include "retention": whether the parts are held is OUT of scope by declaration — a decision, not a pass');
     }
     if (declared && derivedMotion && !declared.includes('motion')) {
       push('info', 'verify-waived',

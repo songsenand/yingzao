@@ -8374,6 +8374,7 @@ export function registerCadTools(
         },
       },
       ground: { type: 'array', items: { type: 'string' }, description: 'Names of parts that do not move (base / the end you hold). Never tested; always block.' },
+      acceptedFree: { type: 'array', items: { type: 'string' }, description: 'Parts whose FREEDOM you accept because a declared mechanism holds them (adhesive, friction, press fit, a strap). A free part not listed here fails the run — that is what makes this evidence rather than a screen.' },
       travelMm: { type: 'number', description: 'How far out counts as free. Default 5.' },
       stepMm: { type: 'number', description: 'Sweep step. Default 0.5.' },
       directions: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'Extra world directions, e.g. a hole axis the part geometry does not suggest.' },
@@ -8401,37 +8402,57 @@ export function registerCadTools(
     async execute(args: unknown, exec: unknown) {
       const a = args as {
         parts?: { name?: string; versionId?: string; rotate?: number[]; translate?: number[] }[];
-        ground?: string[]; travelMm?: number; stepMm?: number;
+        ground?: string[]; acceptedFree?: string[]; travelMm?: number; stepMm?: number;
         directions?: number[][]; includePartAxes?: boolean;
       };
       const list = a.parts ?? [];
       if (list.length < 2) throw new Error('check_retention: parts needs at least two entries');
-      const { store } = await allStores(exec);
+      const { store, runStore } = await allStores(exec);
       const pathOf = (id: string) => join(store.root, 'versions', id, 'model.stl');
       const seen = new Set<string>();
-      const parts = list.map((p, index) => {
+      const parts: { name: string; path: string; rotate: number[]; translate: number[] }[] = [];
+      for (const [index, p] of list.entries()) {
         const id = p.versionId?.trim();
         if (!id) throw new Error(`check_retention: parts[${index}].versionId is required`);
-        if (!existsSync(pathOf(id))) throw new Error(versionNotFound(store, id));
+        if (!existsSync(pathOf(id))) throw new Error(await versionNotFound(store, id));
         const name = p.name?.trim() || id;
         if (seen.has(name)) throw new Error(`check_retention: duplicate part name "${name}"`);
         seen.add(name);
-        return {
+        parts.push({
           name,
           path: pathOf(id),
           rotate: p.rotate ?? [0, 0, 0],
           translate: p.translate ?? [0, 0, 0],
-        };
-      });
+        });
+      }
       const worker = await ensurePythonWorker();
-      return await worker.request('retention', {
+      const report = await worker.request('retention', {
         parts,
         ground: a.ground ?? [],
+        acceptedFree: a.acceptedFree ?? [],
         travelMm: a.travelMm ?? 5,
         stepMm: a.stepMm ?? 0.5,
         directions: a.directions ?? [],
         includePartAxes: a.includePartAxes ?? true,
-      }) as never;
+      }) as {
+        status: 'pass' | 'fail'; freeParts: string[]; acceptedFree: string[];
+        unacceptedFree: string[]; core: string[]; [key: string]: unknown;
+      };
+      // Persist as a run: a retention CLAIM needs a fresh run of this kind, and the
+      // report has to travel with it (the interface list is what a later audit reads).
+      const run = await beginRun(runStore, {
+        kind: 'retention',
+        title: `保持性 · ${parts.map((p) => p.name).join(' / ')}`,
+      });
+      await run.json('report.json', report);
+      const entry = await run.commit({
+        status: report.status,
+        summary: report.status === 'pass'
+          ? `retention pass: ${report.freeParts.length} free (all accepted), ${report.core.length} locked`
+          : `retention fail: ${report.unacceptedFree.join(', ')} free and not accepted`,
+        sourceVersionIds: [...new Set(parts.map((p) => p.path.split(/[\\/]/).slice(-2)[0]))],
+      });
+      return { ...report, runId: entry.id } as never;
     },
   }), { id: 'cad_check', action: 'retention' });
 
@@ -9310,7 +9331,7 @@ export function registerCadTools(
       },
       claims: {
         type: 'array',
-        description: 'Delivery CLAIMS to back with evidence: {kind, statement}. kind is strength | motion | assembly | manufacturability | appearance | review | flow. A claim with no fresh run of the kind it needs is reported as claim-without-evidence (blocked). Omit it and the audit declines to judge any delivery claim — it only says whether the CORPUS is coherent.',
+        description: 'Delivery CLAIMS to back with evidence: {kind, statement}. kind is strength | motion | retention | assembly | manufacturability | appearance | review | flow. A claim with no fresh run of the kind it needs is reported as claim-without-evidence (blocked). Omit it and the audit declines to judge any delivery claim — it only says whether the CORPUS is coherent.',
         items: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -9569,7 +9590,7 @@ export function registerCadTools(
     parameters: {
       claims: {
         type: 'array',
-        description: 'Delivery claims to back with evidence: {kind, statement}. kind = strength | motion | assembly | manufacturability | appearance | review | flow.',
+        description: 'Delivery claims to back with evidence: {kind, statement}. kind = strength | motion | retention | assembly | manufacturability | appearance | review | flow.',
         items: {
           type: 'object', additionalProperties: false,
           properties: {

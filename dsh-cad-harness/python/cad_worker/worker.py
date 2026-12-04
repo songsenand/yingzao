@@ -9348,6 +9348,7 @@ def op_retention(params: dict) -> dict:
         raise ValueError(f"travelMm (={travel}) and stepMm (={step}) must be positive, with stepMm <= travelMm")
     include_axes = bool(params.get("includePartAxes", True))
     extra = [np.array([float(v) for v in d], dtype=float) for d in (params.get("directions") or [])]
+    accepted_free = {str(name) for name in (params.get("acceptedFree") or [])}
     ground = {str(name) for name in (params.get("ground") or [])}
     unknown_ground = ground - {str(p["name"]) for p in parts}
     if unknown_ground:
@@ -9498,11 +9499,18 @@ def op_retention(params: dict) -> dict:
             continue
         blockers = {b.get("by") for b in row["blocked"] if b.get("by")}
         row["heldOnlyByFree"] = bool(blockers) and blockers <= set(free_names)
+    unknown_accepted = accepted_free - {str(p["name"]) for p in parts}
+    if unknown_accepted:
+        raise ValueError(f"acceptedFree names not in parts: {sorted(unknown_accepted)}")
+    unaccepted = [name for name in free_names if name not in accepted_free]
     return {
         "travelMm": travel,
         "stepMm": step,
         "ground": sorted(ground),
         "freeParts": free_names,
+        "acceptedFree": sorted(accepted_free),
+        "unacceptedFree": unaccepted,
+        "status": "fail" if unaccepted else "pass",
         "core": core,
         "sequence": sequence,
         "parts": rows,
@@ -9510,7 +9518,7 @@ def op_retention(params: dict) -> dict:
             "PURE GEOMETRY. free = no positive lock along that direction; retained = blocked in the assembled "
             "pose. 'sequence' removes one part at a time and re-tests what is left, so a part held only by a "
             "part that can leave comes out later; 'core' is what geometry alone cannot take apart. Friction, "
-            "adhesive and press fits are invisible here — a glued joint reads free."
+            "adhesive and press fits are invisible here — a glued joint reads free, so declare it in acceptedFree and the run passes on the mechanism rather than on geometry."
         ),
     }
 

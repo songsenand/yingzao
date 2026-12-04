@@ -137,7 +137,7 @@ human are naming the same part. A part without `color` keeps the old palette (no
 reports, tables and contracts never use it. Worth setting when a machine has coaxial compound
 gears or mating pairs, which are exactly the parts people misname by colour.
 
-**`verify` is enforced; everything else is a record.** Declaring `motion` / `strength` requires a
+**`verify` is enforced; everything else is a record.** Declaring `motion` / `strength` / `retention` requires a
 FRESH run of that kind citing the newest version, or `cad_deliver` (`action: "audit"`) is `blocked`
 (`verify-required-motion` / `verify-required-strength`). **With no `brief` at all**, any
 `转动副` / `滑动副` / `弹簧` interface makes `motion` required by derivation (`verify-derived` says

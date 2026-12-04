@@ -132,6 +132,23 @@ check(outside.verdict === 'free', 'a part beside the shell is free', String(outs
 check((outside.freeDirections ?? []).length > 0, 'and its free direction is reported', JSON.stringify(outside.freeDirections?.[0]));
 check((sealed.freeParts ?? []).includes('outside') && !(sealed.freeParts ?? []).includes('inner'),
   'freeParts lists exactly the parts with no lock', JSON.stringify(sealed.freeParts));
+check(sealed.status === 'fail' && (sealed.unacceptedFree ?? []).includes('outside'),
+  'a free part that is not accepted fails the run', `${sealed.status}/${JSON.stringify(sealed.unacceptedFree)}`);
+check(typeof sealed.runId === 'string' && /^r\d+$/.test(sealed.runId), 'the check is persisted as a run', String(sealed.runId));
+
+const sealedAccepted = await call('check_retention', {
+  parts: [
+    { name: 'shell', versionId: 'v001' },
+    { name: 'inner', versionId: 'v002' },
+    { name: 'outside', versionId: 'v003' },
+  ],
+  ground: ['shell'],
+  acceptedFree: ['outside'],
+  travelMm: 5,
+  stepMm: 0.5,
+});
+check(sealedAccepted.status === 'pass', 'accepting the free part turns it into a pass', String(sealedAccepted.status));
+check(sealedAccepted.runId !== sealed.runId, 'each check gets its own run id', `${sealed.runId} vs ${sealedAccepted.runId}`);
 
 // ── scenario 2: blocked now, free after the lid is removed ──────────────────
 const boxed = await call('check_retention', {
@@ -156,6 +173,27 @@ check(boxedRow.removableAtStep === 1, 'it becomes removable at step 1', String(b
 check(lidRow.verdict === 'free' && lidRow.removableAtStep === 0, 'the lid comes off first', `${lidRow.verdict}/${lidRow.removableAtStep}`);
 check(seq[0]?.name === 'lid' && seq[1]?.name === 'boxed', 'the sequence is lid then boxed', JSON.stringify(seq.map((s) => s.name)));
 check((boxed.core ?? []).length === 0, 'the boxed assembly comes fully apart', JSON.stringify(boxed.core));
+check(boxed.status === 'fail', 'the unaccepted free parts fail the boxed run', String(boxed.status));
+check(JSON.stringify(boxed.unacceptedFree) === JSON.stringify(['lid']),
+  'only the part free in the assembled pose needs a declared mechanism (the rest are held by it)',
+  JSON.stringify(boxed.unacceptedFree));
+
+const boxedAccepted = await call('check_retention', {
+  parts: [
+    { name: 'floor', versionId: 'v010' },
+    { name: 'wall-x-', versionId: 'v011' },
+    { name: 'wall-x+', versionId: 'v012' },
+    { name: 'wall-y-', versionId: 'v013' },
+    { name: 'wall-y+', versionId: 'v014' },
+    { name: 'lid', versionId: 'v005' },
+    { name: 'boxed', versionId: 'v004' },
+  ],
+  ground: ['floor', 'wall-x-', 'wall-x+', 'wall-y-', 'wall-y+'],
+  acceptedFree: ['lid'],
+  travelMm: 5,
+  stepMm: 0.5,
+});
+check(boxedAccepted.status === 'pass', 'accepting the lid (which holds the cube) makes the run pass', String(boxedAccepted.status));
 check((seq[1]?.removedBefore ?? []).includes('lid'), 'the sequence records what was removed before', JSON.stringify(seq[1]?.removedBefore));
 
 // ── refusals ────────────────────────────────────────────────────────────────

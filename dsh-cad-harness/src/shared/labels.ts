@@ -23,6 +23,7 @@ export const RUN_KIND_LABEL: Record<RunKind, string> = {
   assembly: '装配间隙',
   'assembly-check': '清单检查',
   physics: '刚体物理',
+  retention: '保持性',
   motion: '机构运动',
   fluid: '流体仿真',
   printability: '制造筛查',

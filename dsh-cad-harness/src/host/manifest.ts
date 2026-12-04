@@ -347,7 +347,7 @@ export interface ManufacturingPolicy {
 }
 
 export interface ManifestClaim {
-  kind: 'strength' | 'motion' | 'assembly' | 'manufacturability' | 'appearance' | 'review' | 'flow';
+  kind: 'strength' | 'motion' | 'retention' | 'assembly' | 'manufacturability' | 'appearance' | 'review' | 'flow';
   statement: string;
 }
 
