@@ -16,10 +16,17 @@ Four decisions, once, then recorded in `assembly.json` → `brief`:
 
 1. **Buy vs make** — gears, bearings, springs, motors, fasteners. Propose a default list; never assume "we machine/print everything".
 2. **Allowed processes** — a SET the user permits (FDM / sheet metal / CNC / moulding), multi-select. The user allows the set; **you** pick per part and state which part got which.
-3. **What "working" means** — assembly / motion / strength. This decides which runs the delivery must carry.
+3. **The verification set** — yours to derive, never the user's checklist (rules below). It decides which runs the delivery must carry.
 4. **The size box** — how wide / deep / tall it may be (drawer, shelf, enclosure, an existing part), in mm, as an outer extent: one axis is a real answer, all three is better — `limits: {maxX: 100, maxY: 100, maxZ: 100, by: "user"}`. No external limit is a decision too: `limits: {source: "none", note}` — a blank is not one.
 
-Each entry carries `by: "user"` or `by: "assumed"`; `cad_deliver` (`action: "audit"`) prints the assumed ones. Unasked assumptions are how a delivery drifts from the brief. Write the brief whole (`merge` replaces it) — shapes, gate and worked example: `../../docs/llm/assembly.md`.
+**Verification is derived, not asked — silence is a finding, not a pass.**
+  · Always: assembly (≥2 parts), manufacturability (every fabricated part), review (every printed part).
+  · Moves: motion; retention for every assembly — every part's escape directions along its interfaces blocked, or one 1 g run with nothing leaving its place.
+  · Function: strength when a load path ends in fracture or bending; flow when it moves fluid; appearance only when asked.
+  · Leaving one out needs mechanism + load + budget, or "no load path": the report prints it. "Display piece" is a usage fact, not a mechanism.
+State the set before the first part; the user may add a must-run item, nobody removes one silently.
+
+Each entry carries `by: "user"` or `by: "assumed"`; `cad_deliver` (`action: "audit"`) prints the assumed ones. Write the brief whole (`merge` replaces it) — shapes, gate and worked example: `../../docs/llm/assembly.md`.
 
 A constraint YOU inferred ("this process can't do X") is a question, not a premise: name what it eliminates before letting it eliminate anything.
 

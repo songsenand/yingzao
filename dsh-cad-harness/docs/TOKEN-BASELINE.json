@@ -67,5 +67,32 @@
         "chars": 282
       }
     ]
-  }
+  },
+  "skillBodies": [
+    {
+      "name": "cad-assembly",
+      "chars": 9029,
+      "lines": 53
+    },
+    {
+      "name": "cad-manufacturing",
+      "chars": 4073,
+      "lines": 38
+    },
+    {
+      "name": "cad-modeling-measure",
+      "chars": 5345,
+      "lines": 50
+    },
+    {
+      "name": "cad-simulation",
+      "chars": 11497,
+      "lines": 72
+    },
+    {
+      "name": "cad-toolbox",
+      "chars": 18768,
+      "lines": 164
+    }
+  ]
 }

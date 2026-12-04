@@ -12,7 +12,11 @@
 //      model sees these in the tool list on every turn;
 //   2. the skill catalog entries (name + description of each skills/*/SKILL.md) —
 //      always injected; a skill's BODY is only read when the skill is loaded, so
-//      it is not part of the fixed prefix and is counted separately as INFO.
+//      it is not part of the fixed prefix. Bodies are still recorded in the
+//      baseline and checked for growth: "just five more lines" must not
+//      accumulate into a second copy of the docs (DECISION-LOG 2026-10-20).
+//      A deliberate growth is allowed only by re-recording the baseline, so the
+//      new number shows up in the diff instead of arriving silently.
 //
 // Budgets (the numbers are a contract, not a target):
 //   * nine surfaces ≤ 6144 chars — the same budget the freeze ledger carries;
@@ -37,6 +41,7 @@ const SKILLS = join(ROOT, 'skills');
 const JSON_OUT = process.argv.includes('--json');
 const WRITE = process.argv.includes('--write');
 const TOLERANCE = 0.10;
+const BODY_TOLERANCE = 0.05;
 const SURFACE_BUDGET = 6144;
 
 const home = mkdtempSync(join(tmpdir(), 'cad-token-budget-'));
@@ -80,7 +85,7 @@ function skillCatalog() {
     const name = block.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? entry.name;
     const description = block.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? '';
     const when = block.match(/^whenToUse:\s*(.+)$/m)?.[1]?.trim() ?? '';
-    rows.push({ name, chars: name.length + description.length + when.length, bodyChars: text.length });
+    rows.push({ name, chars: name.length + description.length + when.length, bodyChars: text.length, bodyLines: text.split('\n').length });
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -124,6 +129,7 @@ const measured = {
   tolerance: TOLERANCE,
   legacySchemaChars: legacyTotal,
   components: { surfaces: surfaceRows, skills: skills.map(({ name, chars }) => ({ name, chars })) },
+  skillBodies: skills.map(({ name, bodyChars, bodyLines }) => ({ name, chars: bodyChars, lines: bodyLines })),
 };
 
 if (WRITE) {
@@ -140,6 +146,27 @@ if (WRITE) {
     const ceiling = Math.round(baseline.fixedPrefixChars * (1 + TOLERANCE));
     check(`fixed prefix within baseline +${Math.round(TOLERANCE * 100)}% (${ceiling} chars)`,
       prefix <= ceiling, `${prefix} vs baseline ${baseline.fixedPrefixChars}`);
+    // Bodies are not in the prefix, but they are where a skill grows back into a
+    // copy of the docs. Each file gets its own ceiling so one large file cannot
+    // absorb another's growth.
+    const recordedBodies = new Map(
+      (Array.isArray(baseline.skillBodies) ? baseline.skillBodies : []).map((row) => [row.name, row]),
+    );
+    check('skill bodies recorded in the baseline (docs/TOKEN-BASELINE.json skillBodies)',
+      recordedBodies.size > 0, 'run --write once to record them');
+    for (const row of skills) {
+      const recorded = recordedBodies.get(row.name);
+      if (!recorded) {
+        check(`skill body ${row.name} recorded`, false, 'new skill — run --write to record it');
+        continue;
+      }
+      const bodyCeiling = Math.round(recorded.chars * (1 + BODY_TOLERANCE));
+      check(
+        `skill body ${row.name} within +${Math.round(BODY_TOLERANCE * 100)}% (${bodyCeiling} chars)`,
+        row.bodyChars <= bodyCeiling,
+        `${row.bodyChars} vs baseline ${recorded.chars}`,
+      );
+    }
   }
   check('every component was measured, none assumed',
     surfaceTotal > 0 && skillTotal > 0 && skills.length > 0,
@@ -158,6 +185,10 @@ if (JSON_OUT) {
   for (const row of surfaceRows) console.log(`    ${row.name.padEnd(14)} ${String(row.chars).padStart(6)} chars`);
   console.log(`  skill catalog ${skillTotal} chars (~${tokens(skillTotal)} tok) over ${skills.length} skills`
     + ` (bodies, loaded on demand only: ${skillBodyTotal} chars — NOT in the prefix)`);
+  for (const row of skills) {
+    console.log(`    ${row.name.padEnd(22)} ${String(row.bodyChars).padStart(6)} chars`
+      + ` (~${tokens(row.bodyChars)} tok, ${row.bodyLines} lines)`);
+  }
   console.log(`  FIXED PREFIX ${prefix} chars (~${tokens(prefix)} tok); legacy ${base.size} tool schemas for comparison: ${legacyTotal} chars`);
   console.log(`  reduction vs legacy: ${(100 * (1 - prefix / legacyTotal)).toFixed(1)}%`);
   console.log('');

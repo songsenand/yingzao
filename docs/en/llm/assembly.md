@@ -91,16 +91,24 @@ from the inline list alone. When an endpoint resolves only against the version, 
 
 ## Kickoff alignment: `brief` (2026-11-14, extended 2026-12-02)
 
-Settle four things with the user BEFORE the first part, write them into the root's `brief`,
-then model:
+Settle the following with the user BEFORE the first part and write them into the root's `brief`;
+the verification set is YOURS to derive, not a menu handed to the user. Then model:
 
 - **buyVsMake** — gears, bearings, springs, motors, fasteners: bought or made. The default is to
   ASK, never to assume "make";
 - **processes** — the SET of processes the user allows (multi-select: FDM / sheet metal / CNC /
   moulding). The user allows the set; YOU pick per part and record who chose it in that part's
   `process` (`process.source` already carries that provenance);
-- **verify** — what "working" means here: assembly / motion / strength. It decides which runs the
-  delivery must carry.
+- **verify — you derive the set; it is not the user's checklist.** The contract and the object's
+  function decide what applies: assembly (≥2 parts), manufacturability (every fabricated part) and
+  review (every printed part) always apply; a revolute / prismatic / spring interface adds `motion`
+  and `retention` (retention applies to EVERY assembly); a load path that ends in fracture or large
+  bending adds `strength`; moving fluid adds `flow`; appearance only when asked. Retention fails
+  when a part can translate out along one of its interface axes / normals, or when a 1 g run lets a
+  part leave its place; `travel` is the engagement length + 0.5 (3.0 with no engagement) and must be
+  echoed. **Silence is not a pass**: an applicable dimension that is neither verified nor exempted
+  is `verify-unexplained`; an exemption states the holding / load mechanism + load + force budget
+  (or "no load path") and the audit prints it. The user may ADD a must-run item; nobody removes one.
 - **The budget (`budget.json`) is a criterion, not a contract**: it is not on `assembly.seal`'s hash chain, so editing it creates no revision. So that a verdict can still answer "which criterion was this judged against", `check_appearance` archives the budget WITH the run (`budget-snapshot.json`: path / sha256 / mtime / content) and returns `budget.hash` and `modifiedAt`; the run summary and the `[budget]` line carry the 8-hex prefix. This makes the criterion reproducible even in a workspace that is not a git repository. What is still missing is the budget file's own change history (who changed it, and why) — that needs a separate seal. A group's `exposure` (`exterior` / `mixed` / `internal`) is ATTRIBUTION only (declared vs measured), NOT an exemption switch: declaring `internal` removes the group from no criterion (Q4, settled 2026-12-02) — an exemption you can write yourself is not a check.
 - **limits** (2026-12-02) — how big the design may get: `maxX` / `maxY` / `maxZ` in mm, as an
   OUTER EXTENT (hi − lo), not coordinates. A user can answer "it must fit a 600 mm drawer"; a
@@ -134,8 +142,13 @@ FRESH run of that kind citing the newest version, or `cad_deliver` (`action: "au
 (`verify-required-motion` / `verify-required-strength`). **With no `brief` at all**, any
 `转动副` / `滑动副` / `弹簧` interface makes `motion` required by derivation (`verify-derived` says
 so) — the patch for the wind-up frog shipping with “未测 live simulation” in its README. Narrowing
-the scope means the USER writes `brief.verify` (e.g. `["assembly"]`); the audit then prints
-`verify-waived`: that is a DECISION, never a pass.
+the scope means YOU record an exemption with a reason (mechanism + load + budget); the audit then
+prints `verify-waived`: that is a DECISION, never a pass. A must-run item added by the user cannot
+be waived.
+
+**State (2026-12-04):** the rule is in `skills/cad-assembly/SKILL.md`; `verify-unexplained` and
+structured exemptions (`verifyExcluded` / `verifyMust`) are not implemented yet — today the audit
+checks declared kinds only, and prints `verify-waived` when a kinematic interface has no `motion`.
 
 ## Where this sits in the delivery discipline (updated 2026-10-20)
 

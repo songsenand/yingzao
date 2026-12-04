@@ -92,11 +92,11 @@ from the inline list alone. When an endpoint resolves only against the version, 
 
 ## 开工对齐：`brief`（2026-11-14，2026-12-02 增补）
 
-建模之前先把四件事和用户定下来，写进根节点的 `brief`，再开始画零件：
+建模之前把下面这些和用户定下来，写进根节点的 `brief`；其中验收集由你推导、不从用户那里收菜单，然后开始画零件：
 
 - **buyVsMake**：齿轮、轴承、弹簧、电机、紧固件——买还是做。默认是**问**，不是默认自制；
 - **processes**：用户允许的工艺**集合**（可多选：FDM / 钣金 / CNC / 注塑）。用户给集合，**你**按零件选，并在每个零件的 `process` 里写明谁定的（沿用 `process.source`）；
-- **verify**：这个交付物“能用”指什么——装配 / 运动 / 强度。它决定交付必须带哪些 run。
+- **verify：验收集由你推导，不是用户的菜单。** 契约与功能决定适用面：装配（≥2 件）、可制造性（每个要加工的件）、复核（每个打印件）永远适用；有转动副 / 滑动副 / 弹簧 → `motion` 与 `retention`（保持性，**每个装配都要**）；载荷路径止于断裂或大变形 → `strength`；动流体 → `flow`；外观只在被要求时。`retention` 的判据：每个零件沿接口轴 / 法向的逃逸方向必须被挡住，或 1 g 场景下没有零件离开原位；`travel` 取啮合长度 + 0.5，无啮合取 3.0，且必须回显。**沉默不是通过**：适用但既没验也没有豁免的维度是 `verify-unexplained`；豁免必须写保持 / 承载机制 + 载荷 + 力预算（或“没有载荷路径”），由审计逐条打印。用户只能**加**（“这项必须跑，不能豁免”），不能减。
 - **预算（`budget.json`）是判据，不是契约**：它不在 `assembly.seal` 的哈希链上，改它不产生 revision。为了不再"判完就说不清按哪版判的"，`check_appearance` 会把读到的预算**随 run 存档**（`budget-snapshot.json`：path / sha256 / mtime / 内容），返回值里给 `budget.hash` 与 `modifiedAt`；summary 与 `[budget]` 行带 hash 前 8 位。这样即使工作区不在 git 里，也能复现当时那版判据。**仍没有**的是预算文件自身的变更史（谁改的、为什么）——需要追责时要另做封版。 组上的 `exposure`（`exterior` / `mixed` / `internal`）只做**归属对账**（声明 vs 测量），**不是豁免开关**：声明 `internal` 不会把该组从任何判据里剔除（Q4，2026-12-02 定稿）——“自己能写的豁免”等于没有检查。
 - **limits**（2026-12-02）：设计最多能有多大——`maxX` / `maxY` / `maxZ`，mm，指**外廓尺寸**（hi − lo），不是坐标。用户能回答的是“能不能放进 600mm 抽屉”，而 `[lo,hi]` 还顺带固定了一个用户没选过的装配原点。**逐轴可选**：只知道“高度 ≤ 400”也是答案，缺的轴就是不判；确实没有限制时写 `{source:"none", by, note:"为什么没有"}`——**空白不算决定**。`source`（`space` / `mating` / `user-spec`）可选，**只有 `none` 是承重的**：它区分“没有限制”和“忘了写”。它是**前提**，不是判据，也**不换算成 `budget.json` 的 `envelope`**：envelope 是“摆在哪”的位置盒子，由人按需声明；尺寸与位置是两件事，换算需要原点，而原点正是它想避开的假设。 声明了 `limits` 后，`check_appearance` 会拿**实测整场景外廓**（含外购件）与它比较，超界进 `sizeLimit`，并复用 `budget.json` 的 `overruns` 三态（`group:"整机"`、`direction:"above"`、`acceptedBy` 必填）；**界内不会把 `check` 变成通过**——只有盒子被量过，外观没被判。
 
@@ -111,7 +111,9 @@ from the inline list alone. When an endpoint resolves only against the version, 
 （不凭空加色）；报告、表格、契约里**不使用**颜色。装配里有同轴复合件、成对齿轮时尤其值得标，
 因为它们最容易被人按颜色叫错名字。
 
-**`verify` 是硬要求，其余是记录。** 声明了 `motion` / `strength`，就必须有一条**新鲜**的对应 run（引用最新版本），否则 `cad_deliver` (`action: "audit"`) 直接 `blocked`（`verify-required-motion` / `verify-required-strength`）。**没写 `brief` 时**，只要 ICD 里出现 `转动副` / `滑动副` / `弹簧`，`motion` 自动成为要求（`verify-derived` 会说明这个推导）——这是发条青蛙那次“README 写着未测 live 仿真、交付照样过审”的补丁。要缩小范围，必须由用户显式写 `brief.verify`（例如 `["assembly"]`），审计会打印 `verify-waived`：**那是一个决定，不是一次通过**。
+**`verify` 是硬要求，其余是记录。** 声明了 `motion` / `strength`，就必须有一条**新鲜**的对应 run（引用最新版本），否则 `cad_deliver` (`action: "audit"`) 直接 `blocked`（`verify-required-motion` / `verify-required-strength`）。**没写 `brief` 时**，只要 ICD 里出现 `转动副` / `滑动副` / `弹簧`，`motion` 自动成为要求（`verify-derived` 会说明这个推导）——这是发条青蛙那次“README 写着未测 live 仿真、交付照样过审”的补丁。要缩小范围，由你写一条带理由的豁免（机制 + 载荷 + 预算），审计打印 `verify-waived`——**那是一个决定，不是一次通过**；用户加的“必须跑”项不能被你豁免。
+
+**现状（2026-12-04）**：规则已写进 `skills/cad-assembly/SKILL.md`；`verify-unexplained` 与结构化豁免（`verifyExcluded` / `verifyMust`）尚未实现，今天审计仍只校验已声明的项，并对“有运动副却没写 `motion`”打印 `verify-waived`。
 
 ## Where this sits in the delivery discipline (updated 2026-10-20)
 
