@@ -11355,6 +11355,43 @@ export function registerCadTools(
       },
     });
 
+    // --- attention pins: the panel's 待关注 list -----------------------------
+    // `cad_deliver invite` writes these; the panel reads and acknowledges them.
+    // Per SESSION, not per project: the tab is per conversation, and each pin
+    // carries its own resolved project. `session` is the same id the panel
+    // already uses for its file addresses.
+    void connection.fetch.register({
+      path: '/api/cad/attention-pins',
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: async (request: Request) => {
+        const session = new URL(request.url).searchParams.get('session')?.trim() ?? '';
+        if (!session) return new Response('missing session', { status: 400 });
+        const { readAttention } = await import('./attention.ts');
+        return new Response(JSON.stringify(await readAttention(session)), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-cache' },
+        });
+      },
+    });
+
+    void connection.fetch.register({
+      path: '/api/cad/attention-pins/spend',
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request: Request) => {
+        const body = await request.json().catch(() => null) as { session?: unknown; key?: unknown } | null;
+        const session = typeof body?.session === 'string' ? body.session.trim() : '';
+        const key = typeof body?.key === 'string' ? body.key.trim() : '';
+        if (!session || !key) return new Response('missing session or key', { status: 400 });
+        const { spendAttention } = await import('./attention.ts');
+        return new Response(JSON.stringify({ spent: await spendAttention(session, key) }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
     // --- unregistered geometry: the panel's 未登记 category -------------------
     // The SAME scan `delivery_audit` blocks on, so the human sees the machine's
     // list (one implementation, two readers). Read-only: the bytes come from

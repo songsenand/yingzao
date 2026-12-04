@@ -35,6 +35,7 @@ process.env.DSH_CAD_PYTHON = process.env.DSH_CAD_PYTHON || 'off';
 const { registerCadTools } = await import('../src/host/tools.ts');
 const { createPresentDeliveryTool } = await import('../src/host/deliver-present.ts');
 const { createDeferDeliveryTool } = await import('../src/host/deliver-defer.ts');
+const { createInviteTool } = await import('../src/host/deliver-attention.ts');
 const tools = new Map();
 const ctx = {
   tools: { register: (definition) => { tools.set(definition.name, definition); return () => {}; } },
@@ -53,6 +54,8 @@ try {
   // like an action was removed every time the surface catalog is measured.
   tools.set('present_delivery', createPresentDeliveryTool(ctx));
   tools.set('defer_delivery', createDeferDeliveryTool(ctx));
+  // Attention is surface-only for the same reason: never a global legacy tool.
+  tools.set('raise_attention', createInviteTool(ctx));
 } catch (error) {
   console.error(`tool-surface: registration failed: ${error?.stack ?? error}`);
   rmSync(home, { recursive: true, force: true });

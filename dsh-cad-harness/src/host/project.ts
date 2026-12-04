@@ -150,7 +150,7 @@ export function clearProjectRootCache(): void {
 
 const sessionBindingCache = new Map<string, string>();
 
-function safeSessionId(id: string): string {
+export function safeSessionId(id: string): string {
   return id.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80) || 'session';
 }
 

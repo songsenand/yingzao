@@ -6,7 +6,7 @@
 
 ## 调用面（2026-11-16 起）
 
-生产会话只暴露 **9 个 surface / 50 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
+生产会话只暴露 **9 个 surface / 51 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
 
 | surface | actions |
 |---|---|
@@ -18,7 +18,7 @@
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` |
 
 `catalog` / `help` 是每个 surface 自带的两个只读 action：`catalog` 列 op，`help` 给旧参数。
 

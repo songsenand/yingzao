@@ -12,11 +12,21 @@ import { subscribeProducts } from './products-store';
 import { decideActivityOpen } from './activity';
 import { installCadLocale, t } from './i18n.ts';
 import { installCadTheme } from './theme.ts';
+import { installPartMention } from './part-mention.ts';
+import { AttentionTurnTail, setAttentionOpener } from './attention-turn-tail';
+import { requestPanelTarget } from './panel-target';
+import { attentionSnapshot, subscribeAttention } from './attention-store';
+import { shouldOpenPanel } from './attention-view';
 
 /** Required services (cordis fiber inject). */
 export const inject = ['connection', 'slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'conversation', 'locale'];
 
 export const name = 'cad-harness-client';
+
+// A one-line build marker: the client bundle is served from the host's startup
+// cache (dsh-client-modules), so "did the page actually load the new build?"
+// is a question that must be answerable from the console alone.
+const CLIENT_BUILD = '2026-12-04.attention.7';
 
 /** Tab type identity; also the slot key for the tab body. */
 const TAB_ID = 'cad-harness:viewer';
@@ -31,6 +41,63 @@ export function apply(ctx: any) {
   ctx.effect(() => installCadTheme(), 'cad-harness: theme tokens');
   setClientServices({ connection: ctx.connection, sessions: ctx.sessions, conversation: ctx.conversation, root: ctx });
   setProjectServices({ sessions: ctx.sessions });
+  // The `@` menu's third group: one row per part, click → this same panel tab.
+  // Optional on the trigger service so a host without the web pipeline loses the
+  // group, not the whole panel.
+  installPartMention(ctx, { tabKind: TAB_KIND });
+
+  // The chat-side carrier of an attention pin: a bar under the turn that raised
+  // it. Opening it goes through the same panel navigation as the `@` click, so a
+  // cold panel (no project selected yet) still lands on the pinned version.
+  setAttentionOpener((pin) => {
+    requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
+    ctx.sidebarRight.openTab(TAB_KIND, { params: { project: pin.project, partId: pin.partId, versionId: pin.id } });
+  });
+
+  // A fresh invitation pulls the panel up and lands on the record. Two bugs
+  // lived here: the pin had to be raised after this page loaded (so "invite,
+  // then refresh" did nothing), and `openTabs` is a CROSS-SESSION union — a CAD
+  // tab open in any other session made this session look "already open".
+  ctx.effect(() => {
+    const seen = new Set<string>();
+    let logged = '';
+    return subscribeAttention(() => {
+      const snapshot = attentionSnapshot();
+      // Visible in DevTools: session resolution, what the page sees, and why a
+      // pin did or did not open the panel. One line per change, not per poll.
+      const signature = `${snapshot.sessionId}|${snapshot.pins.map((pin) => pin.key).join(',')}|${snapshot.spent.length}|${snapshot.error ?? ''}`;
+      if (signature !== logged) {
+        logged = signature;
+        console.info('[cad-harness] attention', signature);
+      }
+      for (const pin of snapshot.pins) {
+        // Key alone is not enough: re-inviting the same version updates `at`,
+        // and that is a new ask (the host even un-spends it). Deduping by key
+        // made every retry after the first invisible.
+        const stamp = `${pin.key}@${pin.at}`;
+        if (seen.has(stamp)) continue;
+        seen.add(stamp);
+        if (!shouldOpenPanel(pin, snapshot.spent, Date.now())) continue;
+        console.info('[cad-harness] attention: opening panel', pin.key, pin.project);
+        requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
+        try {
+          ctx.sidebarRight.openTab(TAB_KIND, {
+            params: { project: pin.project, partId: pin.partId, versionId: pin.id },
+          });
+        } catch (e) {
+          console.warn('[cad-harness] attention openTab failed:', e);
+        }
+      }
+    });
+  }, 'cad-harness: open panel on attention');
+  console.info('[cad-harness] client applied', CLIENT_BUILD);
+  ctx.effect(() => {
+    const dispose = ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register(
+      { name: 'conversation.chat.turnTail', id: 'cad-attention', order: 60 },
+      AttentionTurnTail,
+    ));
+    return () => dispose?.();
+  }, 'cad-harness: attention turn tail');
 
   ctx.effect(() => {
     // 1. Declare the tab type (page kind, opened by openTab).

@@ -6,7 +6,7 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 50 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 51 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
@@ -18,7 +18,7 @@ A production session exposes **9 surfaces / 50 ops**. The call form is `cad_<sur
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` |
 
 `catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters.
 

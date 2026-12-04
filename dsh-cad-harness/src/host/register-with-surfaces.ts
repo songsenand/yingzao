@@ -19,6 +19,7 @@ import type { LegacyTool } from './surface.ts';
 import { withOutputContract } from './tool-contract.ts';
 import { registerPresentDelivery } from './deliver-present.ts';
 import { registerDeferDelivery } from './deliver-defer.ts';
+import { registerInvite } from './deliver-attention.ts';
 
 export interface SurfaceRegisterScope {
   toolScope?: string;
@@ -55,6 +56,8 @@ export function registerCadToolsWithSurfaces(ctx: any, scope?: SurfaceRegisterSc
   // into the model-facing catalog; the deliver surface reads it from the map.
   registerPresentDelivery(captured, ctx);
   registerDeferDelivery(captured, ctx);
+  // The invite is a surface action too: it never becomes a global legacy tool.
+  registerInvite(captured, ctx);
   const enabled = new Set(scope?.toolSurfaces ?? []);
   const surfaces = [
     enabled.has('session') ? buildCadSessionSurface(captured) : null,

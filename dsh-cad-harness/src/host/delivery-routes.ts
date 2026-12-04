@@ -13,9 +13,24 @@ import {
 } from './delivery-state.ts';
 import { requestStores } from './project.ts';
 
-export function registerDeliveryRoutes(connection: any): void {
-  if (typeof connection?.fetch?.register !== 'function') return;
+export function registerDeliveryRoutes(ctx: any): void {
+  // The connection service may activate AFTER this plugin applies (it does on
+  // the web profile). Reading it once at apply and giving up left every
+  // `/api/cad/deliver/*` route 404 for the whole host run — observed in the
+  // panel's console. Poll briefly, like the CAD route block does.
+  const attempt = (count: number): void => {
+    if (typeof ctx?.reflect?.get !== 'function') return;
+    const connection = ctx.reflect.get('connection');
+    if (typeof connection?.fetch?.register !== 'function') {
+      if (count < 30) setTimeout(() => attempt(count + 1), 2000);
+      return;
+    }
+    register(connection);
+  };
+  attempt(0);
+}
 
+function register(connection: any): void {
   connection.fetch.register({
     path: '/api/cad/deliver/state',
     methods: ['GET'],

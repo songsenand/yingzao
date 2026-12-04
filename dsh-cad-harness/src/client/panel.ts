@@ -18,6 +18,9 @@ import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, R
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
+import { subscribeAttention, attentionSnapshot, spendAttentionNow, type AttentionPinView } from './attention-store';
+import { subscribePanelTarget, takePanelTarget } from './panel-target';
+import { liveAttentionPins } from './attention-view';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
 
 // U21 follow-up: version STLs are immutable; the shared 256 MB pool keeps them
@@ -574,6 +577,27 @@ const S: Record<string, React.CSSProperties> = {
     padding: '4px 8px', borderRadius: 6, fontSize: 12,
     background: T.dangerSoft, border: `1px solid ${T.dangerLine}`, color: T.dangerText,
   },
+  // Agent attention: a standing strip, not an overlay. It costs one row above
+  // the bar, and it yields to manual navigation (the inbox keeps the row).
+  attention: {
+    display: 'flex', alignItems: 'center', gap: 6, flex: 'none', minWidth: 0,
+    padding: '3px 8px', borderRadius: 6, fontSize: 11,
+    background: T.warnSoft, border: `1px solid ${T.warnLine}`, color: T.warnInk,
+  },
+  attentionPick: {
+    maxWidth: 260, minWidth: 120, flex: '0 1 auto', fontSize: 11, height: 22,
+    color: T.ink, background: T.plate, border: `1px solid ${T.line}`, borderRadius: 4,
+  },
+  attentionInbox: {
+    display: 'flex', flexDirection: 'column', gap: 2, flex: 'none',
+    maxHeight: 120, overflow: 'auto', padding: '4px 6px',
+    border: `1px solid ${T.line}`, borderRadius: 6, background: T.plate,
+  },
+  attentionRow: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: T.ink, minWidth: 0 },
+  attentionBtn: {
+    fontSize: 10, padding: '1px 6px', borderRadius: 4, flex: 'none',
+    border: `1px solid ${T.line}`, background: T.plate, color: T.ink, cursor: 'pointer',
+  },
   // Same slot as `error` but amber: a standing condition, not a failure.
   notice: {
     position: 'absolute', top: 4, left: 8, right: 8, zIndex: 30,
@@ -703,7 +727,7 @@ const iconBtnStyle = (active: boolean, color = T.active): React.CSSProperties =>
   background: active ? T.dangerSoft : T.plate, color: T.ink, flex: 'none', whiteSpace: 'nowrap',
 });
 
-export function CadPanel(): React.ReactElement {
+export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement {
   useLocaleRevision();
   // The browse tree is 零件 → 记录(版本|运行). Two choices, both explicit: which
   // part you are working on, and which of its records you are looking at. The
@@ -751,6 +775,84 @@ export function CadPanel(): React.ReactElement {
   const [sessionDir, setSessionDir] = useState('');
   /** Last session identity the panel painted; a switch must not reuse its scene. */
   const lastSessionRef = useRef('');
+  /**
+   * The sidebar seat hands the tab body its framework-bound readers as props
+   * (`useTabInfo`), the sandbox preview mounts the same component with none.
+   * Navigation params ride that reader; the effect below applies each revision
+   * once. Declared here because `applyProducts` consumes the pending target.
+   */
+  const useTabInfo = (props as { useTabInfo?: () => any } | undefined)?.useTabInfo;
+  const tabInfo = useTabInfo ? useTabInfo() : undefined;
+  const navigation = tabInfo?.tab?.navigation as
+    | { revision: number; params?: { project?: string; partId?: string; versionId?: string } }
+    | undefined;
+  /** The navigation revision already applied; a remount must not replay it. */
+  const navAppliedRef = useRef('');
+  /** Part waiting for the tree of the project a navigation named. */
+  const pendingNavRef = useRef<{ partId: string; versionId?: string } | null>(null);
+
+  /**
+   * The agent's "please look at this" pins for THIS conversation.
+   *
+   * The panel derives liveness on every render: a pin is live only while its
+   * record is still current (version is the part's head, part not retired) and
+   * the human has not spent it. Superseded pins vanish without a cleanup job —
+   * that lifecycle was agreed with the user, and the store deliberately does
+   * not know what "current" means.
+   */
+  const [attention, setAttention] = useState(() => attentionSnapshot());
+  useEffect(() => subscribeAttention(() => setAttention(attentionSnapshot())), []);
+  const [attentionOpen, setAttentionOpen] = useState(false);
+  /** Newest pin time the human dismissed the strip for; a newer raise shows it again. */
+  const [attentionDismissedAt, setAttentionDismissedAt] = useState(0);
+  /** Pin key the human navigated away from: the strip yields, the inbox keeps it. */
+  const [attentionMuted, setAttentionMuted] = useState('');
+  /** Who owns the current selection: the human's own gesture, or an agent target. */
+  const selectionSourceRef = useRef<'user' | 'agent'>('agent');
+  /** Latest tab info (visible? expanded?), readable from effects. */
+  const tabInfoRef = useRef<any>(null);
+  tabInfoRef.current = tabInfo;
+  /** Latest selection, readable from effects that must not re-subscribe. */
+  const selectionRef = useRef<{ subject: string; record: string | null }>({ subject: '', record: null });
+  selectionRef.current = { subject: subjectId, record: recordId };
+  /** Where to return after an agent jump (the "← 退回" button). */
+  const [attentionBack, setAttentionBack] = useState<
+    { project: string; kind: string; subject: string; record: string | null } | null
+  >(null);
+  /** The project the panel is showing: the explicit selection, else none. */
+  const currentViewProject = () => workspaceCwd || currentProject();
+  /** What the view is, for the target effect (which must not re-subscribe). */
+  const viewStateRef = useRef<{ project: string; kind: string }>({ project: '', kind: 'machine' });
+  const attentionFor = (pin: AttentionPinView) => parts.find((part) => part.id === pin.partId) ?? null;
+  const attentionName = (pin: AttentionPinView) => attentionFor(pin)?.name ?? pin.partId;
+  const goToAttention = (pin: AttentionPinView) => {
+    selectionSourceRef.current = 'agent';
+    setAttentionBack({ project: workspaceCwd, kind, subject: subjectId, record: recordId });
+    if (pin.project && pin.project !== currentViewProject()) {
+      setWorkspaceCwd(pin.project);
+      setProjectOverride(pin.project);
+      pendingNavRef.current = { partId: pin.partId, versionId: pin.id };
+      void refreshProducts();
+    } else {
+      setKind('part');
+      setSubjectId(pin.partId);
+      setRecordId(pin.id);
+    }
+    void spendAttentionNow(pin.key);
+  };
+  const backFromAttention = () => {
+    const back = attentionBack;
+    if (!back) return;
+    setAttentionBack(null);
+    if (back.project && back.project !== currentViewProject()) {
+      setWorkspaceCwd(back.project);
+      setProjectOverride(back.project);
+      void refreshProducts();
+    }
+    setKind(back.kind as typeof kind);
+    setSubjectId(back.subject);
+    setRecordId(back.record);
+  };
   /**
    * What the host says about tool visibility (null until it answers). The
    * panel's own half of this plugin is global while the model's half is
@@ -1000,6 +1102,8 @@ export function CadPanel(): React.ReactElement {
    */
   type BrowseKind = 'part' | 'machine' | 'assembly' | 'sim' | 'check' | 'contract' | 'unregistered';
   const [kind, setKind] = useState<BrowseKind>('part');
+  // Kept fresh for the target effect, which must not re-subscribe on every render.
+  viewStateRef.current = { project: currentViewProject(), kind };
   /**
    * 未登记: workspace mesh files no version accounts for. It is a KIND of the
    * same browse axis, not a modal — the human browses it where they browse
@@ -1047,6 +1151,32 @@ export function CadPanel(): React.ReactElement {
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [deliveryState, setDeliveryState] = useState<any>(null);
+
+  /**
+   * Versions the current revision was handed over as.
+   *
+   * Delivery is a terminal stage for attention (the user's rule): once the
+   * receipt exists, "look at this version" is no longer "next". The receipt is
+   * revision-scoped, so the assembly manifest maps it back to versions.
+   */
+  const deliveredVersions = (() => {
+    if (!deliveryState?.receipt) return [] as string[];
+    return (machine?.nodes ?? [])
+      .map((node) => node.version)
+      .filter((id): id is string => typeof id === 'string');
+  })();
+  // The expiry rule itself lives in ./attention-view (pure, and tested).
+  const attentionLive = liveAttentionPins(attention.pins, attention.spent, currentViewProject(), parts, deliveredVersions);
+  const attentionNewestAt = attentionLive.length > 0 ? (Date.parse(attentionLive[0].at) || 0) : 0;
+  // Dismissed for THIS raise only: a newer invitation (or a re-raise, which
+  // refreshes `at`) brings the strip back. No timer involved.
+  const attentionDismissed = attentionLive.length > 0 && attentionNewestAt <= attentionDismissedAt;
+  /** Manual navigation yields the strip but keeps the row in the inbox. */
+  const muteAttention = () => {
+    selectionSourceRef.current = 'user';
+    const top = attentionLive[0];
+    if (top) setAttentionMuted(top.key);
+  };
   const [fileSubject, setFileSubject] = useState<string>('');
   const [fileMeta, setFileMeta] = useState<FileMeta | null>(null);
   // The 未登记 import form (inline, not a modal): the file is already chosen, so
@@ -1207,6 +1337,21 @@ export function CadPanel(): React.ReactElement {
         setRecordId(pending);
       }
     }
+    // A navigation (`@p003` click, later an agent pin) names a part; it lands as
+    // soon as the tree of THAT project arrives. A tick still carrying the
+    // previous project never matches the part, so the target simply waits.
+    const nav = pendingNavRef.current;
+    if (nav) {
+      const owner = list.find((p) => p.id === nav.partId);
+      if (owner) {
+        pendingNavRef.current = null;
+        setKind('part');
+        setSubjectId(owner.id);
+        setRecordId(nav.versionId && owner.versions.some((v) => v.id === nav.versionId)
+          ? nav.versionId
+          : (owner.versions[0]?.id ?? null));
+      }
+    }
   };
   // The subscription is created once; this ref always points at the latest closure.
   const applyProductsRef = useRef(applyProducts);
@@ -1282,6 +1427,74 @@ export function CadPanel(): React.ReactElement {
     // restore, which stores part ids) used to null the record while this effect
     // never re-ran, leaving an empty viewport under "该零件还没有记录".
   }, [idsKey, subjectId]);
+
+  // An external navigation (the `@` menu's part check, later an agent pin): the
+  // tab body receives `navigation.params` from the sidebar seat. Apply each
+  // revision exactly once — the body remounts on hide/show and would otherwise
+  // replay an old target over whatever the human picked afterwards.
+  const navRevision = navigation?.revision ?? 0;
+  const navPartId = navigation?.params?.partId;
+  const navProject = navigation?.params?.project;
+  const navVersionId = navigation?.params?.versionId;
+  useEffect(() => {
+    if (!navPartId) return;
+    const key = `${tabInfo?.tab?.id ?? ''}#${navRevision}`;
+    if (navAppliedRef.current === key) return;
+    navAppliedRef.current = key;
+    selectionSourceRef.current = 'agent';
+    pendingNavRef.current = { partId: navPartId, versionId: navVersionId };
+    if (!navProject) return;
+    // Same door the project dropdown uses: explicit selection, drop the old
+    // corpus, fetch now instead of waiting for the 3 s poll.
+    setWorkspaceCwd(navProject);
+    setProjectOverride(navProject);
+    prevIdsRef.current = new Set();
+    subjectRef.current = '';
+    setParts([]);
+    setScene([]);
+    setSubjectId('');
+    setRecordId(null);
+    setError(null);
+    setUnregistered([]);
+    setFileSubject('');
+    setFileMeta(null);
+    void refreshProducts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navRevision, navPartId, navProject, navVersionId]);
+
+  // A queued target (an `@` click, or an attention pin's auto-open) applies as
+  // soon as the body exists — including when the human opens the tab by hand a
+  // minute later. The navigation params above are the fast path; this is the
+  // reliable one, and the reason the panel used to open with nothing selected.
+  useEffect(() => {
+    const apply = (target: { project: string; partId: string; versionId?: string }) => {
+      // A target never overwrites a selection the human made by hand; the strip
+      // is the notice in that case. An agent-owned selection (or none) yields.
+      // An invitation moves the panel, full stop — open, hidden, or already on
+      // another part. What it displaced stays one click away behind "← 退回".
+      const current = selectionRef.current;
+      const same = current.subject === target.partId
+        && (target.versionId === undefined || current.record === target.versionId);
+      if (!same && current.subject) {
+        setAttentionBack({
+          project: viewStateRef.current.project,
+          kind: viewStateRef.current.kind,
+          subject: current.subject,
+          record: current.record,
+        });
+      }
+      selectionSourceRef.current = 'agent';
+      setWorkspaceCwd(target.project);
+      setProjectOverride(target.project);
+      pendingNavRef.current = { partId: target.partId, versionId: target.versionId };
+      void refreshProducts();
+      takePanelTarget();
+    };
+    const queued = takePanelTarget();
+    if (queued) apply(queued);
+    return subscribePanelTarget(apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // A run's report is fetched on selection (and only for runs).
   useEffect(() => {
@@ -3159,7 +3372,7 @@ export function CadPanel(): React.ReactElement {
         return React.createElement('button', {
           key: vid,
           type: 'button',
-          onClick: () => { setSubjectId(owner?.id ?? SCENE); setRecordId(vid); },
+          onClick: () => { muteAttention(); setSubjectId(owner?.id ?? SCENE); setRecordId(vid); },
           title: owner ? t('ui.report.openPart', { name: owner.name, version: vid }) : t('ui.report.openVersion', { version: vid }),
           style: S.smallBtn,
         }, `${owner?.name ?? t('ui.report.uncategorized')} · ${vid}`);
@@ -3461,7 +3674,7 @@ export function CadPanel(): React.ReactElement {
         + (r.summary ? `\n${r.summary}` : '')
         + (r.staleVersionIds?.length ? tr('ui.run.old', { versions: r.staleVersionIds.join(', ') }) : '')
         + (r.supersededBy ? tr('ui.run.superseded', { id: r.supersededBy }) : ''),
-      onClick: () => { setKind(browseKindOf(r)); setRecordId(r.id); },
+      onClick: () => { muteAttention(); setKind(browseKindOf(r)); setRecordId(r.id); },
       style: {
         display: 'flex', flexDirection: 'column', gap: 2, width: '100%', textAlign: 'left',
         padding: '5px 6px', border: 'none', borderBottom: `1px solid ${T.divider}`,
@@ -4302,6 +4515,7 @@ export function CadPanel(): React.ReactElement {
   };
   const navClose = () => { setNavOpen(false); setNavQuery(''); };
   const navPickPart = (id: string) => {
+    muteAttention();
     setRecent(pushRecent(id));
     setKind('part');
     setSubjectId(id);
@@ -4314,11 +4528,11 @@ export function CadPanel(): React.ReactElement {
     setRecordId(parts.find((p) => p.id === id)?.versions[0]?.id ?? null);
     navClose();
   };
-  const navPickVersion = (partId: string, vid: string) => { setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
-  const navPickRun = (r: RunProduct) => { setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
-  const navPickMachine = () => { setKind('machine'); setRecordId(null); navClose(); };
+  const navPickVersion = (partId: string, vid: string) => { muteAttention(); setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
+  const navPickRun = (r: RunProduct) => { muteAttention(); setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
+  const navPickMachine = () => { muteAttention(); setKind('machine'); setRecordId(null); navClose(); };
 
-  const navPickFile = (path: string) => { setRecent(pushRecent(`f:${path}`)); setKind('unregistered'); setRecordId(null); setFileSubject(path); setFileMeta(null); navClose(); refreshUnregistered(); };
+  const navPickFile = (path: string) => { muteAttention(); setRecent(pushRecent(`f:${path}`)); setKind('unregistered'); setRecordId(null); setFileSubject(path); setFileMeta(null); navClose(); refreshUnregistered(); };
 
   /**
    * Resolve a stored address against the CURRENT tree. An address that no longer
@@ -4945,6 +5159,86 @@ export function CadPanel(): React.ReactElement {
       },
     }),
 
+    // ── attention: what the agent asked you to look at ───────────────────────
+    // The strip yields to manual navigation (muteAttention), the inbox keeps
+    // every live row; a row expires on its own once its record is no longer
+    // current, so nothing here is cleaned up by hand.
+    !attentionDismissed && (attentionLive.length > 0 || attentionBack) && React.createElement(
+      'div',
+      { style: S.attention },
+      attentionLive.length > 0 && React.createElement('span', { style: { fontWeight: 600, flex: 'none' } },
+        `${t('ui.attention.title')} ${attentionLive.length}`),
+      attentionLive.length > 0 && React.createElement('button', {
+        type: 'button',
+        style: S.attentionBtn,
+        title: t('ui.attention.title'),
+        onClick: () => setAttentionOpen((open) => !open),
+      }, attentionOpen ? '▾' : '▸'),
+      // Pick another live invitation without opening the inbox: one click on the
+      // native list right after the caret, then it jumps (the same goToAttention).
+      attentionLive.length > 0 && React.createElement(
+        'select',
+        {
+          key: 'attention-pick',
+          style: S.attentionPick,
+          value: attentionLive[0].key,
+          title: t('ui.attention.title'),
+          onChange: (e: any) => {
+            const pin = attentionLive.find((row) => row.key === e.target.value);
+            if (pin) goToAttention(pin);
+          },
+        },
+        attentionLive.map((pin) => React.createElement('option', { key: pin.key, value: pin.key },
+          `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`)),
+      ),
+      attentionBack && React.createElement('button', {
+        type: 'button', style: S.attentionBtn, onClick: backFromAttention,
+      }, t('ui.attention.back')),
+      // The sentence yields to manual navigation (the select already names the
+      // record); the ACTIONS never do — hiding 打开/知道了 behind the same mute
+      // flag made the strip look broken (2026-12-04, user screenshot).
+      attentionLive[0] && attentionLive[0].key !== attentionMuted && React.createElement('span', {
+        style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        title: attentionLive[0].note ?? '',
+      }, tr('ui.attention.strip', { name: attentionName(attentionLive[0]), version: attentionLive[0].id })
+        + (attentionLive[0].note ? ` — ${attentionLive[0].note}` : '')),
+      attentionLive[0] && React.createElement(React.Fragment, null,
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => goToAttention(attentionLive[0]),
+        }, t('ui.attention.open')),
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(attentionLive[0].key); },
+        }, t('ui.attention.ack'))),
+      React.createElement('button', {
+        type: 'button',
+        style: S.attentionBtn,
+        title: t('ui.attention.close'),
+        'aria-label': t('ui.attention.close'),
+        onClick: () => {
+          setAttentionDismissedAt(attentionNewestAt || Date.now());
+          setAttentionBack(null);
+          setAttentionOpen(false);
+        },
+      }, '×'),
+    ),
+    !attentionDismissed && attentionOpen && attentionLive.length > 0 && React.createElement(
+      'div',
+      { style: S.attentionInbox },
+      attentionLive.map((pin) => React.createElement(
+        'div',
+        { key: pin.key, style: S.attentionRow },
+        React.createElement('span', {
+          style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        }, `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`),
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => goToAttention(pin),
+        }, t('ui.attention.open')),
+        React.createElement('button', {
+          type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(pin.key); },
+        }, t('ui.attention.ack')),
+      )),
+    ),
+
     // ── one row: WHERE YOU ARE, and the one way in ────────────────────────────
     // 类别 is gone from this row. Its buckets still exist, as SECTIONS inside the
     // navigator this breadcrumb opens: nothing has to be declared before you can
@@ -4961,6 +5255,7 @@ export function CadPanel(): React.ReactElement {
           onChange: (e: any) => {
             const next = e.target.value;
             if (!next) return;
+            muteAttention();
             setWorkspaceCwd(next);
             setProjectOverride(next);
             // Nothing from the previous corpus survives the switch.
@@ -5053,7 +5348,7 @@ export function CadPanel(): React.ReactElement {
           t('ui.stale.banner', { version: version.id, latest: latestVersionId }),
           React.createElement('button', {
             type: 'button',
-            onClick: () => { setRecordId(latestVersionId); },
+            onClick: () => { muteAttention(); setRecordId(latestVersionId); },
             style: { ...S.smallBtn, marginLeft: 'auto', padding: '1px 8px' },
           }, t('ui.stale.backLatest')),
         ),

@@ -101,6 +101,7 @@ for (const definition of base.values()) {
 // so it is not in `base`; the deliver catalog still exposes it.
 declared.get('cad_deliver')?.push('present');
 declared.get('cad_deliver')?.push('defer');
+declared.get('cad_deliver')?.push('invite');
 for (const [name, actions] of declared) {
   const definition = cutover.get(name);
   let catalog = null;
