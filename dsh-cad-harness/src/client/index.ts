@@ -13,6 +13,7 @@ import { decideActivityOpen } from './activity';
 import { installCadLocale, t } from './i18n.ts';
 import { installCadTheme } from './theme.ts';
 import { installPartMention } from './part-mention.ts';
+import { AttentionTurnTail, setAttentionOpener } from './attention-turn-tail';
 
 /** Required services (cordis fiber inject). */
 export const inject = ['connection', 'slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'conversation', 'locale'];
@@ -36,6 +37,20 @@ export function apply(ctx: any) {
   // Optional on the trigger service so a host without the web pipeline loses the
   // group, not the whole panel.
   installPartMention(ctx, { tabKind: TAB_KIND });
+
+  // The chat-side carrier of an attention pin: a bar under the turn that raised
+  // it. Opening it goes through the same panel navigation as the `@` click, so a
+  // cold panel (no project selected yet) still lands on the pinned version.
+  setAttentionOpener((pin) => {
+    ctx.sidebarRight.openTab(TAB_KIND, { params: { project: pin.project, partId: pin.partId, versionId: pin.id } });
+  });
+  ctx.effect(() => {
+    const dispose = ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register(
+      { name: 'conversation.chat.turnTail', id: 'cad-attention', order: 60 },
+      AttentionTurnTail,
+    ));
+    return () => dispose?.();
+  }, 'cad-harness: attention turn tail');
 
   ctx.effect(() => {
     // 1. Declare the tab type (page kind, opened by openTab).

@@ -91,12 +91,16 @@ export function createInviteTool(_ctx: unknown): LegacyTool {
         );
       }
       const note = typeof args.note === 'string' ? args.note.trim().slice(0, NOTE_MAX) : '';
+      // The seq pins the raise to one turn, so the chat's turn tail can show it
+      // under that turn (and nowhere else) after a reload.
+      const seq = (exec as { agent?: { session?: { seq?: unknown } } })?.agent?.session?.seq;
       const pin = await pinAttention(sessionId, {
         partId: part.id,
         project: cwd,
         kind: 'version',
         id: version.id,
         ...(note ? { note } : {}),
+        ...(typeof seq === 'number' ? { seq } : {}),
       });
       return {
         effect: `attention raised on ${part.name} ${version.id} — the human sees it under 待关注; do not claim they looked`,

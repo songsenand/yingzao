@@ -35,6 +35,8 @@ export interface AttentionPin {
   id: string;
   /** ISO timestamp of the latest raise. */
   at: string;
+  /** Session log seq at raise time; lets the chat map the pin to its turn. */
+  seq?: number;
   /** One human sentence from the agent: why look here. */
   note?: string;
 }

@@ -6,7 +6,7 @@
 // only being observable by clicking around a panel.
 //
 //   node scripts/accept-attention-view.mjs
-import { liveAttentionPins } from '../src/client/attention-view.ts';
+import { liveAttentionPins, pinsOfTurn } from '../src/client/attention-view.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -14,8 +14,8 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
 };
 
-const pin = (key, partId, project, kind, id) => ({
-  key, partId, project, kind, id, at: '2026-12-04T00:00:00.000Z',
+const pin = (key, partId, project, kind, id, seq) => ({
+  key, partId, project, kind, id, at: '2026-12-04T00:00:00.000Z', ...(seq === undefined ? {} : { seq }),
 });
 const part = (id, versions, runs = [], retiredAt) => ({ id, versions, runs, ...(retiredAt ? { retiredAt } : {}) });
 
@@ -61,6 +61,26 @@ const two = liveAttentionPins(
 check(ids(two) === 'version:v010,version:v002', 'newest-first order is preserved', ids(two));
 check(liveAttentionPins([pin('version:v001', 'p999', PROJECT, 'version', 'v001')], [], PROJECT, parts).length === 0,
   'a pin whose part is gone expires');
+
+// ── delivery is a terminal stage ───────────────────────────────────────────
+check(liveAttentionPins([pin('version:v002', 'p001', PROJECT, 'version', 'v002')], [], PROJECT, parts, ['v002']).length === 0,
+  'a delivered version stops being attention');
+check(liveAttentionPins([pin('version:v002', 'p001', PROJECT, 'version', 'v002')], [], PROJECT, parts, ['v999']).length === 1,
+  'another version\'s delivery does not expire this pin');
+
+// ── the turn window (what the chat tail shows) ─────────────────────────────
+const turnPins = [
+  pin('version:v010', 'p003', PROJECT, 'version', 'v010', 41),
+  pin('version:v002', 'p001', PROJECT, 'version', 'v002', 17),
+  pin('version:v003', 'p003', PROJECT, 'version', 'v003', 60),
+];
+const inTurn = pinsOfTurn(turnPins, 40, 50);
+check(ids(inTurn) === 'version:v010', 'only pins whose seq falls inside the turn', ids(inTurn));
+check(pinsOfTurn(turnPins, 40, undefined).length === 2, 'an open turn (no end event) keeps later pins',
+  String(pinsOfTurn(turnPins, 40, undefined).length));
+check(pinsOfTurn(turnPins, undefined, 50).length === 0, 'a turn with no start event shows nothing');
+check(pinsOfTurn([pin('version:v002', 'p001', PROJECT, 'version', 'v002')], 0, 99).length === 0,
+  'a pin without a seq belongs to no turn (older pins stay in the inbox)');
 
 console.log(failures === 0 ? '\nOK' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

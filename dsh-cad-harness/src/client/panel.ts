@@ -808,13 +808,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const currentViewProject = () => workspaceCwd || currentProject();
   const attentionFor = (pin: AttentionPinView) => parts.find((part) => part.id === pin.partId) ?? null;
   const attentionName = (pin: AttentionPinView) => attentionFor(pin)?.name ?? pin.partId;
-  // The expiry rule itself lives in ./attention-view (pure, and tested).
-  const attentionLive = liveAttentionPins(attention.pins, attention.spent, currentViewProject(), parts);
-  /** Manual navigation yields the strip but keeps the row in the inbox. */
-  const muteAttention = () => {
-    const top = attentionLive[0];
-    if (top) setAttentionMuted(top.key);
-  };
   const goToAttention = (pin: AttentionPinView) => {
     setAttentionBack({ project: workspaceCwd, kind, subject: subjectId, record: recordId });
     if (pin.project && pin.project !== currentViewProject()) {
@@ -1138,6 +1131,27 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [deliveryState, setDeliveryState] = useState<any>(null);
+
+  /**
+   * Versions the current revision was handed over as.
+   *
+   * Delivery is a terminal stage for attention (the user's rule): once the
+   * receipt exists, "look at this version" is no longer "next". The receipt is
+   * revision-scoped, so the assembly manifest maps it back to versions.
+   */
+  const deliveredVersions = (() => {
+    if (!deliveryState?.receipt) return [] as string[];
+    return (machine?.nodes ?? [])
+      .map((node) => node.version)
+      .filter((id): id is string => typeof id === 'string');
+  })();
+  // The expiry rule itself lives in ./attention-view (pure, and tested).
+  const attentionLive = liveAttentionPins(attention.pins, attention.spent, currentViewProject(), parts, deliveredVersions);
+  /** Manual navigation yields the strip but keeps the row in the inbox. */
+  const muteAttention = () => {
+    const top = attentionLive[0];
+    if (top) setAttentionMuted(top.key);
+  };
   const [fileSubject, setFileSubject] = useState<string>('');
   const [fileMeta, setFileMeta] = useState<FileMeta | null>(null);
   // The 未登记 import form (inline, not a modal): the file is already chosen, so

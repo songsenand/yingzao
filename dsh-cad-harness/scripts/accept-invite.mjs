@@ -49,7 +49,7 @@ await writeFile(join(sessions, `${SESSION}.json`), JSON.stringify({
 const { createInviteTool } = await import('../src/host/deliver-attention.ts');
 const { readAttention, attentionPath } = await import('../src/host/attention.ts');
 const tool = createInviteTool({});
-const exec = { agent: { session: { header: { id: SESSION, cwd: project } } } };
+const exec = { agent: { session: { header: { id: SESSION, cwd: project }, seq: 42 } } };
 
 // ── the happy path ─────────────────────────────────────────────────────────
 const value = await tool.execute({ versionId: 'v002', note: '  看这个倒角  ' }, exec);
@@ -57,6 +57,8 @@ check(value.versionId === 'v002' && value.partId === 'p001', 'the reply names th
 check(value.partName === '凳面', 'the reply carries the human name', value.partName);
 check(value.project === project, 'the reply carries the resolved corpus root', value.project);
 check(value.key === 'version:v002', 'the pin key names the record', value.key);
+check((await readAttention(SESSION)).pins[0].seq === 42, 'the pin records the session seq (turn mapping)',
+  String((await readAttention(SESSION)).pins[0].seq));
 check(value.note === '看这个倒角', 'the note is trimmed', JSON.stringify(value.note));
 check(/attention raised on 凳面 v002/.test(value.effect) && /do not claim they looked/.test(value.effect),
   'the effect tells the model it is a proposal, not a look');

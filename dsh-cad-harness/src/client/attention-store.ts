@@ -11,7 +11,9 @@
 // the same tick, not after the reply arrives.
 
 import { currentSessionId } from './project.ts';
-import type { AttentionPinView } from './attention-view.ts';
+import { coerceProducts } from '../shared/products-wire.ts';
+import { parseMachine } from './assembly';
+import type { AttentionPartView, AttentionPinView } from './attention-view.ts';
 
 export type { AttentionPinView } from './attention-view.ts';
 
@@ -143,4 +145,94 @@ export async function spendAttentionNow(key: string): Promise<void> {
   } catch {
     /* the next poll drops the optimistic entry and the pin comes back */
   }
+}
+
+
+/**
+ * Parts of one project, for the chat tail — cached and deduped.
+ *
+ * The panel has this tree already; the chat does not. The tail only needs it to
+ * answer "is that pin still current", so it fetches the same read-only products
+ * payload and reuses it for 15 s like the panel's own poller does.
+ *
+ * @param project - resolved corpus root.
+ * @returns the parts (empty on any failure, which hides the pin rather than lying).
+ */
+const partsCache = new Map<string, { at: number; parts: readonly AttentionPartView[] }>();
+const partsInflight = new Map<string, Promise<readonly AttentionPartView[]>>();
+const PARTS_TTL = 15_000;
+
+export async function projectParts(project: string): Promise<readonly AttentionPartView[]> {
+  if (!project) return [];
+  const hit = partsCache.get(project);
+  if (hit && Date.now() - hit.at < PARTS_TTL) return hit.parts;
+  const running = partsInflight.get(project);
+  if (running) return running;
+  const request = (async () => {
+    try {
+      const response = await fetch(`/api/cad/products?project=${encodeURIComponent(project)}`, {
+        headers: { accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const parts = (coerceProducts(await response.json()).parts ?? []) as readonly AttentionPartView[];
+      partsCache.set(project, { at: Date.now(), parts });
+      return parts;
+    } catch {
+      partsCache.set(project, { at: Date.now(), parts: [] });
+      return [] as readonly AttentionPartView[];
+    } finally {
+      partsInflight.delete(project);
+    }
+  })();
+  partsInflight.set(project, request);
+  return request;
+}
+
+
+/**
+ * Versions the current revision was handed over as, for the chat tail.
+ *
+ * A delivery receipt is revision-scoped; the assembly manifest maps it back to
+ * the versions the human actually received. No receipt = nothing delivered, and
+ * the tail must not invent one.
+ *
+ * @param project - resolved corpus root.
+ * @returns version ids (empty when nothing was delivered or the read failed).
+ */
+const deliveredCache = new Map<string, { at: number; versions: readonly string[] }>();
+const deliveredInflight = new Map<string, Promise<readonly string[]>>();
+
+export async function deliveredFor(project: string): Promise<readonly string[]> {
+  if (!project) return [];
+  const hit = deliveredCache.get(project);
+  if (hit && Date.now() - hit.at < PARTS_TTL) return hit.versions;
+  const running = deliveredInflight.get(project);
+  if (running) return running;
+  const request = (async () => {
+    try {
+      const state = await fetch(`/api/cad/deliver/state?project=${encodeURIComponent(project)}`, {
+        headers: { accept: 'application/json' },
+      }).then((response) => (response.ok ? response.json() : null));
+      if (!state?.receipt) {
+        deliveredCache.set(project, { at: Date.now(), versions: [] });
+        return [] as readonly string[];
+      }
+      const raw = await fetch(`/api/cad/assembly/manifest?project=${encodeURIComponent(project)}`, {
+        headers: { accept: 'application/json' },
+      }).then((response) => (response.ok ? response.json() : null));
+      const machine = parseMachine(raw);
+      const versions = (machine?.nodes ?? [])
+        .map((node) => node.version)
+        .filter((id): id is string => typeof id === 'string');
+      deliveredCache.set(project, { at: Date.now(), versions });
+      return versions;
+    } catch {
+      deliveredCache.set(project, { at: Date.now(), versions: [] });
+      return [] as readonly string[];
+    } finally {
+      deliveredInflight.delete(project);
+    }
+  })();
+  deliveredInflight.set(project, request);
+  return request;
 }
