@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-03",
-  "revision": 8,
+  "updatedAt": "2026-12-04",
+  "revision": 9,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -26,6 +26,7 @@
       "affected",
       "audit",
       "defer",
+      "invite",
       "plan",
       "preflight",
       "present",
@@ -190,6 +191,10 @@
     "python_runtime": {
       "surface": "cad_python",
       "action": "runtime"
+    },
+    "raise_attention": {
+      "surface": "cad_deliver",
+      "action": "invite"
     },
     "recall_reference_image": {
       "surface": "cad_see",

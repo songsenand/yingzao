@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (50 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (51 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -33,6 +33,8 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 ## Before delivery
 
 Deliver only when every check has no `block`; **every `warning` must have an `evidence-exceptions.json` entry with `finding` = the warning code, a non-empty `reason` (what you saw and why it is acceptable), and a future `expiresAt`**; an unexplained/expired warning blocks delivery. The `difficult` label just means the ready corpus has explained warnings. For each exception, state why it is an exception, what evidence supports it, and when it stops holding. Otherwise, do not deliver.
+
+Attention act: `cad_deliver` (`invite`) pins ONE version for the human's eyes with a one-sentence note; it opens no panel and is not review or delivery evidence.
 
 Delivery acts: `cad_deliver` (`present`) takes `{versionId, format}`, generates the file through the gate and hands it to the user; `cad_deliver` (`defer`) says "not delivering yet" for the current revision and stops the reminder. Core `present` of a CAD path is rejected unless it is the plugin's one-shot handoff. A single-version export of a version outside the current assembly is unverified: it needs confirm and carries the unverified mark. The gate is on the artifact: a blocked design cannot be presented or exported; `warnings` travel with a ready delivery and are recorded, but `difficult` is not a separate state. The panel shows undelivered / deferred / escalated.
 

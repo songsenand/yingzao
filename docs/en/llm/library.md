@@ -5,7 +5,7 @@
 > Long-form reference; the short rule lives in `skills/cad-toolbox/SKILL.md`.
 
 **99 pre-generated specs (14 families) ship with the plugin and are reached through `cad_part`'s `library` op.**
-The production surface has 9 surfaces / 50 ops.
+The production surface has 9 surfaces / 51 ops.
 This is not BOSL2, and not the spring `standardId` seed used by the assembly checker.
 
 ## Three different things

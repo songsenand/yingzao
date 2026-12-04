@@ -114,9 +114,15 @@ check(/(?:Nine job surfaces|9 个 surface)/.test(toolbox),
 // A typed count is drift bait: the skill said 44 while the registry had 45, and
 // the assertion repeated 39 long after. Parse the stated number instead.
 const stated = toolbox.match(/\((\d+) ops\)/)?.[1];
-check(stated !== undefined && Number(stated) === registry.size,
+// The skill's number is the MODEL-VISIBLE surface count, so compare it to the
+// surface ledger — the legacy registry (50) excludes the surface-only ops
+// (present/defer/invite), and comparing against it only worked while the two
+// counts happened to be equal.
+const surfaceLedger = JSON.parse(await readFile(join(ROOT, 'docs', 'TOOL-SURFACE-V1.json'), 'utf8'));
+const surfaceOps = Object.values(surfaceLedger.surfaces ?? {}).reduce((sum, ops) => sum + (Array.isArray(ops) ? ops.length : 0), 0);
+check(stated !== undefined && Number(stated) === surfaceOps,
   'cad-toolbox states the live op count',
-  `skill says ${stated ?? '(none)'}, registry has ${registry.size}`);
+  `skill says ${stated ?? '(none)'}, surface ledger has ${surfaceOps}`);
 
 // 3) every registered op reaches a skill through its SURFACE. Under the cutover the
 // model never sees a legacy name, so naming the surface (whose catalog() lists every
