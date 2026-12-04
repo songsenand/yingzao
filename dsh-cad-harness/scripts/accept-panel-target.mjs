@@ -6,7 +6,7 @@
 // the queue's contract: one target, newest wins, consumable exactly once.
 //
 //   node scripts/accept-panel-target.mjs
-import { requestPanelTarget, shouldApplyPanelTarget, subscribePanelTarget, takePanelTarget } from '../src/client/panel-target.ts';
+import { requestPanelTarget, subscribePanelTarget, takePanelTarget } from '../src/client/panel-target.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -37,16 +37,6 @@ off();
 requestPanelTarget({ project: '/p', partId: 'p004' });
 check(heard === 1, 'an unsubscribed panel hears nothing more', String(heard));
 check(takePanelTarget()?.partId === 'p004', 'and the request still queues for a later mount');
-
-// ── does a target win the view? ────────────────────────────────────────────
-check(shouldApplyPanelTarget({ visible: false, source: 'user', same: false }),
-  'a hidden panel yields to the invitation, even over a handmade selection');
-check(shouldApplyPanelTarget({ visible: true, source: 'user', same: true }),
-  'a visible panel already showing the target accepts it (no-op)');
-check(shouldApplyPanelTarget({ visible: true, source: 'agent', same: false }),
-  'a visible panel showing an agent selection yields');
-check(!shouldApplyPanelTarget({ visible: true, source: 'user', same: false }),
-  'a VISIBLE handmade selection is not overwritten (the notice stays)');
 
 console.log(failures === 0 ? '\nOK' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

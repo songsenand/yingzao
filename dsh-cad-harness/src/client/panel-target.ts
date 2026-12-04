@@ -71,25 +71,3 @@ export function subscribePanelTarget(listener: (target: QueuedPanelTarget) => vo
   return () => { listeners.delete(listener); };
 }
 
-
-/**
- * May a target take the panel's view?
- *
- * A hidden panel (collapsed column, or a tab the human is not looking at) has
- * no view worth protecting: the invitation wins, even over a selection left
- * from minutes ago. Only a VISIBLE panel whose selection the human made by hand
- * keeps its place — that is the "notice, don't overwrite" rule.
- *
- * @param input.visible - the CAD tab is on screen right now.
- * @param input.source - who made the current selection.
- * @param input.same - the target already is the current record.
- * @returns whether the panel should navigate.
- */
-export function shouldApplyPanelTarget(input: {
-  readonly visible: boolean;
-  readonly source: 'user' | 'agent';
-  readonly same: boolean;
-}): boolean {
-  if (!input.visible) return true;
-  return input.source === 'agent' || input.same;
-}

@@ -19,7 +19,7 @@ import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption'
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
 import { subscribeAttention, attentionSnapshot, spendAttentionNow, type AttentionPinView } from './attention-store';
-import { shouldApplyPanelTarget, subscribePanelTarget, takePanelTarget } from './panel-target';
+import { subscribePanelTarget, takePanelTarget } from './panel-target';
 import { liveAttentionPins } from './attention-view';
 import { auditGaps, resolveAuditJump, type AuditValue } from './audit-gaps';
 
@@ -821,6 +821,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   >(null);
   /** The project the panel is showing: the explicit selection, else none. */
   const currentViewProject = () => workspaceCwd || currentProject();
+  /** What the view is, for the target effect (which must not re-subscribe). */
+  const viewStateRef = useRef<{ project: string; kind: string }>({ project: '', kind: 'machine' });
   const attentionFor = (pin: AttentionPinView) => parts.find((part) => part.id === pin.partId) ?? null;
   const attentionName = (pin: AttentionPinView) => attentionFor(pin)?.name ?? pin.partId;
   const goToAttention = (pin: AttentionPinView) => {
@@ -1100,6 +1102,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    */
   type BrowseKind = 'part' | 'machine' | 'assembly' | 'sim' | 'check' | 'contract' | 'unregistered';
   const [kind, setKind] = useState<BrowseKind>('part');
+  // Kept fresh for the target effect, which must not re-subscribe on every render.
+  viewStateRef.current = { project: currentViewProject(), kind };
   /**
    * 未登记: workspace mesh files no version accounts for. It is a KIND of the
    * same browse axis, not a modal — the human browses it where they browse
@@ -1466,14 +1470,18 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const apply = (target: { project: string; partId: string; versionId?: string }) => {
       // A target never overwrites a selection the human made by hand; the strip
       // is the notice in that case. An agent-owned selection (or none) yields.
+      // An invitation moves the panel, full stop — open, hidden, or already on
+      // another part. What it displaced stays one click away behind "← 退回".
       const current = selectionRef.current;
       const same = current.subject === target.partId
         && (target.versionId === undefined || current.record === target.versionId);
-      const info = tabInfoRef.current;
-      const visible = Boolean(info?.tab?.visible && info?.sidebar?.expanded);
-      if (!shouldApplyPanelTarget({ visible, source: selectionSourceRef.current, same })) {
-        takePanelTarget();
-        return;
+      if (!same && current.subject) {
+        setAttentionBack({
+          project: viewStateRef.current.project,
+          kind: viewStateRef.current.kind,
+          subject: current.subject,
+          record: current.record,
+        });
       }
       selectionSourceRef.current = 'agent';
       setWorkspaceCwd(target.project);
