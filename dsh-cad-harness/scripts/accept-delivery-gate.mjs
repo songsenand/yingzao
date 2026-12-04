@@ -198,6 +198,9 @@ check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer reco
   check(/a check, not a work order/i.test(followText), 'the reminder frames itself as a check, not a work order');
   check(/STOP/.test(followText) && /do not re-run/i.test(followText), 'it says to stop when the gate is already done');
   check(/Re-read the CURRENT state/.test(followText), 'it tells the agent to re-read instead of trusting the snapshot');
+  check(/whether the DESIGN is complete/.test(followText), 'it asks the agent to state whether the design is complete');
+  check(/preflight/.test(followText) && /present/.test(followText), 'complete + undelivered sends it through the delivery gate');
+  check(/defer/.test(followText), 'incomplete work defers instead of delivering');
   check((await readDeliveryReminder(project))?.remindedAt !== undefined, 'the reminder is recorded');
 
   await runTurn(agent, 2, {

@@ -135,11 +135,12 @@ function gateText(state: DeliveryState, kind: 'reminder' | 'context'): string {
     ? [
       'Do this, in order:',
       '1. Re-read the CURRENT state with cad_deliver({action:"audit"}) (and {action:"plan"} if the gaps are plan rows). The report below is a snapshot, not the current state.',
-      '2. If it is ready, or this revision is already delivered, STOP. Do not re-run checks and do not redo finished work.',
-      '3. If gaps remain, fix only those gaps, blockers first. A gap that is already closed by newer work is not a gap.',
-      '4. Still iterating and not delivering? cad_deliver({action:"defer", reason:"..."}) — a decision, not a pass.',
+      '2. State plainly whether the DESIGN is complete — geometry, checks and reviews done. Say it in your answer; this message does not judge it for you.',
+      '3. Design NOT complete? cad_deliver({action:"defer", reason:"still iterating: <what is left>"}) and carry on. The gate goes quiet for this revision.',
+      '4. Design complete and not delivered? Go through the delivery gate: cad_deliver({action:"preflight"}), fix only the gaps it names (blockers first), then present. Do not re-run checks that are already fresh and passing.',
+      '5. Already delivered for this revision? STOP.',
     ].join('\n')
-    : 'Before acting, re-read with cad_deliver({action:"audit"}); if it is ready or already delivered, stop. If gaps remain, fix only those. Still iterating? cad_deliver({action:"defer", reason:"..."}).';
+    : 'Before acting, re-read with cad_deliver({action:"audit"}), and say whether the DESIGN is complete. Complete and not delivered → cad_deliver({action:"preflight"}) then present, fixing only the named gaps. Not complete → cad_deliver({action:"defer", reason:"..."}). Already delivered → stop.';
   return `[${REMINDER_SOURCE}] ${head}\n\n${formatDeliveryReport(state)}\n\nSnapshot taken ${new Date().toISOString()}.\n\n${steps}`;
 }
 

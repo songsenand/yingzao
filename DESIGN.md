@@ -2727,7 +2727,7 @@ microscope5 复盘时，"cad 图片窗口到底有没有跑"这个问题**无法
 
 - **触发**：每个完成的**用户回合**，只要调过设计/验证工具（`cad_part` / `cad_assembly` / `cad_check` / `cad_simulate` / `cad_see` / `cad_deliver`），且项目有制造件或 claims，且当前 revision 无凭证、无 defer。用户没说"交付"也照样评估（四连杆案例：画完 + 仿真 + 完成声明 → 门在回合结束时就跑）。
 - **静默**：普通迭代 → `inject` 一次缺口，不开新回合。
-- **主动**：回合结束时门没完成、且本回合**没有查过门**（`cad_deliver` `audit`/`plan`/`preflight`）→ `followup` 一次缺口。**不读回合文本**（2026-12-04）：完成声明不算证据，安静结束的设计回合也仍是未完成的工作。正文是**核查指令**，不是派活：先重读 `audit`/`plan` 的当前状态（消息里的报告只是快照），已完成或已交付就**停**、不重跑已完成的检查，只修仍然存在的缺口；仍在迭代就 `defer`。
+- **主动**：回合结束时门没完成、且本回合**没有查过门**（`cad_deliver` `audit`/`plan`/`preflight`）→ `followup` 一次缺口。**不读回合文本**（2026-12-04）：完成声明不算证据，安静结束的设计回合也仍是未完成的工作。正文是**核查指令**，不是派活：先重读 `audit`/`plan`（消息里的报告只是快照），并**明说设计是否完成**；没完成就 `defer`；完成且未交付就走交付门（`preflight` → 只修它点名的缺口 → `present`），不重跑已通过的检查；已交付就**停**。
 - **升级**：follow-up 回合仍无凭证、无 defer → `delivery-reminder.json` 记 `escalatedAt`，面板显示"已提醒一次"；不再 follow-up。
 - **出口**：`cad_deliver` (`defer`) 写 `delivery-defer.json`（revision 作用域），停止该 revision 的提醒；新 revision 必须重新 defer。
 
