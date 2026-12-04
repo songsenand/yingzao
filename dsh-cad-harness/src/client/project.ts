@@ -78,6 +78,9 @@ export function currentSessionId(): string {
   try {
     const state = sessionsList();
     if (!state?.byId) return '';
+    // Some DSH builds name the on-stage session explicitly; use it when it is
+    // there instead of walking retainedBy heuristics.
+    if (typeof state.current === 'string' && state.current) return state.current;
     // Some post-crash/remount windows have the retainedBy bit on the row but
     // no live binding yet. The shipped session list treats that row as on
     // stage; mirror it before falling back to the binding loop.

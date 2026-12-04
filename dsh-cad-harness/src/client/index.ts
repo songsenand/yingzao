@@ -55,12 +55,21 @@ export function apply(ctx: any) {
   // tab open in any other session made this session look "already open".
   ctx.effect(() => {
     const seen = new Set<string>();
+    let logged = '';
     return subscribeAttention(() => {
       const snapshot = attentionSnapshot();
+      // Visible in DevTools: session resolution, what the page sees, and why a
+      // pin did or did not open the panel. One line per change, not per poll.
+      const signature = `${snapshot.sessionId}|${snapshot.pins.map((pin) => pin.key).join(',')}|${snapshot.spent.length}|${snapshot.error ?? ''}`;
+      if (signature !== logged) {
+        logged = signature;
+        console.info('[cad-harness] attention', signature);
+      }
       for (const pin of snapshot.pins) {
         if (seen.has(pin.key)) continue;
         seen.add(pin.key);
         if (!shouldOpenPanel(pin, snapshot.spent, Date.now())) continue;
+        console.info('[cad-harness] attention: opening panel', pin.key, pin.project);
         requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
         try {
           ctx.sidebarRight.openTab(TAB_KIND, {

@@ -121,6 +121,12 @@ export function attentionSnapshot(): AttentionSnapshot {
   return snapshot;
 }
 
+// Debug hook: `__cadAttention()` in the console answers "what does the page
+// actually know about attention right now" without a build or a restart.
+if (typeof globalThis !== 'undefined') {
+  (globalThis as { __cadAttention?: () => AttentionSnapshot }).__cadAttention = () => snapshot;
+}
+
 /**
  * Mark one pin spent, optimistically.
  *
