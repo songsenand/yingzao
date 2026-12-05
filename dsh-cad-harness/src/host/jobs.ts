@@ -206,12 +206,13 @@ export async function startCompileJob(opts: {
     // with no datum prelude is not a mesh this codebase can parse (parseBinaryStl
     // reads binary), and `datum()` would be an unknown module. Compose the
     // prelude into a job-local source; never write into the version directory.
-    const { datumPrelude } = await import('./compile.ts');
-    const prelude = await datumPrelude();
+    // `composeScadSource` also carries the `$fn = 64;` DEFAULT that the source's
+    // own assignment may override — see its comment for why `-D` was wrong.
+    const { composeScadSource } = await import('./compile.ts');
     const jobSource = join(dir, 'model.scad');
-    writeFileSync(jobSource, prelude + source.code, 'utf8');
+    writeFileSync(jobSource, await composeScadSource(source.code), 'utf8');
     const fd = openSync(log, 'a');
-    child = spawn(bin, [...extra, '-o', output, '--export-format', 'binstl', '-D', '$fn=64', jobSource], {
+    child = spawn(bin, [...extra, '-o', output, '--export-format', 'binstl', jobSource], {
       detached: true,
       stdio: ['ignore', fd, fd],
     });

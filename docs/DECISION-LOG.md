@@ -8642,3 +8642,33 @@ follow-up 正文含 "a check, not a work order" / "STOP" / "Re-read the CURRENT 
 
 **影响：** `src/host/delivery-gate.ts`、`scripts/accept-delivery-gate.mjs`、`DESIGN.md` §23.6。
 2026-11-30 条目中"本回合声称完成或尝试交付才 followup"的触发条件被本条取代，阶梯结构保留。
+
+## 2026-12-05：`$fn` 是默认值，网格在编译边界归一化
+
+**触发条件：** 第 1 条（用户拍板修复）与第 4 条（改动落在每次编译，影响全部零件）。
+
+**要解决的问题：** 花盆托盘会话（26 分钟 / 68 轮）里，同一版本 v001 被两套读数判成两种零件：
+`generate_part` 的 preflight 报 7392 面 / 1 实体 / 水密，`measure` 报 7936 面 / 273 实体 / 不水密，
+外加一条 0.032mm 假壁厚。两个独立缺陷叠加：① `-D '$fn=64'` 压过源码里的 `$fn = 240;`；
+② TS 解析丢零面积三角面，Python（trimesh）保留。
+
+**决策内容：**
+
+1. `$fn = 64;` 改为 prepend 进编译源码（`composeScadSource`），不再用 `-D`。源码里的 `$fn = …;`
+   按文件顺序覆盖它；OpenSCAD 那条 "was overwritten" 警告从 warnings 里滤掉——覆盖就是契约。
+2. 编译产物在唯一出口过 `normalizeStl`：`parseBinaryStl` 丢零面积面 → `writeBinaryStl` 重写；
+   无退化面时字节不变。于是 generate 的 preflight、盘上的 `model.stl`、Python `connectivity`
+   读的是同一份三角面。
+
+**理由：** 默认值不该是钳制——作者写 240 就是因为 Ø250 的面需要那个分辨率。而"工具自己两步读数
+不一致"会让 agent 把假缺陷当真：实测代价是 4 版几何重建 + 7 个一次性 STL 扫描脚本。归一化放在
+编译出口而不是各个消费者，是因为消费者有三个（TS / Python / 文件），逐一对齐必然再次漂移。
+
+**依据：** 同一文件对比 `-D '$fn=64'` 与源码 `$fn=240`：66 vs 242 facets。v001 源码重编译：
+576 个零面积面被丢弃，同一文件 trimesh 读回 7870 面 / 1 实体 / 水密（改前 273 实体 / 不水密）。
+`scripts/accept-mesh-truth.mjs` 14 条、11 个既有 accept 脚本、`tsc --noEmit` 全绿。
+
+**影响：** `src/host/compile.ts`（`composeScadSource` / `normalizeStl` / 警告过滤）、`src/host/jobs.ts`
+（同一份源码组装）、`src/host/mesh.ts`（`parseBinaryStlWithStats` / `normalizeStl`）、
+`generate_part` 的描述、`docs/TOOL-CONTRACTS.md`、`DESIGN.md` 编译链一节。显式写 `$fn` 的模型网格变细
+（三角面数上升、编译略慢，默认仍是 64）；存在退化面的版本落盘字节会变（STL 头改为 `dsh-cad-harness compile`）。

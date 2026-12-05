@@ -263,7 +263,9 @@ emptyDatumSet(): DatumSet   /   datumPrelude(): Promise<string>
 - **二进制解析链**：`CAD_OPENSCAD_BIN` → `bin/squashfs-root/usr/bin/openscad`（2026.09.23 snapshot）→ 系统 `openscad`；版本 ≥ 2025 显式加 `--backend=Manifold`；snapshot 自动补 `LD_LIBRARY_PATH`
 - **BOSL2（可选，仅 OpenSCAD）**：`OPENSCADPATH` 指向检出内 `lib/BOSL2`（npm 包不含，用户自装）；SCAD 的螺纹/齿轮/圆角/结构件用它，不手搓。
 - **共享 Xvfb**：`-displayfd` 自选显示号 + GL 预热 + `unref`，只在 PNG 渲染路径需要（渲染管线 15.7s → ~1.0s）
-- 临时目录 `mkdtemp`（非固定路径）；超时 30s；STL 一律 `--export-format binstl -D $fn=64`
+- 临时目录 `mkdtemp`（非固定路径）；超时 30s；STL 一律 `--export-format binstl`
+- **`$fn` 是默认值，不是钳制**：编译前把 `$fn = 64;` prepend 到源码最前（`composeScadSource`），OpenSCAD 按文件顺序赋值，所以源码里的 `$fn = 240;` 会覆盖它。旧实现的 `-D '$fn=64'` 压过文件内所有赋值，Ø252 的盘子按 64 弦离散（弦长≈12mm），3mm 壁 + 相切圆角碎成零面积三角面，见 2026-12-05 决策
+- **网格只归一化一次**：编译产物落盘前过 `normalizeStl`（`parseBinaryStl` 丢零面积三角面 → `writeBinaryStl`），于是 generate 的 preflight、盘上的 `model.stl`、inspect 的 Python `connectivity` 读的是同一份三角面。否则同一版本会同时报「1 个实体/水密」和「273 个实体/不水密」
 - **datum 前置区**：编译前 prepend `DATUM_PRELUDE`（`datum` / `datum_axis` / `datum_plane` / `datum_cyl` 四个模块，echo 行解析），错误行号偏移由注释声明接受
 - `// PARAMS`：`parseParams` 仍解析顶层 `name = value; // 描述`（供脚本与未来的权威编辑用），
   但**面板的参数滑块与 `/api/cad/{params,preview,apply-params}` 三条路由已于 v2.13k 删除**
@@ -1662,7 +1664,7 @@ node scripts/setup.mjs --openscad=auto
 - OpenSCAD 2021.01 PNG 导出需要 X server → `xvfb-run` 包裹；后续升级 snapshot 后保留共享 Xvfb
 - `res.text()` 读二进制 STL 会损坏 → `arrayBuffer()`
 - **STL 面绕序 bug**：手写立方体 3 个面顶点顺序反了，法线与绕序不一致导致背面剔除后实心体渲染成开口壳——无头截图验收抓到（手写冒烟测试只验二进制结构，验不出视觉正确性）。修复后重验通过
-- 渲染结果 `$fn` 解析：CLI `-D '$fn=64'` 传参
+- 渲染结果 `$fn` 解析：编译时 prepend `$fn = 64;` 作为默认（源码自带的 `$fn` 按文件顺序覆盖；`-D '$fn=64'` 已弃用）
 
 **验收**：法兰盘需求**一轮通过**（标准 3 轮），Agent 对渲染图做了像素级比例分析（孔径比 70/350≈12/60 等）后判定 OK。
 

@@ -11,6 +11,7 @@ import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ensurePythonWorker } from './python-worker.ts';
+import { normalizeStl } from './mesh.ts';
 
 export interface CompileResult {
   success: boolean;
@@ -523,6 +524,34 @@ export async function compileAndRender(scadCode: string, opts: CompileOptions = 
   return await compile(scadCode, { ...opts, render: true });
 }
 
+/**
+ * Tessellation default. `-D '$fn=64'` used to force it, and `-D` outranks every
+ * assignment in the file: a model that wrote `$fn = 240;` was still tessellated
+ * at 64 chords, which on a Ø252 part is a ~12mm chord — the 3mm wall and a
+ * tangent fillet then collapse into slivers (2026-12-05, pot saucer).
+ *
+ * Now the default is PREPENDED and only when the source does not assign `$fn`
+ * itself. OpenSCAD applies assignments in file order, so prepending would work
+ * either way, but OpenSCAD then warns `"$fn" was assigned on line 1 but was
+ * overwritten` — true, and exactly the thing we want, yet it reads to a model
+ * like a defect. Skipping the prepend when the source owns `$fn` keeps the
+ * compile output free of that line.
+ */
+const SCAD_DEFAULT_FN = '$fn = 64;\n';
+
+/**
+ * OpenSCAD's note when the source assigns `$fn` over the prepended default:
+ * `"$fn" was assigned on line 1 but was overwritten in file model.scad, line 21`.
+ * That overwrite IS the contract (the author owns `$fn`), and a model reading it
+ * would treat a correct compile as a defect, so it is dropped from `warnings`.
+ */
+const SCAD_FN_OVERWRITE = /^"\$fn" was assigned\b.*\boverwritten\b/i;
+
+/** Compose what OpenSCAD actually reads: the $fn default, the datum prelude, then the model. */
+export async function composeScadSource(scadCode: string): Promise<string> {
+  return SCAD_DEFAULT_FN + (await datumPrelude()) + scadCode;
+}
+
 /** OpenSCAD implementation behind the adapter (not a second public entry point). */
 export async function compileOpenScad(scadCode: string, opts: { render?: boolean } = {}): Promise<CompileResult> {
   const started = Date.now();
@@ -530,14 +559,16 @@ export async function compileOpenScad(scadCode: string, opts: { render?: boolean
   try {
     const scadPath = join(dir, 'model.scad');
     const stlPath = join(dir, 'model.stl');
-    await writeFile(scadPath, (await datumPrelude()) + scadCode, 'utf8');
+    await writeFile(scadPath, await composeScadSource(scadCode), 'utf8');
 
     const compile = await runOpenscad(
-      ['-o', stlPath, '--export-format', 'binstl', '-D', '$fn=64', scadPath],
+      ['-o', stlPath, '--export-format', 'binstl', scadPath],
       dir,
     );
     const rawOutput = `${compile.stderr}\n${compile.stdout}`;
-    const { errors, warnings, datumSet } = await scadParseOutput(rawOutput);
+    const parsedOutput = await scadParseOutput(rawOutput);
+    const { errors, datumSet } = parsedOutput;
+    const warnings = parsedOutput.warnings.filter((w) => !SCAD_FN_OVERWRITE.test(w));
     const datums = datumSet.points;
     if (compile.code !== 0) {
       const missing = spawnFailedToStart(compile.code, compile.stderr);
@@ -578,7 +609,19 @@ export async function compileOpenScad(scadCode: string, opts: { render?: boolean
       }
     }
 
-    return { success: true, stl: await readFile(stlPath), renders, errors: [], warnings, datums, datumSet, durationMs: Date.now() - started };
+    // One mesh, three readers (TS checkers, the Python worker, the stored file).
+    // Clean here, at the only place a compiled STL is born, so they cannot
+    // disagree about `bodies` / `watertight` / wall thickness on the same version.
+    const { stl, triangles, dropped } = normalizeStl(new Uint8Array(await readFile(stlPath)));
+    if (dropped > 0) {
+      warnings.push(
+        `mesh: dropped ${dropped} zero-area facet(s) — coincident or tangent faces tessellate into slivers that make ` +
+        `one mesh read as many bodies (and a phantom thin wall) to some checkers; the ${triangles}-triangle mesh kept ` +
+        'here is the one every checker measures',
+      );
+    }
+
+    return { success: true, stl, renders, errors: [], warnings, datums, datumSet, durationMs: Date.now() - started };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }

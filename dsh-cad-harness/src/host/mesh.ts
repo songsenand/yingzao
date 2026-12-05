@@ -56,8 +56,20 @@ class MeshBuilder {
  * Parse a binary STL into a deduped triangle soup → indexed mesh.
  * STL stores per-triangle vertices, so identical positions must be merged
  * for Manifold to see shared edges.
+ *
+ * Facets whose three vertices collapse to fewer than three distinct points are
+ * DROPPED here (they carry no area, and keeping them splits the mesh into
+ * thousands of "bodies" for every edge-based consumer). This is a modelling
+ * convention, so it must be applied to the bytes that get SAVED — otherwise the
+ * compiler's opinion (this parse) and trimesh's opinion (the raw file) disagree
+ * about the same version. `normalizeStl` is that boundary.
  */
 export function parseBinaryStl(data: Uint8Array): ParsedMesh {
+  return parseBinaryStlWithStats(data).mesh;
+}
+
+/** `parseBinaryStl`, plus what was in the file before degenerate facets were dropped. */
+export function parseBinaryStlWithStats(data: Uint8Array): { mesh: ParsedMesh; triangles: number; degenerate: number } {
   if (data.length < 84) throw new Error(`STL too short: ${data.length} bytes`);
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const triCount = view.getUint32(80, true);
@@ -79,7 +91,27 @@ export function parseBinaryStl(data: Uint8Array): ParsedMesh {
     off += 2; // attribute byte count
     b.triangle(tri[0]!, tri[1]!, tri[2]!);
   }
-  return b.finish();
+  return { mesh: b.finish(), triangles: triCount, degenerate: b.degenerate };
+}
+
+/**
+ * The mesh the rest of the harness is allowed to see, in one place.
+ *
+ * Three consumers read a version: the TS checkers (`parseBinaryStl`), the Python
+ * worker (`trimesh.load`), and the file on disk. The first drops zero-area
+ * facets, the second does not, so a mesh with coincident/tangent faces read as
+ * "1 body, watertight" from `generate_part` and "273 bodies, not watertight"
+ * from `measure` — on the same version, in the same session (2026-12-05, a
+ * 252mm saucer: 544 slivers → 273 bodies, and a phantom 0.032mm "wall").
+ *
+ * So: clean ONCE, when the compiled STL is produced, and store the cleaned
+ * bytes. `dropped === 0` returns the original bytes untouched, so healthy
+ * models keep byte-identical output.
+ */
+export function normalizeStl(bytes: Uint8Array, header = 'dsh-cad-harness compile'): { stl: Uint8Array; triangles: number; dropped: number } {
+  const { mesh, triangles, degenerate } = parseBinaryStlWithStats(bytes);
+  if (degenerate === 0) return { stl: bytes, triangles, dropped: 0 };
+  return { stl: writeBinaryStl(mesh, header), triangles: mesh.triVerts.length / 3, dropped: degenerate };
 }
 
 /**
