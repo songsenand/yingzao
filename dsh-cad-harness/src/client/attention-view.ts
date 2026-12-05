@@ -14,7 +14,8 @@
 
 export interface AttentionPinView {
   readonly key: string;
-  readonly partId: string;
+  /** Absent on a run pin with no part anchor (inline-SCAD physics scene). */
+  readonly partId?: string;
   readonly project: string;
   readonly kind: 'version' | 'run';
   readonly id: string;
@@ -76,7 +77,10 @@ export function liveAttentionPins(
   return pins.filter((pin) => {
     if (pin.project !== project) return false;
     if (spent.includes(pin.key)) return false;
-    const part = byId.get(pin.partId);
+    // A run pin without a part has nothing to expire against: the run is the
+    // record, and the project match above already scoped it.
+    if (pin.kind === 'run' && pin.partId === undefined) return true;
+    const part = byId.get(pin.partId!);
     if (!part || part.retiredAt) return false;
     // A version pin lives only while it is the head: the moment a newer
     // version lands, "look at this" is about history and attention is spent.

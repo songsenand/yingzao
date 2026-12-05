@@ -219,7 +219,7 @@ The panel gives you:
 - **3D viewport**: orbit, zoom and pan, with bounding-box numbers.
 - **Whole-machine preview**: assembles the manifest's part@version nodes directly (no run needed), **in the same viewport** — no dialog; an **exploded view** slider moves parts outward from the assembly centre. The viewport's **Explode** chip opens it already exploded, and **← Part** returns.
 - **Measure and annotate**: two-point distance, wall thickness, section cuts, red-box annotations, and send the annotation back to the session.
-- **Run playback**: motion, rigid-body and fluid timelines; pause on a frame.
+- **Playback**: motion, rigid-body and fluid timelines; pause on a frame. The machine page's **Replay** tab lists all three in one place, and so does the nav's **Simulation** section — one click per row.
 - **Verification state**: assembly checks, printability and delivery audit results, including "needs review".
 - **Theming**: the panel's surfaces, text and buttons follow the DSH Web GUI light/dark setting, including the tool chips and playback controls over the viewport. The 3D viewport ground stays a studio preset from **Background**; pick Graphite or Midnight for a dark ground.
 - **Export**: single-version STL/3MF/OBJ/OFF/WRL, or a project ZIP; a blocked delivery audit asks for confirmation.

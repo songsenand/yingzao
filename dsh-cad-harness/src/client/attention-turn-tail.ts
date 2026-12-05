@@ -91,11 +91,15 @@ export function AttentionTurnTail(props: any): React.ReactElement | null {
   if (live.length === 0) return null;
 
   const nameOf = (pin: AttentionPinView): string =>
-    (parts[pin.project] ?? []).find((part) => part.id === pin.partId)?.name ?? pin.partId;
+    (parts[pin.project] ?? []).find((part) => part.id === pin.partId)?.name ?? pin.partId ?? '';
   const newest = live[0];
   const one = live.length === 1;
   const label = one
-    ? tr('ui.attention.strip', { name: nameOf(newest), version: newest.id })
+    ? (newest.kind === 'run'
+      ? tr('ui.attention.runStrip', {
+        label: newest.partId ? `${nameOf(newest)} · ${newest.id}` : newest.id,
+      })
+      : tr('ui.attention.strip', { name: nameOf(newest), version: newest.id }))
       + (newest.note ? ` — ${newest.note}` : '')
     : tr('ui.attention.turnMany', { count: live.length });
 

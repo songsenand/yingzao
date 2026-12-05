@@ -27,8 +27,12 @@ export type AttentionRecordKind = 'version' | 'run';
 export interface AttentionPin {
   /** Stable identity `${kind}:${id}` — one pin per record, refreshed on re-pin. */
   key: string;
-  /** The part the record belongs to; the menu/panel say the name, this says who. */
-  partId: string;
+  /**
+   * The part the record belongs to; the menu/panel say the name, this says who.
+   * Absent for a run pin with no part anchor (a physics scene built from inline
+   * SCAD cites no version): the run is still the thing being pointed at.
+   */
+  partId?: string;
   /** The resolved corpus root (absolute), so the panel never has to guess. */
   project: string;
   kind: AttentionRecordKind;
@@ -63,7 +67,7 @@ function isPin(value: unknown): value is AttentionPin {
   const pin = value as Partial<AttentionPin> | null;
   return Boolean(pin)
     && typeof pin!.key === 'string'
-    && typeof pin!.partId === 'string'
+    && (pin!.partId === undefined || typeof pin!.partId === 'string')
     && typeof pin!.project === 'string'
     && (pin!.kind === 'version' || pin!.kind === 'run')
     && typeof pin!.id === 'string'

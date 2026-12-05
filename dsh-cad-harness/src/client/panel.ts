@@ -1,7 +1,7 @@
 /** React panel: product browser (versions + runs) with a preview-first Three.js viewport. */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { browseCategories } from './browse';
+import { browseCategories, isMachineEvidence, runRowLabel, visibleRunSections } from './browse';
 import { downloadExport } from './export-gate';
 import { t, t as tr, useLocaleRevision } from './i18n.ts';
 import {
@@ -784,12 +784,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const useTabInfo = (props as { useTabInfo?: () => any } | undefined)?.useTabInfo;
   const tabInfo = useTabInfo ? useTabInfo() : undefined;
   const navigation = tabInfo?.tab?.navigation as
-    | { revision: number; params?: { project?: string; partId?: string; versionId?: string } }
+    | { revision: number; params?: { project?: string; partId?: string; versionId?: string; runId?: string } }
     | undefined;
   /** The navigation revision already applied; a remount must not replay it. */
   const navAppliedRef = useRef('');
-  /** Part waiting for the tree of the project a navigation named. */
-  const pendingNavRef = useRef<{ partId: string; versionId?: string } | null>(null);
+  /** Part (or run) waiting for the tree of the project a navigation named. */
+  const pendingNavRef = useRef<{ partId?: string; versionId?: string; runId?: string } | null>(null);
 
   /**
    * The agent's "please look at this" pins for THIS conversation.
@@ -824,16 +824,29 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   /** What the view is, for the target effect (which must not re-subscribe). */
   const viewStateRef = useRef<{ project: string; kind: string }>({ project: '', kind: 'machine' });
   const attentionFor = (pin: AttentionPinView) => parts.find((part) => part.id === pin.partId) ?? null;
-  const attentionName = (pin: AttentionPinView) => attentionFor(pin)?.name ?? pin.partId;
+  const attentionName = (pin: AttentionPinView): string => {
+    const part = pin.partId ? attentionFor(pin) : null;
+    if (part) return part.name;
+    // A run pin without a part anchor is named by its run id; the note says what
+    // kind of playback it is.
+    return pin.kind === 'run' ? pin.id : (pin.partId ?? pin.id);
+  };
   const goToAttention = (pin: AttentionPinView) => {
     selectionSourceRef.current = 'agent';
     setAttentionBack({ project: workspaceCwd, kind, subject: subjectId, record: recordId });
+    // A RUN pin opens the playback, not its first part: a fluid run cites one
+    // body but is a machine-level phenomenon, and "look at this" means play it.
+    const run = pin.kind === 'run' ? allRuns.find((row) => row.id === pin.id) ?? null : null;
     if (pin.project && pin.project !== currentViewProject()) {
       setWorkspaceCwd(pin.project);
       setProjectOverride(pin.project);
-      pendingNavRef.current = { partId: pin.partId, versionId: pin.id };
+      pendingNavRef.current = run ? { runId: run.id } : { partId: pin.partId, versionId: pin.id };
       void refreshProducts();
-    } else {
+    } else if (run) {
+      setKind(browseKindOf(run));
+      setSubjectId(SCENE);
+      setRecordId(run.id);
+    } else if (pin.partId) {
       setKind('part');
       setSubjectId(pin.partId);
       setRecordId(pin.id);
@@ -1219,7 +1232,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     for (const n of machine?.nodes ?? []) if (n.color) map[n.part] = n.color;
     return map;
   }, [machine]);
-  const machineRuns = allRuns.filter((r) => ownersOfRun(r).size >= 2);
+  // Playback runs (motion/physics/fluid) are machine evidence even when they
+  // cite one body — see `isMachineEvidence` for why the old ≥2-parts rule hid
+  // the pitcher pump's fluid run from this page.
+  const machineRuns = allRuns.filter((r) => isMachineEvidence(r, ownersOfRun(r).size));
 
   /**
    * The subject's history: its revisions plus the runs that touched it. While
@@ -1341,7 +1357,18 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // soon as the tree of THAT project arrives. A tick still carrying the
     // previous project never matches the part, so the target simply waits.
     const nav = pendingNavRef.current;
-    if (nav) {
+    if (nav?.runId) {
+      // A run target waits for the corpus too: the fluid run is listed under the
+      // body it cites, so a tree that has not arrived yet simply cannot answer.
+      const run = [...(d.scene ?? []), ...list.flatMap((p) => p.runs ?? [])]
+        .find((r) => r.id === nav.runId) ?? null;
+      if (run) {
+        pendingNavRef.current = null;
+        setKind(browseKindOf(run));
+        setSubjectId(SCENE);
+        setRecordId(run.id);
+      }
+    } else if (nav && nav.partId) {
       const owner = list.find((p) => p.id === nav.partId);
       if (owner) {
         pendingNavRef.current = null;
@@ -1436,13 +1463,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const navPartId = navigation?.params?.partId;
   const navProject = navigation?.params?.project;
   const navVersionId = navigation?.params?.versionId;
+  const navRunId = navigation?.params?.runId;
   useEffect(() => {
-    if (!navPartId) return;
+    if (!navPartId && !navRunId) return;
     const key = `${tabInfo?.tab?.id ?? ''}#${navRevision}`;
     if (navAppliedRef.current === key) return;
     navAppliedRef.current = key;
     selectionSourceRef.current = 'agent';
-    pendingNavRef.current = { partId: navPartId, versionId: navVersionId };
+    pendingNavRef.current = navRunId
+      ? { runId: navRunId }
+      : { partId: navPartId, versionId: navVersionId };
     if (!navProject) return;
     // Same door the project dropdown uses: explicit selection, drop the old
     // corpus, fetch now instead of waiting for the 3 s poll.
@@ -1460,20 +1490,23 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setFileMeta(null);
     void refreshProducts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navRevision, navPartId, navProject, navVersionId]);
+  }, [navRevision, navPartId, navProject, navVersionId, navRunId]);
 
   // A queued target (an `@` click, or an attention pin's auto-open) applies as
   // soon as the body exists — including when the human opens the tab by hand a
   // minute later. The navigation params above are the fast path; this is the
   // reliable one, and the reason the panel used to open with nothing selected.
   useEffect(() => {
-    const apply = (target: { project: string; partId: string; versionId?: string }) => {
+    const apply = (target: { project: string; partId?: string; versionId?: string; runId?: string }) => {
+      // A target with neither a run nor a part names nothing to land on.
+      if (!target.runId && target.partId === undefined) { takePanelTarget(); return; }
       // A target never overwrites a selection the human made by hand; the strip
       // is the notice in that case. An agent-owned selection (or none) yields.
       // An invitation moves the panel, full stop — open, hidden, or already on
       // another part. What it displaced stays one click away behind "← 退回".
       const current = selectionRef.current;
-      const same = current.subject === target.partId
+      const same = !target.runId && target.partId !== undefined
+        && current.subject === target.partId
         && (target.versionId === undefined || current.record === target.versionId);
       if (!same && current.subject) {
         setAttentionBack({
@@ -1486,7 +1519,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       selectionSourceRef.current = 'agent';
       setWorkspaceCwd(target.project);
       setProjectOverride(target.project);
-      pendingNavRef.current = { partId: target.partId, versionId: target.versionId };
+      pendingNavRef.current = target.runId
+        ? { runId: target.runId }
+        : { partId: target.partId, versionId: target.versionId };
       void refreshProducts();
       takePanelTarget();
     };
@@ -3530,6 +3565,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ? [
       { id: 'overview', label: t('ui.tab.overview') },
       { id: 'evidence', label: `${t('ui.tab.evidence')}${machineRuns.length ? ` ${machineRuns.length}` : ''}` },
+      // One page that answers "where do I watch it": all three playback kinds,
+      // including the ones the machine evidence list would not carry.
+      ...(simRuns.length ? [{ id: 'replay', label: `${t('ui.tab.replay')} ${simRuns.length}` }] : []),
       { id: 'nodes', label: `${t('ui.tab.nodes')}${machine ? ` ${machine.nodes.length}` : ''}` },
       { id: 'export', label: t('ui.tab.export') },
       { id: 'help', label: t('ui.tab.help') },
@@ -4167,12 +4205,58 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, ...kids);
   };
 
+  // Opening 回放 with nothing selected showed a list and an empty viewport; the
+  // page's whole point is "watch the newest". Select it once, without stealing a
+  // run the human already picked.
+  const newestSimRunId = simRuns[0]?.id ?? '';
+  useEffect(() => {
+    if (kind !== 'machine' || tab !== 'replay') return;
+    if (recordId || !newestSimRunId) return;
+    setRecordId(newestSimRunId);
+  }, [kind, tab, recordId, newestSimRunId]);
+
+  /**
+   * Every playable run, newest first, one click from the player.
+   *
+   * The nav's 仿真 section and this list read the same `simRuns`; the difference
+   * is that this one is a page you can leave open while scrubbing a replay,
+   * instead of a modal you dismiss to see the viewport.
+   */
+  const replayBody = () => React.createElement(
+    'div',
+    { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+    React.createElement('div', { style: S.hint }, tr('ui.replay.note', { count: simRuns.length })),
+    ...simRuns.map((r) => React.createElement('button', {
+      key: r.id,
+      type: 'button',
+      'data-replay-run': r.id,
+      title: r.summary,
+      onClick: () => navPickRun(r),
+      style: {
+        display: 'flex', gap: 6, alignItems: 'baseline', width: '100%', textAlign: 'left',
+        padding: '4px 6px', border: `1px solid ${T.border}`, borderRadius: 6, cursor: 'pointer',
+        background: recordId === r.id ? T.accentSoft : 'transparent',
+        color: T.ink, fontSize: 12,
+      },
+    },
+      React.createElement('span', { style: { flex: 'none' } }, '▶'),
+      statusGlyph(r.status),
+      React.createElement('span', {
+        style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      }, `${r.id} · ${runTitle(r)}`),
+      React.createElement('span', {
+        style: { flex: 'none', maxWidth: '45%', color: T.muted, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      }, r.summary),
+    )),
+  );
+
   const sectionBody = (id: string): React.ReactNode => {
     if (kind === 'unregistered') return unregisteredBody();
     // The machine's own page: these must be answered BEFORE the generic overview,
     // which would otherwise render the selected run's card as "the machine".
     if (kind === 'machine' && id === 'overview') return machineOverview();
     if (kind === 'machine' && id === 'evidence') return evidenceBody('machine');
+    if (kind === 'machine' && id === 'replay') return replayBody();
     if (kind === 'machine' && id === 'nodes') return machineNodes();
     if (kind === 'machine' && id === 'export') return projectExportRow();
     if (id === 'tray') return trayBody();
@@ -4704,10 +4788,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ? navRow('versions-toggle', versionsExpanded ? t('ui.nav.collapseHistory') : t('ui.nav.allVersions', { count: versionsAll.length }), null,
         () => setExpandedVersionsFor(versionsExpanded ? null : currentPart?.id ?? null))
       : null;
-    const runRows = (list: RunProduct[]) => list
+    // `limit` exists because a category is not equally deep: the 仿真 list is the
+    // one the human came for after a run, and capping it at 8 was why a fluid
+    // run from an hour ago had no visible row. A `▶` marks the three playable
+    // kinds — the row's click opens the playback view, not a static report.
+    const runRows = (list: RunProduct[], limit = 8) => list
       .filter((r) => navFilter(runTitle(r)) || navFilter(r.id) || navFilter(r.summary))
-      .slice(0, q ? 40 : 8)
-      .map((r) => navRow(`r:${r.id}`, `${r.id} · ${runTitle(r)}`, r.summary,
+      .slice(0, q ? 40 : limit)
+      .map((r) => navRow(`r:${r.id}`, runRowLabel(r, runTitle(r)), r.summary,
         () => navPickRun(r), recordId === r.id));
     const fileRows = unregistered
       .filter((f) => navFilter(f.path))
@@ -4749,12 +4837,17 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           : null,
         navSection(t('ui.nav.parts', { count: activeParts.length }), partRows),
         retiredSection,
-        ...(machine ? [] : [
-          navSection(t('ui.nav.sims', { count: simRuns.length }), runRows(simRuns)),
-          navSection(t('ui.nav.checks', { count: checkRuns.length }), runRows(checkRuns)),
-          navSection(t('ui.nav.assemblies', { count: assemblyRuns.length }), runRows(assemblyRuns)),
-          navSection(t('ui.nav.contracts', { count: contractRuns.length }), runRows(contractRuns)),
-        ]),
+        // 仿真 is NOT part of the machine-only fallback: the machine page lists
+        // runs that cite ≥2 parts, so a fluid run on one body (and any
+        // single-body sweep) has no row there. The rule lives in browse.ts so it
+        // is testable; hiding it whenever a manifest existed made the pitcher
+        // pump's r021–r023 reachable only through search.
+        ...visibleRunSections(Boolean(machine)).map((section) => {
+          if (section === 'sim') return navSection(t('ui.nav.sims', { count: simRuns.length }), runRows(simRuns, 50));
+          if (section === 'check') return navSection(t('ui.nav.checks', { count: checkRuns.length }), runRows(checkRuns));
+          if (section === 'assembly') return navSection(t('ui.nav.assemblies', { count: assemblyRuns.length }), runRows(assemblyRuns));
+          return navSection(t('ui.nav.contracts', { count: contractRuns.length }), runRows(contractRuns));
+        }),
         navSection(t('ui.nav.unregistered', { count: unregistered.length }), fileRows),
       ];
 
@@ -5200,7 +5293,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       attentionLive[0] && attentionLive[0].key !== attentionMuted && React.createElement('span', {
         style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
         title: attentionLive[0].note ?? '',
-      }, tr('ui.attention.strip', { name: attentionName(attentionLive[0]), version: attentionLive[0].id })
+      }, (attentionLive[0].kind === 'run'
+        ? tr('ui.attention.runStrip', {
+          label: attentionLive[0].partId
+            ? `${attentionName(attentionLive[0])} · ${attentionLive[0].id}`
+            : attentionLive[0].id,
+        })
+        : tr('ui.attention.strip', { name: attentionName(attentionLive[0]), version: attentionLive[0].id }))
         + (attentionLive[0].note ? ` — ${attentionLive[0].note}` : '')),
       attentionLive[0] && React.createElement(React.Fragment, null,
         React.createElement('button', {

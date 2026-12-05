@@ -6,7 +6,7 @@
 
 ## 回放：运动的默认表达方式
 
-每条仿真运行都会把 `runs/<id>/trajectory.json`（流体是 `frames.json` + 帧二进制）写进 run 目录，**面板的「运行 → 回放」直接读这些文件**：可暂停、拖动、带事件标记和曲线。工具回复里带 `runId` 与 `playback`，把用户指到那里即可。
+每条仿真运行都会把 `runs/<id>/trajectory.json`（流体是 `frames.json` + 帧二进制）写进 run 目录，**面板的「仿真 → rNNN → 回放」直接读这些文件**（整机页的「回放」页与导航「仿真」段都能到）：可暂停、拖动、带事件标记和曲线。工具回复里带 `runId` 与 `playback`，把用户指到那里即可——照抄 `playback`，不要自己描述导航。
 
 **齿轮 run 的“穿透 0”不是齿面证据。** 用 physics 的 `gear` 关节时该对的接触是**关闭**的（比率是给定约束），所以 `penetration 0` 是构造出来的；`metrics.gearContactsDisabled` 列出这些对，report 里也有一条专门的 note。要证明齿面不打架，用**不带 gear 关节的接触 run**，或 `cad_assembly` (`action: "validate"`)。求解器可用 `solverIterations`（默认 4）和 `ccdSubsteps`（默认 1）调，生效值回显在 `metrics.solver`——但薄齿 + 0.03mm 侧隙这类几何，调参未必有用，报告里该怎么判就怎么写。
 

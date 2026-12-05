@@ -14,9 +14,19 @@
 export interface PanelTarget {
   /** Resolved corpus root (absolute). */
   readonly project: string;
-  readonly partId: string;
+  /** The part to land on; omitted for a run-only target (no part anchor). */
+  readonly partId?: string;
   /** Exact record to land on; omitted = the part's head version. */
   readonly versionId?: string;
+  /**
+   * A run to land on (and play, when it is motion/physics/fluid).
+   *
+   * Runs used to be reachable only by browsing the category they fell into —
+   * and a fluid run cites one body, so the machine page (runs citing ≥2 parts)
+   * never listed it. Naming the run here is what lets an attention pin point at
+   * a playback instead of describing where to click.
+   */
+  readonly runId?: string;
 }
 
 export interface QueuedPanelTarget extends PanelTarget {

@@ -89,7 +89,7 @@ const old = { ...pin('version:v002', 'p001', PROJECT, 'version', 'v002'), at: '2
 check(shouldOpenPanel(fresh, [], NOW), 'a fresh invitation may open the panel');
 check(!shouldOpenPanel(old, [], NOW), 'an old invitation waits in the inbox instead of stealing a fresh page');
 check(!shouldOpenPanel(fresh, ['version:v002'], NOW), 'a spent pin never opens the panel');
-check(!shouldOpenPanel({ ...fresh, kind: 'run' }, [], NOW), 'a run pin does not auto-open (the tool only raises versions)');
+check(!shouldOpenPanel({ ...fresh, kind: 'run' }, [], NOW), 'a run pin does not auto-open (a playback waits in the turn strip)');
 check(!shouldOpenPanel({ ...fresh, at: 'not-a-date' }, [], NOW), 'a pin with no parseable time does not auto-open');
 
 console.log(failures === 0 ? '\nOK' : `\n${failures} FAILED`);

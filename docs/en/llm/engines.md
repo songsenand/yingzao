@@ -7,9 +7,10 @@ Five engines, five scopes of trust. **Motion/physics/fluid/LBM do not report for
 ## Playback: how motion is shown
 
 Every simulation run writes `runs/<id>/trajectory.json` (fluid: `frames.json` + frame
-binaries) into its run directory, and the panel's **run → playback** view reads exactly
-those files: pause, scrub, event markers, chart. The reply carries `runId` and
-`playback`; point the user there.
+binaries) into its run directory, and the panel's **Simulation → rNNN → playback** view
+reads exactly those files (the machine page's **Replay** tab and the nav's **Simulation**
+section both lead there): pause, scrub, event markers, chart. The reply carries `runId`
+and `playback`; quote `playback` instead of describing the navigation.
 
 **A "0 penetration" in a gear run is not evidence about the teeth.** With a `gear` joint the pair's contact is DISABLED (the ratio is prescribed), so the zero is by construction; `metrics.gearContactsDisabled` lists those pairs and the report carries a dedicated note. To show the teeth do not interfere, run the same parts WITHOUT the gear joint (contact mode), or use `cad_assembly` (`action: "validate"`). `solverIterations` (default 4) and `ccdSubsteps` (default 1) are available and echoed in `metrics.solver` — but for thin teeth with a 0.03mm backlash the knobs may not help, and the verdict must say so.
 

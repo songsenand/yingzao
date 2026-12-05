@@ -115,6 +115,7 @@
     "accept:tool-params": "node scripts/accept-tool-params.mjs",
     "accept:part-mention": "node scripts/accept-part-mention.mjs",
     "accept:attention": "node scripts/accept-attention.mjs",
+    "accept:run-attention": "node scripts/accept-run-attention.mjs",
     "accept:invite": "node scripts/accept-invite.mjs",
     "accept:attention-view": "node scripts/accept-attention-view.mjs",
     "accept:panel-target": "node scripts/accept-panel-target.mjs",

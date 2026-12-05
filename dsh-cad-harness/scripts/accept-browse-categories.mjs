@@ -14,7 +14,7 @@
 //
 //   node scripts/accept-browse-categories.mjs
 
-import { browseCategories, flattenRuns } from '../src/client/browse.ts';
+import { browseCategories, flattenRuns, isMachineEvidence, isPlayableRun, runRowLabel, visibleRunSections } from '../src/client/browse.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -87,6 +87,40 @@ check(cats.sim.length + cats.assembly.length + cats.contract.length + cats.check
   check(empty.all.length === 0 && empty.sim.length === 0 && empty.assembly.length === 0
     && empty.contract.length === 0 && empty.check.length === 0,
     'an empty corpus yields four empty lists');
+}
+
+// ── 4. nav: 仿真 is not hidden by an assembly; playable rows say so ─────────
+{
+  // The pitcher pump's bug: with assembly.json present, the whole 仿真 section
+  // was dropped AND its runs were outside machineRuns (they cite one body), so
+  // r021–r023 had no nav row at all.
+  check(visibleRunSections(true).join(',') === 'sim',
+    'with an assembly, 仿真 keeps a nav section (a one-body fluid run has no machine row)',
+    visibleRunSections(true).join(','));
+  check(visibleRunSections(false).join(',') === 'sim,check,assembly,contract',
+    'without an assembly, every run section is shown', visibleRunSections(false).join(','));
+  check(isPlayableRun({ kind: 'fluid' }) && isPlayableRun({ kind: 'motion' }) && isPlayableRun({ kind: 'physics' }),
+    'the three replay kinds are marked playable');
+  check(!isPlayableRun({ kind: 'assembly-check' }) && !isPlayableRun({ kind: 'printability' }),
+    'a contract report and a printability check are not playable');
+  check(runRowLabel({ id: 'r023', kind: 'fluid' }, '流体仿真 · v029') === '▶ r023 · 流体仿真 · v029',
+    'a playable row carries ▶ and the run title');
+  check(runRowLabel({ id: 'r012', kind: 'assembly' }, '装配检查 · v010') === 'r012 · 装配检查 · v010',
+    'a non-playable row carries no ▶');
+}
+
+// ── 5. machine evidence: playback runs are machine-level even on one body ───
+{
+  // The pitcher pump's fluid run cites only the suction pipe. The machine page
+  // listed runs citing ≥2 parts, so it never appeared there.
+  check(isMachineEvidence({ kind: 'fluid' }, 1), 'a one-body fluid run is machine evidence');
+  check(isMachineEvidence({ kind: 'motion' }, 1), 'a one-body motion run is machine evidence');
+  check(isMachineEvidence({ kind: 'physics' }, 0), 'an inline-scene physics run is machine evidence');
+  check(isMachineEvidence({ kind: 'assembly' }, 2), 'a two-part assembly run is machine evidence');
+  check(!isMachineEvidence({ kind: 'printability' }, 1),
+    'a one-part printability report is that part\'s evidence, not the machine\'s');
+  check(!isMachineEvidence({ kind: 'assembly-check' }, 1),
+    'a one-part contract check stays off the machine page');
 }
 
 console.log(`\n${failures === 0 ? 'OK' : `${failures} FAILURE(S)`}`);

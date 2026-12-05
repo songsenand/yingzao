@@ -2556,6 +2556,37 @@ override；只有选中项目不在新会话 workspace 的发现列表里时，�
 深度 3 的分子项目可见；不存在的 root → `[]`；单语料 root（`examples/microscope5`）→ `[.] v83`。
 host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错。
 
+### 20.5 补充（2026-12-05）：回放入口——仿真段常驻 + run 可被点名
+
+**问题**（两次压水井会话实测）：模型把回放入口说成「运行 → 整体及仿真 → r023」与
+「运行 → r007」——两个都不对；用户找了很久。根因是**入口按"引用几个零件"分家**：
+整机页只收引用 ≥2 个零件的 run（`machineRuns`），而流体 run 只引用一个件（吸水管），
+不进整机页；同时有装配时导航把整个「仿真」段收掉，且每段只列 8 条。
+
+**当前形状**：
+
+- **「仿真 · N」常驻**（`browse.ts` 的 `visibleRunSections`）：有装配也不隐藏；该段最多列
+  50 条（其余仍可搜索到达）。检查/组件/契约三段仍随装配收起——它们的入口在整机页与零件页。
+- **可回放的 run 行带 `▶`**（`isPlayableRun` / `runRowLabel`）：motion / physics / fluid 三种
+  kind 的点击进回放；契约报告与逐件检查不带。
+- **run 可被点名**（`pinAttention({kind:'run'})` → `PanelTarget.runId`）：`simulate_motion` /
+  `simulate_fluid`（以及带 `versionId` 的 physics）跑完时，宿主往本会话的 attention 写一条
+  run pin；聊天里本轮尾巴出现「回放已就绪 … 去看看」，点开直接把面板落到该 run 的回放。
+  run pin **不自动抢视图**（`shouldOpenPanel` 仍只对 version 放行）：跑仿真时人可能正在看别处。
+- **pin 的 part 可空**：有引用版本时取第一个有 partId 的；引用 0 个版本（inline SCAD 场景，
+  例如 physics）则写一条不带 part 的 run pin——liveness 只按 Project 判定（`liveAttentionPins`）。
+- **整机证据（2026-12-05 同日补）**：`isMachineEvidence` = 引用 ≥2 个零件 **或** kind 是
+  motion/physics/fluid。旧的「≥2 零件」规则把只引用吸水管一个件的流体 run 挡在整机页外；
+  逐件检查与契约报告仍按旧规则（单件证据归零件页）。
+- **整机页「回放」页（P2 的第一半）**：整机页签新增 `回放 N`，列出全部 `simRuns`（▶ + 标题 +
+  summary），点一行即在同一视口播放；它与导航「仿真」段读同一份列表，区别是这一页可以一直开着看
+  回放，不必为了看视口先关掉模态。
+- **PLAYBACK_HINT 文案**：从「运行 →」改成「仿真 →」，与真实段名一致；agent 不再自己发明路径。
+
+**验证**：`accept-browse-categories` 增 6 条（装配下 仿真 段仍在、`▶` 只给三种可回放 kind）；
+`accept-run-attention` 10 条（pin 写 run/part/project/seq/note，无会话/未知版本/零引用三种拒绝）；
+`accept-panel-target` / `accept-attention` / `accept-attention-view` / `accept-i18n` / `accept-ui` 全绿。
+
 ---
 
 ## 21. 运动干涉 = 交付阻塞（v2.24，2026-10-03）

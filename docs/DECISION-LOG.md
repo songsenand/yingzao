@@ -8643,6 +8643,40 @@ follow-up 正文含 "a check, not a work order" / "STOP" / "Re-read the CURRENT 
 **影响：** `src/host/delivery-gate.ts`、`scripts/accept-delivery-gate.mjs`、`DESIGN.md` §23.6。
 2026-11-30 条目中"本回合声称完成或尝试交付才 followup"的触发条件被本条取代，阶梯结构保留。
 
+## 2026-12-05：回放入口常驻，run 可被点名——入口不再按"引用几个零件"分家
+
+**触发条件：** 第 1 条（用户拍板："我同意这些方案，开工"）；第 4 条（影响面板导航、attention 模型与 simulate_* 的结果语义）。
+
+**要解决的问题：** 两次压水井会话（`session-67f9cc95` / `session-57f34d46`）都把"回放在哪"说错：
+前者说「运行 → r007」，后者说「运行 → 整体及仿真 → r023」。根因不是模型记性，是入口本身分家：
+① 有 `assembly.json` 时导航把整个「仿真」段收掉（`panel.ts` 的 `machine ? [] :`）；② 整机页证据只收
+引用 ≥2 个零件的 run（`machineRuns`），流体 run 只引用吸水管一个件，永远进不去；③ 每段只列 8 条，
+29 个 run 的项目里 r021–r023 早已出列。结果：整机页看不见、仿真段不渲染、列表也轮不到。
+
+**决策内容：**
+
+1. **「仿真 · N」常驻**：有装配也显示，最多列 50 条；检查/组件/契约三段仍随装配收起（入口在整机页/零件页）。
+2. **可回放的行带 `▶`**：motion / physics / fluid 三种 kind 的点击进回放，契约报告与逐件检查不带。
+3. **run 可被点名**：`simulate_motion` / `simulate_fluid`（以及带 `versionId` 的 physics）跑完时宿主往本会话
+   attention 写一条 `kind:'run'` 的 pin；聊天本轮尾巴出现「回放已就绪 … 去看看」，点开把面板落到该 run 的回放。
+4. **run pin 不抢视图**：`shouldOpenPanel` 仍只对 version 放行——跑仿真时人可能正在看别处。
+5. **pin 的 part**：取第一个有 partId 的引用版本；引用 0 个版本（inline SCAD）不 pin，但仍列在「仿真」段。
+6. **PLAYBACK_HINT 文案**改为「仿真 →」，与真实段名一致，agent 不再自己发明路径。
+
+**理由：** 播放器本身是好的（同一个 viewport 里按 kind 切 Motion/FluidPlaybackView），坏的是"找得到"。
+与其让模型描述导航，不如让工具产出一个可点的对象；导航则按"人想看的运行"而不是"引用零件数"来分。
+
+**依据：** 两次会话的首次提问/回放答复与 run 元数据：压水井 `r021..r023` 的 `sourceVersionIds` 只有
+`["v029"]`，`r028` 有 7 个；`panel.ts:4752`（旧）与 `1222`/`3637` 的 `ownersOfRun(...) >= 2`。
+验证：`accept-browse-categories` 增 6 条（装配下 仿真 段仍在、`▶` 只给三种 kind）、新增
+`accept-run-attention` 10 条（pin 的 run/part/project/seq/note 与三种拒绝）、`accept-panel-target`、
+`accept-attention`、`accept-attention-view`、`accept-i18n`、`accept-ui`（playback / playback-380 / playback-ann）全绿。
+
+**影响：** `src/client/browse.ts`（`visibleRunSections` / `isPlayableRun` / `runRowLabel`）、`panel.ts`、
+`panel-target.ts`、`index.ts`、`attention-turn-tail.ts`、`i18n.ts`（zh/en 新增 `ui.attention.runStrip`）、
+`src/host/run-attention.ts`、`tools.ts`（三个 simulate_* 的收尾 + PLAYBACK_HINT）、`DESIGN.md` §20.5。
+待做：run 的 `scope` 字段（整机证据不再靠"引用数"推断）、统一回放面板（P2）、工具返回面板地址（P4）。
+
 ## 2026-12-05：`$fn` 是默认值，网格在编译边界归一化
 
 **触发条件：** 第 1 条（用户拍板修复）与第 4 条（改动落在每次编译，影响全部零件）。
@@ -8672,3 +8706,37 @@ follow-up 正文含 "a check, not a work order" / "STOP" / "Re-read the CURRENT 
 （同一份源码组装）、`src/host/mesh.ts`（`parseBinaryStlWithStats` / `normalizeStl`）、
 `generate_part` 的描述、`docs/TOOL-CONTRACTS.md`、`DESIGN.md` 编译链一节。显式写 `$fn` 的模型网格变细
 （三角面数上升、编译略慢，默认仍是 64）；存在退化面的版本落盘字节会变（STL 头改为 `dsh-cad-harness compile`）。
+
+## 2026-12-05：整机证据收"回放类运行"，run pin 的 part 可为空
+
+**触发条件：** 第 1 条（用户拍板"继续"）；第 4 条（整机页证据口径、attention 的 part 依赖）。
+
+**要解决的问题：** 前一条只让「仿真」段常驻，但整机页的「证据」仍按"引用 ≥2 个零件"筛，压水井的
+流体 run 只引用吸水管一个件，在整机页依旧缺席；physics 场景用 inline SCAD 构建、不引用任何版本，
+连 part 都没有，pin 永远写不出来（用户的原话是"物理仿真的入口找起来也很痛苦"）。
+
+**决策内容：**
+
+1. **整机证据 = 引用 ≥2 个零件 或 motion/physics/fluid**（`isMachineEvidence`）。三种回放类运行是
+   "人要看的那条运行"，单件也收；逐件检查与契约报告仍按旧规则，单件证据留在零件页。
+2. **run pin 的 part 可为空**：`AttentionPin.partId` 变可选；有引用版本时仍取第一个有 partId 的，
+   没有就写一条无 part 的 run pin。liveness 对无 part 的 run pin 只按 Project 判定。
+3. 面板与聊天里的 run pin 文案改成 `回放已就绪：{label}`（label = 零件名 · rNNN，或仅 rNNN）。
+
+**理由：** "整机证据"回答的是"这台机器被验证过什么"，而一次机构/刚体/流体运行正是被看的证据；
+用"引用零件数"推断机器级，会把单体的整机现象误判成零件级。part 是 pin 的归属锚点，不是 pin 的前提。
+
+**依据：** 压水井 `r021..r023` 的 `sourceVersionIds=["v029"]`（单件）与 physics 场景的零引用；
+`accept-browse-categories` 增 6 条（单件 fluid / 单件 motion / 零引用 physics 均属整机证据；单件
+printability 与单件契约不属于）；`accept-run-attention` 增 3 条（无 part 的 pin 写入、无 partId、
+无 part 的 pin 在空零件树下仍 live）。
+
+**影响：** `src/client/browse.ts`（`isMachineEvidence`）、`panel.ts`（`machineRuns` 与 pin 文案）、
+`attention.ts` / `attention-view.ts`（partId 可选）、`run-attention.ts`、`index.ts`。
+待做：声明式 `scope`、统一回放面板（P2）、工具返回面板地址（P4）。
+
+### 2026-12-05（补充）：整机页新增「回放」页
+
+同一决策的收口：整机页签增加 `回放 N`，列出全部 `simRuns`（▶ + 标题 + summary），点行即在原视口播放。
+与导航「仿真」段同源，但可常驻——不必关掉模态再看视口。`ui.tab.replay` / `ui.replay.note`（zh/en）。
+验证：`accept-ui`（含 playback 三例）、`accept-browse-categories`、`accept-run-attention`、`accept-i18n`。

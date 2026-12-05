@@ -67,3 +67,64 @@ export function browseCategories(
     check: all.filter((r) => r.kind === 'printability' || r.kind === 'sheet2d' || r.kind === 'turning' || r.kind === 'machinability' || r.kind === 'edm' || r.kind === 'stress' || r.kind === 'analyze'),
   };
 }
+
+/** The run kinds whose click opens a PLAYBACK view, not a static report. */
+export function isPlayableRun(run: { kind: string }): boolean {
+  return run.kind === 'motion' || run.kind === 'physics' || run.kind === 'fluid';
+}
+
+/**
+ * The nav label of one run row.
+ *
+ * The `▶` is not decoration: these three kinds play, and the human should see
+ * that before clicking. A check report or a contract row has no `▶`.
+ *
+ * @param run - the run (only its id and kind matter).
+ * @param title - the display title already resolved by the caller.
+ * @returns e.g. `▶ r023 · 流体仿真 · v029`.
+ */
+export function runRowLabel(run: { id: string; kind: string }, title: string): string {
+  return `${isPlayableRun(run) ? '▶ ' : ''}${run.id} · ${title}`;
+}
+
+/** Sections of the nav that list runs, in display order. */
+export type RunSection = 'sim' | 'check' | 'assembly' | 'contract';
+
+/**
+ * Which run sections the nav shows.
+ *
+ * `sim` is ALWAYS shown: the machine page lists only runs citing ≥2 parts
+ * (`machineRuns`), so a fluid run on one body — and any single-body sweep — is
+ * reachable there only by accident. Hiding the flat sections when a manifest
+ * existed made the pitcher pump's r021–r023 unreachable: outside `machineRuns`
+ * AND outside the 8-row cap of a section that was not rendered at all.
+ *
+ * The other three stay machine-conditional: their runs are either on the
+ * machine page (assembly) or on the part page (checks).
+ *
+ * @param hasMachine - whether the project has an assembly manifest.
+ * @returns the section ids to render, in order.
+ */
+export function visibleRunSections(hasMachine: boolean): readonly RunSection[] {
+  return hasMachine ? ['sim'] : ['sim', 'check', 'assembly', 'contract'];
+}
+
+/**
+ * Is this run evidence about the MACHINE (the 整机 page's list)?
+ *
+ * The old rule was "cites ≥2 parts". A playback run cites one body just as
+ * often — the pitcher pump's fluid run cites only the suction pipe — and it is
+ * still the machine's evidence: it is the run the human watches. Keeping those
+ * off the machine page is what made r021–r023 invisible there even after the
+ * flat 仿真 section existed.
+ *
+ * Contract runs and per-part checks keep the old rule: a printability report of
+ * one part is that part's evidence, not the machine's.
+ *
+ * @param run - the run (kind decides playback-ness).
+ * @param ownerCount - distinct parts whose versions the run cites.
+ * @returns whether the run belongs on the machine page.
+ */
+export function isMachineEvidence(run: { kind: string }, ownerCount: number): boolean {
+  return ownerCount >= 2 || isPlayableRun(run);
+}

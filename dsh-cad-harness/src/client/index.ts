@@ -26,7 +26,7 @@ export const name = 'cad-harness-client';
 // A one-line build marker: the client bundle is served from the host's startup
 // cache (dsh-client-modules), so "did the page actually load the new build?"
 // is a question that must be answerable from the console alone.
-const CLIENT_BUILD = '2026-12-04.attention.9';
+const CLIENT_BUILD = '2026-12-05.run-playback.2';
 
 /** Tab type identity; also the slot key for the tab body. */
 const TAB_ID = 'cad-harness:viewer';
@@ -50,8 +50,12 @@ export function apply(ctx: any) {
   // it. Opening it goes through the same panel navigation as the `@` click, so a
   // cold panel (no project selected yet) still lands on the pinned version.
   setAttentionOpener((pin) => {
-    requestPanelTarget({ project: pin.project, partId: pin.partId, versionId: pin.id });
-    ctx.sidebarRight.openTab(TAB_KIND, { params: { project: pin.project, partId: pin.partId, versionId: pin.id } });
+    // A run pin is a playback, not a part: same panel, different record.
+    const target = pin.kind === 'run'
+      ? { project: pin.project, ...(pin.partId ? { partId: pin.partId } : {}), runId: pin.id }
+      : { project: pin.project, partId: pin.partId, versionId: pin.id };
+    requestPanelTarget(target);
+    ctx.sidebarRight.openTab(TAB_KIND, { params: target });
   });
 
   // A fresh invitation pulls the panel up and lands on the record. Two bugs

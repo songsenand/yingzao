@@ -37,6 +37,7 @@ import { processCapability } from './process-catalog.ts';
 import { buildAssemblyStl, buildProjectZip, planProjectExport } from './project-export.ts';
 import { registerUsageObserver, usageReport } from './usage.ts';
 import { projectStores, projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, resolveProjectCwd, readSessionBindingRecord, type ProjectStores } from './project.ts';
+import { pinRunAttention } from './run-attention.ts';
 import { discoverWorkspaces, workspaceRootOf } from './workspaces.ts';
 import { checkPrintability, measureVersion, renderStlViews, renderVersionFrame, scanAttention, type AttentionFieldSamples, type RenderPartRequest, type SectionCut } from './inspect.ts';
 import { analyzeSheet2d, type SheetSection } from './sheet2d.ts';
@@ -217,8 +218,12 @@ const pendingRenderRefs = new Map<string, { view: string; ref: unknown }[]>();
  * consumers (src/client/playback.ts). Exporting a GIF invents a second channel
  * that the panel cannot pause, scrub or annotate.
  */
-const PLAYBACK_HINT = (runId: string) =>
-  `面板「运行」→ ${runId} → 回放（读 runs/${runId}/trajectory.json，可暂停/拖动，带事件标记与曲线）`;
+const PLAYBACK_HINT = (runId: string, artifact = 'trajectory.json') =>
+  `面板「仿真」→ ${runId} → 回放（读 runs/${runId}/${artifact}；可暂停/拖动。整机页「回放」页与导航「仿真」段都能到；本轮尾巴上还有「去看看」）`;
+
+/** Versions a simulate_* call was computed on, in declaration order. */
+const citedVersions = (parts: readonly { versionId?: string }[] | undefined): string[] =>
+  (parts ?? []).map((p) => p.versionId).filter((v): v is string => typeof v === 'string' && v.length > 0);
 
 let physicsResultForFinalize: { refs: { view: string; ref: unknown }[]; overall: string } | null = null;
 let finalizeOnce: { versionId: string; label: string; file: string; refs: { view: string; ref: unknown }[] } | null = null;
@@ -4065,7 +4070,12 @@ export function registerCadTools(
     },
     timeoutMs: 300_000,
     async execute(args: unknown, exec: unknown) {
-      return runPhysicsJob(args as unknown as PhysicsToolArgs, await allStores(exec));
+      const result = await runPhysicsJob(args as unknown as PhysicsToolArgs, await allStores(exec));
+      // A physics scenario is built from inline SCAD, so it usually cites no
+      // versions and gets no pin: it is still one row under 仿真. When it does
+      // name saved versions, the pin points at the run like motion/fluid.
+      await pinRunAttention(exec, citedVersions((args as { parts?: { versionId?: string }[] }).parts), result.runId, '物理回放');
+      return result;
     },
     finalizeContent(_exec, result) {
       const value = (result as {
@@ -4491,6 +4501,9 @@ export function registerCadTools(
       }
       const result = await runMotionJob(a, await allStores(exec));
       motionRefsForFinalize = motionRefsForFinalize ?? { refs: [] };
+      // The playback is one click away from the reply: a pin under this turn, not
+      // a sentence in it (see run-attention.ts for why).
+      await pinRunAttention(exec, citedVersions(a.parts), result.runId, '机构回放');
       return result;
     },
     finalizeContent(_exec, result) {
@@ -4626,6 +4639,7 @@ export function registerCadTools(
         additionalProperties: false,
         properties: {
           runId: { type: 'string', required: true, description: "This run's id. Point the user at it: the panel opens runs/<id>/fluid-manifest.json for playback." },
+          playback: { type: 'string', required: true, description: 'Where to watch this run in the panel (quote it). The same text is on the turn tail as 去看看.' },
           overallStatus: { type: 'string', required: true },
           metrics: { type: 'object', required: true, additionalProperties: true },
           frames: { type: 'array', required: true, items: { type: 'string' } },
@@ -4644,7 +4658,14 @@ export function registerCadTools(
       }
       const result = await runFluidJob(a, await allStores(exec));
       fluidRefsForFinalize = fluidRefsForFinalize ?? { refs: [] };
-      return { runId: result.runId, overallStatus: result.overallStatus, metrics: result.metrics, frames: result.frames };
+      await pinRunAttention(exec, a.versionId ? [a.versionId] : [], result.runId, '流体回放');
+      return {
+        runId: result.runId,
+        playback: PLAYBACK_HINT(result.runId, 'fluid-manifest.json'),
+        overallStatus: result.overallStatus,
+        metrics: result.metrics,
+        frames: result.frames,
+      };
     },
     finalizeContent(_exec, result) {
       const value = (result as {
