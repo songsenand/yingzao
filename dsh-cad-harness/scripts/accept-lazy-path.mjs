@@ -7,7 +7,7 @@
 // declared process it must be skipped, not assumed FDM.
 //
 //   node scripts/accept-lazy-path.mjs
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,13 +16,28 @@ import { join } from 'node:path';
 // $DSH_HOME/cad/runtime first: a blank DSH_HOME made every generate fail with
 // "runtime is not ready (state: absent)" once the worker started refusing to
 // cold-install inside a tool timeout (5a33599).
+const INHERITED_HOME = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh');
 const INHERITED_RUNTIME = process.env.DSH_CAD_PYTHON_ROOT?.trim()
-  || join(process.env.DSH_HOME?.trim() || join(homedir(), '.dsh'), 'cad', 'runtime');
+  || join(INHERITED_HOME, 'cad', 'runtime');
+// macOS CI has no OpenSCAD on PATH (it is provisioned into ~/.dsh), so isolating
+// DSH_HOME hides backend.json and the compile cannot spawn. Carry the chosen
+// binary across the isolation the same way the Python runtime is carried.
+const INHERITED_OPENSCAD = (() => {
+  const fromEnv = process.env.CAD_OPENSCAD_BIN?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const backend = JSON.parse(readFileSync(join(INHERITED_HOME, 'cad', 'backend.json'), 'utf8'));
+    return typeof backend?.binaryPath === 'string' && backend.binaryPath ? backend.binaryPath : null;
+  } catch {
+    return null;
+  }
+})();
 
 const HOME = mkdtempSync(join(tmpdir(), 'cad-lazy-path-home-'));
 const WORK = mkdtempSync(join(tmpdir(), 'cad-lazy-path-work-'));
 process.env.DSH_HOME = HOME;
 process.env.DSH_CAD_PYTHON_ROOT = INHERITED_RUNTIME;
+if (INHERITED_OPENSCAD) process.env.CAD_OPENSCAD_BIN = INHERITED_OPENSCAD;
 const PROJ = join(WORK, 'project');
 mkdirSync(PROJ, { recursive: true });
 
