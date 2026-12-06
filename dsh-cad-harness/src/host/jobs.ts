@@ -154,14 +154,22 @@ export async function startCompileJob(opts: {
   const finish = async (status: JobStatus, error?: string): Promise<void> => {
     if (timer) { clearTimeout(timer); timer = null; }
     const current = read(opts.store, id) ?? job;
-    if (current.status !== 'running') return; // cancel/timeout already won
+    if (current.status !== 'running') {
+      // cancel/timeout already claimed the row and owns the pid cleanup.
+      if (current.pid) alive.delete(current.pid);
+      return;
+    }
     current.status = status;
     current.updatedAt = now();
     current.finishedAt = current.updatedAt;
-    if (current.pid) alive.delete(current.pid);
     if (error) current.error = error;
-    if (status === 'done' && !existsSync(output)) current.status = 'failed', current.error = 'openscad exited 0 but wrote no STL';
+    if (status === 'done' && !existsSync(output)) { current.status = 'failed'; current.error = 'openscad exited 0 but wrote no STL'; }
+    // Write the terminal row BEFORE dropping the pid from `alive`. A poll that
+    // lands in between would otherwise see "running" with a pid this process no
+    // longer owns and record the row as an orphan from a previous server — that
+    // race flipped a finished job to "server restarted" on macOS CI.
     await write(opts.store, current);
+    if (current.pid) alive.delete(current.pid);
   };
 
   if (source.kernel === 'cadquery') {
@@ -223,13 +231,11 @@ export async function startCompileJob(opts: {
       await write(opts.store, job);
     }
     child.on('exit', (code, signal) => {
-      if (child?.pid) alive.delete(child.pid);
       const tail = (() => { try { return readFileSync(log, 'utf8').slice(-800); } catch { return ''; } })();
       if (code === 0) void finish('done');
       else void finish('failed', `openscad exited ${code ?? signal}${tail ? `: ${tail}` : ''}`);
     });
     child.on('error', (error) => {
-      if (child?.pid) alive.delete(child.pid);
       void finish('failed', String(error?.message ?? error));
     });
     timer = setTimeout(() => {
