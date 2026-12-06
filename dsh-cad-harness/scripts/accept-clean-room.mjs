@@ -287,7 +287,10 @@ if (!standard || !existsSync(standard)) {
     (before.split('\n').find((l) => /preset/i.test(l)) ?? '').trim().slice(0, 140));
   check(/npx dsh-cad-setup/.test(before), 'doctor prints the fix it wants');
 
-  const setup = runClean(process.execPath, [join(PKG, 'scripts', 'setup.mjs'), '--python=off', '--openscad=off', '--standard', standard], { cwd: PKG });
+  // Pass --root explicitly: without it setup derives its root from the script's
+    // realpath, while doctor below gets PKG verbatim. On macOS /var → /private/var,
+    // so the preset named one path and doctor looked for the other.
+    const setup = runClean(process.execPath, [join(PKG, 'scripts', 'setup.mjs'), '--root', PKG, '--python=off', '--openscad=off', '--standard', standard], { cwd: PKG });
   check(setup.status === 0, 'setup --standard <installed dsh> repairs the preset', (setup.stderr || '').slice(-200));
   const doctorAfter = runClean(process.execPath, [join(PKG, 'scripts', 'doctor.mjs'), '--root', PKG]);
   const after = doctorAfter.stdout || doctorAfter.stderr;
