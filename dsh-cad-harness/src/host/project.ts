@@ -146,6 +146,17 @@ export function clearProjectRootCache(): void {
   projectRootCache.clear();
 }
 
+/**
+ * `resolve` + `realpath`, falling back to `resolve` when the path does not exist
+ * yet (a project being created). Every entry point canonicalizes through this:
+ * `resolveProjectRoot` already returns a realpath'd root, and a raw cwd printed
+ * next to one (macOS `/var` → `/private/var`) is two spellings of one directory.
+ */
+function canonicalDir(dir: string): string {
+  const resolved = resolve(dir);
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
 // --- C-lite: one project per session, bound on the first CAD call ------------
 
 const sessionBindingCache = new Map<string, string>();
@@ -357,7 +368,7 @@ export function projectChoiceHint(start: string | null): string {
     return `Select an existing project with ${cadSessionCall('bind', '<existing-project>')}, ` +
       `or create one with ${cadSessionCall('init', '<new-project>')}.`;
   }
-  const cwd = resolve(start);
+  const cwd = canonicalDir(start);
   const own = markerAt(cwd);
   if (own === 'project' || own === 'legacy') {
     return `The cwd ${cwd} is itself a CAD project: select it with ${cadSessionCall('bind', cwd)}.`;
@@ -577,7 +588,7 @@ export async function setProjectKernel(
   dir: string,
   kernel: 'openscad' | 'cadquery',
 ): Promise<{ root: string; key: string; previous: string | null; kernel: string }> {
-  const root = resolve(dir);
+  const root = canonicalDir(dir);
   const markerPath = join(root, 'cad-data', 'project.json');
   if (!existsSync(markerPath)) {
     throw new Error(`no project marker at ${markerPath}; create or select the project first: ${cadSessionCall('init', root)}`);
@@ -595,7 +606,7 @@ export async function createProjectMarker(
   title?: string,
   defaultKernel?: 'openscad' | 'cadquery',
 ): Promise<{ root: string; key: string; created: boolean; inheritedFrom: string | null; note: string }> {
-  const root = resolve(dir);
+  const root = canonicalDir(dir);
   // Resolve the ANCESTOR before creating anything: a bare `cad-data/` made here
   // would look like a legacy marker at `root` and hide the ancestor we need to
   // name in `inheritedFrom`.
@@ -688,7 +699,7 @@ export async function bindSessionToProject(
       'Start a new session with the target cwd and run the first CAD call there.',
     );
   }
-  const root = resolve(dir);
+  const root = canonicalDir(dir);
   const marker = markerAt(root);
   if (marker === null) {
     throw new Error(

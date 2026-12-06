@@ -21,7 +21,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OPENSCAD = join(HERE, 'provision-openscad.mjs');
@@ -137,7 +137,9 @@ async function loadBundle() {
   if (!existsSync(BUNDLE)) {
     throw new Error(`lib/provision.js is missing — run \`npm run build\` in the plugin package (or reinstall the published tarball)`);
   }
-  return await import(BUNDLE);
+  // Windows: a bare `D:\...` path is not an ESM specifier — the loader rejects
+  // the `d:` "scheme". The bundle always loads through a file:// URL.
+  return await import(pathToFileURL(BUNDLE).href);
 }
 
 async function main() {
