@@ -30,12 +30,6 @@ import { t } from './i18n.ts';
 import { requestPanelTarget } from './panel-target.ts';
 import { currentProject } from './project.ts';
 
-/**
- * The menu group's title. The trigger contract has no separate label field —
- * the source `name` IS the header text — so this one string is not localized.
- */
-const SOURCE_NAME = '零件';
-
 /** After DSH's own `@` source (files, then sessions: order 30). */
 const SOURCE_ORDER = 40;
 
@@ -306,7 +300,9 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
 
   return {
     trigger: '@',
-    name: SOURCE_NAME,
+    // The trigger contract has no separate label field: the source `name` IS the
+    // group header, so it goes through the glossary like every other label.
+    name: t('mention.sourceName'),
     order: SOURCE_ORDER,
     // The title row is what makes it read as a group of parts, not stray rows.
     showGroupTitle: true,
