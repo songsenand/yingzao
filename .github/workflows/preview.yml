@@ -98,10 +98,13 @@ jobs:
     steps:
       # accept-docs-consistency decides "released" vs "preparing" from
       # `git tag -l v<version>`; the default depth-1 checkout fetches no tags, so
-      # a released README was being judged against an empty tag list.
+      # a released README was being judged against an empty tag list. Ask for tags
+      # only on branch refs: checkout cannot fetch tags into a tag ref it is already
+      # fetching ("Cannot fetch both <sha> and refs/tags/<tag>",
+      # actions/checkout#1467), and a tag run already has its tag.
       - uses: actions/checkout@v4
         with:
-          fetch-tags: true
+          fetch-tags: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
