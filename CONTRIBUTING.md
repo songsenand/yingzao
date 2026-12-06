@@ -108,6 +108,8 @@ ls dsh-cad-harness/scripts/accept-*.mjs                # 其余同名脚本同�
 
 - `README.md` 面向用户，只装"用户看得见的变化"；内部开关与诊断项进 `DESIGN.md`；
 - "当前设计"进 `DESIGN.md`，"为什么这么选"进 `docs/DECISION-LOG.md`（只追加）；
+- 发版流程见 [docs/dev/RELEASING.md](docs/dev/RELEASING.md)：推 tag → CI 全绿 → 自动 `npm publish`，
+  没有"CI 之外手工发"的路径；
 - 已归档的执行摘要（`docs/archive/execution_summaries/`）**不回改**。
 
 ## 五、第三方素材与依赖

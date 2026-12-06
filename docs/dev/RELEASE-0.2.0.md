@@ -221,7 +221,8 @@
 1. **版本号**：`dsh-cad-harness/package.json`、根 `package.json` shim、`presets/cad/preset.patch.yml` 同步。
 2. **发布说明**：`docs/dev/RELEASE-NOTES-0.2.0.md`，含升级须知、工具名迁移、已知边界、证据表。
 3. **迁移指南**：0.1.2 → 0.2.0 的 doctor/setup/项目备份步骤；旧项目不需要迁移时明确写“无需动作”。
-4. **发布顺序**：CI 全绿 → tag → `npm stage publish` →（必要时手机 npmjs.com 批准）→ 发布后
+4. **发布顺序**：版本 bump + 文档 → 推 main 与 tag → CI 全绿后 `publish` job 自动
+   `npm publish --provenance`（见 [RELEASING.md](RELEASING.md)）→ 发布后
    `npx dsh-cad-doctor` + `npx dsh-cad-verify <example> --advisory` + 干净安装冒烟。
 5. **回滚**：保留上一版 tarball；若 latest 出问题，先 `npm dist-tag` 回退，再修。
 

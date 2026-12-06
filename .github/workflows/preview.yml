@@ -96,7 +96,12 @@ jobs:
       run:
         working-directory: dsh-cad-harness
     steps:
+      # accept-docs-consistency decides "released" vs "preparing" from
+      # `git tag -l v<version>`; the default depth-1 checkout fetches no tags, so
+      # a released README was being judged against an empty tag list.
       - uses: actions/checkout@v4
+        with:
+          fetch-tags: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -337,3 +342,68 @@ jobs:
           DSH_CAD_CQ_PACK: ${{ github.workspace }}/dsh-cad-harness/.ci-cq-pack
           DSH_CAD_REQUIRE_CQ: '1'
         run: npm run accept:step-validation
+
+  # Tag CI IS the release gate: this job waits for every acceptance job above, so
+  # there is no publish path that can run while the matrix is red. Cutting a
+  # release is "bump the version, push v<version>, watch here".
+  #
+  # Why (2026-12-03): v0.2.1-preview.2 was published while its own tag run had
+  # macOS and Windows failing — the tag proved nothing. See DECISION-LOG
+  # 2026-12-06.
+  publish:
+    name: publish to npm
+    needs: [fast, plan, verify, windows-smoke, cadquery]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # npm provenance + trusted publishing (OIDC)
+    defaults:
+      run:
+        working-directory: dsh-cad-harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      # Trusted publishing needs npm >= 11.5.1; Node 22 still bundles npm 10.
+      - name: Use the npm that can do OIDC
+        run: npm install -g npm@latest
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # prepublishOnly -> check-release-preset reads the INSTALLED dsh's
+      # standard.patch.yml, exactly like the verify job does.
+      - name: Install dsh (preset source for prepublishOnly)
+        run: npm install -g @deepseek-ai/dsh@$DSH_VERSION
+      - name: The tag names the version being published
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(node -p "require('./package.json').version")"
+          echo "tag v${tag} / package.json ${version}"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::tag v${tag} does not match package.json ${version}"
+            exit 1
+          fi
+      # Two accepted auth paths: an NPM_TOKEN repo secret (classic token) or npm
+      # trusted publishing (OIDC, no secret — configure the package's Trusted
+      # Publisher as songsenand/yingzao + workflow preview.yml). With neither,
+      # npm fails loudly; that is the safe direction.
+      - name: Authenticate to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$HOME/.npmrc"
+            echo "auth: NPM_TOKEN"
+          else
+            echo "auth: trusted publishing (OIDC)"
+          fi
+      # Prerelease versions also go to `latest` by project convention
+      # (README: "npm latest 就是它"); change the tag here, not by hand, if that
+      # convention ever changes.
+      - name: Publish
+        run: npm publish --provenance --tag latest
