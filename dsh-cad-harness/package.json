@@ -94,6 +94,7 @@
     "accept:fluid-axis": "node scripts/accept-fluid-axis.mjs",
     "accept:fluid-jobs": "node scripts/accept-fluid-jobs.mjs",
     "accept:lbm-native": "node scripts/accept-lbm-native.mjs",
+    "accept:lbm-cross": "node scripts/accept-lbm-cross.mjs",
     "probe:lbm-native": "node scripts/probe-lbm-native.mjs",
     "accept:fluid-wall-policy": "node scripts/accept-fluid-wall-policy.mjs",
     "accept:fluid-convergence": "node scripts/accept-fluid-convergence.mjs",

@@ -8844,3 +8844,39 @@ native LBM 实测（Zou-He 默认）：32×16×16 / 8,000 步峰值比 1.033、�
 `python/cad_worker/worker.py`（`lbm_native_channel`）、`src/host/tools.ts`（`simulate_lbm.backend`）。
 F3/F4 已完成；F5（capability registry / `--fluid` profile / 同意审计）、F6（lettuce）、F7（XLB 3D）待做。
 XLB/JAX/Warp 是否移出默认锁，是下一个安装 profile 决策，不在本条直接改动。
+
+## 2026-12-07：native 默认 + XLB 出默认锁；XLB 转 test-only 独立插件
+
+**触发条件：** 第 1 条（用户拍板）；第 4 条（默认安装、运行时锁、测试矩阵、solver 插件边界）。
+
+**要解决的问题：** 默认 runtime 把 `xlb + warp + jax + jaxlib + ml_dtypes + opt_einsum` 一起装进每个用户
+（约 749 MB），但 XLB 只是 Stage-A 通道模板，且默认 `simulate_lbm` 还指向它；native 已经能跑通道/直管，
+却只是 opt-in。用户要求 native 默认、XLB 出默认锁；XLB/lettuce 以后是 **DSH 独立仿真插件**，不是本插件内部 adapter。
+
+**决策内容：**
+
+1. `simulate_lbm` 默认 `backend: "native"`；`backend: "xlb"` 只在显式指定且测试环境有 xlb 时可用。
+2. `requirements.lock` 去掉 `xlb/warp-lang/jax/jaxlib/ml_dtypes/opt_einsum`；默认 runtime 少约 749 MB。
+3. XLB 改为 **test-only**：`scripts/requirements-xlb-test.txt` + `accept-lbm-channel`（无 xlb 时 SKIP）+
+   `accept-lbm-cross`；不默认安装。
+4. XLB/lettuce 的长期形态是 **DSH 独立仿真插件**（独立包/manifest/版本/依赖/测试），
+   核心只保留 geometry/BC/report/validation 契约；该约束写入 TODO §2.2.1。
+5. 修正 cross-engine 比较口径：XLB 原模板只有 y 壁（z 周期）且 halfway 壁（流体宽度 ny），
+   native 是四壁方管（流体宽度 ny-2）；XLB 改四壁 fullway + 压力出口后两者对齐。
+
+**理由：** 默认发版不该为“可选/测试用”的 solver 背 749 MB 和 Warp/JAX 版本 pin；
+native 的 numpy+numba 已覆盖通道/直管功能筛查。solver 插件独立后，XLB/lettuce 的依赖和发布节奏
+归各自插件，核心不再被拖住。
+
+**依据：** 反向元数据 `pip show jax` → `Required-by: xlb`；`jaxlib/ml_dtypes/opt_einsum` 只服务 jax，
+`warp-lang` 只被 xlb 依赖；实测 jax 32 + jaxlib 353 + ml_dtypes 1.8 + opt_einsum 0.7 + warp 360 + xlb 1.3
+≈ 749 MB；`gen-python-lock.mjs --check` 与默认锁一致。XLB 四壁 fullway 后 48×24×24/Re100/u.05：
+XLB peak/1.5U 0.980 vs native 0.980，centerline RMS 0.08%，mirror 均 0.00%；
+`accept-lbm-cross` PASS，`accept-lbm-channel` ALL PASS，`accept-lbm-native` 20/20 PASS。
+
+**影响：** `scripts/gen-python-lock.mjs`、`src/host/python-lock.ts`（默认锁）、`scripts/accept-python.mjs`
+（expected pins/musl skips）、`scripts/accept-lbm-channel.mjs`（SKIP + fullway band）、
+`python/cad_worker/lbm_xlb.py`（z walls/fullway/outlet/sample_x）、`python/cad_worker/lbm_native.py`
+（default/outlet/sample_x/CLI）、`src/host/tools.ts`（native default）、`scripts/requirements-xlb-test.txt`、
+`scripts/accept-lbm-cross.mjs`、`package.json`（`accept:lbm-cross`）、docs/TODO。
+XLB/lettuce 作为 DSH 独立插件的 manifest/registry 仍未实现（F5/F6/F7）。

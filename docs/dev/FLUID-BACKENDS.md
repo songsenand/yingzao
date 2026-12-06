@@ -21,9 +21,11 @@
   DoNothing 出口、halfway bounce-back），**没有嵌入固体、STL、压力出口**；
   所以泵/阀的几何接不上。
 
-XLB 已在运行时锁里（`xlb==0.3.1` + `warp==1.12.1` + `jax==0.11.2`），
-但 JAX 是 XLB 的传递依赖，不是 CAD 核心需要；这组依赖约 **746 MB**
-（warp 360 + jaxlib 353 + jax 32 + xlb 1.3），当前 runtime 约 1.4 GB。
+XLB 原先在默认运行时锁里（`xlb==0.3.1` + `warp==1.12.1` + `jax==0.11.2`），
+但 JAX 只是 XLB 的传递依赖，不是 CAD 核心需要；这组依赖约 **746 MB**
+（warp 360 + jaxlib 353 + jax 32 + xlb 1.3）。**2026-12-06 已把它移出默认锁**：
+默认安装不再装 xlb/jax/warp；XLB 改为 **test-only 独立 solver 插件**，
+测试环境见 `scripts/requirements-xlb-test.txt`。
 
 泵的 r023 问题（8.29× 堆叠、56% 出域、33% 入壁、8 帧回放）是 **MPM 的种子/边界/快照问题**，
 XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不上泵/阀。
@@ -36,12 +38,22 @@ XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不
 | ID | 决策 | 理由 |
 |---|---|---|
 | **D1** | **一个工具 + `backend` 参数**；几何/体素、BC、单位、报告、验证共用；adapter 只做 solver + BC 映射 | 避免三套脚本/报告/验证各写各的；否则维护量 ×3 |
-| **D2** | **默认 native**；`lettuce`/`xlb` 可选；**不按 backend 建 venv** | native 零重依赖；可选后端只在用户需要时装 |
+| **D2** | **默认 native**；`lettuce`/`xlb` 是 **DSH 独立 solver 插件**（不是本插件内部 adapter）；**不按 backend 建 venv** | native 零重依赖；第三方 solver 的 release burden 归各自插件 |
 | **D3** | **安装时选择 + 运行时按需**；运行时返回 `capability-missing`，用户同意后才 provision | 不阻塞工具、不绕过同意、不静默安装 |
-| **D4** | **XLB/JAX/Warp 可选**；不选 XLB 时默认 runtime 可减约 745 MB | JAX 只服务 XLB；不是 CAD 核心 |
+| **D4** | **XLB/JAX/Warp 已移出默认锁**（2026-12-06）；XLB 先做测试环境 | JAX 只服务 XLB；不是 CAD 核心；默认包少约 746 MB |
 | **D5** | **Tier 1 = native；Tier 2 = 一个可选后端；另一个 experimental** | 不做三个一等公民；CI/triage 可控 |
 | **D6** | **能力矩阵 + 显式失败**；缺 backend/不支持就报错，不静默 fallback | 防止“跑了个假答案” |
 | **D7** | **版本 pin + run 元数据 + 卸载** | 可复现、可回滚、可解释 |
+
+### 2.1 XLB / lettuce 是独立 DSH 插件（2026-12-06 用户指定）
+
+**不是本插件内部的 adapter，也不是“先内部做、以后再拆”。** 从设计阶段就按独立 DSH 仿真插件做：
+
+- 独立包/版本/依赖 lock/测试环境；XLB 当前先做 **test-only**，默认安装不含 xlb/jax/warp。
+- 独立 manifest：`id` / `version` / `capabilities` / `entrypoint` / `license` / `deps` / GPU / 安装大小。
+- 通过 DSH service/registry 注册 backend；核心只认 manifest 和统一的 geometry/BC/report/validation 契约。
+- 核心不复制 solver 的 report/几何代码；solver plugin 也不复制核心契约。
+- 默认只装 **native + numba**；XLB/lettuce 的发版负担归各自插件。
 
 ## 3. 能力矩阵（目标，不是现状）
 
@@ -74,7 +86,7 @@ dsh-cad-provision --fluid=lettuce|xlb|remove
 | `off` | 无流体 | 0 | 不做流体 |
 | `native`（默认） | numba 已有 | ~0 | 通道/定性/功能筛查 |
 | `lettuce` | torch + h5py + matplotlib | ~250 MB | CPU 3D |
-| `xlb` | xlb + warp + jax + jaxlib | ~746 MB | GPU/3D |
+| `xlb`（test-only） | xlb + warp + jax + jaxlib | ~746 MB | 测试环境/GPU；不默认安装 |
 
 运行时的 `capability-missing` 返回至少包含：
 
@@ -101,8 +113,11 @@ dsh-cad-provision --fluid=lettuce|xlb|remove
 
 **核心 venv：** CAD + MPM + native（numba）。永远在。
 
-**可选 CFD venv：** 同一时间只装 `lettuce` 或 `xlb` 之一；切换时重建。
-只有需要同时保留/对比两者时，才开第二个 CFD venv。
+**XLB 测试环境：** 单独 venv/lock（`scripts/requirements-xlb-test.txt`），只用于
+`accept-lbm-channel` / `accept-lbm-cross`；默认安装不含它。
+
+**可选 CFD venv（未来 solver 插件）：** 同一时间只装一个 solver 插件；切换时重建。
+只有需要同时保留/对比两个 solver 时，才开第二个。
 
 **值得独立 venv 的条件（满足任一）：**
 
@@ -128,7 +143,7 @@ venv 不是安全沙箱（权限/沙箱是另一层）。
 - halfway bounce-back 壁面；
 - **Zou-He 速度入口（默认）**，平衡态入口保留为回归选项；压力出口（rho=1、零梯度速度）；
 - **STL 体素化**：`voxelize_stl` 沿 x 射线取实心区间；`seal_outside` 把中截面外部的流体封成壁，避免“管子外面还有一条无壁管道”；
-- **worker op `lbm_native_channel`** 与 **`simulate_lbm` 的 `backend: "native"`**（默认仍是 xlb）；
+- **worker op `lbm_native_channel`** 与 **`simulate_lbm` 的 `backend: "native"`（默认）**；
 - 通道/管道中心线、峰值、镜像误差、质量漂移、ms/step、网格/实心占比；
 - 输出字段与 XLB channel 模板对齐（`engine`/`grid`/`peakUx`/`mirrorError`/…）。
 
@@ -208,6 +223,10 @@ venv 不是安全沙箱（权限/沙箱是另一层）。
 
 **STL 直圆管（Ø20×Ø12×40 mm，dx1，2,000 步）**：solid 11,520 / fluid 4,480 格，壁占比 0.72；stable；峰值 0.0959（圆管 2U≈0.1 的 0.96）；质量漂移 0.90%；0.5 ms/step。
 
+**Cross-engine（2026-12-06，XLB 为 test-only）**：48×24×24、Re=100、u=0.05、x=20、压力出口。
+native **0.980** vs XLB **0.980**（peak/1.5U），centerline RMS **0.08%**，两者 mirror 0.00%；`accept:lbm-cross` PASS。
+之前的 0.753 vs 1.020 是**比较对象不一致**：XLB 只建了 y 壁（z 周期）且用 halfway 壁（流体宽度 ny），native 是四壁方管（流体宽度 ny-2）。XLB 改成四壁 fullway + 压力出口后两者对齐。
+
 ### 9.3 明确不能做（缺口）
 
 - **任意复杂几何**：STL 体素目前只验证了“沿 +x 开口的直管/直方管”；阀体、泵体、弯头、障碍物、斜置管都还没有进出口面识别和验证。
@@ -229,6 +248,7 @@ registry / `--fluid` 安装 profile；F7 才是 XLB 3D 扩展。
 cd dsh-cad-harness
 npm run accept:lbm-native      # 20/20 PASS
 npm run probe:lbm-native       # quick；--full 复跑 §9 矩阵
+node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 ```
 
-当前结果：**20/20 PASS**（通道 + Zou-He + STL 直管 + worker + tool）。
+当前结果：**20/20 PASS**（通道 + Zou-He + STL 直管 + worker + tool）；`accept:lbm-cross` **PASS**（native vs XLB 0.980/0.980，RMS 0.08%）。

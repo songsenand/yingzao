@@ -1,0 +1,16 @@
+# Test-only XLB environment (2026-12-06 F5/F7).
+#
+# NOT part of the default runtime lock.  Build a separate venv (or add these to
+# a copy of the default runtime) when running:
+#   node scripts/accept-lbm-channel.mjs --runtime <test-runtime>
+#   node scripts/accept-lbm-cross.mjs    --xlb-runtime <test-runtime>
+#
+# JAX/Warp are still xlb's compute backends; do not add them to the default
+# requirements.lock.  `lbm_xlb.py` stubs xlb's unused visualization import, so
+# matplotlib/pyvista/vtk/numpy-stl/pydantic/ruff are intentionally absent.
+xlb==0.3.1
+warp-lang==1.12.1
+jax==0.11.2
+jaxlib==0.11.2
+ml_dtypes==0.6.0
+opt_einsum==3.4.0

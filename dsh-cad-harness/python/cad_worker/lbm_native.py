@@ -193,17 +193,21 @@ def _zouhe_inlet(f, solid, nx, ny, nz, u_in):
 
 
 @njit(cache=True)
-def _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe):
+def _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe):
     if use_zouhe:
         _zouhe_inlet(f, solid, nx, ny, nz, u_in)
-    else:
-        # Simple equilibrium inlet, kept for regression/back-to-back comparison.
-        for y in range(ny):
-            for z in range(nz):
-                if solid[0, y, z]:
-                    continue
-                for i in range(19):
-                    f[i, 0, y, z] = _feq(i, 1.0, u_in, 0.0, 0.0)
+        return
+    # Simple equilibrium inlet, kept for regression/back-to-back comparison.
+    for y in range(ny):
+        for z in range(nz):
+            if solid[0, y, z]:
+                continue
+            for i in range(19):
+                f[i, 0, y, z] = _feq(i, 1.0, u_in, 0.0, 0.0)
+
+
+@njit(cache=True)
+def _apply_outlet_pressure(f, solid, u, nx, ny, nz):
     # Pressure outlet: rho=1 and zero-gradient velocity from the last fluid cell.
     for y in range(ny):
         for z in range(nz):
@@ -349,6 +353,7 @@ def run_channel(
     source="channel",
     inlet="zouhe",
     outlet="pressure",
+    sample_x=None,
     check_every=200,
 ):
     """Run a 3D channel (or a supplied solid mask) and report flow metrics.
@@ -386,6 +391,8 @@ def run_channel(
     re = float(reynolds)
     if inlet not in ("zouhe", "equilibrium"):
         raise ValueError("inlet must be 'zouhe' or 'equilibrium'")
+    if outlet not in ("pressure", "donothing"):
+        raise ValueError("outlet must be 'pressure' or 'donothing'")
     use_zouhe = inlet == "zouhe"
     # Channel width = ny-1 cells (the same convention as the XLB template).
     nu = u_in * (ny - 1) / re
@@ -402,7 +409,9 @@ def run_channel(
     # Initial condition: equilibrium at rest, then the inlet BC sets the drive.
     for i in range(19):
         f[i, :, :, :] = _feq(i, 1.0, 0.0, 0.0, 0.0)
-    _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe)
+    _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
+    if outlet == "pressure":
+        _apply_outlet_pressure(f, solid, u, nx, ny, nz)
 
     # Warm-up: the first call JIT-compiles the four kernels.  Timing that as
     # "solve" made a 64x32x32 run look 9x slower than a 48x24x24 one (the
@@ -413,7 +422,11 @@ def run_channel(
     _collide(f, f_post, solid, tau, nx, ny, nz)
     _stream(f_post, f_new, solid, nx, ny, nz)
     f, f_new = f_new, f
-    _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe)
+    if outlet == "donothing":
+        f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
+    else:
+        _apply_outlet_pressure(f, solid, u, nx, ny, nz)
+    _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
     compile_seconds = time.perf_counter() - t_compile0
 
     stable = True
@@ -424,7 +437,11 @@ def run_channel(
         _collide(f, f_post, solid, tau, nx, ny, nz)
         _stream(f_post, f_new, solid, nx, ny, nz)
         f, f_new = f_new, f
-        _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe)
+        if outlet == "donothing":
+            f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
+        else:
+            _apply_outlet_pressure(f, solid, u, nx, ny, nz)
+        _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
         if step % check_every == 0 or step == steps:
             if not np.isfinite(f).all():
                 stable = False
@@ -435,7 +452,9 @@ def run_channel(
     _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
     ux = u[0]
     mid_z = nz // 2
-    profile = [float(ux[nx // 2, y, mid_z]) for y in range(ny)]
+    sample_x = int(nx // 2 if sample_x is None else sample_x)
+    sample_x = max(1, min(nx - 2, sample_x))
+    profile = [float(ux[sample_x, y, mid_z]) for y in range(ny)]
     peak = max(profile) if profile else 0.0
     interior = profile[2:ny - 2]
     mirror_err = 0.0
@@ -460,6 +479,7 @@ def run_channel(
         "maxUx": float(np.abs(ux).max()),
         "inletUx": float(ux[1, ny // 2, mid_z]),
         "centerline": [round(v, 6) for v in profile],
+        "sampleX": sample_x,
         "peakUx": float(peak),
         "mirrorError": float(mirror_err),
         "massError": float(abs(mass1 - mass0) / (abs(mass0) or 1.0)),
@@ -513,12 +533,14 @@ def main(argv=None):
     parser.add_argument("--steps", type=int, default=20000)
     parser.add_argument("--stl", default=None, help="solid STL to voxelize; flow through its void (+x)")
     parser.add_argument("--dx", type=float, default=1.0, help="STL voxel size in mm (with --stl)")
+    parser.add_argument("--outlet", choices=["pressure", "donothing"], default="pressure")
+    parser.add_argument("--sample-x", type=int, default=None)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if args.stl:
         result = run_stl(args.stl, args.dx, args.u, args.re, args.steps)
     else:
-        result = run_channel(args.grid, args.u, args.re, args.steps)
+        result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet, sample_x=args.sample_x)
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
     else:

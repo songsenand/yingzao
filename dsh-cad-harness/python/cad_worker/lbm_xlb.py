@@ -143,9 +143,13 @@ def zouhe_velocity_inlet(handle, indices, u):
     return bc, upstream_fixed
 
 
-def run_channel(grid_shape, lattice_velocity, reynolds, steps):
-    """3D incompressible channel: ZouHe velocity inlet, DoNothing outlet,
-    halfway bounce-back walls. Returns metrics + the developed centerline."""
+def run_channel(grid_shape, lattice_velocity, reynolds, steps, outlet="pressure", sample_x=None):
+    """3D incompressible channel: ZouHe velocity inlet, configurable outlet,
+    halfway bounce-back walls. Returns metrics + the developed centerline.
+
+    `outlet`: "pressure" (default; EquilibriumBC rho=1, u=0), "donothing"
+    (legacy XLB template), or "extrapolation" (Geier-style outflow).
+    """
     import time
 
     import numpy as np
@@ -168,9 +172,27 @@ def run_channel(grid_shape, lattice_velocity, reynolds, steps):
     bcs = []
     inlet_bc, upstream_zouhe_fixed = zouhe_velocity_inlet(handle, plane(0, 0), lattice_velocity)
     bcs.append(inlet_bc)
-    bcs.append(xlb.operator.boundary_condition.DoNothingBC(indices=plane(0, nx - 1)))
-    bcs.append(xlb.operator.boundary_condition.HalfwayBounceBackBC(indices=plane(1, 0)))
-    bcs.append(xlb.operator.boundary_condition.HalfwayBounceBackBC(indices=plane(1, ny - 1)))
+    outlet_idx = plane(0, nx - 1)
+    if outlet == "extrapolation":
+        bcs.append(xlb.operator.boundary_condition.ExtrapolationOutflowBC(indices=outlet_idx))
+    elif outlet == "pressure":
+        bcs.append(xlb.operator.boundary_condition.EquilibriumBC(
+            rho=1.0, u=(0.0, 0.0, 0.0), indices=outlet_idx))
+    elif outlet == "donothing":
+        bcs.append(xlb.operator.boundary_condition.DoNothingBC(indices=outlet_idx))
+    else:
+        raise ValueError(f"unknown outlet {outlet!r}")
+    # Four side walls.  The original template bounded only y (z stayed periodic)
+    # and placed the walls at the boundary NODES with halfway bounce-back, i.e.
+    # a fluid width of ny.  Native is a square duct with SOLID wall nodes (fluid
+    # width ny-2).  That made the old cross-engine comparison apples-to-oranges
+    # (2026-12-06: XLB 0.753 vs native 1.020 at 48x24x24/Re100).  Fullway
+    # bounce-back at the boundary nodes + z walls matches native's wall position;
+    # measured after the fix: XLB 0.980 vs native 0.980 at x=20.
+    bcs.append(xlb.operator.boundary_condition.FullwayBounceBackBC(indices=plane(1, 0)))
+    bcs.append(xlb.operator.boundary_condition.FullwayBounceBackBC(indices=plane(1, ny - 1)))
+    bcs.append(xlb.operator.boundary_condition.FullwayBounceBackBC(indices=plane(2, 0)))
+    bcs.append(xlb.operator.boundary_condition.FullwayBounceBackBC(indices=plane(2, nz - 1)))
     stepper = xlb.operator.stepper.IncompressibleNavierStokesStepper(
         grid=grid, boundary_conditions=bcs, collision_type="BGK")
     f_0, f_1, bc_mask, missing_mask = stepper.prepare_fields()
@@ -189,7 +211,9 @@ def run_channel(grid_shape, lattice_velocity, reynolds, steps):
     ux = (f * cc[:, 0].reshape(-1, 1, 1, 1)).sum(axis=0) / rho
 
     mid_z = nz // 2
-    prof = ux[nx // 2 - 4, :, mid_z].tolist()
+    sample_x = int(nx // 2 - 4 if sample_x is None else sample_x)
+    sample_x = max(1, min(nx - 2, sample_x))
+    prof = ux[sample_x, :, mid_z].tolist()
     peak = max(prof) if prof else 0.0
     interior = prof[3:ny - 3]
     mirror_err = 0.0
@@ -208,8 +232,32 @@ def run_channel(grid_shape, lattice_velocity, reynolds, steps):
         "inletUx": float(ux[1, ny // 2, mid_z]),
         "upstreamZouheFixed": bool(upstream_zouhe_fixed),
         "centerline": [round(v, 6) for v in prof],
+        "sampleX": sample_x,
         "peakUx": float(peak),
         "mirrorError": float(mirror_err),
         "msPerStep": round(elapsed / steps * 1000.0, 3),
         "wallSeconds": round(elapsed, 2),
     }
+
+
+def _main(argv=None):
+    import argparse, json
+    parser = argparse.ArgumentParser(description="XLB LBM channel (test-only)")
+    parser.add_argument("--grid", nargs=3, type=int, default=[48, 24, 24])
+    parser.add_argument("--u", type=float, default=0.05)
+    parser.add_argument("--re", type=float, default=100.0)
+    parser.add_argument("--steps", type=int, default=20000)
+    parser.add_argument("--outlet", default="pressure")
+    parser.add_argument("--sample-x", type=int, default=None)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet, sample_x=args.sample_x)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        print(result)
+    return 0 if result["stable"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

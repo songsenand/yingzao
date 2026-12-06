@@ -84,9 +84,9 @@ const pinned = requirementLines.filter((line) => /^[a-z0-9_.-]+==[0-9]/.test(lin
 // list below is therefore the whole lock, in alphabetical order: adding a package to the
 // lock without adding its name here is a deliberate act, and the check says so by name.
 const EXPECTED_PINNED = [
-  'cascadio', 'ezdxf', 'fonttools', 'jax', 'jaxlib', 'llvmlite', 'lxml', 'manifold3d',
-  'ml_dtypes', 'networkx', 'numba', 'numpy', 'opt_einsum', 'pyparsing', 'rapier3d',
-  'rtree', 'scikit-fem', 'scipy', 'shapely', 'trimesh', 'typing_extensions', 'warp-lang', 'xlb',
+  'cascadio', 'ezdxf', 'fonttools', 'llvmlite', 'lxml', 'manifold3d',
+  'networkx', 'numba', 'numpy', 'pyparsing', 'rapier3d',
+  'rtree', 'scikit-fem', 'scipy', 'shapely', 'trimesh', 'typing_extensions',
 ];
 const pinnedNames = pinned.map((line) => line.split('==')[0]).sort();
 const missingPins = EXPECTED_PINNED.filter((name) => !pinnedNames.includes(name));
@@ -108,7 +108,7 @@ check(lockForTarget('darwin-arm64').includes('rapier3d==0.36.1'),
 check(lockForTarget('linux-x64-gnu').includes('rapier3d==0.36.1'), 'linux keeps rapier3d');
 // musl still has no wheel for the compute stack: the skip must stay CONFIRMED and named,
 // with a reason — "absent by design" must never look like "broken".
-const EXPECTED_MUSL_SKIPS = ['cascadio', 'jax', 'jaxlib', 'llvmlite', 'ml_dtypes', 'numba', 'warp-lang', 'xlb'];
+const EXPECTED_MUSL_SKIPS = ['cascadio', 'llvmlite', 'numba'];
 for (const target of ['linux-x64-musl', 'linux-arm64-musl']) {
   const plan = lockPlanForTarget(target);
   const skips = plan.skipped.map((entry) => entry.name).sort();

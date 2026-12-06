@@ -146,56 +146,12 @@ const PACKAGES = [
       reason: 'numba dependency, same cp313 wheel gaps as numba',
     },
   },
-  // --- XLB LBM engine stack (adopted 2026-10-15, DECISION-LOG same day + addendum) ---
-  // Probe: experiments/20261015_xlb_lbm_probe.md. Three known 0.3.1 defects are
-  // absorbed by the worker wrapper (lbm_xlb.py): ZouHe prescribed_values shim
-  // (mirrors upstream main verbatim, drop on next release), overlap-checker
-  // replacement (numpy 2.5 list+=ndarray semantic change), warp pin below.
-  // Installed with `--no-deps`: this lock lists xlb's REAL runtime closure
-  // (warp + jax), not its declared list — see the closure note below.
-  {
-    name: 'xlb',
-    version: '0.3.1',
-    exclude: {
-      targets: ['linux-x64-musl', 'linux-arm64-musl'],
-      reason: 'LBM engine entry; useless without warp/jaxlib (same platform gaps)',
-    },
-  },
-  {
-    name: 'warp-lang',
-    version: '1.12.1',
-    // Pinned BELOW latest 1.18 on purpose: 1.18 removed warp.utils.ScopedTimer,
-    // which breaks `import xlb` at 0.3.1 (probe 2026-10-15). Revisit when xlb
-    // ships a release carrying its Warp upgrade (upstream PR #168).
-    exclude: {
-      targets: ['linux-x64-musl', 'linux-arm64-musl'],
-      reason: 'no cp313 wheel on musl — xlb import requires warp (probe 2026-10-15)',
-    },
-  },
-  {
-    name: 'jax',
-    version: '0.11.2',
-    exclude: {
-      targets: ['linux-x64-musl', 'linux-arm64-musl'],
-      reason: 'needs jaxlib; LBM engine unavailable where jaxlib is excluded',
-    },
-  },
-  {
-    name: 'jaxlib',
-    version: '0.11.2',
-    exclude: {
-      targets: ['linux-x64-musl', 'linux-arm64-musl'],
-      reason: 'no cp313 wheel on musl — jax compute stack unavailable',
-    },
-  },
-  {
-    name: 'ml_dtypes',
-    version: '0.6.0',
-    exclude: {
-      targets: ['linux-x64-musl', 'linux-arm64-musl'],
-      reason: 'no cp313 musl wheel — jax dependency',
-    },
-  },
+  // --- XLB moved out of the DEFAULT runtime (2026-12-06, F5/F7) -------------
+  // XLB/JAX/Warp are a test-only solver pack now: no other default dependency
+  // needs jax or warp (verified by reverse metadata: `pip show jax` → Required-by:
+  // xlb).  Keeping them here cost ~749 MB in every install and pinned Warp
+  // 1.12.1 for the whole product.  The test environment installs
+  // scripts/requirements-xlb-test.txt instead; see docs/dev/FLUID-BACKENDS.md.
   // --- dependency closure: CURATED, not xlb's declared list ------------------
   //
   // pip installs this lock with `--no-deps` (python-runtime.ts), so the lock IS
@@ -214,7 +170,6 @@ const PACKAGES = [
   // What remains is the REAL closure: warp + jax are xlb's compute backends
   // (imported by 38 files each), jax pulls jaxlib/ml_dtypes/opt_einsum, and
   // ezdxf pulls pyparsing/fonttools/typing_extensions.
-  { name: 'opt_einsum', version: '3.4.0' },
   { name: 'typing_extensions', version: '4.16.0' },
   { name: 'pyparsing', version: '3.3.3' },
   { name: 'fonttools', version: '4.66.1' },

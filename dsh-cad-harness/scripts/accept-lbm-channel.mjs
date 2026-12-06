@@ -71,6 +71,11 @@ const worker = await ensurePythonWorker();
 {
   const versions = await worker.request('versions', {});
   const xlb = versions.packages?.xlb ?? 'missing';
+  if (!String(xlb).startsWith('available')) {
+    console.log(`SKIP  XLB is a test-only solver pack; this runtime reports ${xlb}.`);
+    console.log('      Build a test runtime from scripts/requirements-xlb-test.txt and pass --runtime <dir>.');
+    process.exit(0);
+  }
   check(String(xlb).startsWith('available'), 'versions reports xlb', String(xlb));
 }
 
@@ -89,7 +94,7 @@ let analytical = null;
   analytical = await worker.request('lbm_channel', { gridShape: [48, 24, 24], latticeVelocity: 0.05, reynolds: 100, steps: 20000 });
   const ratio = analytical.peakUx / (1.5 * analytical.latticeVelocity);
   check(analytical.stable === true, 'analytical run stable/finite', `peak=${analytical.peakUx}`);
-  check(ratio >= 0.6 && ratio <= 0.95, 'Poiseuille development band', `peak ratio=${ratio.toFixed(3)} (band 0.60–0.95)`);
+  check(ratio >= 0.90 && ratio <= 1.05, 'Poiseuille development band', `peak ratio=${ratio.toFixed(3)} (band 0.90–1.05, fullway walls)`);
   check(analytical.mirrorError <= 0.05, 'centerline mirror symmetry ≤ 5% of peak', `${(analytical.mirrorError * 100).toFixed(2)}%`);
   check(analytical.inletUx > 0.9 * analytical.latticeVelocity, 'ZouHe inlet effective (shim works)', `inletUx=${analytical.inletUx.toFixed(4)}`);
   check(analytical.upstreamZouheFixed === false, 'upstream ZouHe still unfixed (shim tripwire; turns red when upstream fixes — drop the shim)', `upstreamZouheFixed=${analytical.upstreamZouheFixed}`);
@@ -140,7 +145,7 @@ let analytical = null;
   const def = tools.get('simulate_lbm');
   check(Boolean(def), 'simulate_lbm registered in tools.ts');
   if (def) {
-    const value = await def.execute({ cells: [32, 16, 16], steps: 4000 });
+    const value = await def.execute({ backend: 'xlb', cells: [32, 16, 16], steps: 4000 });
     check(['developed', 'developing', 'underdeveloped'].includes(value.overallStatus),
       'simulate_lbm execute returns a tool-level overallStatus', value.overallStatus);
     check(value.metrics?.stable === true && Array.isArray(value.metrics?.centerline),
