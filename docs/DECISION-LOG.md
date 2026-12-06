@@ -8798,3 +8798,49 @@ retention、回放等 30 多个提交，`preview.2` 明显落后于仓库；同�
 
 **影响：** `dsh-cad-harness/package.json` 与根 shim 的版本、README/预览说明/发布说明的版本串、
 npm 的 `latest`、`v0.2.1-preview.2` tag 的删除。等 tag 推上去后，本条的「已发布」才真正成立。
+
+## 2026-12-06：流体后端分层——默认 native，lettuce/XLB 可选，安装需用户同意
+
+**触发条件：** 第 1 条（用户拍板）；第 4 条（流体工具面、安装 profile、运行时依赖与后续后端）。
+
+**要解决的问题：** 现有两条流体车道都不能当“通用 3D 内流”：`simulate_fluid` 是 MPM
+（任意几何但固定边界、弱可压、无压力出口；泵/阀的 run 走这条，r023 的 8.29× 堆叠 /
+56% 出域 / 33% 入壁是它的问题）；`simulate_lbm` 是 XLB Stage A 的 `run_channel`
+（矩形通道，没有嵌入固体、STL、压力出口，接不上泵/阀）。XLB 已在运行时锁里
+（`xlb==0.3.1` + `warp==1.12.1` + `jax==0.11.2`，约 746 MB），但 JAX 只是 XLB 的传递依赖，
+不是 CAD 核心需要；用户要的是“功能筛查”，默认轻，复杂时再装，且安装必须用户同意。
+
+**决策内容：**
+
+1. **一个工具 + 共用前端 + 后端 adapter**：几何/体素、BC、单位、报告、验证共用；
+   adapter 只做 solver + BC 映射。不做三套脚本/报告。
+2. **默认 native**（自研 LBM，numba/CPU）；`lettuce`/`xlb` 可选；**不按后端建 venv**，
+   而是“核心 venv + 一个可选 CFD venv”（同一时间只装一个后端）。
+3. **安装时 `--fluid=off|native|lettuce|xlb`；运行时按需**：缺能力返回
+   `capability-missing`（大小/许可证/GPU/预期收益），用户明确同意后才 provision；
+   agent 不得自行安装；拒绝则 native 降级并标 `capability-limited`。
+4. **XLB/JAX/Warp 可选**：不选 XLB 时默认 runtime 可减约 745 MB；不让 XLB 的栈绑架核心。
+5. **Tier**：native 为 Tier 1；一个可选后端为 Tier 2；另一个 experimental；不做三个一等公民。
+6. **能力矩阵 + 显式失败**：缺 backend/不支持就报错，不静默 fallback；run 记录 backend/版本。
+
+**理由：** 三个后端真正的成本不在三个脚本，而在共用契约、几何/BC、验证与 CI；
+按后端建 venv 会让交互和磁盘膨胀。XLB 总账约 746 MB（warp 360 + jaxlib 353 + jax 32），
+lettuce 约 250 MB（torch 200 + h5py 12 + matplotlib 30）；XLB 在当前 runtime 是沉没成本，
+但如果 XLB 变可选，JAX/Warp 应一起可选。native 零重依赖，适合默认与功能筛查。
+
+**依据：** 本机 runtime 实测（`xlb==0.3.1`、`warp==1.12.1`、`jax==0.11.2`；xlb 1.3 MB，
+warp 360 MB，jaxlib 353 MB，jax 32 MB；runtime 1.4 GB）；`lbm_xlb.py` 只有 `run_channel`
+（无嵌入固体/STL/压力出口，`engines.md` 也写明 Stage A 边界）；r023 报告
+（`stacksPerSeed 8.29`、`leakedOutside 33,841`、`absorbedInWall 19,700`、`arrival 0.0028`）；
+native LBM 实测（Zou-He 默认）：32×16×16 / 8,000 步峰值比 1.033、镜像 5e-15、
+质量漂移 0.21%、1.8 ms/step；48×24×24 / 6,000 步峰值比 1.020、7.3 ms/step；
+Ø20×Ø12×40 直圆管 STL / dx1 / 2,000 步：峰值 0.0959、质量漂移 0.90%、0.5 ms/step；
+`accept-lbm-native` **20/20 PASS**（通道 + Zou-He + STL + worker + tool）。
+
+**影响：** `dsh-cad-harness/python/cad_worker/lbm_native.py`（新增）、
+`scripts/accept-lbm-native.mjs`（新增）、`scripts/probe-lbm-native.mjs`（新增）、`package.json`（`accept:lbm-native` / `probe:lbm-native`）、
+`docs/dev/FLUID-BACKENDS.md`（新增）、`docs/dev/TODO.md`（F3/F4 done，F5–F7 planned）、
+`docs/dev/README.md`、`docs/llm/engines.md` + `docs/en/llm/engines.md`（LBM backend 说明）、
+`python/cad_worker/worker.py`（`lbm_native_channel`）、`src/host/tools.ts`（`simulate_lbm.backend`）。
+F3/F4 已完成；F5（capability registry / `--fluid` profile / 同意审计）、F6（lettuce）、F7（XLB 3D）待做。
+XLB/JAX/Warp 是否移出默认锁，是下一个安装 profile 决策，不在本条直接改动。

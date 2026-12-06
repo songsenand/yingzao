@@ -16,7 +16,8 @@
 4. **U11** 视口导航：正交/透视、七个命名视图、复原/Home
 5. **U19** 面板审计视图（audit + preflight）
 6. **F1** 流体域闭合余项
-7. **N15** 流体进度 / 取消（A：只做流体）
+7. **F5** capability registry / `--fluid` 安装 profile（F3/F4 已完成）
+8. **N15** 流体进度 / 取消（A：只做流体）
 
 其余按 P 排队；0.2.0 门禁见 §0.1；`U13`/`U24` 只占位，不排期。
 
@@ -121,6 +122,20 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 > G1/G3 与 [`PROJECT-PLAN.md`](PROJECT-PLAN.md)。**入口已定**：`cad_session plan`；
 > `cad_deliver.plan` 保持交付证据清单，不混入 project work items。
 
+## 2.2 流体后端分层（2026-12-06 用户拍板）
+
+> 设计/决策全文：[FLUID-BACKENDS.md](FLUID-BACKENDS.md)。
+> 原则：一个工具 + 共用几何/BC/报告/验证；默认 native；lettuce/XLB 可选；
+> 一个可选 CFD venv；安装/按需安装都要用户同意；缺能力显式报 `capability-missing`。
+
+| ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
+|---|---|---|---|---|---|
+| F3 | P0 | **done** | native LBM 通道（numba） | `accept:lbm-native` 的通道段 8/8；边界表：截面 ≥24 格、长度 ≥32 格、Re 100–200 可信、u ≤0.1；`probe:lbm-native --full` 可复跑 | 3–5d |
+| F4 | P0 | **done** | STL 体素 + Zou-He + worker op + `simulate_lbm` 的 `backend: native` | **20/20 PASS**：直圆管 STL（solid 11,520 / fluid 4,480，峰值 0.0959，mass 0.90%）；worker `lbm_native_channel`；`simulate_lbm({backend:"native"})` 转发；缺省 xlb 行为不变 | 5–8d |
+| F5 | P1 | planned | capability registry + `--fluid` profile + 同意/审计 | `--fluid=off / native / lettuce / xlb`；缺 backend 返回 `capability-missing`；用户同意后 provision；run 元数据记录 backend/版本 | 5–8d |
+| F6 | P1 | planned | lettuce adapter（可选 CFD venv） | 独立 CFD venv；Poiseuille/通道与 native 同指标；总体积约 250MB；用户可见大小/许可证 | 5–8d |
+| F7 | P2 | planned | XLB 3D 扩展（STL/IBM/压力 BC） | 同几何 0/45° 阀跑通；与 native/公开数据趋势一致；不默认安装 | 10–15d |
+
 ## 3. P2 排队
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
@@ -193,6 +208,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 |---|---|---|
 | [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | 0.2.0 准生产基线的目标、17 项门禁、争取项、里程碑与证据 | Q1–Q6 及全部门禁 |
 | [PLAN-2026-11-26.md](../PLAN-2026-11-26.md) | 流体/视口/大项目/引擎对比的证据与设计 | F1、F2、U10、U11、G1、G2、E1 |
+| [FLUID-BACKENDS.md](FLUID-BACKENDS.md) | 流体后端分层：默认 native、可选 lettuce/XLB、venv/安装同意、能力矩阵与验收 | F3–F7 |
 | [PLUGIN-GAP-2026-11-26.md](../PLUGIN-GAP-2026-11-26.md) | 插件能力快照与逐条确认记录 | U10–U24 |
 | [UI-PLAN.md](../UI-PLAN.md) / [UI-EXECUTION.md](../UI-EXECUTION.md) | 面板 D/E/R/F/G 表与施工历史 | U11、U15、U16、U19 |
 | [RELEASE-NOTES-0.1.2.md](RELEASE-NOTES-0.1.2.md) | 0.1.2 发布说明与证据 | R3/R6 |

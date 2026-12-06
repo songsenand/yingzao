@@ -4743,6 +4743,33 @@ _MPM_ENGINE: str | None = None
 _MPM_NUMBA_MODULE = None
 
 _LBM_XLB_MODULE = None
+_LBM_NATIVE_MODULE = None
+
+
+def _load_lbm_native():
+    """Load the native numba LBM sibling module, by explicit path.
+
+    Same `python -I` reason as `_load_lbm_xlb`: the script directory is not on
+    sys.path.  Native needs only numpy + numba (both already in the runtime).
+    """
+    global _LBM_NATIVE_MODULE
+    if _LBM_NATIVE_MODULE is not None:
+        return _LBM_NATIVE_MODULE
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lbm_native.py")
+    spec = importlib.util.spec_from_file_location("lbm_native", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load lbm_native from {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["lbm_native"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop("lbm_native", None)
+        raise
+    _LBM_NATIVE_MODULE = module
+    return module
 
 
 def _load_lbm_xlb():
@@ -8166,6 +8193,31 @@ def op_lbm_channel(params: dict) -> dict:
     return result
 
 
+def op_lbm_native_channel(params: dict) -> dict:
+    """Native numba D3Q19 BGK channel (or STL voxel) — no JAX/Warp/torch.
+
+    Stage 1 of the native backend: rectangular channel by default, optional
+    `stlPath`/`dxMm` to voxelize a solid and flow through its void (+x).
+    """
+    mod = _load_lbm_native()
+    if params.get("stlPath"):
+        return mod.run_stl(
+            params["stlPath"],
+            dx_mm=float(params.get("dxMm") or 1.0),
+            lattice_velocity=float(params.get("latticeVelocity") or 0.05),
+            reynolds=float(params.get("reynolds") or 100),
+            steps=int(params.get("steps") or 2000),
+            inlet=str(params.get("inlet") or "zouhe"),
+        )
+    return mod.run_channel(
+        grid_shape=[int(v) for v in (params.get("gridShape") or [48, 24, 24])],
+        lattice_velocity=float(params.get("latticeVelocity") or 0.05),
+        reynolds=float(params.get("reynolds") or 100),
+        steps=int(params.get("steps") or 2000),
+        inlet=str(params.get("inlet") or "zouhe"),
+    )
+
+
 def op_import_mesh(params: dict) -> dict:
     """Parse → shells → scale → weld → solid verdict for `import_part`.
 
@@ -9550,6 +9602,7 @@ HANDLERS = {
     "scad_parse_params": op_scad_parse_params,
     "simulate_physics": op_simulate_physics,
     "lbm_channel": op_lbm_channel,
+    "lbm_native_channel": op_lbm_native_channel,
     "simulate_motion": op_simulate_motion,
     "measure_part": op_measure_part,
     "scan_attention": op_scan_attention,

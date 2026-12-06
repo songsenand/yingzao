@@ -4703,12 +4703,18 @@ export function registerCadTools(
     },
   }), { id: 'cad_simulate', action: 'fluid' });
 
-  // --- simulate_lbm: XLB lattice-Boltzmann channel template (CFD lane stage A, 2026-10-15) ---
+  // --- simulate_lbm: lattice-Boltzmann channel template (CFD lane stage A, 2026-10-15) ---
   registerTool(defineTool({
     name: 'simulate_lbm',
     description:
-      'Lattice-Boltzmann channel flow (XLB, CPU): developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Stage-A template — the domain is a rectangular channel with box walls; no embedded solids, no heat, single phase.',
+      'Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Stage-A template — the domain is a rectangular channel with box walls; no embedded solids, no heat, single phase. ' +
+      'backend "xlb" (default) uses the XLB/JAX engine; backend "native" uses the self-contained numba D3Q19BGK engine (no JAX/Warp/torch).',
     parameters: {
+      backend: {
+        type: 'string',
+        enum: ['xlb', 'native'],
+        description: 'LBM engine. "xlb" (default) = XLB/JAX; "native" = self-contained numba D3Q19 BGK (no JAX/Warp/torch). Both are Stage-A channel templates: box walls, no embedded solids.',
+      },
       cells: {
         type: 'array',
         description: 'Lattice resolution [nx,ny,nz]; nx is the flow direction. Default [48,24,24]. Keep the product ≤ ~200k on CPU; runtime is linear in steps×cells.',
@@ -4740,8 +4746,10 @@ export function registerCadTools(
     },
     timeoutMs: 300_000,
     async execute(args: unknown) {
-      const a = args as { cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number };
-      const result = await (await ensurePythonWorker()).request<Record<string, unknown>>('lbm_channel', {
+      const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number };
+      const backend = a.backend ?? 'xlb';
+      const op = backend === 'native' ? 'lbm_native_channel' : 'lbm_channel';
+      const result = await (await ensurePythonWorker()).request<Record<string, unknown>>(op, {
         gridShape: a.cells ?? [48, 24, 24],
         reynolds: a.reynolds ?? 100,
         latticeVelocity: a.latticeVelocity ?? 0.05,
@@ -4770,7 +4778,7 @@ export function registerCadTools(
       const theory = 1.5 * latticeVelocity;
       const ratio = (Number(m.peakUx) || 0) / theory;
       const lines = [
-        `LBM channel ${value.overallStatus}. ${n('steps')} steps on ${JSON.stringify(m.grid)} lattice (${n('msPerStep')} ms/step, Re ${n('reynolds')}).`,
+        `LBM channel ${value.overallStatus} (${String(m.engine ?? 'xlb')}). ${n('steps')} steps on ${JSON.stringify(m.grid)} lattice (${n('msPerStep')} ms/step, Re ${n('reynolds')}).`,
         `Centerline peak ${n('peakUx')} of ${theory.toFixed(4)} theoretical (ratio ${ratio.toFixed(2)}) · mirror symmetry ${(Number(m.mirrorError) * 100 || 0).toFixed(2)}% of peak · inlet ${n('inletUx')}.`,
         'Check: is the profile symmetric and developed enough for the question asked? Development length grows with Re — raise steps or the duct length before quoting numbers near the inlet.',
       ];

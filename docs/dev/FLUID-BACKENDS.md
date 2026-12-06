@@ -1,0 +1,234 @@
+# 流体后端分层（2026-12-06 用户拍板）
+
+**状态：** 决策已定；Phase 1 + F4（native 通道/STL/worker/tool）已完成（2026-12-06）。
+**来源：** 2026-12-06 会话讨论；DECISION-LOG 同日条目。
+**相关：** TODO §2.2（F3–F6）、[engines.md](../llm/engines.md)、
+`dsh-cad-harness/python/cad_worker/lbm_native.py`、`lbm_xlb.py`、
+`dsh-cad-harness/src/host/tools.ts` 的 `simulate_lbm` / `simulate_fluid`。
+
+## 0. 一句话
+
+**一个工具 + 共用前端 + 后端 adapter；默认 native；lettuce/XLB 可选；一个可选 CFD venv；
+安装和按需安装都必须经过用户同意。**
+
+## 1. 背景：为什么现在要定
+
+当前有两条流体车道，但都不是“通用 3D 内流”：
+
+- `simulate_fluid` = **MPM**：支持任意几何（SDF），但固定边界、弱可压、无压力出口；
+  适合自由液面/定性，不适合流量/Cv/压降；泵/阀的 run 走的是这条。
+- `simulate_lbm` = **XLB Stage A**：只有 `run_channel`（矩形通道、ZouHe 入口、
+  DoNothing 出口、halfway bounce-back），**没有嵌入固体、STL、压力出口**；
+  所以泵/阀的几何接不上。
+
+XLB 已在运行时锁里（`xlb==0.3.1` + `warp==1.12.1` + `jax==0.11.2`），
+但 JAX 是 XLB 的传递依赖，不是 CAD 核心需要；这组依赖约 **746 MB**
+（warp 360 + jaxlib 353 + jax 32 + xlb 1.3），当前 runtime 约 1.4 GB。
+
+泵的 r023 问题（8.29× 堆叠、56% 出域、33% 入壁、8 帧回放）是 **MPM 的种子/边界/快照问题**，
+XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不上泵/阀。
+
+用户的需求是 **功能筛查**：确认“大概率能用”，不追求精确值；默认安装要轻；
+遇到复杂流体再装；**安装必须用户同意**。
+
+## 2. 决策
+
+| ID | 决策 | 理由 |
+|---|---|---|
+| **D1** | **一个工具 + `backend` 参数**；几何/体素、BC、单位、报告、验证共用；adapter 只做 solver + BC 映射 | 避免三套脚本/报告/验证各写各的；否则维护量 ×3 |
+| **D2** | **默认 native**；`lettuce`/`xlb` 可选；**不按 backend 建 venv** | native 零重依赖；可选后端只在用户需要时装 |
+| **D3** | **安装时选择 + 运行时按需**；运行时返回 `capability-missing`，用户同意后才 provision | 不阻塞工具、不绕过同意、不静默安装 |
+| **D4** | **XLB/JAX/Warp 可选**；不选 XLB 时默认 runtime 可减约 745 MB | JAX 只服务 XLB；不是 CAD 核心 |
+| **D5** | **Tier 1 = native；Tier 2 = 一个可选后端；另一个 experimental** | 不做三个一等公民；CI/triage 可控 |
+| **D6** | **能力矩阵 + 显式失败**；缺 backend/不支持就报错，不静默 fallback | 防止“跑了个假答案” |
+| **D7** | **版本 pin + run 元数据 + 卸载** | 可复现、可回滚、可解释 |
+
+## 3. 能力矩阵（目标，不是现状）
+
+| 能力 | native（Phase 1） | native（Phase 2） | lettuce | xlb（当前 lane） | xlb（3D 扩展后） |
+|---|---|---|---|---|---|
+| 3D 通道 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| STL/复杂几何 | ⚠️ 直管/直方管体素 | ✅（复杂 mask + 进出口识别） | ⚠️ 自己补 mask | ❌ | ✅（voxel/IBM） |
+| 压力出口 | ✅ 简化 | ✅ | ✅ | ⚠️ DoNothing | ✅ |
+| 阀门 Δp 趋势 | ❌ | ⚠️ | ✅ | ❌ | ✅ |
+| 运动边界 | ❌ | ❌ | ❌（需 IBM） | ❌ | ⚠️ IBM |
+| 自由液面 | ❌ | ❌ | ❌ | ❌ | ❌（MPM 负责） |
+| CPU | ✅ | ✅ | ✅ | ⚠️ JAX CPU 慢 | ⚠️ |
+| GPU | ❌ | ❌ | ⚠️ | ✅ | ✅ |
+
+> native 的 Phase 1 只做通道；F4 已加直管 STL 体素 + Zou-He + worker/tool；Phase 2 才做复杂 mask/进出口识别/LES。
+> lettuce/XLB 的“✅”是库能力，不是已接好的工具能力。
+
+## 4. 安装 profile 与同意流程
+
+```bash
+# 安装时（默认 native）
+dsh-cad-setup --fluid=off|native|lettuce|xlb
+
+# 按需（用户同意后）
+dsh-cad-provision --fluid=lettuce|xlb|remove
+```
+
+| profile | 新增 | 大小 | 适用 |
+|---|---|---:|---|
+| `off` | 无流体 | 0 | 不做流体 |
+| `native`（默认） | numba 已有 | ~0 | 通道/定性/功能筛查 |
+| `lettuce` | torch + h5py + matplotlib | ~250 MB | CPU 3D |
+| `xlb` | xlb + warp + jax + jaxlib | ~746 MB | GPU/3D |
+
+运行时的 `capability-missing` 返回至少包含：
+
+```json
+{
+  "status": "capability-missing",
+  "backend": "xlb",
+  "reason": "3D valve geometry needs an embedded-solid backend",
+  "sizeMB": 746,
+  "gpu": true,
+  "license": "Apache-2.0",
+  "proposal": "dsh-cad-provision --fluid=xlb",
+  "fallback": "native can run a lower-fidelity channel screen"
+}
+```
+
+规则：
+
+- agent **不得**自行 `pip install` / provision；
+- 用户拒绝 → native 做低一档筛查，结果标 `capability-limited`；
+- 安装后记录 `backend` / 版本 / 时间 / 同意来源到 run 元数据。
+
+## 5. venv 策略
+
+**核心 venv：** CAD + MPM + native（numba）。永远在。
+
+**可选 CFD venv：** 同一时间只装 `lettuce` 或 `xlb` 之一；切换时重建。
+只有需要同时保留/对比两者时，才开第二个 CFD venv。
+
+**值得独立 venv 的条件（满足任一）：**
+
+1. 依赖冲突/不同 pin；
+2. 重依赖（>200 MB）且少数用户才用；
+3. GPU/CUDA 专用 wheel；
+4. 上游不稳定、需要单独回滚；
+5. 实验性/不受信代码。
+
+**不值得：** 纯 Python 小依赖、版本兼容、同一 family 互斥使用（一个 venv 切换即可）。
+
+**两个“不是”：** venv 不是许可证边界（GPL 不会因为放进 venv 消失）；
+venv 不是安全沙箱（权限/沙箱是另一层）。
+
+## 6. native LBM Phase 1（已开工）
+
+文件：`dsh-cad-harness/python/cad_worker/lbm_native.py`
+验收：`dsh-cad-harness/scripts/accept-lbm-native.mjs`（`npm run accept:lbm-native`）
+
+已实现：
+
+- D3Q19 BGK，numpy + numba，CPU；
+- halfway bounce-back 壁面；
+- **Zou-He 速度入口（默认）**，平衡态入口保留为回归选项；压力出口（rho=1、零梯度速度）；
+- **STL 体素化**：`voxelize_stl` 沿 x 射线取实心区间；`seal_outside` 把中截面外部的流体封成壁，避免“管子外面还有一条无壁管道”；
+- **worker op `lbm_native_channel`** 与 **`simulate_lbm` 的 `backend: "native"`**（默认仍是 xlb）；
+- 通道/管道中心线、峰值、镜像误差、质量漂移、ms/step、网格/实心占比；
+- 输出字段与 XLB channel 模板对齐（`engine`/`grid`/`peakUx`/`mirrorError`/…）。
+
+实测（2026-12-06，插件 runtime Python 3.13）：
+
+| 网格 / 几何 | steps | 峰值/1.5U | 镜像误差 | 质量漂移 | ms/step |
+|---|---:|---:|---:|---:|---:|
+| 32×16×16 通道（Zou-He） | 8,000 | **1.033** | 5e-15 | 0.21% | 1.7 |
+| 48×24×24 通道（Zou-He） | 6,000 | **1.020** | 5e-15 | 0.21% | 7.3 |
+| Ø20×Ø12 圆管 STL，dx1 | 2,000 | **1.279**（圆管 2U 参考） | 5e-15 | 0.90% | 0.5 |
+
+**还没做：**
+
+- 任意阀门/泵体几何（当前 STL 体素只验证了直圆管；复杂内腔需要 mask + 进出口面识别）；
+- 压力入口/质量流/周期边界/运动边界/IBM；
+- LES/Smagorinsky、压力收敛判据、Δp/流量/Cv；
+- 物理单位换算与全场导出（当前只给中心线指标）。
+
+## 7. 工作量与顺序
+
+| 阶段 | 内容 | 估时 |
+|---|---|---:|
+| P1（本次） | native 通道 + 验收 | 3–5 人日 |
+| P2（F4 已完成） | 直管 STL 体素 + Zou-He + worker op + tool `backend` | — |
+| P3（F5） | capability registry + `--fluid` profile + 同意/审计 | 5–8 人日 |
+| P4 | lettuce adapter（可选） | 5–8 人日 |
+| P5 | XLB 3D 扩展（STL/IBM/压力 BC） | 10–15 人日 |
+| P6 | 共用验证套件 + CI 分级 | 5–10 人日 |
+
+## 8. 未决问题
+
+1. “native”是否同时包含 MPM，还是 MPM 单独一条车道？（本文件按“native = 自研 LBM”写。）
+2. lettuce 和 XLB 是否都要长期保留？若只保留一个，另一个只做 experimental。
+3. STL→体素 mask 放共用前端还是各 adapter 自己实现？（建议共用。）
+4. 阀门 Δp 的验收阈值：和公开 Cv/Δp 比，还是只看跨后端趋势？
+5. GPU 机器是否作为 CI 的常驻 runner？没有 GPU 时 XLB 只做 CPU 冒烟。
+
+## 9. 能力边界实测（native Phase 1，2026-12-06）
+
+> 口径：`peak ratio = peakUx / (1.5U)`；mass = `massError`；除注明外 32×16×16、u=0.05、Re=100、6,000 步。
+> 复跑：`npm run probe:lbm-native -- --full`。
+
+### 9.1 它能做什么
+
+- **矩形截面直通道/方管**，流向 +x；四侧无滑移 bounce-back；Zou-He 速度入口 + 压力出口。
+- **由 STL 体素化的直圆管/直方管**（开口在 +x）；`seal_outside` 把中截面外部封成壁，避免管外再跑一条无壁通道。
+- 单相、等温、低 Mach、低 Re 的**稳态/发展流**。
+- 输出：中心线速度、峰值、镜像误差、质量漂移、稳定性、ms/step、RSS、实心/流体格数。
+- 适合：后端一致性/回归、通道/方管/直管通流、入口发展、低 Re 趋势；**不是零件级求解器**。
+
+### 9.2 边界（实测数字，Zou-He 默认）
+
+| 维度 | 实测 | 结论 |
+|---|---|---|
+| 截面网格 | 16×8×8 → 1.202；24×12×12 → 1.064；32×16×16 → 1.033；48×24×24 → 1.020；64×32×32 → 1.015 | 截面 **≥24 格**；16 格明显偏粗；8 格不可用 |
+| 长度 | 16×32×32 → 0.815；32×16×16 → 1.033；64×16×16 → 1.219 | 长度 **≥32 格**（且截面要够）；16 格入口未发展 |
+| Re | 5 → 1.488 / mass 5.83%；10 → 1.437 / 2.75%；25 → 1.341 / 1.02%；50 → 1.198 / 0.48%；100 → 1.033 / 0.21%；200 → 0.916 / 0.08%；300 → 0.867；350 → 0.862；400 → 0.859；500 → 0.851；800 → **unstable** | 可信区间约 **100–200**；50–500 可看趋势但绝对值别引；**800 发散**；低 Re 的“峰值偏高”是入口/参考值限制，不是精确解 |
+| u（格点速度） | .01 → 1.034 / mass .01%；.03 → 1.030 / .04%；.05 → 1.033 / .21%；.08 → 1.045 / .76%；.10 → 1.057 / 1.36%；.15 → 1.103 / 4.21%；.20 → **unstable** | 建议 **≤0.10**；>0.15 可压缩/质量误差明显 |
+| 质量漂移 | 常规 0.01–1.36%；30k 步 0.50% | 不随步数累积；入口/出口边界有一次性偏移 |
+| 确定性 | 两次相同输入逐位一致（无 RNG） | 可做回归 |
+
+> `peak/1.5U` 是通道参考；三维方管/圆管的真实中心线峰值不是严格的 1.5U（圆管更接近 2U）。
+> 用这个比值判断“发展/未发展”，不要把它当精确解析误差。
+
+**性能（serial，插件 runtime，Python 3.13）**
+
+| 网格 | ms/step | 约 MLUPS | RSS |
+|---|---:|---:|---:|
+| 32×16×16 | 1.7–1.9 | 4.2 | 159 MB |
+| 48×24×24 | 7.3 | 3.8 | 169 MB |
+| 64×24×24 | 9.7 | 3.8 | — |
+| 64×32×32 | 55.8 | 1.2（异常，疑缓存/频率） | 187 MB |
+| 96×48×48 | 107 | 2.1 | 263 MB |
+| 128×64×64 | 731 | 0.7 | 410 MB |
+
+> 64×32×32 明显偏离线性，按数量级看；不要用它做性能承诺。128×64×64 的 200 步只用于内存/时间，profile 未发展。
+
+**STL 直圆管（Ø20×Ø12×40 mm，dx1，2,000 步）**：solid 11,520 / fluid 4,480 格，壁占比 0.72；stable；峰值 0.0959（圆管 2U≈0.1 的 0.96）；质量漂移 0.90%；0.5 ms/step。
+
+### 9.3 明确不能做（缺口）
+
+- **任意复杂几何**：STL 体素目前只验证了“沿 +x 开口的直管/直方管”；阀体、泵体、弯头、障碍物、斜置管都还没有进出口面识别和验证。
+- **压力入口/质量流/周期边界/运动壁面/动网格**：只有 Zou-He 速度入口 + 压力出口。
+- **高 Re / 湍流**：无 LES/壁模型；Re 500 仍稳定但欠分辨，800 发散。
+- **自由液面/多相/空化/传热**：没有这些模型。
+- **Δp / 流量 / Cv / 全场导出 / 收敛判据 / 物理单位换算**：当前只给中心线、峰值、稳定性指标。
+- **回放**：`simulate_lbm` 有 `backend: native`，但只返回 JSON 指标，没有 3D 回放；MPM 才是回放车道。
+
+### 9.4 结论
+
+Phase 1 + F4 是**通道/直管验证内核**，用来证明“后端管线 + 数值基线 + STL 体素 + worker/tool 转发”成立；
+它能做通道/方管/直圆管的低 Re 定性筛查，**不能回答“这个阀/泵能不能用”**。下一步 F5 是 capability
+registry / `--fluid` 安装 profile；F7 才是 XLB 3D 扩展。
+
+## 10. 验收入口
+
+```bash
+cd dsh-cad-harness
+npm run accept:lbm-native      # 20/20 PASS
+npm run probe:lbm-native       # quick；--full 复跑 §9 矩阵
+```
+
+当前结果：**20/20 PASS**（通道 + Zou-He + STL 直管 + worker + tool）。

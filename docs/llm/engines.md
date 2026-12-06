@@ -61,6 +61,7 @@
 
 - **格点单位，不是毫米。** `latticeVelocity` 和返回的剖面都是 cell/step；换算成 m/s 需要你选长度尺度和粘度，并**写明**。保持 `latticeVelocity ≤ 0.1`（弱可压格式）；拿 `metrics.peakUx` 对 `1.5×latticeVelocity`（槽道解析峰值）。
 - **发展长度随 Re 增长。** `overallStatus: developing` 表示抛物线还在形成：只引对称性和形状趋势，不引阻力/剪切数，直到 `developed`；`steps` 要随 `reynolds` 一起加。
+- **两个 engine：`backend: "xlb"`（默认）或 `"native"`。** native 是自带的 numba D3Q19 BGK（CPU，无 JAX/Warp/torch），Zou-He 入口；两者都还是 Stage-A 通道模板，工具面没有 STL/嵌入固体。
 - **Stage A 没有嵌入固体。** 只有箱壁：没有零件在流里，没有热，没有自由表面，没有多相。“绕我的零件流动”目前超出范围——直接说，不要跑一个假答案。
 - **`overallStatus: diverged` 是发散，不是部分答案。**
 

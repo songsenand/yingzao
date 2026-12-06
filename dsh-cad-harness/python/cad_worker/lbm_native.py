@@ -1,0 +1,534 @@
+"""Native D3Q19 BGK LBM (numba, CPU) — the `native` fluid backend.
+
+This is the first slice of the fluid-backend plan in
+`docs/dev/FLUID-BACKENDS.md`: a self-contained, dependency-light 3D LBM
+channel used to validate the shared geometry/BC/report contract.  It is
+deliberately *not* a general CFD solver yet: it has bounce-back walls,
+an equilibrium velocity inlet and a pressure outlet.  STL/voxel geometry,
+Zou-He inlet, LES and moving boundaries come in the next slices.
+
+The output shape mirrors the XLB channel template so the acceptance suite
+and the eventual `simulate_flow` adapter can compare backends on the same
+metrics (peak ratio, mirror error, inlet velocity, wall time).
+
+Run:
+    python python/cad_worker/lbm_native.py --json --grid 48 24 24 \
+        --u 0.05 --re 100 --steps 20000
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import resource
+import sys
+import time
+
+import numpy as np
+from numba import njit
+
+# D3Q19.  Order matters for OPP; keep this table and the opposite table in
+# sync.  Weights sum to 1.
+C = np.array(
+    [
+        [0, 0, 0],
+        [1, 0, 0], [-1, 0, 0],
+        [0, 1, 0], [0, -1, 0],
+        [0, 0, 1], [0, 0, -1],
+        [1, 1, 0], [-1, -1, 0],
+        [1, -1, 0], [-1, 1, 0],
+        [1, 0, 1], [-1, 0, -1],
+        [1, 0, -1], [-1, 0, 1],
+        [0, 1, 1], [0, -1, -1],
+        [0, 1, -1], [0, -1, 1],
+    ],
+    dtype=np.int32,
+)
+W = np.array(
+    [
+        1.0 / 3.0,
+        1.0 / 18.0, 1.0 / 18.0,
+        1.0 / 18.0, 1.0 / 18.0,
+        1.0 / 18.0, 1.0 / 18.0,
+        1.0 / 36.0, 1.0 / 36.0,
+        1.0 / 36.0, 1.0 / 36.0,
+        1.0 / 36.0, 1.0 / 36.0,
+        1.0 / 36.0, 1.0 / 36.0,
+        1.0 / 36.0, 1.0 / 36.0,
+        1.0 / 36.0, 1.0 / 36.0,
+    ],
+    dtype=np.float64,
+)
+OPP = np.array(
+    [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17],
+    dtype=np.int32,
+)
+# Unknown populations at an x-normal velocity inlet (cx > 0).
+UNKNOWN_X = np.array([1, 7, 9, 11, 13], dtype=np.int32)
+
+
+@njit(cache=True)
+def _feq(i, rho, ux, uy, uz):
+    cu = C[i, 0] * ux + C[i, 1] * uy + C[i, 2] * uz
+    u2 = ux * ux + uy * uy + uz * uz
+    return W[i] * rho * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * u2)
+
+
+@njit(cache=True)
+def _macroscopic(f, rho, ux, uy, uz, solid, nx, ny, nz):
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    rho[x, y, z] = 1.0
+                    ux[x, y, z] = 0.0
+                    uy[x, y, z] = 0.0
+                    uz[x, y, z] = 0.0
+                    continue
+                r = 0.0
+                mx = 0.0
+                my = 0.0
+                mz = 0.0
+                for i in range(19):
+                    fi = f[i, x, y, z]
+                    r += fi
+                    mx += fi * C[i, 0]
+                    my += fi * C[i, 1]
+                    mz += fi * C[i, 2]
+                if r <= 1e-12:
+                    r = 1e-12
+                rho[x, y, z] = r
+                ux[x, y, z] = mx / r
+                uy[x, y, z] = my / r
+                uz[x, y, z] = mz / r
+
+
+@njit(cache=True)
+def _collide(f, f_post, solid, tau, nx, ny, nz):
+    inv_tau = 1.0 / tau
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    for i in range(19):
+                        f_post[i, x, y, z] = 0.0
+                    continue
+                r = 0.0
+                mx = 0.0
+                my = 0.0
+                mz = 0.0
+                for i in range(19):
+                    fi = f[i, x, y, z]
+                    r += fi
+                    mx += fi * C[i, 0]
+                    my += fi * C[i, 1]
+                    mz += fi * C[i, 2]
+                if r <= 1e-12:
+                    r = 1e-12
+                ux = mx / r
+                uy = my / r
+                uz = mz / r
+                for i in range(19):
+                    fi = f[i, x, y, z]
+                    f_post[i, x, y, z] = fi - inv_tau * (fi - _feq(i, r, ux, uy, uz))
+
+
+@njit(cache=True)
+def _stream(f_post, f_new, solid, nx, ny, nz):
+    for i in range(19):
+        cx = C[i, 0]
+        cy = C[i, 1]
+        cz = C[i, 2]
+        for x in range(nx):
+            for y in range(ny):
+                for z in range(nz):
+                    if solid[x, y, z]:
+                        f_new[i, x, y, z] = 0.0
+                        continue
+                    sx = x - cx
+                    sy = y - cy
+                    sz = z - cz
+                    if sx < 0 or sy < 0 or sz < 0 or sx >= nx or sy >= ny or sz >= nz or solid[sx, sy, sz]:
+                        f_new[i, x, y, z] = f_post[OPP[i], x, y, z]
+                    else:
+                        f_new[i, x, y, z] = f_post[i, sx, sy, sz]
+
+
+@njit(cache=True)
+def _zouhe_inlet(f, solid, nx, ny, nz, u_in):
+    """Zou-He velocity inlet for an x-normal face, u=(u_in,0,0).
+
+    Unknown populations are cx>0 (1,7,9,11,13).  Mass + x-momentum give
+    rho=(K+N)/(1-u), and non-equilibrium bounce-back gives each unknown
+    f_i = f_i^eq(rho,u) + (f_opp - f_opp^eq(rho,u)).  The five formulas
+    satisfy the mass/momentum constraints exactly for u_y=u_z=0.
+    """
+    for y in range(ny):
+        for z in range(nz):
+            if solid[0, y, z]:
+                continue
+            known_sum = 0.0
+            negative_sum = 0.0
+            for i in range(19):
+                is_unknown = False
+                for k in range(5):
+                    if i == UNKNOWN_X[k]:
+                        is_unknown = True
+                        break
+                if is_unknown:
+                    continue
+                fi = f[i, 0, y, z]
+                known_sum += fi
+                if C[i, 0] < 0:
+                    negative_sum += fi
+            rho = (known_sum + negative_sum) / (1.0 - u_in)
+            if rho < 1e-6:
+                rho = 1e-6
+            for k in range(5):
+                i = UNKNOWN_X[k]
+                j = OPP[i]
+                f[i, 0, y, z] = _feq(i, rho, u_in, 0.0, 0.0) + (
+                    f[j, 0, y, z] - _feq(j, rho, u_in, 0.0, 0.0)
+                )
+
+
+@njit(cache=True)
+def _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe):
+    if use_zouhe:
+        _zouhe_inlet(f, solid, nx, ny, nz, u_in)
+    else:
+        # Simple equilibrium inlet, kept for regression/back-to-back comparison.
+        for y in range(ny):
+            for z in range(nz):
+                if solid[0, y, z]:
+                    continue
+                for i in range(19):
+                    f[i, 0, y, z] = _feq(i, 1.0, u_in, 0.0, 0.0)
+    # Pressure outlet: rho=1 and zero-gradient velocity from the last fluid cell.
+    for y in range(ny):
+        for z in range(nz):
+            if solid[nx - 1, y, z]:
+                continue
+            ux = u[0, nx - 2, y, z]
+            uy = u[1, nx - 2, y, z]
+            uz = u[2, nx - 2, y, z]
+            for i in range(19):
+                f[i, nx - 1, y, z] = _feq(i, 1.0, ux, uy, uz)
+
+
+@njit(cache=True)
+def _total_mass(f, solid, nx, ny, nz):
+    total = 0.0
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    continue
+                for i in range(19):
+                    total += f[i, x, y, z]
+    return total
+
+
+def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True):
+    """Rasterize a solid STL to a boolean solid mask along x.
+
+    The ray is cast along +x for every (y,z) cell centre and the hit intervals
+    are marked solid.  This is the "fluid flows through the bore" convention
+    used by the MPM tool: the STL is the SOLID (pipe wall, valve body), and the
+    void inside is fluid.  For a pipe with open ends, use pad=0 so the inlet
+    and outlet faces are the pipe ends; padding would add fluid cells outside
+    the pipe and the inlet BC would drive them too.
+
+    Returns (solid, origin_mm, cells, stats).  The mesh must be x-ray-closed
+    enough that hits alternate enter/exit; open shells still work as long as
+    the wall is traversed an even number of times.
+    """
+    try:
+        import trimesh
+    except Exception as error:  # pragma: no cover - runtime dependency
+        raise RuntimeError("voxelize_stl needs trimesh in the Python runtime") from error
+
+    dx = float(dx_mm)
+    if dx <= 0:
+        raise ValueError("dx_mm must be > 0")
+    mesh = trimesh.load(stl_path, force="mesh")
+    if isinstance(mesh, trimesh.Scene):
+        mesh = trimesh.util.concatenate(tuple(mesh.geometry.values()))
+    if mesh.is_empty:
+        raise ValueError(f"empty STL: {stl_path}")
+    bounds = np.asarray(mesh.bounds, dtype=np.float64)
+    origin = bounds[0] - float(pad) * dx
+    span = bounds[1] - bounds[0] + 2.0 * float(pad) * dx
+    cells = np.maximum(8, np.ceil(span / dx).astype(np.int64))
+    if int(cells[0]) * int(cells[1]) * int(cells[2]) > 4_000_000:
+        raise ValueError(f"voxel grid too large: {tuple(int(v) for v in cells)} (limit 4M cells)")
+    nx, ny, nz = (int(v) for v in cells)
+    xs = origin[0] + (np.arange(nx) + 0.5) * dx
+    ys = origin[1] + (np.arange(ny) + 0.5) * dx
+    zs = origin[2] + (np.arange(nz) + 0.5) * dx
+    yy, zz = np.meshgrid(ys, zs, indexing="ij")
+    origins = np.column_stack([
+        np.full(yy.size, origin[0] - dx),
+        yy.ravel(),
+        zz.ravel(),
+    ])
+    directions = np.zeros_like(origins)
+    directions[:, 0] = 1.0
+    intersector = trimesh.ray.ray_triangle.RayMeshIntersector(mesh)
+    locations, index_ray, _ = intersector.intersects_location(origins, directions, multiple_hits=True)
+
+    solid = np.zeros((nx, ny, nz), dtype=np.bool_)
+    hits_by_ray = {}
+    for x_hit, ray in zip(locations[:, 0], index_ray):
+        hits_by_ray.setdefault(int(ray), []).append(float(x_hit))
+    for ray, hits in hits_by_ray.items():
+        hits.sort()
+        iy = ray // nz
+        iz = ray % nz
+        for a, b in zip(hits[0::2], hits[1::2]):
+            if b <= a:
+                continue
+            i0 = int(np.ceil((a - origin[0]) / dx - 0.5))
+            i1 = int(np.floor((b - origin[0]) / dx - 0.5))
+            i0 = max(0, i0)
+            i1 = min(nx - 1, i1)
+            if i1 >= i0:
+                solid[i0:i1 + 1, iy, iz] = True
+    sealed = 0
+    if seal_outside:
+        # A round pipe inside a rectangular grid leaves fluid corners OUTSIDE
+        # the pipe; the inlet BC would drive them as a second, wall-less duct.
+        # Flood-fill the mid-plane fluid from the border: that component is
+        # "outside the part"; the bore is enclosed by the wall and stays fluid.
+        mid = nx // 2
+        fluid2d = ~solid[mid]
+        outside = np.zeros_like(fluid2d)
+        stack = []
+        for iy in range(ny):
+            for iz in range(nz):
+                if (iy in (0, ny - 1) or iz in (0, nz - 1)) and fluid2d[iy, iz]:
+                    outside[iy, iz] = True
+                    stack.append((iy, iz))
+        while stack:
+            iy, iz = stack.pop()
+            for dy, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                jy, jz = iy + dy, iz + dz
+                if 0 <= jy < ny and 0 <= jz < nz and fluid2d[jy, jz] and not outside[jy, jz]:
+                    outside[jy, jz] = True
+                    stack.append((jy, jz))
+        for iy in range(ny):
+            for iz in range(nz):
+                if outside[iy, iz]:
+                    solid[:, iy, iz] = True
+                    sealed += 1
+    solid_cells = int(solid.sum())
+    fluid_cells = int((~solid).sum())
+    if solid_cells == 0:
+        raise ValueError("voxelization produced no solid cells; check dx and the mesh")
+    stats = {
+        "stlPath": str(stl_path),
+        "dxMm": dx,
+        "originMm": [float(v) for v in origin],
+        "cells": [nx, ny, nz],
+        "solidCells": solid_cells,
+        "fluidCells": fluid_cells,
+        "sealedOutsideCells": sealed,
+    }
+    return solid, origin, cells, stats
+
+
+def run_channel(
+    grid_shape=None,
+    lattice_velocity=0.05,
+    reynolds=100.0,
+    steps=2000,
+    *,
+    solid_mask=None,
+    dx_mm=1.0,
+    origin_mm=(0.0, 0.0, 0.0),
+    source="channel",
+    inlet="zouhe",
+    outlet="pressure",
+    check_every=200,
+):
+    """Run a 3D channel (or a supplied solid mask) and report flow metrics.
+
+    With no `solid_mask`, the domain is `grid_shape` cells, flow is +x, the
+    y/z faces are no-slip bounce-back walls, x=0 is a velocity inlet and
+    x=nx-1 is a pressure outlet.  With `solid_mask`, the caller owns the
+    geometry (e.g. an STL voxelization); the same inlet/outlet faces apply.
+    """
+    if solid_mask is not None:
+        solid = np.asarray(solid_mask, dtype=np.bool_)
+        if solid.ndim != 3:
+            raise ValueError("solid_mask must be a 3D boolean array")
+        nx, ny, nz = (int(v) for v in solid.shape)
+        if grid_shape is not None:
+            want = tuple(int(v) for v in grid_shape)
+            if want != (nx, ny, nz):
+                raise ValueError(f"grid_shape {want} does not match solid_mask {(nx, ny, nz)}")
+    else:
+        if grid_shape is None:
+            raise ValueError("run_channel needs grid_shape or solid_mask")
+        nx, ny, nz = (int(v) for v in grid_shape)
+        solid = np.zeros((nx, ny, nz), dtype=np.bool_)
+        solid[:, 0, :] = True
+        solid[:, ny - 1, :] = True
+        solid[:, :, 0] = True
+        solid[:, :, nz - 1] = True
+    if min(nx, ny, nz) < 8:
+        raise ValueError("grid must be at least 8 cells in every axis")
+    if not (~solid[0]).any():
+        raise ValueError("no fluid cells at the inlet face (x=0); is the geometry open along +x?")
+    if not (~solid[nx - 1]).any():
+        raise ValueError("no fluid cells at the outlet face (x=nx-1); is the geometry open along +x?")
+    u_in = float(lattice_velocity)
+    re = float(reynolds)
+    if inlet not in ("zouhe", "equilibrium"):
+        raise ValueError("inlet must be 'zouhe' or 'equilibrium'")
+    use_zouhe = inlet == "zouhe"
+    # Channel width = ny-1 cells (the same convention as the XLB template).
+    nu = u_in * (ny - 1) / re
+    tau = 3.0 * nu + 0.5
+    if tau <= 0.5:
+        raise ValueError("tau <= 0.5: choose a larger viscosity/lower Re")
+
+    f = np.zeros((19, nx, ny, nz), dtype=np.float64)
+    f_post = np.zeros_like(f)
+    f_new = np.zeros_like(f)
+    rho = np.ones((nx, ny, nz), dtype=np.float64)
+    u = np.zeros((3, nx, ny, nz), dtype=np.float64)
+
+    # Initial condition: equilibrium at rest, then the inlet BC sets the drive.
+    for i in range(19):
+        f[i, :, :, :] = _feq(i, 1.0, 0.0, 0.0, 0.0)
+    _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe)
+
+    # Warm-up: the first call JIT-compiles the four kernels.  Timing that as
+    # "solve" made a 64x32x32 run look 9x slower than a 48x24x24 one (the
+    # compile time was being charged to the first 2,000 steps).  Measure it
+    # separately, then time the remaining steps.
+    t_compile0 = time.perf_counter()
+    _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
+    _collide(f, f_post, solid, tau, nx, ny, nz)
+    _stream(f_post, f_new, solid, nx, ny, nz)
+    f, f_new = f_new, f
+    _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe)
+    compile_seconds = time.perf_counter() - t_compile0
+
+    stable = True
+    mass0 = _total_mass(f, solid, nx, ny, nz)
+    t0 = time.perf_counter()
+    for step in range(2, steps + 1):
+        _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
+        _collide(f, f_post, solid, tau, nx, ny, nz)
+        _stream(f_post, f_new, solid, nx, ny, nz)
+        f, f_new = f_new, f
+        _apply_bc(f, solid, u, rho, nx, ny, nz, u_in, use_zouhe)
+        if step % check_every == 0 or step == steps:
+            if not np.isfinite(f).all():
+                stable = False
+                break
+    wall = time.perf_counter() - t0
+    timed_steps = max(1, steps - 1)
+
+    _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
+    ux = u[0]
+    mid_z = nz // 2
+    profile = [float(ux[nx // 2, y, mid_z]) for y in range(ny)]
+    peak = max(profile) if profile else 0.0
+    interior = profile[2:ny - 2]
+    mirror_err = 0.0
+    if interior:
+        n = len(interior)
+        mirror_err = max(abs(interior[i] - interior[n - 1 - i]) for i in range(n)) / (abs(peak) or 1.0)
+    mass1 = _total_mass(f, solid, nx, ny, nz)
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    max_rss_mb = rss / (1024 * 1024) if sys.platform == "darwin" else rss / 1024
+    return {
+        "engine": "native",
+        "backend": "native",
+        "source": source,
+        "grid": [nx, ny, nz],
+        "dxMm": float(dx_mm),
+        "originMm": [float(v) for v in origin_mm],
+        "reynolds": re,
+        "latticeVelocity": u_in,
+        "tau": round(tau, 6),
+        "steps": int(steps),
+        "stable": bool(stable),
+        "maxUx": float(np.abs(ux).max()),
+        "inletUx": float(ux[1, ny // 2, mid_z]),
+        "centerline": [round(v, 6) for v in profile],
+        "peakUx": float(peak),
+        "mirrorError": float(mirror_err),
+        "massError": float(abs(mass1 - mass0) / (abs(mass0) or 1.0)),
+        "maxRSS_MB": round(max_rss_mb, 1),
+        "msPerStep": round(wall / timed_steps * 1000.0, 3),
+        "wallSeconds": round(wall, 2),
+        "compileSeconds": round(compile_seconds, 2),
+        "inlet": inlet,
+        "outlet": outlet,
+    }
+
+
+def run_stl(
+    stl_path,
+    dx_mm=1.0,
+    lattice_velocity=0.05,
+    reynolds=100.0,
+    steps=2000,
+    *,
+    pad=0.0,
+    seal_outside=True,
+    inlet="zouhe",
+):
+    """Voxelize a solid STL and run the native LBM through its void.
+
+    The STL is the SOLID (pipe wall/valve body); the void inside is fluid.  The
+    mesh must be open along +x for the inlet/outlet faces to have fluid cells.
+    """
+    solid, origin, cells, stats = voxelize_stl(stl_path, dx_mm=dx_mm, pad=pad, seal_outside=seal_outside)
+    result = run_channel(
+        grid_shape=cells,
+        lattice_velocity=lattice_velocity,
+        reynolds=reynolds,
+        steps=steps,
+        solid_mask=solid,
+        dx_mm=dx_mm,
+        origin_mm=origin,
+        source="stl",
+        inlet=inlet,
+    )
+    result.update(stats)
+    result["solidFraction"] = round(stats["solidCells"] / max(1, stats["solidCells"] + stats["fluidCells"]), 4)
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Native D3Q19 BGK LBM channel")
+    parser.add_argument("--grid", nargs=3, type=int, default=[48, 24, 24])
+    parser.add_argument("--u", type=float, default=0.05)
+    parser.add_argument("--re", type=float, default=100.0)
+    parser.add_argument("--steps", type=int, default=20000)
+    parser.add_argument("--stl", default=None, help="solid STL to voxelize; flow through its void (+x)")
+    parser.add_argument("--dx", type=float, default=1.0, help="STL voxel size in mm (with --stl)")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    if args.stl:
+        result = run_stl(args.stl, args.dx, args.u, args.re, args.steps)
+    else:
+        result = run_channel(args.grid, args.u, args.re, args.steps)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        print(f"native LBM {args.grid} Re={args.re} u={args.u} steps={args.steps}")
+        print(f"stable={result['stable']} peak={result['peakUx']:.4f} "
+              f"inlet={result['inletUx']:.4f} mirror={result['mirrorError']:.4f} "
+              f"{result['msPerStep']:.3f} ms/step")
+        print("centerline:", " ".join(f"{v:.4f}" for v in result["centerline"]))
+    return 0 if result["stable"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,157 @@
+// Acceptance for the `native` LBM backend (fluid-backend plan, 2026-12-06).
+//
+// WHAT IS BEING ACCEPTED
+//   1. the module runs in the provisioned Python runtime (numba + numpy only;
+//      no torch/JAX/Warp),
+//   2. the channel is stable and DETERMINISTIC (two identical runs agree bit
+//      for bit),
+//   3. analytical truth: the developed centerline approaches 1.5U (Poiseuille),
+//      with mirror symmetry and bounded mass drift,
+//   4. the output shape matches the XLB channel template, so the eventual
+//      `simulate_flow` adapter can compare backends on the same metrics.
+//
+//   node dsh-cad-harness/scripts/accept-lbm-native.mjs [--runtime <dir>]
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..');
+const REPO = resolve(ROOT, '..');
+const args = process.argv.slice(2);
+const argOf = (flag, fallback) => {
+  const index = args.indexOf(flag);
+  if (index >= 0 && args[index + 1]) return args[index + 1];
+  return fallback;
+};
+const runtime = resolve(argOf('--runtime', resolveRuntimeDir(REPO)));
+const venvPython = process.platform === 'win32'
+  ? join(runtime, 'venv', 'Scripts', 'python.exe')
+  : join(runtime, 'venv', 'bin', 'python');
+const module = join(ROOT, 'python', 'cad_worker', 'lbm_native.py');
+
+let failures = 0;
+const check = (ok, label, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
+};
+
+if (!existsSync(venvPython)) {
+  console.error(`no venv python at ${venvPython}; run dsh-cad-provision --python`);
+  process.exit(2);
+}
+
+const run = () => {
+  const result = spawnSync(venvPython, [
+    module, '--json', '--grid', '32', '16', '16',
+    '--u', '0.05', '--re', '100', '--steps', '8000',
+  ], { encoding: 'utf8', timeout: 180_000 });
+  if (result.status !== 0) {
+    throw new Error(`native LBM exited ${result.status}: ${result.stderr || result.stdout}`);
+  }
+  return JSON.parse(result.stdout.trim().split('\n').pop());
+};
+
+console.log('--- native LBM acceptance ---');
+let first = null;
+let second = null;
+try {
+  first = run();
+  second = run();
+} catch (error) {
+  check(false, 'module runs in the provisioned runtime', String(error.message ?? error));
+  process.exit(1);
+}
+
+check(first.engine === 'native', 'engine reports native', first.engine);
+check(first.stable === true, 'run stable/finite', `peak=${first.peakUx}`);
+check(first.inletUx >= 0.85 * first.latticeVelocity, 'inlet drive effective', `inletUx=${first.inletUx.toFixed(4)}`);
+
+const ratio = first.peakUx / (1.5 * first.latticeVelocity);
+check(ratio >= 0.90 && ratio <= 1.10, 'Poiseuille development band', `peak ratio=${ratio.toFixed(3)} (band 0.90–1.10)`);
+check(first.mirrorError <= 0.01, 'centerline mirror symmetry ≤ 1% of peak', `${(first.mirrorError * 100).toFixed(3)}%`);
+check(first.massError <= 0.02, 'mass drift ≤ 2%', `${(first.massError * 100).toFixed(2)}%`);
+
+const same = JSON.stringify(first.centerline) === JSON.stringify(second.centerline)
+  && first.peakUx === second.peakUx && first.inletUx === second.inletUx;
+check(same, 'determinism: two runs agree bit for bit');
+check(first.inlet === 'zouhe', 'Zou-He inlet is the default', String(first.inlet));
+
+console.log(`    perf: ${first.msPerStep} ms/step @ ${first.grid.join('x')} (${first.wallSeconds}s wall for ${first.steps} steps)`);
+
+// STL → voxel mask: a round pipe (wall thickness 4 mm, bore Ø12, length 40 mm),
+// open along +x.  The corners outside the pipe must be sealed, otherwise the
+// inlet drives a second wall-less duct around it.
+{
+  const dir = mkdtempSync(join(ROOT, '.tmp-lbm-native-'));
+  const stl = join(dir, 'pipe_x.stl');
+  try {
+    const gen = spawnSync(venvPython, ['-c', `
+import trimesh, numpy as np
+outer = trimesh.creation.cylinder(radius=10.0, height=40.0, sections=64)
+inner = trimesh.creation.cylinder(radius=6.0, height=42.0, sections=64)
+mesh = trimesh.boolean.difference([outer, inner])
+mesh.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0]))
+mesh.export(${JSON.stringify(stl)})
+`], { encoding: 'utf8', timeout: 120_000 });
+    check(gen.status === 0, 'pipe STL generated for voxel test', (gen.stderr || '').slice(-120));
+    if (gen.status === 0) {
+      const result = spawnSync(venvPython, [
+        module, '--json', '--stl', stl, '--dx', '1',
+        '--u', '0.05', '--re', '100', '--steps', '2000',
+      ], { encoding: 'utf8', timeout: 180_000 });
+      const line = (result.stdout ?? '').trim().split('\n').pop();
+      let pipe = null;
+      try { pipe = JSON.parse(line); } catch { /* reported below */ }
+      check(Boolean(pipe), 'STL voxel run returns JSON', result.stderr?.slice(-120));
+      if (pipe) {
+        check(pipe.stable === true, 'pipe STL run stable', `peak=${pipe.peakUx}`);
+        check(pipe.fluidCells > 0 && pipe.solidCells > 0, 'voxel mask has solid and fluid cells',
+          `solid=${pipe.solidCells} fluid=${pipe.fluidCells}`);
+        check(pipe.solidFraction >= 0.4 && pipe.solidFraction <= 0.8, 'pipe wall fraction is plausible',
+          String(pipe.solidFraction));
+        check(pipe.peakUx > 0.5 * pipe.latticeVelocity, 'pipe flow has a positive peak', String(pipe.peakUx));
+        check(pipe.massError <= 0.03, 'pipe mass drift ≤ 3%', `${(pipe.massError * 100).toFixed(2)}%`);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Worker op + tool forwarding.
+{
+  const { ensurePythonWorker } = await import('../src/host/python-worker.ts');
+  const worker = await ensurePythonWorker();
+  const native = await worker.request('lbm_native_channel', {
+    gridShape: [24, 12, 12], reynolds: 100, latticeVelocity: 0.05, steps: 2000,
+  });
+  check(native.engine === 'native', 'worker op lbm_native_channel reports native', String(native.engine));
+
+  const { registerCadTools } = await import('../src/host/tools.ts');
+  const tools = new Map();
+  registerCadTools({
+    tools: { register: (def) => { tools.set(def.name, def); } },
+    attachments: { saveImages: async (items) => items.map((it) => ({ kind: 'stub', name: it.name })) },
+    reflect: { get: () => undefined },
+    on: () => {},
+  });
+  const def = tools.get('simulate_lbm');
+  check(Boolean(def), 'simulate_lbm registered');
+  check(Boolean(def?.parameters?.properties?.backend?.enum?.includes('native')), 'simulate_lbm exposes backend native');
+  if (def) {
+    const value = await def.execute({
+      backend: 'native', cells: [24, 12, 12], reynolds: 100, latticeVelocity: 0.05, steps: 2000,
+    });
+    check(value.metrics?.engine === 'native', 'simulate_lbm forwards native backend', String(value.metrics?.engine));
+    check(['developed', 'developing', 'underdeveloped'].includes(value.overallStatus),
+      'simulate_lbm returns a tool-level overallStatus', String(value.overallStatus));
+  }
+}
+
+console.log(failures ? `\naccept-lbm-native: ${failures} FAILURE(S)` : '\naccept-lbm-native: PASS');
+process.exit(failures ? 1 : 0);
