@@ -85,22 +85,15 @@ The `dsh-cad-*` binaries are declared in `package.json`; they are on `PATH` when
 the package is linked into a profile/tool installation. From an unpacked tarball,
 `node scripts/*.mjs` is the reliable form.
 
-## What's new in 0.2.1-preview.2
+## What's new in 0.2.1-preview.3
 
-- **Measurement**: distance, three-point angle, section area and hole diameter, with a renameable/deletable measurement history that travels with the screenshot.
-- **Viewport**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; per-part hide/isolate/highlight.
-- **Checks**: `run.json` records the request, so manufacturing/assembly can re-run and stress can replay on the current version; missing inputs are refused by name.
-- **Fluid**: the flow axis follows the cavity; long runs show progress and can be cancelled; outside particles are pushed back (penetration 7,098→0).
-- **Delivery**: audit view in the panel, BOM CSV export, and the risk-annotated export gate.
-- **Part retirement**: an abandoned half is retired (reversible), not deleted; the default removes its assembly nodes in one sealed contract revision and the navigator folds it away.
-- **Per-part rollback**: `cad_part` `revert` takes one part back to an older version by appending a NEW version with identical geometry and re-pointing every node of that part in the contract in one call. It does not bypass the gate: the part must be re-verified after the rollback. `dryRun: true` previews it, and the journal records `from`/`to`.
-- **One part, one version**: every instance of a part in one contract must point at the same version; a mixed write is refused and the delivery audit blocks a hand-edited mixed contract. Two different shapes are two parts.
-- **Standard-parts catalogue**: 99 specs / 14 families ship with the package; `cad_part` (`action: "library"`) lists, gets and imports them (`list` / `get` / `import`). `fit` is the assembly/contract geometry, `visual` is display-only, and the version records `libraryRef`.
-- **Delivery gate**: a CAD file can leave only through export or `cad_deliver` `present` (the latter takes `{versionId, format}` and the plugin generates the file and its sha256 receipt); bare `present` of an arbitrary CAD path is rejected. Hard blockers make the state `blocked`; soft findings are `warnings` (`difficult` is only a warning label, not a third state). Every warning must be explained in `evidence-exceptions.json` (`finding` + `reason` + `expiresAt`) before delivery; otherwise the gate refuses. A successful delivery writes a receipt.
-- **Kickoff gate**: a blank project must write its `brief` on the assembly root first (`processes` / `verify` / `buyVsMake` / `limits`; `limits` is `maxX`/`maxY`/`maxZ` in mm, or `{source:"none", note}`); without it the design/check/simulate tools are refused, and old projects need one brief.
-- **Delivery reminder (agent first)**: every user turn that used a design/verification tool is checked; ordinary iteration injects the gaps, a completion claim/delivery attempt gets one follow-up, and only an ineffective reminder reaches the panel. `cad_deliver` `defer` stops the reminder for a revision.
-- `generate` still takes `dryRun` / `preflight`; `cad_check` `sweep` screens a joint range before a motion run; motion supports a `gear` ratio.
-- Full notes, evidence and known issues: `docs/dev/RELEASE-NOTES-0.2.0.md` in the source repository.
+- **Attention management**: `cad_deliver` `invite` pins a record to a version, `@pNNN` names a part in chat, and the panel's "to look at" strip / per-turn footer locate that record in one click. Duplicate reminders are de-duplicated and a read mark expires with the version.
+- **Assembly extractability**: `cad_check` `retention` walks a declared disassembly sequence and reports whether a part can actually come out (a closed cavity, or a part blocked by one that can leave, is not retained). The verdict enters the contract, the delivery audit and `verify` / `claim` / `run` evidence; `acceptedFree` accepts a part that is free but stays put.
+- **Replay**: the simulation section of the navigator stays visible, a `run` can be named, and the machine page gains a Replay tab; runs with no part can be pinned too.
+- **Delivery gate**: the review turn branches on "is the design finished" (deliver vs defer), the gate reminder no longer reads the turn text, and explained warnings are no longer printed as UNEXPLAINED.
+- **`$fn` / meshes**: `$fn` became a default value and the saved mesh is normalized at the compile boundary.
+- **Examples**: pitcher-pump 304 (pump head + bench plumbing) with contract, motion and single-phase-fluid evidence.
+- Full notes: `docs/user/preview.md`; the release history is in `docs/dev/RELEASE-NOTES-0.2.1-preview.3.md` in the source repository.
 
 ## Documentation
 

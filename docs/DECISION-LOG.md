@@ -8740,3 +8740,61 @@ printability 与单件契约不属于）；`accept-run-attention` 增 3 条（�
 同一决策的收口：整机页签增加 `回放 N`，列出全部 `simRuns`（▶ + 标题 + summary），点行即在原视口播放。
 与导航「仿真」段同源，但可常驻——不必关掉模态再看视口。`ui.tab.replay` / `ui.replay.note`（zh/en）。
 验证：`accept-ui`（含 playback 三例）、`accept-browse-categories`、`accept-run-attention`、`accept-i18n`。
+
+## 2026-12-06：tag CI 就是发布门
+
+**触发条件：** 第 1 条（用户拍板"必须要"）；第 3 条（发布机制，错了收不回）。
+
+**要解决的问题：** `v0.2.1-preview.2` 的 tag 运行（#47080834676 @ `e717eb1`）里 ubuntu 绿、
+macOS `accept-error-copy` 8 红、Windows setup exit 3，这个版本照样上了 npm 并成为 `latest`。
+原因是发布在 CI 之外手工做：tag 只触发验收，发不发由人决定，"CI 绿"不是发布的必要条件。
+
+**决策内容：**
+
+1. `preview.yml` 增加 `publish` job：只在 `refs/tags/v*` 触发，`needs` 全部验收 job
+   （fast / plan / verify / windows-smoke / cadquery），任何一个红或跳过都不发；
+2. 发之前断言 `v<tag>` == `dsh-cad-harness/package.json` 版本；
+3. `npm publish --provenance --tag latest`（预发布进 `latest` 是项目惯例，写进工作流而不是靠人记）；
+4. 认证二选一：`NPM_TOKEN` secret，或 npm Trusted Publishing（OIDC，无长期密钥）；都没有就失败；
+5. 流程固定为「bump 版本 + 文档 → 推 main 与 tag → CI 全绿 → 自动发布」，
+   步骤落在 `docs/dev/RELEASING.md`，不再保留手工发布路径。
+
+**理由：** tag 运行是唯一同时覆盖 ubuntu 全量验收、macOS、Windows 安装冒烟与 CadQuery pack 的场合；
+只有把它作为发布前置条件，"tag 指向的提交真的能装"才成立。手工发布无法阻止红着发。
+
+**依据：** run #47080834676 的 job 结论（ubuntu success / macOS failure / windows failure）与该版本
+已上 npm；`gh secret list` 为空；本机 `npm whoami` 返回 401（token 失效）。本地复核：
+`accept-error-copy` 209/0（软链 TMPDIR 复现 macOS 路径）、`accept-docs-consistency` 93/0、
+`provision --check --json` 正常。
+
+**影响：** `.github/workflows/preview.yml`（新 job）、npm 包的 Trusted Publisher 或 secret 配置、
+`docs/dev/RELEASING.md`（新）、`CONTRIBUTING.md` 的发版入口。回滚仍用 `npm dist-tag`；
+删 git tag 不会下架 npm 上的版本。
+
+
+## 2026-12-06：发布 0.2.1-preview.3（撤销 12-03「不发 preview.3」）
+
+**触发条件：** 第 1 条（用户拍板版本号与旧 tag 处理）；第 3 条（发布不可逆）。
+
+**要解决的问题：** 12-03 的决定是「不发 preview.3、版本退回 preview.2」，代价写在当天条目里：
+npm 页面 README 仍写着 `(unreleased)`，且两个修复留在 main 上。三天后 main 又累积了注意力、
+retention、回放等 30 多个提交，`preview.2` 明显落后于仓库；同时它的 tag 运行在 macOS/Windows
+两条 job 上是红的。
+
+**决策内容：**
+
+1. 发布 **`0.2.1-preview.3`**（沿用 0.2.1 线，补丁位递增），npm `latest` 指向本版；
+2. `v0.2.1-preview.2` 的 git tag **在新版本发布完成后删除**（用户选择）；npm 上的
+   `0.2.1-preview.2` 不 unpublish、不改动——版本不可变，删除 tag 只影响仓库指针；
+3. 发布走 2026-12-06 的 tag CI 发布门（`publish` job），认证用 npm Trusted Publishing（OIDC）；
+4. 发版步骤与「推 main 与 tag 要同一批 ref」的注意点写进 [RELEASING.md](RELEASING.md)。
+
+**理由：** 不发版的代价（npm 页面文案错误、仓库与线上版本拉开）已经兑现一次；继续拖只会让
+「preview.2 之后到底改了什么」更难讲。补丁位递增不承诺新 API 稳定性，和 0.2.x 的兼容策略一致。
+
+**依据：** 本版实测见 [RELEASE-NOTES-0.2.1-preview.3.md](RELEASE-NOTES-0.2.1-preview.3.md) §3
+（error-copy 209/0、docs 93/0、docs-parity OK、publish dry-run 685 files / 10.8 MB）；
+上一版 tag 运行 #47080834676 的双红记录见同日「tag CI 就是发布门」条目。
+
+**影响：** `dsh-cad-harness/package.json` 与根 shim 的版本、README/预览说明/发布说明的版本串、
+npm 的 `latest`、`v0.2.1-preview.2` tag 的删除。等 tag 推上去后，本条的「已发布」才真正成立。

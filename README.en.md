@@ -10,7 +10,7 @@ A dsh plugin for mechanical CAD: the agent writes parametric code to design, the
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/en/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/en/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.2-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.1--preview.3-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [中文](README.md) · [Quick start](#quick-start) · [Verification](#verification) · [Documentation](#documentation)
 
@@ -319,26 +319,23 @@ by CI.
 > Run this from a normal terminal: kern needs the systemd user bus and cannot
 > start inside DSH's own bwrap sandbox.
 
-## What's new (0.2.1-preview.2)
+## What's new (0.2.1-preview.3)
 
-> **0.2.1-preview.2 is released (2026-12-03)** and is npm `latest`. Use the release page for the exact tarball name.
+> **0.2.1-preview.3 is released (2026-12-06)** and is npm `latest`. Use the release page for the exact tarball name.
 >
-> **0.2.0 is not released on its own; 0.2.1-preview.2 uses the same 17 gate items as its pre-release gate.**
+> **0.2.0 is not released on its own; the 0.2.1 line uses the same 17 gate items as its pre-release gate.**
+>
+> Of 0.2.0's 17 gate items, 13 functional gates, **12 are closed**; Q1's token A/B is still
+> "implemented, not signed off", and the rest is tracked in the [release plan](docs/dev/RELEASE-0.2.0.md).
 
-- **The Agent reference ships in the package**: `docs/llm/` and its English mirror are part of the tarball, and skill pointers resolve as `../../docs/llm/<file>` from the skill directory — an installed plugin no longer needs a checkout. `npm pack --dry-run` also leaves the local checkout's CAD preset untouched.
-- **Four measurement families + history**: distance, three-point angle (measured AT the middle point), section area, and bore diameter; entries can be renamed, deleted, and travel with the screenshot caption.
-- **Viewport navigation**: one 「View」 menu with front/back/left/right/top/bottom + iso, perspective↔orthographic, restore/Home; **per-part hide / isolate / highlight** in the assembly preview.
-- **Audit view**: the machine page answers "which step has not been run", ordered by judgement, and a row jumps to the run or version it names.
-- **Fluid**: the flow axis comes from the cavity (a stubby part is no longer driven across its own wall); a long run shows "steps done / total" and can be cancelled (cancelling stops the solver process); a wall under two cells is refined or refused; particles that cross the wall are held at it (penetration 7,098 → 0).
-- **Checks can be re-run**: `run.json` now records the request, so manufacturing/assembly re-run in one click and stress can be replayed with the version re-pinned; runs that never saved their inputs are **refused with the missing list**, not re-run on defaults.
-- **BOM CSV export**: seven columns (part, version, qty, material, process, source, stock id), with unconfirmed processes marked.
-- **Part retirement**: an abandoned half can be retired (a reversible third state); the default is one sealed contract revision that removes its assembly nodes, the navigator folds it away, and preflight/audit stop demanding checks for it.
-- **Delivery gate**: a CAD file can leave only through export or `cad_deliver` `present` (the latter takes `{versionId, format}` and the plugin generates the file and its sha256 receipt); bare `present` of an arbitrary CAD path is rejected. Hard blockers make the state `blocked`; soft findings are `warnings` (`difficult` is only a warning label, not a third state). **Every warning must be explained in `evidence-exceptions.json` (`finding` + `reason` + `expiresAt`) before delivery**; otherwise the gate refuses. A successful delivery writes a receipt.
-- **Kickoff gate**: a blank project must write its `brief` on the assembly root first (`processes` / `verify` / `buyVsMake` / `limits`; `limits` is the outer extent `maxX`/`maxY`/`maxZ`, or `{source:"none", note}` when there is genuinely no external limit); without it the design/check/simulate tools are refused. Existing projects need one brief.
-- **Delivery reminder (agent first)**: every user turn that used a design/verification tool is checked, even when the user never said "deliver" (the four-bar case); ordinary iteration only injects the gaps into context, a completion claim or delivery attempt gets one follow-up, and only an ineffective reminder is escalated in the panel. `cad_deliver` `defer` says "not delivering yet".
-- Full details, evidence and known issues: [release plan (0.2.0 target/gates)](docs/dev/RELEASE-0.2.0.md).
-
-> **0.2.1-preview.1 is being prepared against 17 gate items; it does not ship before 17/17.** Of the 13 functional gates, **12 are closed** and one (Q1's token A/B) is **"implemented, not signed off"**: the machine-side evidence is complete and re-runnable, but it needs one human observation. Q3 is closed; Q4–Q6 (clean install/upgrade, documentation parity, release engineering) are still in progress. The remaining steps are in the [0.2.0 release plan](docs/dev/RELEASE-0.2.0.md) and the [sign-off checklist](docs/dev/CHECKLIST-0.2.0-signoff.md).
+- **Attention management**: the model can name a part with `@pNNN` and pin a record to a version (`cad_deliver invite`); the panel grows a "to look at" strip and a per-turn footer, and one click locates that record in the viewport or panel. Duplicate reminders are de-duplicated, and a read mark expires with the version.
+- **Assembly extractability (retention)**: `cad_check` gains `retention` — it checks, against a declared disassembly sequence, whether a part can actually come out (a closed cavity, or a part blocked by one that can leave, does not count as retained); the verdict enters the contract, the delivery audit and `verify`/`claim`/`run` evidence, and `acceptedFree` explicitly accepts a part that is free but stays put.
+- **Replay entries consolidated**: the 「Simulation」 section of the navigator is always present and a `run` can be named; the machine page gains a 「Replay」 tab listing every replay-class run, and a row plays in the viewport. Runs with no part can be pinned too.
+- **Delivery gate and the review turn**: the review turn now branches on "is the design finished" (finished → deliver, unfinished → defer); the delivery-gate reminder no longer reads the turn text, and an explained warning is no longer printed as UNEXPLAINED.
+- **Pitcher-pump 304 example**: pump head + bench plumbing, with contract, motion and single-phase-fluid evidence.
+- **`$fn` and meshes**: `$fn` became a default value and the saved mesh is normalized at the compile boundary.
+- Capabilities already in preview.2 (four measurement families, viewport navigation, audit view, fluid progress/cancel, re-runnable checks, BOM CSV, part retirement and per-part rollback, standard-parts catalogue, kickoff gate) are in the [release notes](docs/user/preview.md).
+- Full details, evidence and known issues: [0.2.1-preview.3 release notes](docs/dev/RELEASE-NOTES-0.2.1-preview.3.md).
 
 ## Known limits
 

@@ -1,17 +1,19 @@
-# 0.2.1-preview.2 release notes
+# 0.2.1-preview.3 release notes
 
-> **Released (2026-12-03)**: npm `latest` is 0.2.1-preview.2 (0.2.0 is not released on its own). Install the published version through the npm path; use the release page for the exact tarball name.
+> **Released (2026-12-06)**: npm `latest` is 0.2.1-preview.3 (0.2.0 is not released on its own). Install the published version through the npm path; use the release page for the exact tarball name.
 
 [中文](../../user/preview.md) | English
 
 > **This is a near-production baseline, not a certification or release gate.** It installs, diagnoses itself, verifies and delivers, but it does not promise industrial tolerances, certified accuracy or long-term support. Treat it as a usable instrument, not a certificate.
 
-## What changed since 0.2.1-preview.1
+## What changed since 0.2.1-preview.2
 
-- **The Agent reference ships in the package**: `docs/llm/` and its English mirror are part of the tarball, and skill pointers resolve as `../../docs/llm/<file>` from the skill directory — an installed plugin no longer needs a checkout.
-- **Packing no longer breaks the local install**: `npm pack --dry-run` leaves the checkout's CAD preset untouched; a real pack snapshots it and `postpack` restores the exact bytes.
-- **Rolling one part back**: new `cad_part revert` — it takes one part back to an earlier version by **adding a new version whose geometry is identical to the old one**, and re-points every contract node of that part in the same call. It is **not a way around the delivery checks**: the part must be verified again (printability, assembly, motion, …) before delivery, and the old versions and their evidence stay in history. `dryRun: true` previews it first.
-- **One version per part in a contract**: every instance of a part must cite the same version; a mixed contract is refused at write time, and the delivery audit blocks one that was edited by hand. Two different shapes are two parts.
+- **Attention management**: the model can name a part with `@pNNN` and pin a record to a version (`cad_deliver invite`); the panel grows a "to look at" strip and a per-turn footer, and one click locates that record in the viewport or panel. Duplicate reminders are de-duplicated, and a read mark expires with the version. See [DECISION-LOG](../../DECISION-LOG.md) 2026-12-04/05.
+- **Assembly extractability (retention)**: `cad_check` gains `retention` — against a declared disassembly sequence it checks whether a part can actually come out (a closed cavity, or a part blocked by one that can leave, does not count as retained); the verdict enters the contract, the delivery audit and `verify`/`claim`/`run` evidence, and `acceptedFree` explicitly accepts a part that is free but stays put.
+- **Replay entries consolidated**: the 「Simulation」 section of the navigator is always present and a `run` can be named; the machine page gains a 「Replay」 tab listing every replay-class run, and a row plays in the viewport. Runs with no part can be pinned too.
+- **Delivery gate and the review turn**: the review turn now branches on "is the design finished" (finished → deliver, unfinished → defer); the delivery-gate reminder no longer reads the turn text, and an explained warning is no longer printed as UNEXPLAINED.
+- **Pitcher-pump 304 example**: pump head + bench plumbing, with contract, motion and single-phase-fluid evidence.
+- **`$fn` and meshes**: `$fn` became a default value and the saved mesh is normalized at the compile boundary.
 
 ## What is in this release
 
@@ -37,6 +39,8 @@
 - **BOM CSV**: seven columns (part / version / qty / material / process / source / stock id), unconfirmed processes marked;
 - **Part retirement**: an abandoned half can be retired (a reversible third state); the default is one sealed contract revision that removes its assembly nodes, the navigator folds it away, and preflight/audit stop demanding checks for it;
 - **Delivery gate**: a CAD file can leave only through export or `cad_deliver` `present`; `present` takes `{versionId, format}`, the plugin generates the file and writes a sha256 receipt, and bare `present` of an arbitrary CAD path is rejected. Hard blockers make the state `blocked`; soft findings are `warnings` (`difficult` is only a warning label). Every warning must be explained in `evidence-exceptions.json` (`finding` + `reason` + `expiresAt`) before delivery; otherwise the gate refuses. A successful delivery writes a receipt;
+- **Attention and replay**: `@pNNN` in chat locates a part; `cad_deliver invite` pins a record to a version; the machine page's 「Replay」 tab lists every replay-class run and a row plays in the viewport;
+- **Assembly extractability**: `cad_check` `retention` walks the declared disassembly sequence and reports whether a part can actually come out; the verdict enters the contract and the delivery audit;
 - **Examples**: sewing rotary hook and 3-speed derailleur, each with a CadQuery variant; per "new in, old out", 3 older examples moved to the history table while keeping their directories and corpora;
 - Assembly contract (BOM + executable ICD), delivery audit, evidence CLI;
 - Risk-annotated export: a blocked delivery can still be exported, but the panel asks for confirmation, the filename carries `_UNVERIFIED`, and the project `exports/<id>/` keeps a manifest and the findings;
@@ -75,7 +79,7 @@ npx dsh-cad-verify <project> --advisory
 - **Schema/migration**: old projects open; an unknown newer `schemaVersion` is refused by `doctor`; there is no automatic migrator, so back up before migrating.
 - **CI**: GitHub Actions now runs in tiers (fast / nightly full / tag release gate); a tag runs the Ubuntu + macOS full matrix, Windows smoke and the CadQuery pack. This machine runs Linux only.
 - **Example display**: current examples follow "new in, old out"; a moved example keeps its directory, corpus and evidence and is only no longer shown as current.
-- **Not in 0.2.1-preview.1** (outside this gate): visual sign-off, recorded clean-environment example runs, the full STEP path, async render/simulation jobs and the 0.3.0 panel overhaul; viewport picking is deferred.
+- **Still open on the 0.2.1 line** (outside this gate): visual sign-off, recorded clean-environment example runs, the full STEP path, async render/simulation jobs and the 0.3.0 panel overhaul; viewport picking is deferred.
 
 ## Reporting a problem
 

@@ -10,7 +10,7 @@ dsh 的机械 CAD 插件：Agent 写参数化代码做设计，插件用一组 C
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.2-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.1--preview.3-orange.svg)](docs/dev/RELEASE-0.2.0.md)
 
 [English](README.en.md) · [快速开始](#快速开始) · [验证](#验证) · [文档](#文档)
 
@@ -317,32 +317,29 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 
 > 必须在普通终端里跑：kern 需要 systemd 用户总线，不能嵌套在 DSH 自己的 bwrap 沙箱里。
 
-## 本版变化（0.2.1-preview.2）
+## 本版变化（0.2.1-preview.3）
 
-> **0.2.1-preview.2 已发布（2026-12-03）**，npm `latest` 就是它。tarball 文件名以发布页为准。
+> **0.2.1-preview.3 已发布（2026-12-06）**，npm `latest` 就是它。tarball 文件名以发布页为准。
 >
-> **0.2.0 不单独发布；0.2.1-preview.2 沿用 0.2.0 的 17 项门禁作为预发布门禁。**
+> **0.2.0 不单独发布；0.2.1 线沿用 0.2.0 的 17 项门禁作为预发布门禁。**
+>
+> 0.2.0 的 17 项门禁中，13 项功能门禁 **12 项收口**；Q1 token A/B 仍是「已实现 · 未签收」，
+> 其余项的判定见 [发布计划](docs/dev/RELEASE-0.2.0.md)。
 
-- **Agent 深度文档随包发布**：`docs/llm/` 与英文镜像进 npm 包，技能指针改为按技能目录解析的 `../../docs/llm/<file>`；安装用户不必再克隆仓库。`npm pack --dry-run` 也不再改写本机 checkout 的 CAD 预设。
-- **测量四族 + 测量历史**：距离、三点角度（量中间点）、剖面面积、孔径；量过的条目可改名、可删除，随截图说明带走。
-- **视口导航**：「视图」菜单给前/后/左/右/顶/底 + 等轴，透视↔正交，复原/Home；**装配逐件显隐 / 隔离 / 高亮**。
-- **审计视图**：机器页直接回答"哪一步还没跑"，按判定分序列出，点一行跳回对应的运行或版本。
-- **流体**：流轴由内腔决定（短粗件不再被驱动着横穿管壁）；长跑显示「已跑步数/总步数」并可取消
-  （取消会终止求解进程）；薄壁 <2 格自动细化或拒绝；穿壁/出域粒子被挡回墙内（穿透 7,098→0）。
-- **检查可重跑**：`run.json` 记请求，制造/装配一键重跑、应力可重放（版本重新钉住），
-  缺参数的旧运行会**如实拒绝并列出缺什么**。
-- **BOM CSV 导出**：七列（零件名/版本/数量/材料/工艺/来源/库存编号），未确认的工艺会标出来。
-- **零件注销**：废弃的一半可以注销（第三态，可恢复）；默认一次密封契约 revision 清掉对应装配节点，面板折叠「已注销」，preflight/审计不再要求它。
-- **交付门控**：CAD 文件只能从两个出口出去（导出、`cad_deliver` 的 `present`；后者按 `{versionId, format}` 由插件生成文件并写 sha256 凭证）；core `present` 的任意 CAD 路径会被拒绝。硬阻断是 `blocked`，软项进 `warnings`（`difficult` 只是 warning 标签，不是第三种状态）；**有 warning 必须先用 `evidence-exceptions.json` 的 `finding` + `reason` + `expiresAt` 解释，否则不交付**；通过时留下交付凭证。
-- **开工闸门**：空白项目要先在装配清单根节点写 `brief`（`processes` / `verify` / `buyVsMake` / `limits`；`limits` 是外廓尺寸 `maxX`/`maxY`/`maxZ`，确实没有限制就写 `{source:"none", note}`），缺了设计/检查/仿真工具会被拒绝；旧项目需要补一次 brief。
-- **交付提醒（agent 先）**：每个用户回合只要做过设计/验证工具就检查，用户没说“交付”也照样（四连杆案例）；普通迭代只把缺口注入上下文，声称完成或尝试交付才补一次提醒，提醒无效才在面板标「已提醒一次」。`cad_deliver` 的 `defer` 可声明“暂时不交付”。
-- 完整说明、证据与已知问题见 [发布计划（0.2.0 目标/门禁）](docs/dev/RELEASE-0.2.0.md)。
-
-> **0.2.1-preview.1 按 17 项门禁准备，17/17 之前不发布。** 其中 13 项功能门禁 **12 项收口**，1 项
-> （Q1 token A/B）是 **「已实现 · 未签收」**——机器侧证据齐全且可复跑，
-> 但缺一次只有人能做的观察；Q3 已收口；Q4–Q6（干净安装/升级、文档 parity、发布工程）仍在进行。
-> 剩余项的补做步骤与判定见 [0.2.0 发布计划](docs/dev/RELEASE-0.2.0.md) 与
-> [签收清单](docs/dev/CHECKLIST-0.2.0-signoff.md)。
+- **注意力管理**：模型可以用 `@pNNN` 点名零件，把一条记录「钉」到某个版本（`cad_deliver invite`）；
+  面板多出「待关注」条与回合尾小条，点一下就在视口/面板里定位到那条记录；重复提醒去重，已读随版本失效。
+- **装配可装入性（retention）**：`cad_check` 新增 `retention`——按声明的拆卸序列检查零件能不能真的取出
+  （封闭腔、被能脱出的件挡住的不算保持）；结论进契约、交付审计与 `verify`/`claim`/`run` 证据，
+  `acceptedFree` 可显式接受"自由但不动"的件。
+- **回放入口收拢**：导航「仿真」段常驻，`run` 可以被点名；整机页新增「回放」页，列出全部回放类运行，
+  点行即在原视口播放；没有 part 的运行也能被钉住。
+- **交付门与核查回合**：核查回合加了"设计是否完成"的分支（完成就交付，没完成就 defer）；
+  交付门提醒不再读回合文本，已解释的警告不再印成 UNEXPLAINED。
+- **压水井 304 示例**：泵头 + 台架水管，带契约、运动与单相流证据。
+- **`$fn` 与网格**：`$fn` 改为默认值，落盘网格在编译边界归一化。
+- preview.2 已包含的能力（测量四族、视口导航、审计视图、流体进度与取消、检查重跑、BOM CSV、
+  零件注销与单件回退、标准件目录、开工闸门）见 [版本说明](docs/user/preview.md)。
+- 完整说明、证据与已知问题见 [0.2.1-preview.3 发布说明](docs/dev/RELEASE-NOTES-0.2.1-preview.3.md)。
 
 ## 已知边界
 
