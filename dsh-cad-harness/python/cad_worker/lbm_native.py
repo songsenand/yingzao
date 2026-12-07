@@ -411,6 +411,130 @@ def _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm):
     return files
 
 
+def _write_tracer_frames(out_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, frame_count):
+    """Integrate massless tracers through the steady field and write playback frames.
+
+    Not physical particles: each seed follows the final velocity field with a
+    forward Euler step. Frames sample each path at the same phase so the panel
+    shows moving streamlines instead of a static cloud.
+    """
+    import os
+    os.makedirs(out_dir, exist_ok=True)
+    ux, uy, uz = u[0], u[1], u[2]
+    speed = np.sqrt(ux * ux + uy * uy + uz * uz)
+    dx = float(dx_mm)
+    ox, oy, oz = (float(v) for v in origin_mm)
+    seeds = []
+    for y in range(ny):
+        for z in range(nz):
+            if not solid[0, y, z]:
+                seeds.append((0.5 * dx, (y + 0.5) * dx, (z + 0.5) * dx))
+    if not seeds:
+        return []
+    # Keep the point cloud readable: cap at ~320 seeds, evenly spaced.
+    stride = max(1, int(len(seeds) / 320))
+    seeds = seeds[::stride]
+    max_steps = 600
+    dt = 3.0
+    paths = []
+    for sx, sy, sz in seeds:
+        px, py, pz = sx, sy, sz
+        points = []
+        speeds = []
+        for _ in range(max_steps):
+            ix = int(px / dx)
+            iy = int(py / dx)
+            iz = int(pz / dx)
+            if ix < 0 or iy < 0 or iz < 0 or ix >= nx or iy >= ny or iz >= nz:
+                break
+            if solid[ix, iy, iz]:
+                break
+            sp = float(speed[ix, iy, iz])
+            points.append((ox + (ix + 0.5) * dx, oy + (iy + 0.5) * dx, oz + (iz + 0.5) * dx))
+            speeds.append(sp)
+            px += float(ux[ix, iy, iz]) * dt * dx
+            py += float(uy[ix, iy, iz]) * dt * dx
+            pz += float(uz[ix, iy, iz]) * dt * dx
+        if len(points) >= 2:
+            paths.append((points, speeds))
+    if not paths:
+        return []
+    count = max(2, int(frame_count))
+    frames = []
+    vmax = 0.0
+    for k in range(count):
+        pos = []
+        spd = []
+        for points, speeds in paths:
+            idx = int(round(k * (len(points) - 1) / (count - 1)))
+            pos.append(points[idx])
+            spd.append(speeds[idx])
+            vmax = max(vmax, speeds[idx])
+        arr = np.empty((len(pos), 4), dtype=np.float32)
+        arr[:, :3] = np.asarray(pos, dtype=np.float32)
+        arr[:, 3] = np.asarray(spd, dtype=np.float32)
+        name = f"stream_{k:06d}.bin"
+        # Playback layout is pos[3N] ++ speed[N], not interleaved.
+        flat = np.concatenate([arr[:, :3].ravel(), arr[:, 3]]).astype(np.float32)
+        flat.tofile(os.path.join(out_dir, name))
+        frames.append({
+            "step": k,
+            "timeSec": k,
+            "points": len(pos),
+            "vmax": round(float(max(spd)), 6),
+            "file": name,
+        })
+    return frames
+
+
+def _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm):
+    """Simple qualitative features for the verdict card: dead zone, backflow, jet."""
+    ux, uy, uz = u[0], u[1], u[2]
+    speed = np.sqrt(ux * ux + uy * uy + uz * uz)
+    fluid = ~solid
+    inlet_speed = float(speed[0][fluid[0]].mean()) if fluid[0].any() else 0.0
+    peak = float(speed.max()) if speed.size else 0.0
+    ox, oy, oz = (float(v) for v in origin_mm)
+    dx = float(dx_mm)
+    xs = np.arange(nx)[:, None, None]
+    interior = (xs >= 2) & (xs <= nx - 3)
+    features = []
+
+    def add(kind, mask, severity):
+        count = int(mask.sum())
+        if count == 0:
+            return
+        idx = np.argwhere(mask)
+        c = idx.mean(axis=0)
+        features.append({
+            "kind": kind,
+            "count": count,
+            "centroidMm": [
+                round(ox + (float(c[0]) + 0.5) * dx, 4),
+                round(oy + (float(c[1]) + 0.5) * dx, 4),
+                round(oz + (float(c[2]) + 0.5) * dx, 4),
+            ],
+            "severity": round(float(severity), 4),
+        })
+
+    if peak > 0:
+        add("dead", interior & fluid & (speed < 0.08 * peak), 0.08 * peak)
+        add("backflow", interior & fluid & (ux < -0.02 * peak), 0.02 * peak)
+        if peak > 1.05 * inlet_speed and inlet_speed > 0:
+            idx = np.unravel_index(int(np.argmax(speed)), speed.shape)
+            features.append({
+                "kind": "jet",
+                "count": 1,
+                "centroidMm": [
+                    round(ox + (float(idx[0]) + 0.5) * dx, 4),
+                    round(oy + (float(idx[1]) + 0.5) * dx, 4),
+                    round(oz + (float(idx[2]) + 0.5) * dx, 4),
+                ],
+                "severity": round(peak / max(inlet_speed, 1e-12), 4),
+            })
+    return features
+
+
 def run_channel(
     grid_shape=None,
     lattice_velocity=0.05,
@@ -427,6 +551,8 @@ def run_channel(
     snapshot_dir=None,
     snapshot_count=8,
     field_dir=None,
+    tracers=False,
+    tracer_count=8,
     check_every=200,
 ):
     """Run a 3D channel (or a supplied solid mask) and report flow metrics.
@@ -511,7 +637,8 @@ def run_channel(
     snap_pos = None
     snap_fluid = None
     snap_vmax = 0.0
-    if snapshot_dir:
+    frame_style = "streamlines" if tracers else "field"
+    if snapshot_dir and not tracers:
         import os
         os.makedirs(snapshot_dir, exist_ok=True)
         snap_fluid = ~solid
@@ -560,8 +687,12 @@ def run_channel(
     timed_steps = max(1, steps - 1)
 
     _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
+    flow_features = _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm)
     field_exports = _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm) if field_dir else {}
-    if snapshot_dir and stable and steps not in snap_steps:
+    if snapshot_dir and tracers:
+        snapshots = _write_tracer_frames(snapshot_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, tracer_count)
+        snap_vmax = max((s["vmax"] for s in snapshots), default=0.0)
+    elif snapshot_dir and stable and steps not in snap_steps:
         _capture(steps)
     ux = u[0]
     mid_z = nz // 2
@@ -592,7 +723,9 @@ def run_channel(
         },
         "snapshots": snapshots,
         "snapshotVmax": round(snap_vmax, 6),
+        "frameStyle": frame_style,
         "fields": field_exports,
+        "flowFeatures": flow_features,
         "reynolds": re,
         "latticeVelocity": u_in,
         "tau": round(tau, 6),
@@ -631,6 +764,8 @@ def run_stl(
     snapshot_dir=None,
     snapshot_count=8,
     field_dir=None,
+    tracers=False,
+    tracer_count=8,
 ):
     """Voxelize a solid STL and run the native LBM through its void.
 
@@ -650,6 +785,8 @@ def run_stl(
         snapshot_dir=snapshot_dir,
         snapshot_count=snapshot_count,
         field_dir=field_dir,
+        tracers=tracers,
+        tracer_count=tracer_count,
         inlet=inlet,
     )
     result.update(stats)

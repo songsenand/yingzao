@@ -8272,6 +8272,8 @@ def op_lbm_native_fluid(params: dict) -> dict:
         snapshot_dir=params.get("snapshotDir"),
         snapshot_count=int(params.get("snapshotCount") or 8),
         field_dir=params.get("fieldDir"),
+        tracers=bool(params.get("tracers", True)),
+        tracer_count=int(params.get("tracerCount") or 8),
     )
 
 

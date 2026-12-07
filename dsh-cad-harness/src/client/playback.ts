@@ -1436,6 +1436,31 @@ export function FluidPlaybackView(props: {
 
   useEffect(() => { applyFrame(frameIdx); }, [frameIdx, manifest, pointsReady]);
 
+  // V3: qualitative feature markers (dead zone / backflow / jet) at report centroids.
+  useEffect(() => {
+    const scene = sceneRef.current?.scene;
+    if (!scene || !manifest) return;
+    const features = ((props.report as { flowFeatures?: { kind?: string; centroidMm?: number[]; count?: number; severity?: number }[] } | undefined)?.flowFeatures) ?? [];
+    if (features.length === 0) return;
+    const { min, max } = manifest.boundsMm;
+    const diag = Math.hypot(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!);
+    const group = new THREE.Group();
+    group.name = 'flow-features';
+    for (const f of features) {
+      const c = f.centroidMm;
+      if (!c || c.length !== 3) continue;
+      const color = f.kind === 'dead' ? T.warn : f.kind === 'backflow' ? T.danger : T.info;
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(Math.max(0.8, diag * 0.025), 12, 12),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.82, depthTest: false }),
+      );
+      mesh.position.set(c[0]!, c[1]!, c[2]!);
+      group.add(mesh);
+    }
+    scene.add(group);
+    return () => { scene.remove(group); };
+  }, [manifest, pointsReady, props.report]);
+
   useEffect(() => {
     if (!playing || !manifest) return;
     const n = manifest.frames.length;
@@ -1503,6 +1528,10 @@ export function FluidPlaybackView(props: {
       ].map(([k, v]) => React.createElement('div', { key: k, style: { display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' } },
         React.createElement('span', { style: { color: T.muted } }, k),
         React.createElement('span', { style: { color: T.ink, fontVariantNumeric: 'tabular-nums' } }, v))),
+      ...((Array.isArray(rpt.flowFeatures) ? rpt.flowFeatures : []) as { kind?: string; count?: number; severity?: number }[])
+        .map((f, i) => React.createElement('div', { key: `f${i}`, style: { display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0', color: T.ink } },
+          React.createElement('span', { style: { color: T.muted } }, String(f.kind ?? 'feature')),
+          React.createElement('span', null, `${f.count ?? 0} · sev ${Number(f.severity ?? 0).toFixed(2)}`))),
       centerline.length > 1
         ? React.createElement('svg', { width: 250, height: 54, style: { marginTop: 6, display: 'block' } },
             React.createElement('polyline', {

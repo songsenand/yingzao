@@ -9057,3 +9057,31 @@ run/report 来，避免“图一套、数一套”。UI 默认收起，保留初
 **影响：** `python/cad_worker/lbm_native.py`、`worker.py`、`src/host/tools.ts`（fieldDir/report/manifest/route）、
 `src/client/playback.ts`（数据开关/advanced panel）、`scripts/accept-fluid-lbm.mjs`、
 `docs/TOOL-CONTRACTS.md`、TODO（V2 done；V3 next）、FLUID-BACKENDS §11、本报告。
+
+## 2026-12-07：V3 LBM 流线/示踪 + 死区/回流/射流
+
+**触发条件：** 第 1 条（用户“继续”）；第 4 条（V1/V2 的图与数据需要可解释的流动结构）。
+
+**要解决的问题：** V1/V2 的格点云和切片能看“有没有流”，但看不出流向、死区、回流、射流；裁决卡只有文字理由，画面上没有可定位的特征。
+
+**决策内容：**
+
+1. native 从最终稳态场积分**质量less示踪粒子**：入口播种、前向 Euler、每帧同相位采样；写 8 个
+   `stream_*.bin`（仍是 `pos[3N] ++ speed[N]`），`frameStyle:"streamlines"`。
+2. `flowFeatures`：`dead`（`speed < 0.08*peak` 的内部流体）、`backflow`（`ux < -0.02*peak`）、
+   `jet`（`peak/inlet > 1.05`），带 `count/centroidMm/severity`。
+3. 面板数据页列 feature 行；3D 场景在 centroid 放半透明球（dead 黄 / backflow 红 / jet 蓝，
+   `depthTest:false`）；不改变裁决口径。
+4. 示踪粒子不是物理粒子，仍标“筛查不是认证”；V3 不做 LES/涡识别。
+
+**理由：** 质量less示踪 + 简单阈值特征足以解释“为什么是能流/存疑”，且复用 MPM 帧格式和现有
+Points/Sphere 渲染，不需要新求解器或新渲染器。
+
+**依据：** `accept-fluid-lbm` **29/29 PASS**：8 帧 `stream_*`、`frameStyle=streamlines`、
+`flowFeatures` 含 jet/dead、report/manifest profile/license、CSV/VTK 仍可读；
+`accept-tool-contracts`/`accept-docs-consistency` 通过；typecheck/build 通过。
+**没有真实浏览器截图验收**。
+
+**影响：** `python/cad_worker/lbm_native.py`（tracer/features）、`worker.py`、`src/host/tools.ts`
+（tracers/frameStyle）、`src/client/playback.ts`（3D 标记/数据行）、`scripts/accept-fluid-lbm.mjs`、
+TODO（V3 done；N15 next）、FLUID-BACKENDS §11、DESIGN §29、engines.md、本报告。

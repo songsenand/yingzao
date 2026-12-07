@@ -64,7 +64,7 @@
 - **两个 engine：`backend: "native"`（默认）或 `"xlb"`（test-only）。** native 是自带的 numba D3Q19 BGK（CPU，无 JAX/Warp/torch），Zou-He 入口；XLB 已移出默认锁，只在测试环境可用；两者都还是 Stage-A 通道模板，工具面没有 STL/嵌入固体。
 - **Stage A 没有嵌入固体。** 只有箱壁：没有零件在流里，没有热，没有自由表面，没有多相。“绕我的零件流动”目前超出范围——直接说，不要跑一个假答案。
 - **`overallStatus: capability-missing` 是“没装/没接/被 profile 禁用”，不是失败结果。** 读 `metrics.requestedBackend / fluidProfile / kind / license / sizeMB / proposal / fallback`；不要自行安装，也不要把“profile 禁用”当成物理不行；把 proposal 和大小交给用户确认。
-- **两条入口：**`simulate_lbm`（global 快速通道，只返回指标 JSON）与 `simulate_fluid_lbm`（`cad_simulate` action `lbm-fluid`，project-scoped，写 run/wall STL/8 帧/playback/裁决卡）。用户要看流动/要回放时用后者；只做数值筛查时用前者。`simulate_fluid_lbm` 仍是 Stage-A 直通 +x、低 Re，不是工业级 CFD；裁决卡读 `runId`/`playback`/`verdict`，不要自己编裁决。`report.fields` 给出 `slice_z.csv`/`slice_y.csv`/`volume.vtk` 路径；面板「数据」开关展示同一份 report 的指标。
+- **两条入口：**`simulate_lbm`（global 快速通道，只返回指标 JSON）与 `simulate_fluid_lbm`（`cad_simulate` action `lbm-fluid`，project-scoped，写 run/wall STL/8 帧/playback/裁决卡）。用户要看流动/要回放时用后者；只做数值筛查时用前者。`simulate_fluid_lbm` 仍是 Stage-A 直通 +x、低 Re，不是工业级 CFD；裁决卡读 `runId`/`playback`/`verdict`，不要自己编裁决。`report.fields` 给出 `slice_z.csv`/`slice_y.csv`/`volume.vtk` 路径；`report.flowFeatures` 给出 dead/backflow/jet 的 count/centroid/severity；面板「数据」开关展示同一份 report，3D 场景标记这些 centroid。流线是质量less示踪，不是物理粒子。
 - **`overallStatus: diverged` 是发散，不是部分答案。**
 
 ## 应力（`cad_simulate` action `stress`）

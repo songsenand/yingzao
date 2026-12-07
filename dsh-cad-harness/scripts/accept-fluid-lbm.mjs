@@ -60,6 +60,7 @@ check(existsSync(join(runRoot, 'parts', 'wall.stl')), 'wall.stl written');
 check(existsSync(reportPath), 'report.json written');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 check(manifest.kind === 'lbm' && manifest.units === 'lattice', 'manifest marks kind/units', JSON.stringify({ kind: manifest.kind, units: manifest.units }));
+check(manifest.style === 'streamlines' && manifest.frames[0]?.file?.startsWith('stream_'), 'manifest marks streamline frames', `${manifest.style}/${manifest.frames[0]?.file}`);
 check(manifest.frames.length === 8 && manifest.particleCount0 > 0, 'manifest has 8 frames and particles', `${manifest.frames.length}/${manifest.particleCount0}`);
 const first = join(runRoot, 'frames', manifest.frames[0].file);
 check(existsSync(first), 'first frame exists', first);
@@ -84,6 +85,9 @@ if (value.fields?.volume && existsSync(value.fields.volume)) {
   check(head.includes('STRUCTURED_POINTS') && head.includes('VECTORS velocity'), 'VTK is structured points with velocity', head);
 }
 check(report.fields?.slice_z === value.fields.slice_z, 'report carries the same field paths');
+check(report.frameStyle === 'streamlines', 'report marks streamline frames', String(report.frameStyle));
+check(Array.isArray(report.flowFeatures) && report.flowFeatures.length > 0, 'report carries flow features', JSON.stringify(report.flowFeatures));
+check(report.flowFeatures?.some((f) => f.kind === 'jet' || f.kind === 'dead'), 'flow features include jet/dead', JSON.stringify(report.flowFeatures));
 check(report.fluidProfile === 'native' && report.backendLicense === 'Apache-2.0',
   'report carries profile/license', `${report.fluidProfile}/${report.backendLicense}`);
 check(manifest.fluidProfile === 'native' && manifest.backendLicense === 'Apache-2.0',

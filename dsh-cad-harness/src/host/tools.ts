@@ -4644,6 +4644,8 @@ export function registerCadTools(
       snapshotDir: join(run.dir, 'frames'),
       snapshotCount: 8,
       fieldDir: join(run.dir, 'field'),
+      tracers: true,
+      tracerCount: 8,
     });
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
     if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
@@ -4656,6 +4658,7 @@ export function registerCadTools(
       frames,
       kind: 'lbm',
       units: 'lattice',
+      style: 'streamlines',
       source: result.source ?? 'stl',
       fluidProfile: profile.profile,
       backendLicense: 'Apache-2.0',
@@ -4688,6 +4691,7 @@ export function registerCadTools(
       frames: frames.map((f) => join(run.dir, 'frames', f.file)),
       verdict,
       flowAxis: 'x',
+      frameStyle: 'streamlines',
       fluidProfile: profile.profile,
       backendLicense: 'Apache-2.0',
     });
