@@ -8250,6 +8250,8 @@ def op_lbm_native_channel(params: dict) -> dict:
             reynolds=float(params.get("reynolds") or 100),
             steps=int(params.get("steps") or 2000),
             inlet=str(params.get("inlet") or "zouhe"),
+            fluid=params.get("fluid"),
+            length_mm=params.get("lengthMm"),
         )
     return mod.run_channel(
         grid_shape=[int(v) for v in (params.get("gridShape") or [48, 24, 24])],
@@ -8257,6 +8259,8 @@ def op_lbm_native_channel(params: dict) -> dict:
         reynolds=float(params.get("reynolds") or 100),
         steps=int(params.get("steps") or 2000),
         inlet=str(params.get("inlet") or "zouhe"),
+        fluid=params.get("fluid"),
+        length_mm=params.get("lengthMm"),
     )
 
 
@@ -8274,6 +8278,8 @@ def op_lbm_native_fluid(params: dict) -> dict:
         field_dir=params.get("fieldDir"),
         tracers=bool(params.get("tracers", True)),
         tracer_count=int(params.get("tracerCount") or 8),
+        fluid=params.get("fluid"),
+        length_mm=params.get("lengthMm"),
         progress=lambda done, total: _progress(done, total),
     )
 

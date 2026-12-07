@@ -48,10 +48,11 @@ if (!existsSync(venvPython)) {
   process.exit(2);
 }
 
-const run = () => {
+const run = (extra = []) => {
   const result = spawnSync(venvPython, [
     module, '--json', '--grid', '32', '16', '16',
     '--u', '0.05', '--re', '100', '--steps', '8000',
+    ...extra,
   ], { encoding: 'utf8', timeout: 180_000 });
   if (result.status !== 0) {
     throw new Error(`native LBM exited ${result.status}: ${result.stderr || result.stdout}`);
@@ -64,7 +65,9 @@ let first = null;
 let second = null;
 try {
   first = run();
-  second = run();
+  // Same inputs, DIFFERENT fluid preset: the lattice run must not move, which
+  // is what makes the preset a label rather than a solver input.
+  second = run(['--fluid', 'air']);
 } catch (error) {
   check(false, 'module runs in the provisioned runtime', String(error.message ?? error));
   process.exit(1);
@@ -83,8 +86,33 @@ check(first.massBalanceRelative <= 0.02, 'flux balance residual ≤ 2% of inlet'
 
 const same = JSON.stringify(first.centerline) === JSON.stringify(second.centerline)
   && first.peakUx === second.peakUx && first.inletUx === second.inletUx;
-check(same, 'determinism: two runs agree bit for bit');
+check(same, 'determinism: same inputs bit-for-bit, and the fluid preset does not move the lattice run');
 check(first.inlet === 'zouhe', 'Zou-He inlet is the default', String(first.inlet));
+
+// --- lattice -> SI (G0-1) ------------------------------------------------
+const phys = first.physical ?? {};
+const nu = phys.fluid?.kinematicViscosity;
+const rho = phys.fluid?.density;
+const Lm = (phys.characteristicLengthMm ?? 0) / 1000;
+check(phys.units === 'si' && typeof nu === 'number' && typeof rho === 'number',
+  'physical block carries a fluid preset', JSON.stringify(phys.fluid));
+const expectU = first.reynolds * nu / Lm;
+check(Math.abs(phys.inletVelocityMmPerSec / 1000 - expectU) <= 1e-9 * Math.max(1e-9, expectU) * 10,
+  'U = Re*nu/L', `${phys.inletVelocityMmPerSec} vs ${(expectU * 1000).toFixed(6)} mm/s`);
+const cRef = phys.inletVelocityMmPerSec / 1000 / first.latticeVelocity;
+check(Math.abs(phys.velocityScaleMmPerSec / 1000 - cRef) <= 1e-9 * Math.max(1e-9, cRef) * 10,
+  'velocity scale = U/u_lat', `${phys.velocityScaleMmPerSec} mm/s`);
+check(Math.abs(phys.timeStepSec - (phys.voxelSizeMm / 1000) / cRef) <= 1e-12,
+  'dt = dx/(U/u_lat)', `${phys.timeStepSec} s`);
+check(Math.abs(phys.peakVelocityMmPerSec - first.peakUx * phys.velocityScaleMmPerSec) <= 1e-6,
+  'peak velocity uses the same scale', `${phys.peakVelocityMmPerSec} mm/s`);
+check(phys.hydraulicDiameterMm === 14,
+  'hydraulic diameter of the 16x16 walled channel is 14 voxels', String(phys.hydraulicDiameterMm));
+check(phys.pressureDropPa > 0, 'pressure drop is positive and finite',
+  `${phys.pressureDropPa} Pa over ${phys.pressureDropSpanMm} mm`);
+check(phys.flowRateLPerMin > 0, 'flow rate is positive', `${phys.flowRateLPerMin} L/min`);
+check(phys.characteristicLengthBasis === 'transverse cells (ny-1)',
+  'characteristic-length basis is reported', String(phys.characteristicLengthBasis));
 
 console.log(`    perf: ${first.msPerStep} ms/step @ ${first.grid.join('x')} (${first.wallSeconds}s wall for ${first.steps} steps)`);
 

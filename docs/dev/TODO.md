@@ -131,7 +131,8 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 > 一个可选 CFD venv；安装/按需安装都要用户同意；缺能力显式报 `capability-missing`。
 >
 > **本轮完成/缺口/证据：** [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)。
-> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15（已从下表删除）；下表只剩未完成项（F6/F7/V4）。
+> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15/G0-1（已从下表删除）；下表只剩未完成项（F6/F7/V4）。
+> **顺序（2026-12-07 用户拍板）：** G0 → G1；F6/F7（solver 插件打包）等抽出手再做。
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
@@ -149,6 +150,27 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 - 核心不复制 solver 的 report/几何代码；solver plugin 也不复制核心的契约。
 - 本插件默认只装 **native + numba**；XLB/lettuce 的 release burden 归各自插件。
 - F6/F7 必须满足本约束；不满足就不算完成。
+
+### 2.2.2 场景层与 G0–G2（2026-12-07 用户拍板）
+
+> 设计全文：[FLUID-BACKENDS.md](FLUID-BACKENDS.md) §12。
+> **通用性来自抽象，不来自精度**：目标锁“通用 + 低精度”；泵专用件（欧拉/滑移/单叶道/解析蜗壳）
+> 只进测试标尺，不进产品。趋势的判据降为**响应一致**（有响应/方向/连续/可比），不要求灵敏度比。
+
+| ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
+|---|---|---|---|---|---|
+| G0-0 | P0 | planned | MPM 冻结（撤默认工具面） | `simulate_fluid` 移出默认工具面与默认 CI；面板去 MPM 按钮；`/api/cad/fluid/run` 转 internal；12 个 MPM 脚本出 `accept:preview`；`TOOL-SURFACE-V1.json`/`TOOL-CONTRACTS.md` 重生；`playback` 不受影响（已确认无耦合） | 1–2d |
+| G0-1 | P0 | **已收口** | 单位层：lattice→SI | `physical` 块进 result/report/manifest；`U=Re·ν/L`、`dt=dx/(U/u_lat)`、`pv=p·ρ(U/u_lat)²`、`Q` 自洽；换流体预设格点场逐位不变；`accept:lbm-native` 37/37、`accept-fluid-lbm` 37/37 | — |
+| G0-2 | P0 | next | 任意方向 / 任意开口 + Δp 驱动 | 90° 弯头、T 型三通可跑；开口从 STL 自动识别或显式给面；Δp 驱动与速度入口同案对照；`accept-fluid-openings` | 5–7d |
+| G0-3 | P0 | planned | 力/通量积分（MEM） | 圆柱绕流 Cd 对文献 ≤10%（Re 100/1000）；阻力/升力/扭矩进 `physical` | 4–6d |
+| G0-4 | P0 | planned | 稳定碰撞 + LES + 插值反弹 | Re 1e4–1e6 稳定不炸；曲壁（圆柱）阻力不随网格台阶跳变；τ→0.5 区间可跑 | 8–12d |
+| G0-5 | P1 | planned | 响应一致套件 | 参数扰动自动测：灵敏度非零/符号/连续/可比；进 `accept:preview` | 3–4d |
+| G0-6 | P1 | planned | 外流场景（G0b） | 远场 + 自由流 + Cd/Cl；NACA 0012 Cl–α 单调、±20%；Ahmed body Cd 同量级 | 6–8d |
+| G1-1 | P1 | planned | 旋转区域（通用） | 区域标记 + 角速度 + 参考系 + 界面；泵/螺旋桨同一套；不是单叶道特化 | 15–25d |
+| G2-1 | P2 | planned | 自由液面 | fill-fraction 单相；水面船舶兴波阻力；不回 MPM | 20–30d |
+
+**外部对照（都不进产品）：** XLB=同方法回归（test-only）；OpenFOAM=异方法量级（离线跑一次，golden 冻结进仓库）；
+实验=唯一“正确”。
 
 ## 3. P2 排队
 

@@ -9131,3 +9131,46 @@ worker 请求：面板没有 LBM 按钮，长跑没有百分比，取消也没�
 **依据：** 新增 `accept-part-name`（校验器 35 项 + 工具门 + 改名 + 库默认名；已进 `npm run accept`）与 `accept-part-mention` 的 `cad-part` 规则/`resolveName` 用例；`accept-tool-surface`、`accept-cad-all-surfaces`、`accept-token-budget`、`accept-docs-consistency`、`accept-library-tool`、`accept-tool-contracts`、`accept-tool-boundary`、`accept-error-copy`、`accept-skill-tools` 全过；`tsc`、`esbuild`、`build` 通过。**没有真实浏览器截图验收**（客户端 bundle 需重启宿主 + 刷新页面）。
 
 **影响：** `src/shared/part-name.ts`（新）、`src/host/tools.ts`（create/rename/generate/import/merge/library）、`src/host/parts.ts`（`derivePartName` 清洗）、`src/host/library.ts`（`defaultLibraryPartName`）、`src/client/part-mention.ts`（规则/渲染器/`resolveName`）、`scripts/accept-part-name.mjs`、`scripts/accept-part-mention.mjs`、`docs/TOOL-CONTRACTS.md`、`TOOL-SURFACE-V1.json`/`MAP.md`、`docs/llm/conventions.md`（+en）、skills、DESIGN §6.10c、`docs/dev/ATTENTION.md`。
+
+## 2026-12-07：流体转向“通用内流筛查”——场景层抽象 + G0→G1，MPM 冻结（用户拍板）
+
+**触发条件：** 第 1 条（用户拍板）、第 4 条（影响求解器路线、工具面、文档与后续全部流体工作）。
+
+**要解决的问题：** 前几轮把泵做成了“单叶道 + 欧拉扬程 + 解析蜗壳 + 外部 RANS 对照”的专用路线。
+用户明确：**不要为单个任务特化，要泛用性**；目标是定性和半定量，**趋势要准、绝对值可以低**；
+船舶与固定翼飞行器已在测试清单里，所以旋转（G1）是目标但不是当期；顺序 **G0 → G1**。
+同时，MPM 在机械 CAD 的封闭内流里没有场景，唯一一次真实应用（压水井 r023）结果也不可用。
+
+**决策内容：**
+
+1. **MPM 冻结（决定，执行项 G0-0 待落）**：代码保留，移出默认工具面与默认 CI，标
+   `deprecated / not-for-internal-flow`；`playback.ts` 不绑定 MPM（已确认无耦合），LBM 继续复用。
+   自由液面（储箱晃动、飞溅润滑）留给将来的 fill-fraction LBM 或独立 solver pack，不回 MPM。
+   **本轮只记录决定，未动工具面**——撤 `simulate_fluid` 会改 `TOOL-SURFACE-V1.json` 计数、
+   `accept-tool-surface`/`accept-tool-boundary`/`TOOL-CONTRACTS.md`，单独一笔做。
+2. **通用性来自抽象，不来自精度**：通用性 = 任意几何 / 任意流向 / 任意开口 / 任意驱动 / 任意旋转区域；
+   精度 = 分辨率 + 一致离散 + 收敛。降低精度不能把专用工具变通用，只能让通用求解器跑得动。
+   因此可行解是 **“通用 + 低精度”**。
+3. **趋势判据降为“响应一致”**：有响应（灵敏度非零）/ 方向对 / 连续 / 可比；排序放低到
+   `Kendall τ ≥ 0.5`，不再要求灵敏度比 ∈ [0.5, 2]。**降不掉**：参数变化必须在体素里被表示。
+4. **架构用场景层，不按行业分模块**：core（几何/单位/碰撞/LES/IBB/力/report）不动，
+   scenario = internal | external | rotating | freeSurface，只决定域构造 + BC 组合 + 报告口径。
+5. **路线 G0a → G0b → G1 → G2**：内流通用、外流通用、旋转、自由液面。
+6. **泵专用件不进产品**：欧拉扬程、滑移因子、单叶道、周期边界、解析蜗壳损失只进测试标尺/oracle。
+7. **对照物分工**：XLB = 同方法回归（test-only）；OpenFOAM = 异方法量级（离线跑一次，golden 冻结
+   进仓库，CI 只读）；实验 = 唯一“正确”。OpenFOAM 是测试工具，不是产品依赖，态度与 XLB 一致。
+8. **产品边界写死**：稳态、不可压、单相、牛顿、等温的内流/外流筛查；不支持自由液面（G2）、
+   多相、空化、可压缩、瞬态运动边界。
+
+**理由：** 设计工具的价值是“排序和方向”，不是“扬程 33.2 米”；用户没有真值，只能比。
+通用抽象让旋转这笔昂贵投资可以复用（泵/风机/搅拌/螺旋桨），专用化则只买一个泵。
+LBM 的真正优势是无网格——CAD 改一个参数重新体素化只要几秒，正好进设计循环，OpenFOAM 死在网格重建上。
+
+**依据：** `accept:lbm-native` **37/37**（新增 11 项 SI 自洽：`U=Re·ν/L`、`dt=dx/(U/u_lat)`、
+`peak=v·scale`、`D_h=14`、Δp>0、Q>0、换流体预设格点场逐位不变）；`accept-fluid-lbm` **37/37**
+（新增 6 项：report/manifest 带 `physical`、manifest 速度尺度一致、裁决理由带 L/min）；
+`typecheck`、`build` 通过。泵端尚无 oracle，属已知缺口，不宣称已验证。
+
+**影响：** `lbm_native.py`（`FLUID_PRESETS`/`resolve_fluid`/`physical` 块/`length_mm`/CLI）、
+`worker.py`（fluid/lengthMm 透传）、`tools.ts`（`simulate_lbm`/`simulate_fluid_lbm` 参数与报告）、
+`accept-lbm-native.mjs`、`accept-fluid-lbm.mjs`、FLUID-BACKENDS §12、TODO §2.2.2、DESIGN §29。

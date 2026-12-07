@@ -251,3 +251,58 @@ npm run build
 
 XLB 测试环境：按 `scripts/requirements-xlb-test.txt` 建独立 runtime，`--runtime <dir>` 指过去；
 默认安装**不要**把 xlb/jax/warp 加回 `requirements.lock`。
+
+---
+
+## G0-1 单位层（2026-12-07 晚，已落）
+
+**背景**：用户拍板转向“通用 + 低精度”，G0→G1。第一个增量是单位层——没有它，
+扬程/流量/Δp 全是格子数，设计工具没法读。
+
+**做了什么**
+
+- `lbm_native.py`：`FLUID_PRESETS`（water@20C / air@20C）、`resolve_fluid()`、
+  `run_channel(fluid=, length_mm=)`、`physical` 块、CLI `--fluid/--rho/--nu/--length-mm`。
+- `worker.py`：两个 LBM op 透传 `fluid` / `lengthMm`。
+- `tools.ts`：`simulate_lbm` 与 `simulate_fluid_lbm` 增加 `fluid`/`lengthMm`；
+  manifest 带 `physical` + `velocityScaleMmPerSec` + `unitsNote`；裁决理由带 `Q (L/min)`、`Δp (Pa)`。
+
+**换算（一步都不独立选）**
+
+```text
+L  = lengthMm/1000（默认 (ny-1)·dx）
+U  = Re·ν/L
+dt = dx/(U/u_lat)
+p  = p_lat·ρ·(U/u_lat)²
+Q  = Σux·dx²·(U/u_lat)
+D_h = 4A/P（最大流体横截面）
+```
+
+Δp 在两端各内缩 `nx/10` 的平面上取——Zou-He 入口与压力出口都会扰动所贴平面的密度，
+在 x=1/nx-2 取会把 BC 的伪压降记成物理压降（实测差值 42% vs 21%）。
+
+**实测（32×16×16，Re=100，u=0.05，dx=1mm，water）**
+
+| 量 | 值 |
+|---|---|
+| U | 6.693 mm/s |
+| 速度尺度 | 133.87 mm/s（每格点单位） |
+| dt | 7.470 ms |
+| D_h | 14 mm |
+| Q | 0.0791 L/min |
+| Δp | 0.0401 Pa（25 mm 跨度） |
+| 峰值 | 10.37 mm/s（= 0.0775 × 133.87） |
+
+**证据**
+
+- `accept:lbm-native` **37/37**（新增 11 项：`U=Re·ν/L`、`dt=dx/(U/u_lat)`、峰值同尺度、
+  `D_h=14`、Δp>0、Q>0、basis 字段，以及“换 air 预设格点场逐位不变”）。
+- `accept-fluid-lbm` **37/37**（新增 6 项：report/manifest 带 `physical`、速度尺度一致、裁决理由含 L/min）。
+- `typecheck`、`build` 通过。
+
+**已知缺口**
+
+- 帧仍是格点速度；图例改 mm/s 是显示改动（manifest 已有换算因子），未做。
+- Δp 在短通道（32 格）含入口发展段，对 Darcy–Weisbach 偏高 ~1.7×；长通道 128 格回落到 ~1.2×。
+  这不是单位错误，是入口效应，验收只用自洽性 + 正值，不卡解析带。
+- MPM 冻结只记录了决定，工具面未动（G0-0）。

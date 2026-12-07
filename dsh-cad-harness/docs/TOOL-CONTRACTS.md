@@ -965,6 +965,8 @@ Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the 
 | `reynolds` | number | — | Reynolds number based on (ny-1) cells. Default 100; keep low (100–200 trustworthy). |
 | `latticeVelocity` | number | — | Inlet speed in lattice units. Default 0.05; keep ≤0.1. |
 | `steps` | number | — | Lattice steps. Default 4000; raise together with Re/length. |
+| `fluid` | string (water \| air) | — | Fluid preset used only for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run. |
+| `lengthMm` | number | — | Characteristic length in mm for the Reynolds number and the SI conversion. Default: (ny-1) voxels, the channel convention — set it for a pipe diameter or a general geometry. |
 
 ```js
 cad_simulate({ action: "lbm-fluid", args: { versionId: "…" } })
@@ -986,6 +988,8 @@ Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille par
 | `reynolds` | number | — | Channel Reynolds number based on (ny-1) cells. Default 100. Development length grows ~with Re — raise steps together with Re. |
 | `latticeVelocity` | number | — | Inlet speed in lattice units. Default 0.05; keep ≤0.1 (weakly compressible LBM). |
 | `steps` | number | — | Time steps. Default 20000 (≈75% developed on the default grid); quote numbers only near the developed end. |
+| `fluid` | string (water \| air) | — | Fluid preset for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run. |
+| `lengthMm` | number | — | Characteristic length in mm for Re and the SI conversion. Default: (ny-1) cells. |
 
 ```js
 cad_simulate({ action: "lbm", args: { backend: "native" } })

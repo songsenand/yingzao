@@ -4717,6 +4717,26 @@ export function registerCadTools(
     reynolds?: number;
     latticeVelocity?: number;
     steps?: number;
+    fluid?: string;
+    densityKgPerM3?: number;
+    kinematicViscosityM2PerSec?: number;
+    lengthMm?: number;
+  }
+
+  /** Fluid preset (+ optional explicit overrides) as the worker expects it. */
+  function fluidSpecOf(a: {
+    fluid?: string;
+    densityKgPerM3?: number;
+    kinematicViscosityM2PerSec?: number;
+  }): string | { key: string; density?: number; kinematicViscosity?: number } {
+    if (a.densityKgPerM3 === undefined && a.kinematicViscosityM2PerSec === undefined) {
+      return a.fluid ?? 'water';
+    }
+    return {
+      key: a.fluid ?? 'water',
+      ...(a.densityKgPerM3 !== undefined ? { density: a.densityKgPerM3 } : {}),
+      ...(a.kinematicViscosityM2PerSec !== undefined ? { kinematicViscosity: a.kinematicViscosityM2PerSec } : {}),
+    };
   }
 
   /** Project-scoped native LBM: run + wall STL + field frames + verdict. */
@@ -4758,6 +4778,8 @@ export function registerCadTools(
       fieldDir: join(run.dir, 'field'),
       tracers: true,
       tracerCount: 8,
+      fluid: fluidSpecOf(a),
+      lengthMm: a.lengthMm,
     }, onProgress ? { onProgress } : undefined);
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
     if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
@@ -4770,6 +4792,12 @@ export function registerCadTools(
       frames,
       kind: 'lbm',
       units: 'lattice',
+      // Frames store lattice speeds (playback divides by nothing yet); the SI
+      // scale for those numbers travels with the manifest so a later legend
+      // change is a display decision, not a re-run.
+      unitsNote: 'frames are lattice; multiply by velocityScaleMmPerSec for mm/s',
+      velocityScaleMmPerSec: Number((result.physical as { velocityScaleMmPerSec?: number } | undefined)?.velocityScaleMmPerSec) || null,
+      physical: result.physical ?? null,
       style: 'streamlines',
       source: result.source ?? 'stl',
       fluidProfile: profile.profile,
@@ -4784,6 +4812,12 @@ export function registerCadTools(
     const outlet = Number(result.outletMass) || 0;
     const uIn = Number(result.latticeVelocity) || 0.05;
     const peakRatio = peak / (1.5 * uIn);
+    const phys = (result.physical ?? {}) as Record<string, number | undefined>;
+    const qLpm = typeof phys.flowRateLPerMin === 'number' ? phys.flowRateLPerMin : null;
+    const dpPa = typeof phys.pressureDropPa === 'number' ? phys.pressureDropPa : null;
+    const si = qLpm !== null && dpPa !== null
+      ? `；Q ${qLpm.toPrecision(3)} L/min，Δp ${dpPa.toPrecision(3)} Pa（推导值，非实测）`
+      : '';
     const overallStatus = !stable ? 'diverged' : peakRatio >= 0.9 ? 'developed' : peakRatio >= 0.6 ? 'developing' : 'underdeveloped';
     const label = !stable ? '发散' : peak < 0.01 || outlet <= 0 ? '会堵' : balance > 0.05 ? '存疑' : '能流';
     const verdict = {
@@ -4795,7 +4829,7 @@ export function registerCadTools(
           ? '出口没有有效质量流出，可能堵塞或进出口面识别错误'
           : balance > 0.05
             ? `进出口通量不平衡 ${(balance * 100).toFixed(1)}%，结果只能当趋势`
-            : `稳定；通量不平衡 ${(balance * 100).toFixed(2)}%，峰值 ${peak.toFixed(4)}（格点单位）`,
+            : `稳定；通量不平衡 ${(balance * 100).toFixed(2)}%，峰值 ${peak.toFixed(4)}（格点单位）${si}`,
       caveat: 'Stage-A 通道/直管筛查，不是工业级 CFD；不是认证',
     };
     await run.json('report.json', {
@@ -4941,6 +4975,15 @@ export function registerCadTools(
       reynolds: { type: 'number', description: 'Reynolds number based on (ny-1) cells. Default 100; keep low (100–200 trustworthy).' },
       latticeVelocity: { type: 'number', description: 'Inlet speed in lattice units. Default 0.05; keep ≤0.1.' },
       steps: { type: 'number', description: 'Lattice steps. Default 4000; raise together with Re/length.' },
+      fluid: {
+        type: 'string',
+        enum: ['water', 'air'],
+        description: 'Fluid preset used only for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run.',
+      },
+      lengthMm: {
+        type: 'number',
+        description: 'Characteristic length in mm for the Reynolds number and the SI conversion. Default: (ny-1) voxels, the channel convention — set it for a pipe diameter or a general geometry.',
+      },
     },
     output: {
       schema: {
@@ -4986,11 +5029,20 @@ export function registerCadTools(
         const v = m[k];
         return typeof v === 'number' ? v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : '—';
       };
+      const phys = (m.physical ?? {}) as Record<string, unknown>;
+      const pn = (k: string, digits = 3): string =>
+        typeof phys[k] === 'number' ? (phys[k] as number).toPrecision(digits) : '—';
+      const physicalLine = typeof phys.flowRateLPerMin === 'number'
+        ? `物理量（推导）：Q ${pn('flowRateLPerMin')} L/min · Δp ${pn('pressureDropPa')} Pa · ` +
+          `U ${pn('inletVelocityMmPerSec')} mm/s · D_h ${pn('hydraulicDiameterMm')} mm · ` +
+          `dt ${pn('timeStepSec')} s（${String((phys.fluid as { name?: string } | undefined)?.name ?? 'fluid')}）`
+        : null;
       const lines = [
         `LBM fluid ${value.overallStatus} (run ${value.runId}).`,
         `裁决：${value.verdict.label}（置信度 ${value.verdict.confidence}）— ${value.verdict.reason}`,
         `峰值 ${n('peakUx')} · 通量不平衡 ${(Number(m.massBalanceRelative) * 100 || 0).toFixed(2)}% · ` +
           `网格 ${JSON.stringify(m.grid)} · ${n('msPerStep')} ms/step · ${value.frames.length} 帧。`,
+        ...(physicalLine ? [physicalLine] : []),
         `回放：${value.playback}`,
         value.verdict.caveat,
       ];
@@ -5027,6 +5079,15 @@ export function registerCadTools(
         type: 'number',
         description: 'Time steps. Default 20000 (≈75% developed on the default grid); quote numbers only near the developed end.',
       },
+      fluid: {
+        type: 'string',
+        enum: ['water', 'air'],
+        description: 'Fluid preset for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run.',
+      },
+      lengthMm: {
+        type: 'number',
+        description: 'Characteristic length in mm for Re and the SI conversion. Default: (ny-1) cells.',
+      },
     },
     output: {
       schema: {
@@ -5041,7 +5102,7 @@ export function registerCadTools(
     },
     timeoutMs: 300_000,
     async execute(args: unknown) {
-      const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number };
+      const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number; fluid?: string; lengthMm?: number };
       const backend = a.backend ?? 'native';
       const worker = await ensurePythonWorker();
       const profile = readFluidProfile();
@@ -5090,6 +5151,10 @@ export function registerCadTools(
         reynolds: a.reynolds ?? 100,
         latticeVelocity: a.latticeVelocity ?? 0.05,
         steps: a.steps ?? 20000,
+        // native owns the lattice→SI conversion; xlb's template has no such block
+        ...(backend === 'native'
+          ? { fluid: a.fluid ?? 'water', ...(a.lengthMm !== undefined ? { lengthMm: a.lengthMm } : {}) }
+          : {}),
       });
       const metrics = result as { [key: string]: Json };
       metrics.fluidProfile = profile.profile;

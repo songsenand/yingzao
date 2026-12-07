@@ -27,6 +27,76 @@ import time
 import numpy as np
 from numba import njit
 
+# Fluid presets for the lattice -> SI conversion (G0-1, 2026-12-07).
+#
+# These numbers never reach the solver: the lattice run is unchanged, and the
+# conversion only relabels its output.  A wrong preset therefore cannot
+# destabilise a run — it can only mis-state the engineering units, which is
+# why `physical` reports the preset it used verbatim.
+FLUID_PRESETS = {
+    "water": {"name": "water@20C", "density": 998.2, "kinematicViscosity": 1.004e-6},
+    "air": {"name": "air@20C", "density": 1.204, "kinematicViscosity": 1.516e-5},
+}
+DEFAULT_FLUID = "water"
+
+
+def resolve_fluid(fluid=None):
+    """Normalise a fluid spec into {key, name, density, kinematicViscosity}.
+
+    Accepts a preset name ("water"/"air"), or an explicit
+    {"density", "kinematicViscosity"} dict (SI: kg/m3, m2/s).  Explicit values
+    are used as given; the default preset only fills the gaps.
+    """
+    if fluid is None:
+        fluid = DEFAULT_FLUID
+    if isinstance(fluid, str):
+        key = fluid.strip().lower()
+        if key not in FLUID_PRESETS:
+            raise ValueError(f"unknown fluid preset {fluid!r}; use one of {sorted(FLUID_PRESETS)}")
+        out = dict(FLUID_PRESETS[key])
+        out["key"] = key
+        return out
+    if not isinstance(fluid, dict):
+        raise ValueError("fluid must be a preset name or a {density, kinematicViscosity} dict")
+    key = str(fluid.get("key") or "").strip().lower()
+    preset = FLUID_PRESETS.get(key) if key else None
+    base = preset or FLUID_PRESETS[DEFAULT_FLUID]
+    density = float(fluid.get("density") if fluid.get("density") is not None else base["density"])
+    nu = float(fluid.get("kinematicViscosity") if fluid.get("kinematicViscosity") is not None else base["kinematicViscosity"])
+    if density <= 0.0 or nu <= 0.0:
+        raise ValueError("fluid density and kinematicViscosity must be positive")
+    return {
+        "key": key or "custom",
+        "name": str(fluid.get("name") or (preset["name"] if preset else "custom")),
+        "density": density,
+        "kinematicViscosity": nu,
+    }
+
+
+def _hydraulic_diameter_mm(solid, nx, ny, nz, dx_mm):
+    """4A/P of the widest x-normal fluid plane, in mm.
+
+    Uses the same plane that carries the most fluid cells (the inlet plane for
+    a through-duct) and counts fluid/solid edges plus domain-edge fluid cells as
+    perimeter.  A staircase estimate: fine for a label, not for calibration.
+    """
+    best_n = 0
+    best_plane = None
+    for x in range(nx):
+        plane = ~solid[x]
+        n = int(plane.sum())
+        if n > best_n:
+            best_n, best_plane = n, plane
+    if best_plane is None or best_n == 0:
+        return None
+    p = best_plane.astype(np.int8)
+    edges = int(np.abs(np.diff(p, axis=0)).sum() + np.abs(np.diff(p, axis=1)).sum())
+    edges += int(p[0].sum() + p[-1].sum() + p[:, 0].sum() + p[:, -1].sum())
+    if edges == 0:
+        return None
+    return 4.0 * best_n * float(dx_mm) * float(dx_mm) / (edges * float(dx_mm))
+
+
 # D3Q19.  Order matters for OPP; keep this table and the opposite table in
 # sync.  Weights sum to 1.
 C = np.array(
@@ -547,6 +617,8 @@ def run_channel(
     source="channel",
     inlet="zouhe",
     outlet="pressure",
+    fluid=None,
+    length_mm=None,
     sample_x=None,
     snapshot_dir=None,
     snapshot_count=8,
@@ -594,8 +666,26 @@ def run_channel(
     if outlet not in ("pressure", "donothing"):
         raise ValueError("outlet must be 'pressure' or 'donothing'")
     use_zouhe = inlet == "zouhe"
-    # Channel width = ny-1 cells (the same convention as the XLB template).
-    nu = u_in * (ny - 1) / re
+    # Characteristic length: (ny-1) cells is the XLB-template convention kept
+    # for backward compatibility; pass length_mm to override it (the
+    # general-geometry hook for G0).
+    fluid_props = resolve_fluid(fluid)
+    dx_m = float(dx_mm) / 1000.0
+    if length_mm is not None:
+        if float(length_mm) <= 0.0:
+            raise ValueError("length_mm must be positive")
+        length_m = float(length_mm) / 1000.0
+        length_basis = "explicit lengthMm"
+    else:
+        length_m = float(ny - 1) * dx_m
+        length_basis = "transverse cells (ny-1)"
+    # Re = U*L/nu fixes the physical velocity.  u_lat then fixes the time and
+    # pressure scales, so the three cannot drift apart.
+    u_phys = re * float(fluid_props["kinematicViscosity"]) / length_m
+    c_ref = u_phys / u_in
+    dt_s = dx_m / c_ref
+    p_scale = float(fluid_props["density"]) * c_ref * c_ref
+    nu = u_in * (length_m / dx_m) / re
     tau = 3.0 * nu + 0.5
     if tau <= 0.5:
         raise ValueError("tau <= 0.5: choose a larger viscosity/lower Re")
@@ -714,6 +804,44 @@ def run_channel(
     mass_balance_relative = abs(mass_balance_residual) / max(abs(inlet_mass), 1e-12)
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     max_rss_mb = rss / (1024 * 1024) if sys.platform == "darwin" else rss / 1024
+
+    # --- lattice -> SI (G0-1) --------------------------------------------
+    # Probe one plane in from each end: the Zou-He inlet and the pressure
+    # outlet both perturb the density of the plane they touch, so measuring
+    # x=1 / x=nx-2 would charge the boundary condition to the pressure drop.
+    pad_x = max(1, nx // 10)
+    x_in = pad_x
+    x_out = nx - 1 - pad_x
+    if x_out <= x_in:
+        x_in, x_out = 1 if nx > 3 else 0, (nx - 2 if nx > 3 else nx - 1)
+    inlet_plane = ~solid[x_in]
+    outlet_plane = ~solid[x_out]
+    q_lat = float(ux[x_in][inlet_plane].sum()) if inlet_plane.any() else 0.0
+    rho_in = float(rho[x_in][inlet_plane].mean()) if inlet_plane.any() else 1.0
+    rho_out = float(rho[x_out][outlet_plane].mean()) if outlet_plane.any() else 1.0
+    dp_lat = (1.0 / 3.0) * (rho_in - rho_out)
+    q_m3s = q_lat * dx_m * dx_m * c_ref
+    hydraulic_mm = _hydraulic_diameter_mm(solid, nx, ny, nz, dx_mm)
+    physical = {
+        "units": "si",
+        "fluid": fluid_props,
+        "voxelSizeMm": float(dx_mm),
+        "characteristicLengthMm": round(length_m * 1000.0, 6),
+        "characteristicLengthBasis": length_basis,
+        "hydraulicDiameterMm": None if hydraulic_mm is None else round(hydraulic_mm, 6),
+        "reynolds": re,
+        "inletVelocityMmPerSec": round(u_phys * 1000.0, 9),
+        "velocityScaleMmPerSec": round(c_ref * 1000.0, 9),
+        "timeStepSec": dt_s,
+        "totalTimeSec": dt_s * steps,
+        "pressureScalePaPerLattice": p_scale,
+        "pressureDropPa": round(dp_lat * p_scale, 12),
+        "pressureDropSpanMm": round((x_out - x_in) * float(dx_mm), 6),
+        "flowRateLPerMin": round(q_m3s * 60000.0, 12),
+        "massFlowKgPerSec": round(q_m3s * float(fluid_props["density"]), 12),
+        "peakVelocityMmPerSec": round(float(peak) * c_ref * 1000.0, 9),
+        "note": "incompressible LBM; SI is derived from Re, dx and the fluid preset, not measured",
+    }
     return {
         "engine": "native",
         "backend": "native",
@@ -732,6 +860,7 @@ def run_channel(
         "flowFeatures": flow_features,
         "reynolds": re,
         "latticeVelocity": u_in,
+        "physical": physical,
         "tau": round(tau, 6),
         "steps": int(steps),
         "stable": bool(stable),
@@ -765,6 +894,8 @@ def run_stl(
     pad=0.0,
     seal_outside=True,
     inlet="zouhe",
+    fluid=None,
+    length_mm=None,
     snapshot_dir=None,
     snapshot_count=8,
     field_dir=None,
@@ -794,6 +925,8 @@ def run_stl(
         tracer_count=tracer_count,
         progress=progress,
         inlet=inlet,
+        fluid=fluid,
+        length_mm=length_mm,
     )
     result.update(stats)
     result["solidFraction"] = round(stats["solidCells"] / max(1, stats["solidCells"] + stats["fluidCells"]), 4)
@@ -810,12 +943,22 @@ def main(argv=None):
     parser.add_argument("--dx", type=float, default=1.0, help="STL voxel size in mm (with --stl)")
     parser.add_argument("--outlet", choices=["pressure", "donothing"], default="pressure")
     parser.add_argument("--sample-x", type=int, default=None)
+    parser.add_argument("--fluid", default="water", help="fluid preset: water | air")
+    parser.add_argument("--rho", type=float, default=None, help="density kg/m3 (overrides the preset)")
+    parser.add_argument("--nu", type=float, default=None, help="kinematic viscosity m2/s (overrides the preset)")
+    parser.add_argument("--length-mm", type=float, default=None, help="characteristic length in mm (default: (ny-1) cells)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    fluid = resolve_fluid(args.fluid)
+    if args.rho is not None:
+        fluid["density"] = float(args.rho)
+    if args.nu is not None:
+        fluid["kinematicViscosity"] = float(args.nu)
     if args.stl:
-        result = run_stl(args.stl, args.dx, args.u, args.re, args.steps)
+        result = run_stl(args.stl, args.dx, args.u, args.re, args.steps, fluid=fluid, length_mm=args.length_mm)
     else:
-        result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet, sample_x=args.sample_x)
+        result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet,
+                             sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm)
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
     else:
@@ -823,6 +966,9 @@ def main(argv=None):
         print(f"stable={result['stable']} peak={result['peakUx']:.4f} "
               f"inlet={result['inletUx']:.4f} mirror={result['mirrorError']:.4f} "
               f"{result['msPerStep']:.3f} ms/step")
+        p = result["physical"]
+        print(f"physical: U={p['inletVelocityMmPerSec']:.6g} mm/s  Q={p['flowRateLPerMin']:.6g} L/min  "
+              f"dP={p['pressureDropPa']:.6g} Pa  dt={p['timeStepSec']:.6g} s  D_h={p['hydraulicDiameterMm']} mm")
         print("centerline:", " ".join(f"{v:.4f}" for v in result["centerline"]))
     return 0 if result["stable"] else 1
 

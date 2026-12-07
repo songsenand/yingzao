@@ -3664,6 +3664,19 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 - 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决+切片/场导出+流线/特征+进度/取消；V1+V2+V3+N15 已落）。
 - 可视化不是新求解器：native 已有完整 `u/rho` 场，缺的是场导出、run artifact、viewport 接线。
 
+**2026-12-07 晚：转向“通用内流筛查”（DECISION-LOG 同日“流体转向通用内流筛查”）**
+
+- **架构改为场景层**，不按行业分模块：core（几何/单位/碰撞/LES/IBB/力/report）不动，
+  `scenario = internal | external | rotating | freeSurface` 只决定域构造 + BC 组合 + 报告口径。
+- **路线 G0a → G0b → G1 → G2**（内流 / 外流 / 旋转 / 自由液面）；G1 是目标不是当期。
+- **精度目标降为“通用 + 低精度”**：趋势判据是**响应一致**（有响应/方向/连续/可比），
+  不是灵敏度比；泵专用件（欧拉扬程、滑移因子、单叶道、解析蜗壳）只进测试标尺。
+- **单位层已落（G0-1）**：`physical` 块把 lattice 结果换算成 SI（`U=Re·ν/L`、`dt`、`p`、`Q`、`D_h`），
+  流体预设不进入求解器（换预设格点场逐位相同）。
+- **MPM 冻结（决定，G0-0 待落）**：`simulate_fluid` 移出默认工具面；`playback.ts` 不绑定 MPM。
+- 对照分工：XLB 同方法回归（test-only）、OpenFOAM 异方法量级（离线 golden，冻结进仓库）、实验为唯一真值。
+- 细节见 `docs/dev/FLUID-BACKENDS.md` §12。
+
 **决策链**：SU2 预编译捆绑（同日晨）→ 实跑 probe 暴露"配置面考古成本 + v7 文档 vs v8
 二进制漂移"，与"LLM 能力"维度冲突 → 用户审阅后改道**双轨 LBM**（DECISION-LOG
 2026-10-15 两条：改道条目 + shim 定稿补记）。Lethe（无预编译发行，deal.II 源码 4-6h）

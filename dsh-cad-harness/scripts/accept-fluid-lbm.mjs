@@ -73,6 +73,23 @@ const report = JSON.parse(readFileSync(reportPath, 'utf8'));
 check(report.verdict?.label === value.verdict.label, 'report carries the same verdict', JSON.stringify(report.verdict));
 check(report.snapshots?.length === 8, 'report carries snapshot metadata', String(report.snapshots?.length));
 check(report.massBalanceRelative !== undefined, 'report carries flux balance', String(report.massBalanceRelative));
+
+// --- lattice -> SI (G0-1) ------------------------------------------------
+// The run is still lattice; `physical` is the derived engineering label.  It
+// must reach the report AND the manifest, and the verdict must quote it.
+const phys = report.physical ?? {};
+check(phys.units === 'si' && phys.fluid?.name, 'report carries the SI physical block', JSON.stringify(phys.fluid));
+check(typeof phys.inletVelocityMmPerSec === 'number' && phys.inletVelocityMmPerSec > 0,
+  'physical block has an inlet velocity', String(phys.inletVelocityMmPerSec));
+check(typeof phys.flowRateLPerMin === 'number' && phys.flowRateLPerMin > 0,
+  'physical block has a flow rate', String(phys.flowRateLPerMin));
+check(typeof phys.pressureDropPa === 'number' && Number.isFinite(phys.pressureDropPa),
+  'physical block has a pressure drop', String(phys.pressureDropPa));
+check(manifest.physical?.units === 'si', 'manifest carries the same physical block', String(manifest.physical?.units));
+check(manifest.velocityScaleMmPerSec === phys.velocityScaleMmPerSec,
+  'manifest velocity scale matches the report', String(manifest.velocityScaleMmPerSec));
+check(typeof value.verdict?.reason === 'string' && value.verdict.reason.includes('L/min'),
+  'verdict reason quotes the SI flow rate', String(value.verdict?.reason));
 check(value.fields?.slice_z && value.fields?.slice_y && value.fields?.volume, 'returns field export paths', JSON.stringify(value.fields));
 for (const [name, path] of Object.entries(value.fields ?? {})) {
   check(existsSync(path), `field ${name} exists`, String(path));
