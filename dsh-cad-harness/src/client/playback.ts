@@ -1491,9 +1491,11 @@ export function FluidPlaybackView(props: {
     ? React.createElement('div', {
         'data-fluid-verdict': verdict.label,
         style: {
-          position: 'absolute', right: 14, top: 14, width: 230, padding: '10px 12px',
+          position: 'absolute', right: 14, top: 14, width: 230, maxWidth: 'calc(100% - 28px)',
+          boxSizing: 'border-box', padding: '10px 12px',
           border: `2px solid ${verdictTone}`, borderRadius: 4, background: 'rgba(255,255,255,0.90)',
           boxShadow: '0 4px 18px rgba(0,0,0,0.18)', transform: 'rotate(-2deg)',
+          overflowWrap: 'anywhere', wordBreak: 'break-word',
         },
       },
       React.createElement('div', {
@@ -1501,9 +1503,9 @@ export function FluidPlaybackView(props: {
       }, verdict.label),
       React.createElement('div', { style: { fontSize: 11, color: T.soft, textAlign: 'center', marginTop: 2 } },
         `置信度 ${verdict.confidence ?? '—'}`),
-      React.createElement('div', { style: { fontSize: 11, color: T.ink, marginTop: 6, lineHeight: 1.35 } },
+      React.createElement('div', { style: { fontSize: 11, color: T.ink, marginTop: 6, lineHeight: 1.35, overflowWrap: 'anywhere' } },
         verdict.reason ?? ''),
-      React.createElement('div', { style: { fontSize: 10, color: T.muted, marginTop: 6, lineHeight: 1.3 } },
+      React.createElement('div', { style: { fontSize: 10, color: T.muted, marginTop: 6, lineHeight: 1.3, overflowWrap: 'anywhere' } },
         verdict.caveat ?? ''),
     )
     : null;

@@ -137,7 +137,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 |---|---|---|---|---|---|
 | F6 | P1 | planned | lettuce **DSH 独立仿真插件**（可选） | 不是本插件内部 adapter：独立包/manifest/版本/依赖/测试；核心只保留 contract；Poiseuille/通道与 native 同指标；总体积约 250MB；用户可见大小/许可证 | 5–8d |
 | F7 | P2 | planned | XLB **DSH 独立仿真插件** + 3D 扩展 | 先作为 **test-only 独立插件**（默认锁不含 xlb/jax/warp）；3D STL/IBM/压力 BC；与 native 同 BC 的 cross-engine；不默认安装 | 10–15d |
-| V4 | P2 | planned | 真实浏览器 UI 走查 | 裁决卡/数据页/3D 标记不遮挡；LBM 按钮出进度、取消后记录为 cancelled；一次人工/截图签收 | 1d |
+| V4 | P2 | **partial** | 真实浏览器 UI 走查 | 1000×1000 Firefox 截图已看到 `r001` 的裁决卡（能流/置信度 low/理由/caveat）与「数据」按钮；**发现裁决卡右侧被裁切**，已用 `box-sizing`/`max-width`/`overflow-wrap` 修；**3D 视口空白未定位**；修后重建被无关 `overlay.ts: lineRefs is not defined` 页面错误挡住，待并发改动修好后复拍 | 1d |
 
 ### 2.2.1 设计约束：solver pack 是 DSH 独立插件（2026-12-06 用户指定）
 

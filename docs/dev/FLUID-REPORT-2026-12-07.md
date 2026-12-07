@@ -118,6 +118,22 @@
 - 面板在 MPM 流体按钮旁加 **LBM · …** 按钮，共用 `fluidBusy`/进度/取消；默认不改变 MPM 路径。
 - 验证：worker 进度到 200/200 且单调；`accept-fluid-jobs` 仍 PASS；未做真实浏览器点击走查（V4）。
 
+### 2.10 V4：真实浏览器 UI 走查（partial）
+
+用 `sandbox/preview/server.mjs` + `shot.mjs` 在 Firefox/Xvfb 里打开夹具 run `r001`（LBM 直管，8 帧）：
+
+- **已看到**：run 标题 `r001 · LBM 流体 · 内联 SCAD`；右上裁决卡 `能流`、`置信度 low`、理由与
+  `Stage-A 通道/直管筛查，不是工业级 CFD`；底部「数据」按钮、播放/进度、lattice 图例。
+- **发现 1（已修）**：裁决卡右侧被裁切，长理由/尺寸溢出。已加 `box-sizing:border-box`、
+  `max-width:calc(100%-28px)`、`overflow-wrap:anywhere`。
+- **发现 2（未修）**：3D 视口在沙箱里是空白（墙/点未显示），但 triad/scale 和数据条在；
+  需区分 headless WebGL 与 playback 代码，未定位。
+- **发现 3（阻塞复拍）**：修完卡片后重跑 sandbox build，页面抛
+  `ReferenceError: lineRefs is not defined`（`src/client/overlay.ts` 的并发改动），
+  与本次 fluid 改动无关；V4 复拍/最终签收暂被它挡住。
+
+结论：V4 **partial**，不能标 done；卡片裁切已修，3D 空白与最终截图待并发 overlay 修复后继续。
+
 ---
 
 ## 3. 验收证据
@@ -208,7 +224,8 @@
 ## 7. 下一步
 
 1. **V4**：真实浏览器 UI 走查（裁决卡/数据页/3D 标记/LBM 按钮进度/取消）。
-2. **独立 solver 插件**：等后面抽手再做；当前保持 manifest/test-only。
+2. **V4 复拍**：等 `overlay.ts` 并发改动修好后，确认 3D 视口/数据页/标记不遮挡；当前只到 partial。
+3. **独立 solver 插件**：等后面抽手再做；当前保持 manifest/test-only。
 3. **XLB/lettuce 独立 DSH 插件**：manifest → 包 → 安装/卸载/registry；XLB 先 test-only；默认锁保持无 JAX/Warp。
 4. **native 几何扩展**：非 +x 流道、复杂进出口识别、阀/泵体素；先做趋势，不承诺 Δp/Cv。
 5. **质量/审计**：run 元数据记录 `fluidProfile/consent/backend version`；把 `massError` 从验收口径彻底替换为通量平衡。
