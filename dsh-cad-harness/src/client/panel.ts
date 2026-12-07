@@ -292,10 +292,29 @@ export function planePointFor(
   ];
 }
 
+/**
+ * Crease-edge opacity, split between the two copies.
+ *
+ * They composite: 1 − (1 − 0.16)(1 − 0.30) ≈ 0.41 on the kept half, which is the
+ * single-overlay 0.42 the panel used to draw — so "no section" looks unchanged.
+ * On the cut half only the ghost copy lands, i.e. 0.16: the wireframe is there to
+ * say "this is what was removed", not to compete with the cut face.
+ */
+const EDGE_GHOST_OPACITY = 0.16;
+const EDGE_KEPT_OPACITY = 0.3;
+
 function applyClip(
   mesh: THREE.Mesh,
   clip: ClipState,
   tint?: THREE.Mesh | null,
+  /**
+   * The "kept side" crease overlay (see the edge pair in the scene build).
+   *
+   * It is the ONLY edge overlay that gets the clip plane: the ghost one is
+   * deliberately left unclipped so the removed half stays as a wireframe. That
+   * asymmetry is the effect, not an oversight — assert it in accept-lighting.
+   */
+  edges?: THREE.LineSegments | null,
 ): void {
   const material = mesh.material as THREE.Material & { clippingPlanes?: THREE.Plane[] | null };
   const box = (mesh.geometry as THREE.BufferGeometry).boundingBox;
@@ -317,6 +336,13 @@ function applyClip(
     tm.clippingPlanes = planes;
     tint.visible = clip.on;
     if (countChanged) tm.needsUpdate = true;
+  }
+
+  const em = edges?.material as (THREE.Material & { clippingPlanes?: THREE.Plane[] | null }) | undefined;
+  if (edges && em) {
+    const edgeCountChanged = (em.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0);
+    em.clippingPlanes = planes;
+    if (edgeCountChanged) em.needsUpdate = true;
   }
 }
 
@@ -1097,6 +1123,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    */
   const sectionGroupRef = useRef<any>(null);
   const meshRef = useRef<any>(null);
+  /**
+   * The "kept side" crease overlay and the two edge materials.
+   *
+   * The viewport draws the creases TWICE: a faint copy that is never clipped (the
+   * removed half stays as a wireframe) and a stronger copy clipped to the kept
+   * side. The composite is ~0.42 with no section and drops to ~0.16 on the cut
+   * half — see the constants next to the build.
+   */
+  const edgeKeptRef = useRef<THREE.LineSegments | null>(null);
+  const edgeMaterialsRef = useRef<THREE.LineBasicMaterial[]>([]);
   /** Double-sided twin of the mesh, used only for raycasting (see the builder). */
   const pickMeshRef = useRef<THREE.Mesh | null>(null);
   /** Back-face twin that tints the interior exposed by the section cut. */
@@ -1596,6 +1632,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // WebGL context and re-fit the camera under the user's hands.
   useEffect(() => {
     if (bgSceneRef.current) applyBackground(bgSceneRef.current, bg, bgStrength);
+    // The creases are ink on the ground the user picked. Recolouring here is what
+    // stops a model built on 石墨 from keeping light lines after a switch to 纸白 —
+    // the "线条在不同背景下看着不一样" report.
+    const ink = bg.ink === 'light' ? SCENE_COLOR.edgeInkOnDark : SCENE_COLOR.edgeInkOnLight;
+    for (const m of edgeMaterialsRef.current) m.color.set(ink);
   }, [bg, bgStrength, versionId]);
 
   // TEMPORARY (remove before 0.2.2 ships): live AO-strength slider, mirroring
@@ -1854,7 +1895,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     /** The part box the ground is re-seated on every frame. */
     let groundBox: THREE.Box3 | null = null;
     /** Crease/edge overlay, rebuilt with every model. */
-    let edgeOverlay: THREE.LineSegments | null = null;
+    let edgeGroup: THREE.Group | null = null;
+    let edgeGhost: THREE.LineSegments | null = null;
+    let edgeKept: THREE.LineSegments | null = null;
     // Every build owns an AbortController: when the effect re-runs (a version
     // switch, a context rebuild), the previous build's mesh download must STOP.
     // Without this the superseded build kept pulling a multi-MB body that nobody
@@ -1975,20 +2018,35 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         // "shaded with edges" does in CAD viewers: the step's rim becomes a line,
         // and the eye no longer has to infer depth from shading alone. Coplanar
         // tessellation stays clean because those edges are filtered out.
-        const ink = bgRef.current.ink === 'light' ? 0xdce6f0 : 0x1a2530;
-        edgeOverlay = new THREE.LineSegments(
-          // Interior creases only: a line along the silhouette would re-add the
-          // 1-px stair-step that the MSAA composer removed (see edges.ts).
-          creaseLineGeometry(geometry, 24),
-          new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: 0.42, depthWrite: false }),
-        );
-        edgeOverlay.name = 'crease-edges';
-        edgeOverlay.renderOrder = 2;
+        // TWO overlays over ONE geometry. The pair exists because of the section
+        // cut: the ghost copy is never clipped, so the removed half stays as a
+        // wireframe ("剖切后留有线条" — which the user asked to keep), while the
+        // kept copy IS clipped so the half you are looking at reads as a solid.
+        // Two draw calls, no geometry rebuild when the plane slides.
+        const ink = bgRef.current.ink === 'light' ? SCENE_COLOR.edgeInkOnDark : SCENE_COLOR.edgeInkOnLight;
+        const creases = creaseLineGeometry(geometry, 24);
+        const ghostMat = new THREE.LineBasicMaterial({
+          color: ink, transparent: true, opacity: EDGE_GHOST_OPACITY, depthWrite: false,
+        });
+        const keptMat = new THREE.LineBasicMaterial({
+          color: ink, transparent: true, opacity: EDGE_KEPT_OPACITY, depthWrite: false,
+        });
+        edgeGhost = new THREE.LineSegments(creases, ghostMat);
+        edgeGhost.name = 'crease-edges-ghost';
+        edgeGhost.renderOrder = 1;
+        edgeKept = new THREE.LineSegments(creases, keptMat);
+        edgeKept.name = 'crease-edges-kept';
+        edgeKept.renderOrder = 2;
+        edgeGroup = new THREE.Group();
+        edgeGroup.name = 'crease-edges';
+        edgeGroup.add(edgeGhost, edgeKept);
         material.polygonOffset = true;
         material.polygonOffsetFactor = 1;
         material.polygonOffsetUnits = 1;
-        scene.add(edgeOverlay);
-        (mount as unknown as { __edgeOverlay?: THREE.LineSegments }).__edgeOverlay = edgeOverlay;
+        scene.add(edgeGroup);
+        edgeKeptRef.current = edgeKept;
+        edgeMaterialsRef.current = [ghostMat, keptMat];
+        (mount as unknown as { __edgeOverlay?: THREE.Group }).__edgeOverlay = edgeGroup;
 
         // Frame the part: same viewing direction as before, but the distance
         // comes from the *current* viewport shape (see `fitDistance`), and it is
@@ -2321,10 +2379,17 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         groundGrid = null;
         groundBox = null;
       }
-      if (edgeOverlay) {
-        edgeOverlay.geometry.dispose();
-        (edgeOverlay.material as THREE.Material).dispose();
-        edgeOverlay = null;
+      if (edgeGroup) {
+        // One geometry, two materials: dispose each exactly once.
+        edgeGhost?.geometry.dispose();
+        (edgeGhost?.material as THREE.Material | undefined)?.dispose();
+        (edgeKept?.material as THREE.Material | undefined)?.dispose();
+        scene.remove(edgeGroup);
+        edgeGroup = null;
+        edgeGhost = null;
+        edgeKept = null;
+        edgeKeptRef.current = null;
+        edgeMaterialsRef.current = [];
       }
       renderer.dispose();
       // dispose() frees GPU resources but NOT the context: without this, every
@@ -2895,7 +2960,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // rebuild the scene.
   useEffect(() => {
     const mesh = meshRef.current as THREE.Mesh | null;
-    if (mesh?.material) applyClip(mesh, clipRef.current, tintRef.current);
+    if (mesh?.material) applyClip(mesh, clipRef.current, tintRef.current, edgeKeptRef.current);
   }, [section, sectionMode, sectionPos, sectionAxis, sectionViewNormal, sectionKeepNegative, versionId]);
 
   const clearMeasure = () => { setMeasure(null); };

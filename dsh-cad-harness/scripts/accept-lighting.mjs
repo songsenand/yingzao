@@ -391,6 +391,19 @@ const { rig, key, fill, rim, ambient } = attachStudioLights(scene, camera);
   check(!/shadowGround\.position\.set\(center\.x, center\.y, box\.min\.z/.test(panel),
     'the panel no longer pins the ground to world box.min.z');
   check(/groundGridRef/.test(panel), "the grid's default-off switch is wired");
+
+  // The crease overlay is drawn twice on purpose: a ghost copy that is never
+  // clipped (the removed half stays as a wireframe) and a kept copy that IS
+  // clipped. That asymmetry is the section effect the user asked to keep, so it
+  // is pinned here — "fixing" it by clipping the ghost would silently delete it.
+  check(/crease-edges-ghost/.test(panel) && /crease-edges-kept/.test(panel),
+    'the viewport draws two crease overlays (ghost + kept) over one geometry');
+  check(/applyClip\(mesh, clipRef\.current, tintRef\.current, edgeKeptRef\.current\)/.test(panel),
+    'the section clip reaches the KEPT crease overlay only');
+  check(/EDGE_GHOST_OPACITY/.test(panel) && /EDGE_KEPT_OPACITY/.test(panel),
+    'the two overlays carry separate opacities (the cut half is fainter)');
+  check(/edgeInkOnLight/.test(panel) && /edgeInkOnDark/.test(panel),
+    'the crease ink follows the ground, and the values live in the token table');
 }
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}`);

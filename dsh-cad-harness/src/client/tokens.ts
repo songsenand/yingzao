@@ -283,6 +283,16 @@ export const SCENE = {
   /** The instrument plate's wash over the 3D ground. */
   overlayPlate: 'rgba(255,255,255,0.55)',
   /**
+   * The crease-edge ink, per ground value.
+   *
+   * Two entries rather than one: the overlay is drawn over the user's chosen
+   * ground, and a single mid-grey is invisible on paper and glaring on midnight.
+   * The panel used to carry these two values inline, which is how they drifted
+   * out of the token table in the first place.
+   */
+  edgeInkOnLight: '#1a2530',
+  edgeInkOnDark: '#dce6f0',
+  /**
    * The ground's reference grid. A neutral mid-grey with alpha, because the same
    * grid is drawn over all four backdrops (paper … midnight) and it must neither
    * disappear on the pale ones nor glow on the dark ones.
