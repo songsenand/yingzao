@@ -181,8 +181,9 @@
 | `87dbbb2` | `--fluid` profile + solver manifest + B 双入口设计 |
 | `17d81ba` | V1 `simulate_fluid_lbm` + playback + 裁决卡 |
 | `158a374` | V2 切片/VTK + 高级数据面板 |
+| `1e5bceb` | V3 流线 + 死区/回流/射流标记 |
 
-（本报告/TODO 的整理提交 `0e372a9` 在 V2 之前；本报告中的 V2 证据对应 `158a374`。）
+（本报告/TODO 的整理提交 `0e372a9` 在 V2 之前；V1/V2/V3 证据分别对应 `17d81ba`/`158a374`/`1e5bceb`。）
 
 ---
 
