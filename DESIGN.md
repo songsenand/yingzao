@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 53 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 54 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -1192,7 +1192,24 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 
 **迁移**（`scripts/migrate-parts.mjs`）：只按 `userIntent` 原文分桶，**不用 `parentVersion`**（那条唯一的链是错的）；33 版 → 13 个零件，5 组各 ×5，其余 8 个单例。所有迁移零件标 `nameSource:'intent'`，面板如实显示"零件名由 userIntent 推导"。已知缺陷：**分不清"同零件不同参数"与"不同零件"**——「调焦轴 Ø8」与「负样本: 轴 Ø9.2」被拆成两个零件，尽管后者是前者的变体。这正是身份改为"显式声明"的原因。
 
-**待办（诚实标注）**：HEAD / 回滚 / 审批标签未做——目前"当前版本"由时间戳推得，面板的「跟随最新 / 已钉住」只是**视图偏好**（关掉页面即失），不是模型状态；零件不能删除，但可以**注销**（第三态，见 §6.10b，可恢复）；`renamePart` 已备但无入口。
+**待办（诚实标注）**：HEAD / 回滚 / 审批标签未做——目前"当前版本"由时间戳推得，面板的「跟随最新 / 已钉住」只是**视图偏好**（关掉页面即失），不是模型状态；零件不能删除，但可以**注销**（第三态，见 §6.10b，可恢复）；改名已有入口（`cad_part` 的 `rename`，见 §6.10c）。
+
+### 6.10c 零件名的规范（2026-12-07，用户拍板）
+
+> **来源**：用户「可以选择零件后，零件命名就必须要人类可读，而且有约定的规范，这件事情没有做」。
+
+**问题**：`@` 菜单把零件名第一次放到对话里；一旦人能选零件，`p003`、`hook_body`、`测试-凳面` 就不再是内部数据，而是人先读到的东西。名字此前只有 `create_part` 的示例（"吊盘架"）和 `safeArtifactName` 的文件名检查，没有"什么算名字"的判据。
+
+**规范**（`src/shared/part-name.ts`，单一实现）：
+
+- **格式**：中文 `<功能>[-<限定>]`（`底座`、`面板-中板`）；英文用空格分隔的普通单词（`top beam`）；标准件 `<规格> <品类>`（`M5×16 内六角螺钉`、`6000 轴承`）。1–24 字（Unicode 码点；单字中文功能名可接受，英文至少 2 字符），不含换行/控制字符、路径分隔符、文件名扩展名、冒号/分号。
+- **拒绝**：存储 id（`p003`/`v010`/`r044`）、下划线/驼峰（`hook_body`/`barrelFront`）、过程词（`测试/临时/最终/副本/未命名/test/tmp/final/copy`）、版本后缀（`齿轮 v2`）、请求句（`做一个底座`）、纯数字/纯符号、`part1` 这类占位。
+- **校验点**：`cad_part` 的 `create`/`rename`、`generate`/`import`/`merge` 声明的 `part`、`library` 的默认名（改为 `<spec> <familyName>`，不再用 `iso4762.M5x16`）。不合规**拒绝并给建议**（`测试-凳面` → `凳面`，`hook_body` → `hook body`）。底层 store 保持宽松，迁移/旧语料仍可读。
+- **旧名不回写**：新规范只拦新声明；已有语料用 `cad_part`（`rename`）修。改名保留 `pNNN`，版本/运行/装配节点仍指向它；**历史运行标题与契约节点名不改**——它们记录的是当时的名字，改它等于改证据。
+- **聊天显示**：消息里的 `@pNNN` 由 `conversation.user.text.node` 渲染成零件名（`title` 保留原始 token，未知 id 或路由失败回落原 token）。菜单行本来就显示 name；这一步让已发送的消息也读得懂。
+
+**依据**：`accept-part-name`（校验器 + 工具门 + 改名 + 库默认名）、`accept-part-mention`（`@pNNN` 规则与 `resolveName`）；`tsc` 无输出。**非目标**：不迁移 `examples/` 的旧英文名（`hook_body` 等仍按历史保留），不把颜色/材料塞进名字，不做自动改名。
+
 
 **版式收口（同日追问：把零件、记录、跟随最新放一行）**：零件与记录的选择器合并成一行，去掉两个文字标签，跟随按钮缩成 `●`/`○` 图标（语义进 tooltip），零件选项只留 `名字 · N版`（验证次数与名字来源进 tooltip）。**两个下拉等宽**（`flex:1 1 0`）——零件与它的记录是同一层级的两种选择，不该由内容长度决定谁占宽；零件名短时空出的宽度归记录，320px 下两者各 ≈118px。理由：省下的竖向空间归视口（当时视口是 `aspect-ratio:1` 的方框、宽度定高，见下方 v2.14b 的修正——**"突出视图"靠减 chrome，不靠改方框**）。截断顺序也设计过：记录标签把可识别信息放前面（`v030 · 最新 · 09-28…`），窄到 320px 也只截掉描述，不会截成 `v030 · 版4` 这种歧义串。实测见 `docs/images/design/row-{320,380,520}.png`。
 
@@ -3292,14 +3309,15 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > `cad_simulate hotspots`、`cad_deliver affected/retire`）；2026-11-29 再增 `cad_part retire`（零件注销）；
 > 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控）；2026-12-01 再增
 > `cad_inspect versions`（项目索引）；2026-12-02 再增 `cad_part library`（标准件目录 `list`/`get`/`import`），2026-12-03 再增 `cad_part revert`（单零件回退：旧几何的新版本 + 同一调用内改指契约，见 `docs/dev/REVERT-PLAN.md`），
-> 当前是 **9 个 surface / 53 个 op**；
+> 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范）；
+> 当前是 **9 个 surface / 54 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
 > | surface | actions |
 > |---|---|
 > | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
-> | `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
+> | `cad_part` | `create` · `rename` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
 > | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 > | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |

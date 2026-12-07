@@ -18,6 +18,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { suggestPartName } from '../shared/part-name.ts';
 import { withFileLock, writeJsonAtomic } from './file-lock.ts';
 
 // G4 (2026-10-29): parts carry an optional ROLE. The roberval delivery audit demanded
@@ -133,11 +134,18 @@ const manifestPath = (store: PartStore): string => join(store.root, MANIFEST);
  * Fallback name when nothing was declared: the intent's leading label, or the
  * full intent when that label is too generic to identify anything ("负样本").
  * One rule, shared by the tool fallback and the corpus migration.
+ *
+ * The result is CLEANED, not guaranteed valid: a leading request verb and a
+ * working prefix are removed (`做一个 M8 螺栓` → `M8 螺栓`), but the write path
+ * still validates it. An intent that cannot yield a name returns the old
+ * placeholder so the caller gets a named, actionable refusal instead of a
+ * silently ugly part.
  */
 export function derivePartName(intent: string): string {
   const text = String(intent ?? '').trim();
   const head = (text.split(/[:：,，。;；]/)[0] ?? '').trim();
-  return (head.length >= 4 ? head : text || '未命名零件').slice(0, 24);
+  const candidate = (head.length >= 4 ? head : text) || '未命名零件';
+  return (suggestPartName(candidate) ?? candidate).slice(0, 24);
 }
 
 /**
@@ -228,6 +236,9 @@ export async function renamePart(store: PartStore, partId: string, name: string)
     const part = manifest.parts.find((p) => p.id === partId);
     if (!part) throw new Error(`no such part: ${partId}`);
     part.name = name.trim().replace(/\s+/g, ' ');
+    // A rename is an explicit declaration, not a derivation: the panel's "∗"
+    // (name from userIntent) must stop applying once someone chose the name.
+    part.nameSource = 'agent';
     await writeManifest(store, manifest);
   });
 }

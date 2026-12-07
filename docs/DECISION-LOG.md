@@ -9111,3 +9111,23 @@ worker 请求：面板没有 LBM 按钮，长跑没有百分比，取消也没�
 
 **影响：** `lbm_native.py`、`worker.py`、`tools.ts`（onProgress/job engine）、`panel.ts`（LBM 按钮）、
 `accept-fluid-lbm.mjs`、TODO（N15 done；V4 next）、FLUID-BACKENDS §11、DESIGN §29、本报告。
+
+## 2026-12-07：零件命名规范与 `@` 引用显示（用户拍板）
+
+**触发条件：** 第 1 条（用户明确：“可以选择零件后，零件命名就必须要人类可读，而且有约定的规范，这件事情没有做”）；第 4 条（影响 `cad_part` 写路径、工具面、聊天渲染与文档）。
+
+**要解决的问题：** `@` 选零件把 `PartEntry.name` 第一次放进对话：人能选零件后，`p003`、`hook_body`、`测试-凳面` 就是人先读到的东西，而不是内部数据。此前只有 `create_part` 的示例名和 `safeArtifactName` 的文件名检查，没有“什么算名字”的判据；已发送消息里的 `@pNNN` 也只显示机器 id。
+
+**决策内容：**
+
+1. **规范**（`src/shared/part-name.ts`，单一实现）：中文 `<功能>[-<限定>]`（`底座`、`面板-中板`）；英文空格分词的普通单词（`top beam`）；标准件 `<规格> <品类>`（`M5×16 内六角螺钉`）。1–24 字（单字中文功能名可接受，英文至少 2 字符）；拒绝存储 id、下划线/驼峰、文件名、过程词（`测试/临时/最终/副本/未命名/test/tmp/final/copy`）、版本后缀、请求句、纯数字/符号、`part1` 占位。
+2. **写入时硬校验**：`cad_part` 的 `create`/`rename`、`generate`/`import`/`merge` 声明的新 `part`、`library` 的默认名（改为 `<spec> <familyName>`，不再用 `iso4762.M5x16`）。不合规拒绝并给建议（`测试-凳面` → `凳面`）。**已存在的旧名仍可迭代**，不被规范拦住；底层 store 保持宽松，迁移/旧语料可读。
+3. **改名入口**：新增 `cad_part` action `rename`（内部 `rename_part`，第 54 个 op）。保留同一 `pNNN`；历史运行标题与契约节点名不回写（它们记录的是当时的名字）。退休零件拒绝改名。
+4. **聊天显示**：`conversation.user.text.node` 的 `cad-part` 渲染器把 `@pNNN` 显示为零件名，原始 token 进 `title`；未知 id / 路由失败回落原 token。
+5. **工具面**：`cad_part` 10 个 op，总计 9 个 surface / 54 个 op；`TOOL-SURFACE-V1.json` revision 12，`TOOL-CONTRACTS.md` 重生成。
+
+**理由：** 名字是人的身份，不是存储键；规范必须在写入处生效（skill 里的建议会输给方便），但旧语料不能因新规范而无法迭代。改名而不重建，是唯一不丢版本/运行/装配节点的修法；回写历史标题等于改证据。聊天里显示名字，才让“@ 选零件”真正可读。
+
+**依据：** 新增 `accept-part-name`（校验器 35 项 + 工具门 + 改名 + 库默认名；已进 `npm run accept`）与 `accept-part-mention` 的 `cad-part` 规则/`resolveName` 用例；`accept-tool-surface`、`accept-cad-all-surfaces`、`accept-token-budget`、`accept-docs-consistency`、`accept-library-tool`、`accept-tool-contracts`、`accept-tool-boundary`、`accept-error-copy`、`accept-skill-tools` 全过；`tsc`、`esbuild`、`build` 通过。**没有真实浏览器截图验收**（客户端 bundle 需重启宿主 + 刷新页面）。
+
+**影响：** `src/shared/part-name.ts`（新）、`src/host/tools.ts`（create/rename/generate/import/merge/library）、`src/host/parts.ts`（`derivePartName` 清洗）、`src/host/library.ts`（`defaultLibraryPartName`）、`src/client/part-mention.ts`（规则/渲染器/`resolveName`）、`scripts/accept-part-name.mjs`、`scripts/accept-part-mention.mjs`、`docs/TOOL-CONTRACTS.md`、`TOOL-SURFACE-V1.json`/`MAP.md`、`docs/llm/conventions.md`（+en）、skills、DESIGN §6.10c、`docs/dev/ATTENTION.md`。

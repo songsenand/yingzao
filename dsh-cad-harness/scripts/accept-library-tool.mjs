@@ -99,8 +99,8 @@ check(!unknown.ok && /unknown specId/.test(unknown.error) && /did you mean|op:"l
 
 // ---------------------------------------------------------------- import fit
 const imported = await call({ op: 'import', specId: 'iso4762.M5x16', render: false });
-check(typeof imported.versionId === 'string' && imported.part === 'iso4762.M5x16',
-  'import fit creates a version on the spec-named part', `${imported.versionId} · ${imported.part}`);
+check(typeof imported.versionId === 'string' && imported.part === `${detail.spec} ${detail.familyName}`,
+  'import fit creates a version on the human-named part', `${imported.versionId} · ${imported.part}`);
 check(imported.libraryRef?.specId === 'iso4762.M5x16' && imported.libraryRef?.lod === 'fit'
   && imported.libraryRef?.catalogVersion === catalog.catalogVersion,
   'import returns a structured libraryRef', JSON.stringify(imported.libraryRef));

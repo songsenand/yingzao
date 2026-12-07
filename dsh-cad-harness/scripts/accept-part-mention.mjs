@@ -8,6 +8,7 @@
 //   node scripts/accept-part-mention.mjs
 import {
   createPartMentionSource, matchMentionParts, mentionPartsOf, mentionText, partIdOf,
+  partReferenceRule, PartReference,
 } from '../src/client/part-mention.ts';
 
 let failures = 0;
@@ -51,6 +52,17 @@ check(partIdOf('@p001') === 'p001', 'a bare token names its part');
 check(partIdOf('@p001 凳面') === 'p001', 'a token with the name alias still names its part');
 check(partIdOf('p001') === '', 'a token without @ claims nothing');
 
+// ── the sent-message renderer ──────────────────────────────────────────────
+const rule = partReferenceRule();
+const hit = rule.match('请看 @p001 和 @p003', 0);
+check(hit?.data.partId === 'p001' && hit.start === 3, 'the rule finds the first @pNNN token', JSON.stringify(hit));
+const second = rule.match('请看 @p001 和 @p003', hit.end);
+check(second?.data.partId === 'p003', 'the rule finds the next token after the first', JSON.stringify(second));
+check(rule.match('@p003abc', 0) === undefined, 'a longer word is not a part token');
+check(rule.match('mail@p001', 0) === undefined, 'a token inside a word is not claimed');
+check(rule.match('path/@p001', 0) === undefined, 'a token after a path slash is not claimed');
+check(typeof PartReference === 'function', 'the renderer is a component');
+
 // ── the source ─────────────────────────────────────────────────────────────
 const makeSource = (opts = {}) => {
   const calls = { fetch: 0, opened: [], cwd: '' };
@@ -83,6 +95,8 @@ check(calls.fetch === 1, 'one read serves the candidates call');
 await source.candidates(session, req('凳'));
 check(calls.fetch === 1, 'a second keystroke reuses the cached tree (no refetch)');
 check(JSON.stringify(source.lexicon(session)) === JSON.stringify(['p001']), 'lexicon now names the part');
+check(await source.resolveName(session, 'p001') === '凳面', 'resolveName returns the human name for the renderer');
+check(await source.resolveName(session, 'p999') === '', 'an unknown id resolves to empty (renderer falls back to the raw token)');
 
 let notified = 0;
 const off = source.subscribeLexicon(session, () => { notified += 1; });

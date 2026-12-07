@@ -7,13 +7,14 @@ import { cadqueryPackStatus } from './cadquery-pack.ts';
 import { datumDriftForPart, datumNames, listVersions, readManifest, readVersionDatums, readVersionDatumPoints, readVersionEntry, readVersionSource, saveVersion, unionDatumSets, versionExists, writeVersionDatums } from './version.ts';
 import {
   attachVersion, createUniquePart, derivePartName, ensurePart, findPartById, findPartByName,
-  isPartRetired, listActiveParts, listParts, partRoleOf, retirePart, setPartRole, unretirePart,
+  isPartRetired, listActiveParts, listParts, partRoleOf, renamePart, retirePart, setPartRole, unretirePart,
   PART_ROLES, type PartEntry, type PartRole,
 } from './parts.ts';
 import { buildProductsWire } from './products.ts';
 import { cascadeRetireContract } from './retire.ts';
 import { storeFor } from './store.ts';
 import { contentDisposition, downloadName } from '../shared/download-name.ts';
+import { assertPartName, validatePartName } from '../shared/part-name.ts';
 import { revertVersion as revertVersionHelper } from './version.ts';
 import { buildVersionsIndex, renderVersionsIndex } from './versions-index.ts';
 import { trimAssemblyCheck, trimDeliveryAudit, trimDeliveryPlan, trimSimulateMotion, trimValidateAssembly } from './surface-trim.ts';
@@ -24,7 +25,7 @@ import { validateVersionGeometry } from './geometry-validate.ts';
 import { weldToSolid } from './solidify.ts';
 import { writeAssemblyContract, type ContractWriteInput } from './assembly-contract.ts';
 import { withFileLock } from './file-lock.ts';
-import { libraryDatums, libraryRoot, librarySpecDetail, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
+import { defaultLibraryPartName, libraryDatums, libraryRoot, librarySpecDetail, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
 import { persistDeliveryAudit } from './delivery-audit.ts';
 import { assemblyFrameDir, renderAssemblyViews } from './assembly-render.ts';
 import { formatSnapFitChecks, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
@@ -568,6 +569,7 @@ function versionCacheKey(storeRoot: string, versionId: string): string {
 export const DEFAULT_TOOL_TIMEOUT_MS = 120_000;
 export const CAD_TOOL_TIMEOUTS: Record<string, number> = {
   create_part: 30_000,
+  rename_part: 15_000,
   request_review: 15_000,
   set_datums: 60_000,
   set_part_role: 15_000,
@@ -720,7 +722,15 @@ export function registerCadTools(
     if (a.parentVersion && !parent) throw new Error(`parentVersion ${a.parentVersion} does not exist`);
 
     if (a.part?.trim()) {
-      const target = await ensurePart(partStore, a.part, 'agent');
+      // One check at the door: a declared name is the human-facing identity the
+      // `@` menu and every report print. The low-level store stays permissive so
+      // migrations and old corpora are readable; only NEW declarations are gated.
+      // An EXISTING part is allowed to keep its legacy name (iterating it must
+      // not be blocked by a convention it predates) — rename it when convenient.
+      const declaredRaw = a.part.trim();
+      const existing = await findPartByName(partStore, declaredRaw);
+      const declared = existing ? existing.name : assertPartName(declaredRaw, 'part');
+      const target = existing ?? await ensurePart(partStore, declared, 'agent');
       if (isPartRetired(target)) {
         throw new Error(
           `part "${target.name}" (${target.id}) is retired — it is out of the current design. ` +
@@ -760,7 +770,16 @@ export function registerCadTools(
       const existing = await findPartByName(partStore, a.fallbackName);
       if (existing) return existing;
     }
-    return createUniquePart(partStore, a.fallbackName, 'intent');
+    const fallback = validatePartName(a.fallbackName);
+    if (!fallback.ok) {
+      const detail = fallback.issues.map((issue) => issue.message).join('; ');
+      const hint = fallback.suggestion ? ` Try "${fallback.suggestion}".` : '';
+      throw new Error(
+        `cannot create a part from ${JSON.stringify(a.fallbackName)}: ${detail}.${hint} ` +
+        'Pass part:"<name>" — the name a person would say, e.g. "底座" or "M5×16 内六角螺钉".',
+      );
+    }
+    return createUniquePart(partStore, fallback.name, 'intent');
   }
 
   /**
@@ -1353,6 +1372,7 @@ export function registerCadTools(
         type: 'string',
         description:
           'Which part this version belongs to — the name the user would call it, e.g. "调焦轴". ' +
+          'Human-readable (1–24 chars; spaces not underscores; no p003/v010, 测试/临时/最终/副本). ' +
           'ALWAYS pass this when iterating: it is what groups versions into one part in the panel. ' +
           'Omit only for a brand-new part with no parentVersion (a name is then derived from userIntent), ' +
           'or to inherit the parentVersion\'s part.',
@@ -1446,6 +1466,11 @@ export function registerCadTools(
       const reportPart = a.part ?? derivePartName(a.userIntent);
       const project = await allStores(exec);
       const { store, partStore } = project;
+      // Fail before a compile is spent: a NEW declared part is the human-facing
+      // name. An existing part keeps whatever legacy name it was created with.
+      if (a.part?.trim() && !(await findPartByName(partStore, a.part.trim()))) {
+        assertPartName(a.part, 'generate_part');
+      }
       // Serialize compile+save per project. Two parallel generate calls used to
       // run the same Python worker and share module state: v066/v067 came back
       // with each other's geometry (v066 was the base, v067 the P-knuckle) and
@@ -1797,7 +1822,7 @@ export function registerCadTools(
       name: {
         type: 'string',
         required: true,
-        description: 'The name a human would call it, e.g. "调焦轴". Used as the part label in the panel.',
+        description: 'The name a human would call it, e.g. "调焦轴". Used as the part label in the panel. 1–24 chars; spaces not underscores; no p003/v010, 测试/临时/最终/副本, or file names.',
       },
     },
     output: {
@@ -1827,10 +1852,86 @@ export function registerCadTools(
         }
         return { partId: existing.id, name: existing.name, created: false };
       }
-      const part = await createUniquePart(partStore, a.name, 'agent');
+      const declared = assertPartName(a.name, 'create_part');
+      const part = await createUniquePart(partStore, declared, 'agent');
       return { partId: part.id, name: part.name, created: true };
     },
   }), { id: 'cad_part', action: 'create' });
+
+  // --- rename_part: fix a working label without inventing a new identity ----
+  //
+  // The naming convention is enforced on creation, but existing corpora carry
+  // names written before it (`测试-凳面`, `hook_body`). Deleting and re-creating
+  // would lose versions and runs; renaming keeps the same `pNNN`, so every
+  // version, run and assembly node still points at the same part. What does NOT
+  // move: historical run titles and contract node labels — they recorded the
+  // name at the time, and rewriting them would rewrite evidence.
+  registerTool(defineTool({
+    name: 'rename_part',
+    description:
+      'Rename an active part. The new name must be human-readable — the same convention create_part/generate/import enforce: the words a person would say, e.g. "凳面", "输出齿轮", "M5×16 内六角螺钉"; no p003/v010, no underscores, no 测试/临时/最终/副本. ' +
+      'Renaming keeps the part id, so versions, runs and assembly nodes still point at it; historical run titles and contract node labels keep the name they recorded. A retired part keeps its name as history.',
+    parameters: {
+      part: { type: 'string', required: true, description: 'Current part name or id, e.g. "测试-凳面" or "p003".' },
+      name: { type: 'string', required: true, description: 'New human-readable name, e.g. "凳面".' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          partId: { type: 'string', required: true },
+          previousName: { type: 'string', required: true },
+          name: { type: 'string', required: true },
+          changed: { type: 'boolean', required: true, description: 'false when the new name equals the current one.' },
+          effect: { type: 'string', required: true, description: 'What changed, in one sentence.' },
+        },
+      },
+      render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
+    async execute(args: unknown, exec: unknown) {
+      const a = args as { part?: string; name?: string };
+      if (!a?.part?.trim()) {
+        throw argError('rename_part', 'part', 'is required', 'the current part name or id',
+          { example: 'rename_part({ part: "测试-凳面", name: "凳面" })', received: a?.part });
+      }
+      if (!a?.name?.trim()) {
+        throw argError('rename_part', 'name', 'is required', 'the new human-readable name',
+          { example: 'rename_part({ part: "测试-凳面", name: "凳面" })', received: a?.name });
+      }
+      const declared = assertPartName(a.name, 'rename_part');
+      const { partStore } = await allStores(exec);
+      const ref = a.part.trim();
+      const entry = (await findPartByName(partStore, ref)) ?? (await findPartById(partStore, ref));
+      if (!entry) {
+        const known = await listParts(partStore);
+        throw argError('rename_part', 'part', 'does not match any part',
+          'a current part name or id from the picker / parts manifest',
+          { example: `rename_part({ part: "${known[0]?.name ?? '底座'}", name: "底座" })`, received: { given: ref, knownParts: known.slice(0, 8).map((p) => p.name) } });
+      }
+      if (entry.retiredAt) {
+        throw new Error(
+          `rename_part: "${entry.name}" (${entry.id}) is retired — a retired part keeps its name as history. ` +
+          'Un-retire it first if the retirement was a mistake.',
+        );
+      }
+      if (entry.name === declared) {
+        return { partId: entry.id, previousName: entry.name, name: entry.name, changed: false, effect: 'the part already has this name; nothing changed' };
+      }
+      try {
+        await renamePart(partStore, entry.id, declared);
+      } catch (error) {
+        throw new Error(`rename_part: ${String((error as Error)?.message ?? error)}`);
+      }
+      return {
+        partId: entry.id,
+        previousName: entry.name,
+        name: declared,
+        changed: true,
+        effect: 'renamed; versions, runs and assembly nodes still point at the same part id, and historical titles keep the old label',
+      };
+    },
+  }), { id: 'cad_part', action: 'rename' });
 
   // --- request_review: ask for attention, never take it ---------------------
   //
@@ -2026,10 +2127,12 @@ export function registerCadTools(
     if (!a?.file?.trim()) throw argError('import_part', 'file', 'is required', 'a path to an STL/3MF/STEP/DXF inside the session workspace (absolute, or relative to it)',
           { example: 'import_part({ file: "models/pan.stl" })', received: a?.file });
 
-    const declaredPart = a.part?.trim() || a.name?.trim();
+    let declaredPart = a.part?.trim() || a.name?.trim() || '';
     const fallbackName = deriveNameFromFile(a.file);
     const parts = await listActiveParts(partStore);
     const existingPart = a.newPart ? undefined : await findPartByName(partStore, declaredPart || fallbackName);
+    // A legacy part may keep its name; only a NEW declaration is gated.
+    if (declaredPart && !existingPart) declaredPart = assertPartName(declaredPart, 'import_part');
     if (existingPart && isPartRetired(existingPart)) {
       throw new Error(
         `import_part: part "${existingPart.name}" (${existingPart.id}) is retired — ` +
@@ -2372,7 +2475,7 @@ export function registerCadTools(
       family: { type: 'string', description: 'list filter: family id, e.g. "iso4762".' },
       query: { type: 'string', description: 'list filter: substring of id/spec/standard/tags.' },
       limit: { type: 'number', description: 'list rows; default 30, max 100.' },
-      part: { type: 'string', description: 'import: target part name; defaults to the spec id (re-import iterates that part).' },
+      part: { type: 'string', description: 'import: target part name; defaults to "<spec> <familyName>" (e.g. "M5×16 内六角圆柱头螺钉"). Re-import iterates that part.' },
       userIntent: { type: 'string', description: 'import: one sentence; defaults to the catalogue identity.' },
       render: { type: 'boolean', description: 'import: render preview views (default true).' },
     },
@@ -2437,9 +2540,13 @@ export function registerCadTools(
         ...(lodModel?.stepSha256 ? { stepSha256: lodModel.stepSha256 } : {}),
       };
       const project = await allStores(exec);
+      // The catalogue id (`iso4762.M5x16`) is a lookup key, not a part name. The
+      // default is what an engineer says: the size then the family, e.g.
+      // "M5×16 内六角圆柱头螺钉". A declared `part` is checked like any other.
+      const partName = a.part?.trim() || assertPartName(defaultLibraryPartName(detail), 'library_part');
       const result = await importPartJob({
         file: model.path,
-        part: a.part?.trim() || specId,
+        part: partName,
         unit: 'mm',
         scale: 1,
         datums: libraryDatums(detail),
@@ -2494,6 +2601,7 @@ export function registerCadTools(
     assertPartNames(a.parts, 'merge_parts');
     if (!a.userIntent?.trim()) throw argError('merge_parts', 'userIntent', 'is required', 'one sentence naming the merged part — it becomes the new part name',
           { example: 'merge_parts({ parts: […], userIntent: "把吊盘与立柱合成整机" })', received: a?.userIntent });
+    if (a.part?.trim() && !(await findPartByName(partStore, a.part.trim()))) assertPartName(a.part, 'merge_parts');
 
     const part = await resolvePartForWrite({
       part: a.part,

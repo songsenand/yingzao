@@ -2,7 +2,7 @@
 
 > `node scripts/audit-tool-surface.mjs --write`
 >
-> **Frozen** 2026-11-26, revision 11 (2026-12-07).
+> **Frozen** 2026-11-26, revision 12 (2026-12-07).
 > Under the 0.2.0 contract the nine surface names and every action name below are
 > **frozen: add only**. `docs/TOOL-SURFACE-V1.json` is the machine copy this page is
 > rendered from; `accept-tool-surface` and `accept-cad-all-surfaces` compare the live
@@ -65,6 +65,7 @@ Call the surface/action on the right, not the tool on the left.
 | `python_runtime` | `cad_python` action `runtime` |
 | `raise_attention` | `cad_deliver` action `invite` |
 | `recall_reference_image` | `cad_see` action `reference` |
+| `rename_part` | `cad_part` action `rename` |
 | `render_part` | `cad_see` action `render` |
 | `request_review` | `cad_session` action `review` |
 | `retire_part` | `cad_part` action `retire` |
@@ -95,7 +96,7 @@ Call the surface/action on the right, not the tool on the left.
 | `cad_check` | 9 | `appearance`, `cnc`, `edm`, `parts`, `printability`, `retention`, `sheet2d`, `sweep`, `turning` |
 | `cad_deliver` | 8 | `affected`, `audit`, `defer`, `invite`, `plan`, `preflight`, `present`, `retire` |
 | `cad_inspect` | 5 | `analyze`, `attention`, `features`, `measure`, `versions` |
-| `cad_part` | 9 | `appearance`, `create`, `generate`, `import`, `library`, `merge`, `retire`, `revert`, `role` |
+| `cad_part` | 10 | `appearance`, `create`, `generate`, `import`, `library`, `merge`, `rename`, `retire`, `revert`, `role` |
 | `cad_python` | 2 | `run`, `runtime` |
 | `cad_see` | 3 | `reference`, `render`, `review` |
 | `cad_session` | 5 | `bind`, `info`, `init`, `kernel`, `review` |

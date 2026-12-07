@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (52 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (54 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -29,6 +29,7 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 6. **Register geometry that a human or a tool must see.** `cad_part` (`generate`) and `cad_part` (`import`) create versions; the panel and every geometric tool read versions, not loose STL files. Batch experiments may stay on disk when you state the path and reason; `cad_deliver` (`audit`) lists unregistered geometry.
 7. **Use the catalogue for standard parts.** `cad_part` (`library`) lists, gets and imports the 99 bundled specs (`op: "list" | "get" | "import"`). Import `lod: "fit"` for assembly/contract; `visual` is display-only and is marked on the version. Re-importing a spec iterates that part; the version records `libraryRef` (`specId` + `lod` + `catalogVersion`). This is not BOSL2 and not the spring `standardId`.
 8. **Retire, don't delete.** When a part leaves the design, use `cad_part` (`retire`) with a reason. The default `contract:"cascade"` removes its assembly nodes in ONE sealed revision, versions/STLs/runs stay, the name stays reserved, and `undo:true` restores it. A retired part cannot receive a new version or a new contract node until it is un-retired; never rename it to fake a new identity.
+9. **Name a part the way a person says it.** `part`/`name` is the identity the `@` menu and every report print: `底座`, `输出齿轮`, `M5×16 内六角螺钉`; spaces, not `_`; no `p003`/`v010`, no `测试/临时/最终/副本`, no file names; 1–24 chars. The write tools refuse a non-conforming name. Fix a legacy name with `cad_part` (`rename`) — it keeps the same part id and history.
 
 ## Before delivery
 

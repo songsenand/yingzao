@@ -29,6 +29,7 @@ import { coerceProducts } from '../shared/products-wire.ts';
 import { t } from './i18n.ts';
 import { requestPanelTarget } from './panel-target.ts';
 import { currentProject } from './project.ts';
+import React from 'react';
 
 /** After DSH's own `@` source (files, then sessions: order 30). */
 const SOURCE_ORDER = 40;
@@ -90,6 +91,14 @@ export interface PartMentionSource {
   lexicon(session: PartMentionSession): readonly string[] | undefined;
   subscribeLexicon(session: PartMentionSession, listener: () => void): () => void;
   openReference(session: PartMentionSession, reference: { readonly ref: string }): boolean;
+  /**
+   * The human name behind a part id, for the chat renderer.
+   *
+   * Reads the same cached products tree the menu uses; an unknown id or a
+   * corpus that cannot be read answers '' (the renderer falls back to the raw
+   * token). Never throws: a message must render even when the host route is down.
+   */
+  resolveName(session: PartMentionSession, partId: string): Promise<string>;
 }
 
 /** How long a good read is reused; a menu keystroke must not refetch the tree. */
@@ -377,6 +386,17 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
         .catch(() => { /* nothing to open */ });
       return true;
     },
+
+    async resolveName(session: PartMentionSession, partId: string): Promise<string> {
+      try {
+        const cwd = await resolveProject(session);
+        if (!cwd) return '';
+        const entry = await load(cwd);
+        return entry.parts.find((part) => part.id === partId)?.name ?? '';
+      } catch {
+        return '';
+      }
+    },
   };
 }
 
@@ -456,6 +476,95 @@ async function fetchProducts(cwd: string): Promise<unknown> {
   return response.json();
 }
 
+/** The user-text rule id and the slot key that renders it. */
+export const PART_REFERENCE_RULE_ID = 'cad-part';
+
+/**
+ * Match `@pNNN` in a sent message and hand the id to the part renderer.
+ *
+ * The token grammar is DSH's: `@` + `[\w-]+`, so the draft can only carry the
+ * stable id (see `mentionText`). The NAME is resolved at render time, which is
+ * why this rule exists at all: without it a message keeps saying `@p003` long
+ * after the menu and the panel started saying `凳面`.
+ *
+ * `@pNNN` is deliberately narrow. It must not claim a file token that merely
+ * starts with `@`, and a bare `@p003abc` is not one of ours.
+ */
+export function partReferenceRule(): {
+  id: string;
+  order: number;
+  match(text: string, from: number): { id: string; start: number; end: number; data: { partId: string } } | undefined;
+} {
+  return {
+    id: PART_REFERENCE_RULE_ID,
+    // After files/sessions (10/20); a part id is the most specific claim.
+    order: 30,
+    match(text: string, from: number) {
+      const token = /(?<![\w/])@(p\d{3,})\b/g;
+      token.lastIndex = from;
+      const hit = token.exec(text);
+      if (!hit) return undefined;
+      return {
+        id: PART_REFERENCE_RULE_ID,
+        start: hit.index,
+        end: hit.index + hit[0].length,
+        data: { partId: hit[1]! },
+      };
+    },
+  };
+}
+
+/** Props the slot hands the renderer (see `conversation.user.text.node`). */
+export interface PartReferenceProps {
+  node: { data: { partId: string } };
+  raw: string;
+  interactive?: boolean;
+  resolveName?: (partId: string) => Promise<string>;
+  openPart?: (partId: string) => void;
+}
+
+/**
+ * Render one `@pNNN` as the part's human name.
+ *
+ * The raw token is kept in `title`, so hovering still shows the exact reference
+ * that will be sent. Until the products read answers — or when it cannot — the
+ * raw token is shown unchanged; a message must never disappear because a host
+ * route is down. No chip primitive is imported on purpose: this is a label, and
+ * a plain span keeps the plugin's client bundle free of a UI package it does not
+ * otherwise depend on.
+ */
+export function PartReference({ node, raw, interactive, resolveName, openPart }: PartReferenceProps) {
+  const partId = node?.data?.partId ?? '';
+  const [name, setName] = React.useState('');
+  React.useEffect(() => {
+    let alive = true;
+    if (!partId || !resolveName) return () => { alive = false; };
+    resolveName(partId)
+      .then((value) => { if (alive) setName(value); })
+      .catch(() => { /* the raw token is the fallback */ });
+    return () => { alive = false; };
+  }, [partId, resolveName]);
+  const label = name || raw;
+  const title = name ? `${name} (${raw})` : raw;
+  const open = interactive && name && openPart ? () => openPart(partId) : undefined;
+  return React.createElement('span', {
+    title,
+    onClick: open,
+    'data-cad-part-ref': partId || undefined,
+    style: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      padding: '0 4px',
+      margin: '0 1px',
+      borderRadius: 4,
+      background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.16))',
+      color: 'inherit',
+      cursor: open ? 'pointer' : 'default',
+      whiteSpace: 'nowrap',
+    },
+  }, label);
+}
+
 /**
  * Register the group in the client `@` pipeline.
  *
@@ -483,5 +592,39 @@ export function installPartMention(ctx: any, options: { tabKind: string }): void
       () => scope.inputTriggers.registerSource(source),
       'cad-harness: @part mention source',
     );
+
+    // The other half of the same idea: a sent `@p003` is a reference a human
+    // has to read, so render the part's name instead of the store id. Optional
+    // on `uiConversation`: a host without the user-text pipeline keeps the `@`
+    // menu (and loses only the decoration).
+    const uiConversation = scope.get?.('uiConversation') ?? scope.uiConversation;
+    const slots = scope.get?.('slots') ?? scope.slots;
+    if (uiConversation?.userText?.register && slots?.inject) {
+      scope.effect(() => {
+        const disposers: (() => void)[] = [];
+        try {
+          disposers.push(uiConversation.userText.register(partReferenceRule()));
+        } catch (error) {
+          console.warn('[cad-harness] part reference rule not registered:', error);
+        }
+        try {
+          const disposeSlot = slots.inject('conversation.user.text.node', () => slots.register({
+            name: 'conversation.user.text.node',
+            key: PART_REFERENCE_RULE_ID,
+            priority: 100,
+            inject: (sessionId: string) => ({
+              resolveName: (partId: string) => source.resolveName({ sessionId }, partId),
+              openPart: (partId: string) => {
+                source.openReference({ sessionId }, { ref: `@${partId}` });
+              },
+            }),
+          }, PartReference));
+          if (typeof disposeSlot === 'function') disposers.push(disposeSlot);
+        } catch (error) {
+          console.warn('[cad-harness] part reference renderer not registered:', error);
+        }
+        return () => { for (const dispose of disposers) dispose?.(); };
+      }, 'cad-harness: @part reference renderer');
+    }
   });
 }

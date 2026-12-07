@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
   "updatedAt": "2026-12-07",
-  "revision": 11,
+  "revision": 12,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -47,6 +47,7 @@
       "import",
       "library",
       "merge",
+      "rename",
       "retire",
       "revert",
       "role"
@@ -205,6 +206,10 @@
     "recall_reference_image": {
       "surface": "cad_see",
       "action": "reference"
+    },
+    "rename_part": {
+      "surface": "cad_part",
+      "action": "rename"
     },
     "render_part": {
       "surface": "cad_see",

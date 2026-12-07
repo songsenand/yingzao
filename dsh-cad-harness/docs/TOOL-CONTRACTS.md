@@ -321,7 +321,7 @@ Name a part before any geometry exists; idempotent. generate_part creates a part
 
 | parameter | type | default | meaning |
 |---|---|---|---|
-| `name` | string | **required** | The name a human would call it, e.g. "调焦轴". Used as the part label in the panel. |
+| `name` | string | **required** | The name a human would call it, e.g. "调焦轴". Used as the part label in the panel. 1–24 chars; spaces not underscores; no p003/v010, 测试/临时/最终/副本, or file names. |
 
 ```js
 cad_part({ action: "create", args: { name: "…" } })
@@ -385,7 +385,7 @@ Compile a part into a new version. Pass EITHER `scadCode` (OpenSCAD) OR `code` (
 | `code` | string | — | Complete CadQuery Python authoring script. Give this OR `scadCode`, not both. Set `result = ...` or call `show_object(...)`; datum helpers share the assembly schema. |
 | `userIntent` | string | **required** | One-line summary of what the part should look like, used in the version history. |
 | `parentVersion` | string | — | Version id this iteration derives from, e.g. "v003". Must belong to the same part. |
-| `part` | string | — | Which part this version belongs to — the name the user would call it, e.g. "调焦轴". ALWAYS pass this when iterating: it is what groups versions into one part in the panel. Omit only for a brand-new part with no parentVersion (a name is then derived from userIntent), or to inherit the parentVersion's part. |
+| `part` | string | — | Which part this version belongs to — the name the user would call it, e.g. "调焦轴". Human-readable (1–24 chars; spaces not underscores; no p003/v010, 测试/临时/最终/副本). ALWAYS pass this when iterating: it is what groups versions into one part in the panel. Omit only for a brand-new part with no parentVersion (a name is then derived from userIntent), or to inherit the parentVersion's part. |
 | `name` | string | — | Alias for `part` (create_part calls its field `name`); prefer `part`. |
 | `newPart` | boolean | — | Force a NEW part (default false). With several existing parts, you MUST pass `part` or `newPart: true`; the tool refuses to guess. |
 | `views` | array | — | Which render views to ATTACH (each attached image spends context image budget): subset of ["top","front","side","iso"]. Default: all four — right for a new shape or a shape change you need to SEE. For an iteration that only changes a number you will verify by measurement (a hole Ø, a length), pass ["iso"]. Pass [] to register the version with NO images attached — the panel still shows the geometry, so the human is not blinded. |
@@ -465,7 +465,7 @@ The bundled standard-parts catalogue: 99 pre-generated specs / 14 families (fit 
 | `family` | string | — | list filter: family id, e.g. "iso4762". |
 | `query` | string | — | list filter: substring of id/spec/standard/tags. |
 | `limit` | number | — | list rows; default 30, max 100. |
-| `part` | string | — | import: target part name; defaults to the spec id (re-import iterates that part). |
+| `part` | string | — | import: target part name; defaults to "<spec> <familyName>" (e.g. "M5×16 内六角圆柱头螺钉"). Re-import iterates that part. |
 | `userIntent` | string | — | import: one sentence; defaults to the catalogue identity. |
 | `render` | boolean | — | import: render preview views (default true). |
 
@@ -662,6 +662,24 @@ cad_see({ action: "reference", args: { path: "…" } })
 ```
 
 returns: `recalled`, `source`, `mediaType`, `bytes`, `attached`, `recallToken`
+
+
+## `rename_part`
+
+Model-facing call: `cad_part` action `rename` (this section documents the internal op).
+
+Rename an active part. The new name must be human-readable — the same convention create_part/generate/import enforce: the words a person would say, e.g. "凳面", "输出齿轮", "M5×16 内六角螺钉"; no p003/v010, no underscores, no 测试/临时/最终/副本. Renaming keeps the part id, so versions, runs and assembly nodes still point at it; historical run titles and contract node labels keep the name they recorded. A retired part keeps its name as history.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `part` | string | **required** | Current part name or id, e.g. "测试-凳面" or "p003". |
+| `name` | string | **required** | New human-readable name, e.g. "凳面". |
+
+```js
+cad_part({ action: "rename", args: { part: "…", name: "…" } })
+```
+
+returns: `partId`, `previousName`, `name`, `changed`, `effect`
 
 
 ## `render_part`
@@ -930,7 +948,7 @@ MPM (CPU) flow through a pipe or part cavity: arrival, section velocities, conse
 cad_simulate({ action: "fluid", args: { pipeScad: "…" } })
 ```
 
-returns: `runId`, `overallStatus`, `metrics`, `frames`
+returns: `runId`, `playback`, `overallStatus`, `metrics`, `frames`
 
 
 ## `simulate_fluid_lbm`

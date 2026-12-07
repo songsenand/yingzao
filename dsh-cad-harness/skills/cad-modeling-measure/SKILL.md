@@ -34,6 +34,8 @@ The hard part is naming the thing you want measured. `cad_inspect` (`action: "fe
 
 ## Modeling
 
+- **Name the part the way a person says it.** `part` is the `@` menu's label: `底座`, `输出齿轮`, `M5×16 内六角螺钉`. Spaces, not `_`; no `p003`/`v010`, `测试/临时/最终/副本`, or file names; 1–24 chars. Writes refuse a bad name; `cad_part` (`rename`) fixes a legacy one.
+
 - **Appearance starts where it can be seen.** Chamfer or fillet visible exposed edges as needed; leave edges of a declared datum, mating face, or bed-contact face alone.
 - **`cad_part` (`action: "merge"`) is for "one rigid body", not tidying a corpus.** It reports **shells**: more than one means the merged parts do not all touch — a pile, not a machine.
 - **`genus` is meaningful only for ONE connected solid.** For multi-body use `cad_inspect` (`action: "measure"`) with `kind="part"` (`bodies` uses shared edges; two solids touching at a vertex are two bodies).

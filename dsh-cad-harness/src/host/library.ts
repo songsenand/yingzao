@@ -206,6 +206,17 @@ export interface LibrarySpecDetail {
   tags?: string[];
 }
 
+/**
+ * The human name an imported standard part gets by default.
+ *
+ * `iso4762.M5x16` is a catalogue key; a person says "M5×16 内六角圆柱头螺钉".
+ * The spec string already uses the engineering spelling (`M5×16`), and the
+ * family name is the Chinese/English family label from the catalogue.
+ */
+export function defaultLibraryPartName(detail: Pick<LibrarySpecDetail, 'spec' | 'familyName'>): string {
+  return `${detail.spec} ${detail.familyName}`.trim();
+}
+
 export function librarySpecDetail(catalog: LibraryCatalog, root: string, id: string): LibrarySpecDetail {
   const spec = findLibrarySpec(catalog, id);
   if (!spec) {
