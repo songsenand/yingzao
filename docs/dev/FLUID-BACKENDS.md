@@ -2,7 +2,8 @@
 
 **状态：** 决策已定；Phase 1 + F4（native 通道/STL/worker/tool）+ F5（`--fluid` profile/同意/注册表）已完成（2026-12-07）。
 **来源：** 2026-12-06 会话讨论；DECISION-LOG 同日条目。
-**相关：** TODO §2.2（F3–F6）、[engines.md](../llm/engines.md)、
+**本轮总报告：** [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)（完成/缺口/证据/复现）。
+**相关：** TODO §2.2（F6/F7/V2/V3）、[engines.md](../llm/engines.md)、
 `dsh-cad-harness/python/cad_worker/lbm_native.py`、`lbm_xlb.py`、
 `dsh-cad-harness/src/host/tools.ts` 的 `simulate_lbm` / `simulate_fluid`。
 

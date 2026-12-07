@@ -1,0 +1,210 @@
+# 流体后端与可视化工作报告（2026-12-07）
+
+**范围：** 从“XLB channel + MPM”推进到 **native 默认、XLB test-only、capability profile、solver manifest、project-scoped LBM 回放与裁决卡**。
+**结论：** 功能筛查链路已打通，native 通道/直管与 XLB 的 cross-engine 已对齐；**阀/泵几何、物理精度、V2/V3 可视化、真正的独立 solver 插件仍未完成**。
+**入口：** 设计见 [FLUID-BACKENDS.md](FLUID-BACKENDS.md)；决策见 [DECISION-LOG.md](../DECISION-LOG.md) 2026-12-06/07；本报告是完成/缺口的汇总。
+
+---
+
+## 1. 起点与目标
+
+起点有两条流体车道：
+
+- `simulate_fluid` = MPM，任意几何，但固定边界、弱可压、无压力出口；适合自由液面/定性，不适合 Δp/Cv。
+- `simulate_lbm` = XLB Stage-A channel，只有矩形通道，**没有 STL/嵌入固体/压力出口**；泵/阀接不上。
+
+用户要求：默认安装轻；功能筛查（“大概率能用”）；复杂流体再装；**安装必须用户同意**；初级用户要“裁决仪式感”，高级用户能看数据。
+据此确定：
+
+1. **native + numba** 为默认；XLB/lettuce 是独立 DSH solver 插件，不进默认锁。
+2. **B 双入口**：`simulate_lbm`（global 快速，只返回指标）与 `simulate_fluid_lbm`（project，run + 回放 + 裁决卡）。
+3. 质量守恒用**进出口通量平衡**，不再把 start/end 的 `massError` 当守恒。
+4. 缺 backend 返回 `capability-missing`，不静默 fallback、不自行安装。
+
+---
+
+## 2. 已完成
+
+### 2.1 native LBM 内核（F3/F4）
+
+- D3Q19 BGK，numba，float64；Zou-He 速度入口（默认）、压力出口 / DoNothing 可选。
+- STL 体素化：x 射线 + 中截面 flood-fill 封外部，支持直圆管/直方管；`run_stl()` + CLI。
+- 指标：峰值、centerline、镜像误差、域内质量变化、**进出口通量平衡**、ms/step、RSS、JIT 编译时间。
+- worker op `lbm_native_channel`；`simulate_lbm` 的 `backend: "native"`；默认已切 native。
+- `accept-lbm-native`：**26/26 PASS**。
+
+关键数字：
+
+| 项 | 结果 |
+|---|---|
+| 通道 32×16×16 / 8k 步 | peak/1.5U **1.033**；通量平衡 **0.38%**；1.7–2.2 ms/step |
+| 直圆管 Ø20×Ø12×40 / dx1 | stable；solid 11,520 / fluid 4,480；峰值 **0.0959**；通量平衡 **0.70%** |
+| 网格收敛（16→64） | 1.202 / 1.064 / 1.033 / 1.020 / 1.015（随网格趋近 1） |
+| Re 范围 | 100–200 可信；500 稳定但欠分辨；800 发散 |
+| u 范围 | ≤0.1；0.15 通量漂移 4.2%；0.20 不稳定 |
+
+### 2.2 native 默认 + XLB 出默认锁（F5.0）
+
+- `simulate_lbm` 默认 `backend: "native"`；XLB 显式指定且测试环境有 xlb 时才可用。
+- 默认锁去掉 `xlb/warp-lang/jax/jaxlib/ml_dtypes/opt_einsum`，默认安装少约 **749 MB**。
+- XLB 改为 **test-only**：`scripts/requirements-xlb-test.txt`；`accept-lbm-channel` 无 xlb 时 SKIP。
+- 反向依赖审计：`pip show jax` → `Required-by: xlb`；没有其他包依赖 JAX/Warp。
+
+### 2.3 cross-engine 对齐
+
+之前的 48×24×24/Re100 结果是 XLB **0.753** vs native **1.020**。根因不是 native 错：
+
+- XLB 原模板只有 y 壁（z 周期），且用 halfway 壁（流体宽度 `ny`）；
+- native 是四壁方管（流体宽度 `ny-2`）。
+
+修正 XLB 为四壁 **fullway** + 压力出口 + 同 `sample_x` 后：
+
+| 48×24×24/Re100，x=20 | peak/1.5U |
+|---|---:|
+| native | **0.980** |
+| XLB | **0.980** |
+| 差值 | **0.001** |
+| centerline RMS | **0.08%** |
+
+`accept-lbm-cross`：**PASS**；XLB `accept-lbm-channel`：**ALL PASS**。
+
+### 2.4 capability registry + 通量平衡（F5 部分）
+
+- worker `fluid_backends`：native core / xlb test-only / lettuce optional，带 `installed/kind/license/sizeMB/GPU/proposal`。
+- `simulate_lbm` 缺 backend/被 profile 禁用 → `capability-missing` + `requestedBackend/fluidProfile/sizeMB/license/proposal/fallback`。
+- native 新增 `inletMass/outletMass/massBalanceResidual/massBalanceRelative`；`massError` 降级为“域内库存变化”。
+- DoNothing 出口的旧 `massError` 17%、通量不平衡 98.8%——证明旧口径不能当守恒。
+
+### 2.5 `--fluid` profile + 同意/审计 + solver manifest（F5）
+
+- `dsh-cad-setup --fluid=off|native|xlb-test|lettuce` 写 `$DSH_HOME/cad/fluid.json`：
+  `schema/profile/allowed/consent/updatedAt`。
+- 重后端（xlb-test 746 MB、lettuce 250 MB）必须 `--fluid-consent`；否则拒绝并打印 size/license。
+- setup **只记录同意，不下载**；运行时按 profile 门禁；`--fluid=off` 连 native 一起禁用。
+- `schemas/fluid-solver.schema.json` + `schemas/examples/xlb.fluid-solver.json`：
+  id/version/capabilities/entrypoint/reportContract/license/sizeMB/gpu/testOnly/dependencies/consent/visual。
+- XLB/lettuce 明确为 **DSH 独立 solver 插件**，核心只保留 geometry/BC/report/validation。
+
+### 2.6 V1：project-scoped 回放 + 裁决卡
+
+- 新工具 `simulate_fluid_lbm`（`cad_simulate` action **`lbm-fluid`**）：
+  `versionId`/`pipeScad` → STL 体素 → run + wall STL + 8 帧 + `fluid-manifest.json` + `report.json`。
+- native 新增 `snapshot_dir/snapshot_count`；帧格式复用 MPM 的 `Float32 pos[3N] ++ speed[N]`。
+- 面板 `FluidPlaybackView` 增加裁决卡（`data-fluid-verdict`）：
+  **能流 / 存疑 / 会堵 / 发散** + 置信度 + 理由 + “筛查不是认证”。
+- 图例按 `units: "lattice"` 显示，不再假装 mm/s。
+- `accept-fluid-lbm`：**16/16 PASS**。
+
+---
+
+## 3. 验收证据
+
+| 检查 | 结果 |
+|---|---|
+| `accept-lbm-native` | **26/26 PASS** |
+| `accept-lbm-cross` | **PASS**（0.980/0.980，RMS 0.08%） |
+| `accept-lbm-channel` | **ALL PASS**（XLB test env） |
+| `accept-setup-fluid` | **11/11 PASS** |
+| `accept-fluid-manifest` | **23/23 PASS** |
+| `accept-fluid-lbm` | **16/16 PASS** |
+| `accept-docs-consistency` | **93/0** |
+| `accept-tool-contracts` / `accept-tool-surface` | **PASS** |
+| `typecheck` / `build` | **PASS** |
+
+已知的**非本次**失败：
+
+- `accept-tool-groups`：`revert_part_version`、`check_retention` 未分组（工作区并发改动）。
+- `accept-tool-boundary`：`cad_deliver.invite` 路由到 `raise_attention`、surface 52 vs 50（并发 attention/UI 改动）。
+- `gen-python-lock --check` 本次因 GitHub 连接超时失败；上一次通过，锁文件已生成。
+- `accept-python` 未跑（需要重建 runtime，耗时/网络）。
+- 当前本地 runtime 仍是旧装（XLB 仍在）；新安装才会按新锁。
+
+---
+
+## 4. 缺口
+
+### 4.1 求解能力
+
+- **几何**：native 只支持**沿 +x 开口的直管/直方管**；阀体、泵体、弯头、斜置管、复杂内腔未支持。
+- **边界/物理**：无压力入口、质量流、周期边界、运动壁面/动网格、IBM、LES/壁模型、自由液面、多相、空化、传热。
+- **量化**：无 Δp、流量、Cv、物理单位换算、收敛判据；当前只给 lattice 单位趋势。
+- **适用范围**：截面 ≥24 格、长度 ≥32 格、Re 100–200 可信、u ≤0.1；Re 500 欠分辨、800 发散。
+- **结论边界**：能回答“这个直通件大概率能流/会堵/会发散”，**不能回答“这个阀/泵能不能用”**。
+
+### 4.2 可视化
+
+- V1 是**格点中心点云**，不是流线；方向感弱。
+- 没有切片/场导出/CSV/VTK；没有 V2 高级面板。
+- 没有死区/回流/射流检测；V3 未做。
+- 裁决卡组件与 build 已过，但**没有真实浏览器截图验收**；字号/位置/遮挡仍需 UI 走查。
+- 示踪粒子/流线是可视化采样，不是物理水分子；裁决卡保留“存疑”档。
+
+### 4.3 插件化与发布
+
+- XLB/lettuce **还不是独立 DSH 包**；目前只有 manifest schema/示例 + test-only 环境，实际安装/卸载/registry 未实现。
+- `--fluid` 只记录 profile/consent，不安装重后端；独立 solver 插件的安装命令/版本兼容/许可证展示仍未做。
+- 默认锁已去 XLB，但当前本地 runtime 未重建；干净安装未验证。
+- XLB/lettuce 的 cross-engine 目前只在测试环境跑；默认 CI 只跑 native。
+
+### 4.4 工程/验收
+
+- `simulate_fluid_lbm` 只支持 +x；没有进度/取消（N15 仍在）。
+- 没有把 `fluidProfile/consent` 写进每个 run 的元数据（目前只在 tool metrics/manifest 部分体现）。
+- `massError` 仍保留为域内库存；尚未完全从所有旧报告口径中移除。
+- 工作区仍有 unrelated lighting/panel/playback/i18n 改动；`TOOL-CONTRACTS`/`playback` 只提交了本次 hunks。
+
+---
+
+## 5. 提交记录
+
+| 提交 | 内容 |
+|---|---|
+| `fc5b813` | native numba LBM + Zou-He + STL 体素 + worker/tool |
+| `dbb63f0` | native 默认 + XLB/JAX/Warp 出默认锁；cross-engine 对齐 |
+| `6c43c63` | capability registry + 通量平衡 |
+| `87dbbb2` | `--fluid` profile + solver manifest + B 双入口设计 |
+| `17d81ba` | V1 `simulate_fluid_lbm` + playback + 裁决卡 |
+
+（本报告与 TODO 更新的提交在 `17d81ba` 之后。）
+
+---
+
+## 6. 文件索引
+
+- 设计/决策：[FLUID-BACKENDS.md](FLUID-BACKENDS.md)、[DECISION-LOG.md](../DECISION-LOG.md)、[DESIGN.md](../../DESIGN.md) §29。
+- 内核：[lbm_native.py](../../dsh-cad-harness/python/cad_worker/lbm_native.py)、[lbm_xlb.py](../../dsh-cad-harness/python/cad_worker/lbm_xlb.py)、[worker.py](../../dsh-cad-harness/python/cad_worker/worker.py)。
+- 工具/面板：[tools.ts](../../dsh-cad-harness/src/host/tools.ts)、[playback.ts](../../dsh-cad-harness/src/client/playback.ts)、[fluid-profile.ts](../../dsh-cad-harness/src/host/fluid-profile.ts)。
+- 契约：[fluid-solver.schema.json](../../dsh-cad-harness/schemas/fluid-solver.schema.json)、[xlb.fluid-solver.json](../../dsh-cad-harness/schemas/examples/xlb.fluid-solver.json)。
+- 验收：[accept-lbm-native.mjs](../../dsh-cad-harness/scripts/accept-lbm-native.mjs)、[accept-lbm-cross.mjs](../../dsh-cad-harness/scripts/accept-lbm-cross.mjs)、[accept-fluid-lbm.mjs](../../dsh-cad-harness/scripts/accept-fluid-lbm.mjs)、[accept-setup-fluid.mjs](../../dsh-cad-harness/scripts/accept-setup-fluid.mjs)、[accept-fluid-manifest.mjs](../../dsh-cad-harness/scripts/accept-fluid-manifest.mjs)。
+
+---
+
+## 7. 下一步
+
+1. **V2**：切片/场导出（CSV/VTK）+ 高级数据面板（centerline、通量、Re/分辨率/后端/许可证）。
+2. **V3**：流线/死区/回流/射流检测 + 裁决卡视觉打磨（真实浏览器走查）。
+3. **XLB/lettuce 独立 DSH 插件**：manifest → 包 → 安装/卸载/registry；XLB 先 test-only；默认锁保持无 JAX/Warp。
+4. **native 几何扩展**：非 +x 流道、复杂进出口识别、阀/泵体素；先做趋势，不承诺 Δp/Cv。
+5. **质量/审计**：run 元数据记录 `fluidProfile/consent/backend version`；把 `massError` 从验收口径彻底替换为通量平衡。
+6. **环境**：重建干净 runtime，跑 `accept-python` + 默认安装体积/启动验证。
+
+---
+
+## 8. 复现命令
+
+```bash
+cd dsh-cad-harness
+
+npm run accept:lbm-native        # 26/26
+node scripts/accept-lbm-cross.mjs  # test-only XLB
+node scripts/accept-lbm-channel.mjs
+npm run accept:setup-fluid       # 11/11
+npm run accept:fluid-manifest    # 23/23
+npm run accept:fluid-lbm         # 16/16
+node scripts/accept-docs-consistency.mjs
+npm run typecheck
+npm run build
+```
+
+XLB 测试环境：按 `scripts/requirements-xlb-test.txt` 建独立 runtime，`--runtime <dir>` 指过去；
+默认安装**不要**把 xlb/jax/warp 加回 `requirements.lock`。

@@ -16,10 +16,11 @@
 4. **U11** 视口导航：正交/透视、七个命名视图、复原/Home
 5. **U19** 面板审计视图（audit + preflight）
 6. **F1** 流体域闭合余项
-7. ~~F5 capability registry / `--fluid` 安装 profile~~（2026-12-07 done）
-8. ~~V1 LBM 可视化 + 裁决~~（2026-12-07 done）
-9. **V2** LBM 切片/场导出 + 高级数据面板
-10. **N15** 流体进度 / 取消（A：只做流体）
+7. **V2** LBM 切片/场导出 + 高级数据面板
+8. **N15** 流体进度 / 取消（A：只做流体）
+
+> 已完成（2026-12-07）：F3/F4/F5.0/F5/V1。证据与缺口见
+> [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)。
 
 其余按 P 排队；0.2.0 门禁见 §0.1；`U13`/`U24` 只占位，不排期。
 
@@ -129,16 +130,14 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 > 设计/决策全文：[FLUID-BACKENDS.md](FLUID-BACKENDS.md)。
 > 原则：一个 solver 契约 + 共用几何/BC/报告/验证；两条入口（global 快速 + project 裁决）；默认 native；lettuce/XLB 是独立插件；
 > 一个可选 CFD venv；安装/按需安装都要用户同意；缺能力显式报 `capability-missing`。
+>
+> **本轮完成/缺口/证据：** [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)。
+> 已完成 F3/F4/F5.0/F5/V1（已从下表删除）；下表只剩未完成项（F6/F7/V2/V3）。
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
-| F3 | P0 | **done** | native LBM 通道（numba） | `accept:lbm-native` 的通道段 8/8；边界表：截面 ≥24 格、长度 ≥32 格、Re 100–200 可信、u ≤0.1；`probe:lbm-native --full` 可复跑 | 3–5d |
-| F4 | P0 | **done** | STL 体素 + Zou-He + worker op + `simulate_lbm` 的 `backend: native` | **26/26 PASS**：直圆管 STL（solid 11,520 / fluid 4,480，峰值 0.0959）；通道/直管通量平衡 0.38%/0.70%；worker `lbm_native_channel`；`simulate_lbm({backend:"native"})` 转发；**cross-engine 48×24×24/Re100：native 0.980 vs XLB 0.980，centerline RMS 0.08%** | 5–8d |
-| F5.0 | P0 | **done** | native 默认 + XLB/JAX/Warp 出默认锁 | 默认 `simulate_lbm` 走 native；`requirements.lock` 去掉 xlb/jax/jaxlib/ml_dtypes/opt_einsum/warp（约 749MB）；XLB 改 test-only（`scripts/requirements-xlb-test.txt`）；`accept-lbm-cross` 对齐 0.980/0.980 | 2–3d |
-| F5 | P1 | **done** | capability registry + `--fluid` profile + 同意/审计 + solver manifest | `fluid_backends` + `simulate_lbm` 的 `capability-missing`；`dsh-cad-setup --fluid=off|native|xlb-test|lettuce` 写 `$DSH_HOME/cad/fluid.json`；重后端需 `--fluid-consent` 并记 size/license；`schemas/fluid-solver.schema.json` + XLB 示例；`accept-setup-fluid` 通过 | 5–8d |
 | F6 | P1 | planned | lettuce **DSH 独立仿真插件**（可选） | 不是本插件内部 adapter：独立包/manifest/版本/依赖/测试；核心只保留 contract；Poiseuille/通道与 native 同指标；总体积约 250MB；用户可见大小/许可证 | 5–8d |
 | F7 | P2 | planned | XLB **DSH 独立仿真插件** + 3D 扩展 | 先作为 **test-only 独立插件**（默认锁不含 xlb/jax/warp）；3D STL/IBM/压力 BC；与 native 同 BC 的 cross-engine；不默认安装 | 10–15d |
-| V1 | P1 | **done** | **project-scoped `simulate_fluid_lbm` + playback + 裁决卡** | `accept-fluid-lbm` 16/16：run、wall STL、8 帧、`fluid-manifest.json`、`report.verdict`；面板 `data-fluid-verdict` 卡；`simulate_lbm` 保持 global | 3–5d |
 | V2 | P2 | planned | 切片/场导出 + 高级数据面板 | 切片/centerline 对得上；CSV/VTK 可读；Re/分辨率/后端/许可证可见 | 3–5d |
 | V3 | P2 | planned | 流线/死区/回流/射流 + 仪式感打磨 | 检测结果能在画面上定位；不改裁决口径；“存疑”档保留 | 3–5d |
 
@@ -225,7 +224,8 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 |---|---|---|
 | [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | 0.2.0 准生产基线的目标、17 项门禁、争取项、里程碑与证据 | Q1–Q6 及全部门禁 |
 | [PLAN-2026-11-26.md](../PLAN-2026-11-26.md) | 流体/视口/大项目/引擎对比的证据与设计 | F1、F2、U10、U11、G1、G2、E1 |
-| [FLUID-BACKENDS.md](FLUID-BACKENDS.md) | 流体后端分层：默认 native、可选 lettuce/XLB、venv/安装同意、能力矩阵与验收 | F3–F7 |
+| [FLUID-BACKENDS.md](FLUID-BACKENDS.md) | 流体后端分层：默认 native、可选 lettuce/XLB、venv/安装同意、能力矩阵与验收 | F6/F7、V2/V3 |
+| [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md) | 流体后端/可视化工作总报告：已完成、缺口、证据、复现 | 本轮完成度 |
 | [PLUGIN-GAP-2026-11-26.md](../PLUGIN-GAP-2026-11-26.md) | 插件能力快照与逐条确认记录 | U10–U24 |
 | [UI-PLAN.md](../UI-PLAN.md) / [UI-EXECUTION.md](../UI-EXECUTION.md) | 面板 D/E/R/F/G 表与施工历史 | U11、U15、U16、U19 |
 | [RELEASE-NOTES-0.1.2.md](RELEASE-NOTES-0.1.2.md) | 0.1.2 发布说明与证据 | R3/R6 |
