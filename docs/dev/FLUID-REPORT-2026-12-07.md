@@ -172,8 +172,9 @@
 | `6c43c63` | capability registry + 通量平衡 |
 | `87dbbb2` | `--fluid` profile + solver manifest + B 双入口设计 |
 | `17d81ba` | V1 `simulate_fluid_lbm` + playback + 裁决卡 |
+| `158a374` | V2 切片/VTK + 高级数据面板 |
 
-（本报告与 TODO 更新的提交在 `17d81ba` 之后。）
+（本报告/TODO 的整理提交 `0e372a9` 在 V2 之前；本报告中的 V2 证据对应 `158a374`。）
 
 ---
 

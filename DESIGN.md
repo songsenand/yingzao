@@ -60,7 +60,7 @@
 | 装配间隙数值验证 | 完整实现 |
 | 轻量刚体物理仿真（rapier） | 完整实现 |
 | MPM 流体仿真 | CPU 离线内核已交付（M4）；M4R：库化开放给 LLM（自有 shell + 真实模块，无专用场景 API） |
-| LBM 通用 CFD（native 默认，XLB test-only） | 2026-12-07：native numba D3Q19 BGK 默认；XLB/JAX/Warp 出默认锁（−746 MB）；`simulate_lbm`（global 快速）+ `simulate_fluid_lbm`（project 可视/裁决，V1 待落）双入口；solver 插件独立（§29） |
+| LBM 通用 CFD（native 默认，XLB test-only） | 2026-12-07：native numba D3Q19 BGK 默认；XLB/JAX/Warp 出默认锁（−746 MB）；`simulate_lbm`（global 快速）+ `simulate_fluid_lbm`（project 可视/裁决，V1+V2 已落）双入口；solver 插件独立（§29） |
 | MPM 结果可视化 | M4R 主线：面板粒子回放 + 渲染参数化进库 + 帧数据落盘（可视化一等公民） |
 | MPM 结果 → 修改建议 | ~~规则引擎~~ 取消（v2.4）：插件供数据与渲染，解读归 LLM |
 | 版本管理 | 完整实现 |
@@ -3634,7 +3634,7 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 - cross-engine（48×24×24/Re100）native **0.980** vs XLB **0.980**，centerline RMS **0.08%**。
 - `--fluid=off|native|xlb-test|lettuce` 写 `$DSH_HOME/cad/fluid.json`；重后端需 `--fluid-consent`。
 - solver manifest：`schemas/fluid-solver.schema.json` + `schemas/examples/xlb.fluid-solver.json`。
-- 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决；V1 已落）。
+- 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决+切片/场导出；V1+V2 已落）。
 - 可视化不是新求解器：native 已有完整 `u/rho` 场，缺的是场导出、run artifact、viewport 接线。
 
 **决策链**：SU2 预编译捆绑（同日晨）→ 实跑 probe 暴露"配置面考古成本 + v7 文档 vs v8
@@ -3687,8 +3687,8 @@ Skill 两层同步：cad-toolbox 路由表 + Discipline 注意事项；cad-simul
 Poiseuille 发展带（基线 0.753，阈值 [0.60,0.95]）、镜像对称 0.00%、入口生效、
 修复探测器 false、`off` 门控响亮。性能 **2.06 ms/步 @ 48×24×24（CPU）**。
 
-**边界与后续**：阶段 A 只做盒子/直管（无阀体/泵体/热/多相）；**V1 可视化+裁决**已落（`simulate_fluid_lbm`）
-（`simulate_fluid_lbm` + wall STL + 8 帧 + playback + 裁决卡），再 V2 切片/高级面板、V3 流线/死区；
+**边界与后续**：阶段 A 只做盒子/直管（无阀体/泵体/热/多相）；**V1 可视化+裁决 + V2 切片/场导出/高级面板**已落（`simulate_fluid_lbm`）
+（run + wall STL + 8 帧 + playback + 裁决卡 + slice CSV/VTK + 数据开关），再 V3 流线/死区/射流；
 **阶段 B（FluidX3D，自由液面/
 多相）冻结——仅在必要场景出现时解冻**（2026-10-15 用户拍板）；SU2 留作高 Re RANS/
 可压缩将来分支（probe 产物存 `experiments/artifacts/20261015_cfd_probe/`）。上游追踪：

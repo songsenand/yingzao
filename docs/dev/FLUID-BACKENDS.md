@@ -38,7 +38,7 @@ XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不
 
 | ID | 决策 | 理由 |
 |---|---|---|
-| **D1** | **一个 solver 契约 + 共用 geometry/BC/report/validation**；工具入口分两条：`simulate_lbm`（global 快速通道）与 `simulate_fluid_lbm`（project-scoped 可视/裁决，V1 待落）。adapter 只做 solver + BC 映射 | 避免三套脚本/报告/验证各写各的；又不把 global 快速通道硬改成半个 project 工具 |
+| **D1** | **一个 solver 契约 + 共用 geometry/BC/report/validation**；工具入口分两条：`simulate_lbm`（global 快速通道）与 `simulate_fluid_lbm`（project-scoped 可视/裁决/场导出，V1+V2 已落）。adapter 只做 solver + BC 映射 | 避免三套脚本/报告/验证各写各的；又不把 global 快速通道硬改成半个 project 工具 |
 | **D2** | **默认 native**；`lettuce`/`xlb` 是 **DSH 独立 solver 插件**（不是本插件内部 adapter）；**不按 backend 建 venv** | native 零重依赖；第三方 solver 的 release burden 归各自插件 |
 | **D3** | **安装时选择 + 运行时按需**；运行时返回 `capability-missing`，用户同意后才 provision | 不阻塞工具、不绕过同意、不静默安装 |
 | **D4** | **XLB/JAX/Warp 已移出默认锁**（2026-12-06）；XLB 先做测试环境 | JAX 只服务 XLB；不是 CAD 核心；默认包少约 746 MB |
@@ -62,7 +62,7 @@ XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不
 | 入口 | 作用域 | 输出 | 用途 |
 |---|---|---|---|
 | `simulate_lbm` | global | 指标 JSON + `centerline` | 快速通道筛查、agent 迭代、无项目上下文 |
-| `simulate_fluid_lbm`（V1 已落） | project / version | run 目录 + wall STL + 8 帧 + `fluid-manifest.json` + 裁决卡 | 用户回放、裁决仪式感、可复现证据 |
+| `simulate_fluid_lbm`（V1+V2 已落） | project / version | run 目录 + wall STL + 8 帧 + `fluid-manifest.json` + 裁决卡 + `field/` CSV/VTK | 用户回放、裁决、可复现证据、高级数据 |
 
 两条入口共用 native/XLB adapter、BC、单位、报告 schema；**不共用工具入口**。
 `simulate_lbm` 保持 `accept-project-scope` 的 global 约束；`simulate_fluid_lbm` 显式读 project/version 并写 run。
@@ -216,8 +216,8 @@ venv 不是安全沙箱（权限/沙箱是另一层）。
 | P4 | lettuce **独立 DSH 插件**（可选） | 5–8 人日 |
 | P5 | XLB **独立 DSH 插件** + 3D 扩展（STL/IBM/压力 BC） | 10–15 人日 |
 | P6 | 共用验证套件 + CI 分级 | 5–10 人日 |
-| P7（V1） | `simulate_fluid_lbm` project run + playback + 裁决卡 | 3–5 人日 |
-| P8（V2/V3） | 切片/场导出 + 流线/死区/射流 | 6–10 人日 |
+| P7（V1 完成） | `simulate_fluid_lbm` project run + playback + 裁决卡 | — |
+| P8（V2 完成 / V3） | 切片/场导出/高级面板（完成）；流线/死区/射流（待做） | 3–5 人日 |
 
 ## 8. 未决问题
 
@@ -325,7 +325,7 @@ node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 `accept:lbm-cross` **PASS**（native vs XLB 0.980/0.980，RMS 0.08%）。
 
 
-## 11. 可视化与裁决（B 方案，V1 待落）
+## 11. 可视化与裁决（B 方案，V1+V2 已落）
 
 **结论：LBM 不是“不适合可视化”，而是之前没做。** LBM 输出完整欧拉场（`rho, ux, uy, uz`），
 比 MPM 的粒子快照更适合切片、流线、示踪粒子和速度云图。当前 `simulate_lbm` 只返回
@@ -334,7 +334,7 @@ node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 **两条入口（B）：**
 
 - `simulate_lbm`：global 快速通道，只返回指标；不写 run。
-- `simulate_fluid_lbm`（V1）：project-scoped，写 `run`、墙 STL、8 帧和 `fluid-manifest.json`；
+- `simulate_fluid_lbm`（V1+V2）：project-scoped，写 `run`、墙 STL、8 帧、`fluid-manifest.json` 和 `field/` CSV/VTK；
   复用 MPM 的 `Float32 pos[3N] ++ speed[N]` 帧格式与 `playback.ts`，不新写渲染器。
 
 **初级用户（裁决仪式感）：**
@@ -354,7 +354,7 @@ node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| **V1（已落）** | project-scoped `simulate_fluid_lbm`：run + wall STL + 8 帧 + manifest + playback + 裁决卡 | `accept-fluid-lbm` 16/16：同 version 出 run；8 帧可读；`report.verdict` 一致；wall STL 存在 |
+| **V1（已落）** | project-scoped `simulate_fluid_lbm`：run + wall STL + 8 帧 + manifest + playback + 裁决卡 | V1 段 16/16：同 version 出 run；8 帧可读；`report.verdict` 一致；wall STL 存在 |
 | **V2（已落）** | 切片/场导出 + 高级数据面板 | `accept-fluid-lbm` 25/25：`slice_z.csv`/`slice_y.csv`/`volume.vtk`；report/manifest 带 profile/license；面板有「数据」开关、centerline sparkline、字段下载 |
 | **V3** | 流线、死区/回流/射流检测 + 仪式感打磨 | 检测结果能在画面上定位；不改变裁决口径 |
 
