@@ -282,10 +282,35 @@ export const SCENE = {
   haloOnLight: '#f2f3f5',
   /** The instrument plate's wash over the 3D ground. */
   overlayPlate: 'rgba(255,255,255,0.55)',
+  /**
+   * The ground's reference grid. A neutral mid-grey with alpha, because the same
+   * grid is drawn over all four backdrops (paper … midnight) and it must neither
+   * disappear on the pale ones nor glow on the dark ones.
+   */
+  gridInk: 'rgba(128,140,152,0.38)',
   /** The triad dot and the default overlay ink (used when no ground is given). */
   overlayDot: '#6b7280',
   overlayInk: '#26303a',
   overlayHalo: '#f0f0f0',
+} as const;
+
+/**
+ * The viewport backdrop's two stops per ground, top → bottom.
+ *
+ * WHY NOT DERIVED FROM `groundX`: a single value scaled to a gradient collapses
+ * paper toward grey and midnight toward black, so each preset would lose the
+ * value range it was picked for (paper must stay printable, midnight dark enough
+ * for the lit part to separate). Painting them by hand keeps that range; the
+ * `lightenTo`/`darkenTo` pair is only for synthesizing a ground from a bare hex
+ * (playback and compare scenes carry a colour, not a preset id).
+ */
+export const BACKDROP = {
+  paper: ['#fbfcfd', '#dfe4ea'],
+  warm: ['#f4f0e9', '#d3cabb'],
+  graphite: ['#4b5663', '#232a32'],
+  midnight: ['#283848', '#0f161d'],
+  lightenTo: '#ffffff',
+  darkenTo: '#000000',
 } as const;
 
 /** Annotation box colours, in cycle order. */

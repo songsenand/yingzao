@@ -11,6 +11,8 @@ import { CadPanel, setClientServices } from '../../src/client/panel';
 import { setProjectServices, setProjectOverride } from '../../src/client/project';
 import { ViewportOverlay } from '../../src/client/overlay';
 import { installCadTheme } from '../../src/client/theme.ts';
+import { btn, installControlStyles } from '../../src/client/controls.ts';
+import { T } from '../../src/client/tokens.ts';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { readBodyWithProgress } from '../../src/client/stream-progress';
 
@@ -36,6 +38,41 @@ const freeze = q.get('freeze') !== '0';
 const bgParam = q.get('bg');
 if (bgParam) {
   try { localStorage.setItem('cad.viewportBg', bgParam); } catch { /* capture-only */ }
+}
+
+// ?groundmode=rig|world&groundclamp=<deg> — seed the ground's mode and tilt limit
+// (ground.ts reads these keys). Needed because the two modes only diverge at a
+// pitch, and a capture cannot click a menu open to reach the switch.
+for (const [key, param] of [['cad.viewportGround', q.get('groundmode')], ['cad.viewportGrid', q.get('grid')]] as const) {
+  if (param) { try { localStorage.setItem(key, param); } catch { /* capture-only */ } }
+}
+
+// ?pitch=<deg> — put the camera at a given elevation, keeping azimuth and
+// distance. Re-applied until the freeze because the model's own fit() runs when
+// the mesh lands, i.e. AFTER any single early write would have been undone.
+if (q.get('pitch')) {
+  const want = Number(q.get('pitch'));
+  const aim = () => {
+    const canvas = document.querySelector('#root canvas') as HTMLCanvasElement | null;
+    const host = (canvas?.parentElement ?? null) as (HTMLElement & { __camera?: THREE.PerspectiveCamera; __controls?: { target: THREE.Vector3; update: () => void } }) | null;
+    const cam = host?.__camera;
+    const controls = host?.__controls;
+    if (!cam || !controls) return;
+    const target = controls.target;
+    const d = cam.position.clone().sub(target);
+    const az = Math.atan2(d.y, d.x);
+    const len = d.length();
+    const e = (want * Math.PI) / 180;
+    cam.position.set(
+      target.x + Math.cos(e) * len * Math.cos(az),
+      target.y + Math.cos(e) * len * Math.sin(az),
+      target.z + Math.sin(e) * len,
+    );
+    controls.update();
+  };
+  const stop = Number(q.get('freezeat') ?? 2900) + 400;
+  const timer = setInterval(aim, 300);
+  setTimeout(() => clearInterval(timer), stop);
 }
 
 document.documentElement.style.setProperty('--dock-w', `${w}px`);
@@ -126,6 +163,70 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 const root = document.getElementById('root');
+
+// ?sheet=buttons — the button primitive's state sheet.
+//
+// A screenshot cannot hover, so the interaction states are reviewed here as
+// STILLS: the sheet renders the same `btn()` call the panel uses, once per
+// variant × state, on the current theme's ground. What it cannot show (the
+// pointer transition itself) is deliberate — the sheet is a spec, not a demo.
+if (q.get('sheet') === 'buttons' && root) (() => {
+  installControlStyles();
+  const variants = ['solid', 'chip', 'ghost', 'primary', 'tab'] as const;
+  const states = [
+    { label: '常态', spec: {} },
+    { label: '选中', spec: { on: true } },
+    { label: '选中（工具色）', spec: { on: true, accent: T.clip } },
+    { label: '禁用', spec: {}, disabled: true },
+  ];
+  const cell = (el: React.ReactNode) => React.createElement('div', {
+    style: { display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 10 },
+  }, el);
+  createRoot(root).render(React.createElement('div', {
+    style: {
+      padding: 20, fontFamily: 'system-ui, sans-serif', fontSize: 12,
+      background: T.ground, color: T.ink, minHeight: '100vh',
+    },
+  },
+    React.createElement('div', { style: { fontWeight: 600, marginBottom: 12 } }, '按钮原语 · 变体 × 状态'),
+    React.createElement('div', {
+      style: {
+        display: 'grid', gridTemplateColumns: `120px repeat(${states.length}, 1fr)`,
+        background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8, overflow: 'hidden',
+      },
+    },
+      React.createElement('div', { style: { padding: 10, color: T.muted } }, ''),
+      ...states.map((st) => React.createElement('div', {
+        key: st.label,
+        style: { padding: 10, color: T.muted, borderLeft: `1px solid ${T.divider}` },
+      }, st.label)),
+      ...variants.flatMap((v) => [
+        React.createElement('div', {
+          key: `${v}-label`,
+          style: { padding: 10, borderTop: `1px solid ${T.divider}`, color: T.soft },
+        }, v),
+        ...states.map((st) => React.createElement('div', {
+          key: `${v}-${st.label}`,
+          style: { borderTop: `1px solid ${T.divider}`, borderLeft: `1px solid ${T.divider}` },
+        }, cell(React.createElement('button', {
+          ...btn({ variant: v, size: 'md', ...st.spec }),
+          type: 'button',
+          ...(('disabled' in st && st.disabled) ? { disabled: true } : {}),
+        }, v === 'primary' ? '主要操作' : '按钮'))),
+        ),
+      ]),
+    ),
+    React.createElement('div', { style: { fontWeight: 600, margin: '18px 0 8px' } }, '尺寸（视口芯片 / 角落胶囊 / 面板）'),
+    React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
+      ...(['sm', 'xs', 'md'] as const).map((size) => React.createElement('button', {
+        key: size, ...btn({ variant: 'chip', size }), type: 'button',
+      }, `${size} · 剖切`)),
+      React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true }), type: 'button',
+      }, 'strip 66'),
+    ),
+  ));
+})();
 
 // ?overlay=1 — mount ONLY the real ViewportOverlay against a synthetic camera.
 // The overlay needs a live camera, which no-WebGL environments cannot build, so
@@ -282,7 +383,8 @@ if (q.get('assert') === 'insert') {
   }
 }
 
-if (root && q.get('overlay') !== '1' && q.get('assert') !== 'insert') createRoot(root).render(React.createElement(CadPanel));
+// `sheet=buttons` renders its own tree; mounting the panel over it would race it.
+if (root && q.get('overlay') !== '1' && q.get('assert') !== 'insert' && q.get('sheet') !== 'buttons') createRoot(root).render(React.createElement(CadPanel));
 
 // Drive the panel into a state worth capturing. A fixed timeline because the
 // order matters: disclosure -> camera move -> reset -> freeze -> screenshot.
@@ -315,6 +417,18 @@ const wheel = (deltaY: number) => {
   }
 }
 
+// ?grad=<0..2> — seed the temporary backdrop-ramp strength before mount, so a
+// capture can show a specific slider position without dragging.
+{
+  const grad = q.get('grad');
+  if (grad !== null && grad !== '') {
+    try { localStorage.setItem('cad.viewportGrad', String(Number(grad))); } catch { /* private */ }
+  }
+  const aostr = q.get('aostr');
+  if (aostr !== null && aostr !== '') {
+    try { localStorage.setItem('cad.viewportAo', String(Number(aostr))); } catch { /* private */ }
+  }
+}
 const openParam = q.get('open');
 const recordParam = q.get('record');
 const wheelParam = q.get('wheel');
@@ -331,6 +445,78 @@ const sendParam = q.get('send');
 if (sendParam) setTimeout(() => clickByText('✓ 发送到会话'), 2900);
 // After the subject: the record list it renders only exists once that landed.
 if (recordParam) setTimeout(() => selectRecord(recordParam), 1750);
+// ?bgpicker=1 — open the 🎨 背景 popover (and its temporary ramp slider) once
+// the viewport exists, so the control itself is in the capture.
+if (q.get('bgpicker') === '1') {
+  const started = performance.now();
+  const tick = () => {
+    const btn = document.querySelector('[data-bg-picker] button') as HTMLElement | null;
+    if (btn) {
+      if (!document.querySelector('[data-bg-picker] input[type=range]')) btn.click();
+      return;
+    }
+    if (performance.now() - started < 15000) setTimeout(tick, 200);
+  };
+  setTimeout(tick, 2400);
+}
+// ?ao=0 — turn the SSAO pass off on the LIVE viewport, so an A/B pair of
+// captures can prove what AO contributes (and how much). The pass is exposed on
+// the canvas host by panel.ts for exactly this; it is sandbox-only.
+// ?edges=0 — hide the crease overlay, for A/B captures of "shaded" vs
+// "shaded with edges". Like ?ao=0 it reads a live object exposed by the panel.
+if (q.get('edges') === '0') {
+  const started = performance.now();
+  const tick = () => {
+    const host = document.querySelector('#root canvas')?.parentElement as
+      (HTMLElement & { __edgeOverlay?: { visible: boolean } }) | null;
+    if (host?.__edgeOverlay) { host.__edgeOverlay.visible = false; return; }
+    if (performance.now() - started < 15000) setTimeout(tick, 200);
+  };
+  setTimeout(tick, 1500);
+}
+if (q.get('ao') === '0' || q.get('ao') === 'debug') {
+  const mode = q.get('ao');
+  const started = performance.now();
+  const tick = () => {
+    const host = document.querySelector('#root canvas')?.parentElement as
+      (HTMLElement & { __ssaoPass?: { enabled: boolean; output: number } }) | null;
+    if (host?.__ssaoPass) {
+      if (mode === '0') host.__ssaoPass.enabled = false;
+      else host.__ssaoPass.output = 1; // SSAOPass.OUTPUT.SSAO — show the raw AO buffer
+      const mark = document.createElement('div');
+      mark.textContent = `AO ${mode}`;
+      mark.style.cssText = 'position:fixed;left:8px;top:8px;z-index:100000;background:#000;color:#0f0;font:12px monospace;padding:2px 6px';
+      document.body.appendChild(mark);
+      return;
+    }
+    if (performance.now() - started < 15000) setTimeout(tick, 200);
+  };
+  setTimeout(tick, 1500);
+}
+// ?view=back — open 视图 and click a standard view by its label (iso/top/front/
+// right/back/left/bottom). Needed to judge lighting from the far side without a
+// drag: the sun is world-fixed, so the back view is the worst case for fill.
+if (q.get('view')) {
+  const labels: Record<string, string> = {
+    iso: '等轴', top: '顶', front: '前', right: '右', back: '后', left: '左', bottom: '底',
+  };
+  const want = labels[q.get('view') as string] ?? q.get('view');
+  const started = performance.now();
+  const tick = () => {
+    const menuBtn = document.querySelector('[data-view-menu]') as HTMLElement | null;
+    if (!menuBtn) { if (performance.now() - started < 15000) setTimeout(tick, 150); return; }
+    if (menuBtn.getAttribute('data-view-menu') !== 'open') {
+      menuBtn.click();
+      setTimeout(tick, 250);
+      return;
+    }
+    const item = [...document.querySelectorAll('button')]
+      .find((b) => (b.textContent ?? '').trim() === want) as HTMLElement | undefined;
+    if (item) item.click();
+    else if (performance.now() - started < 15000) setTimeout(tick, 200);
+  };
+  setTimeout(tick, 2200);
+}
 // ?viewmenu=1 — open the 视图 popover as soon as its button exists. The button is
 // rendered only after a version mesh is selected, so a fixed-time click races the
 // load; this is the reproducible way to capture the menu for visual review.

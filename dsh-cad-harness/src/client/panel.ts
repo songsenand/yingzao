@@ -11,6 +11,11 @@ import {
 } from './project';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import { creaseLineGeometry } from './edges';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { fraction, readBodyWithProgress, type Progress } from './stream-progress';
 import { sharedMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
@@ -37,7 +42,9 @@ import {
   type MeasureKind, type Measurement,
 } from './measure-families';
 import { ANN_PALETTE, SCENE as SCENE_COLOR, T } from './tokens.ts';
-import { resolveCssColor } from './theme.ts';
+import { DARK_ATTRIBUTE, isDarkTheme, resolveCssColor } from './theme.ts';
+import { btn, installControlStyles } from './controls.ts';
+import { buildGroundGrid, DEFAULT_GROUND_MODE, groundPose, groundQuaternion, type GroundMode } from './ground.ts';
 import { runFacts, type RunFact, type RunTone } from './run-facts';
 import { buildRunChart, RunChart } from './run-chart';
 import { attentionQuery, buildHeatColors, heatLayers, type AttentionPayload, type HeatLayer } from './heat';
@@ -47,7 +54,8 @@ import {
   sectionLoopsOnPlane, sectionSegmentsOnPlane, type SectionPlane,
 } from './section';
 import {
-  attachStudioLights, configureStudioRenderer, backgroundById, loadBackgroundId, saveBackgroundId,
+  attachStudioLights, configureStudioRenderer, configureShadowRig, aimShadowRig, applyBackground, backgroundById,
+  clearBackgroundId, defaultBackgroundId, loadBackgroundId, saveBackgroundId,
   overlayInk, VIEWPORT_BACKGROUNDS,
 } from './lighting';
 import type {
@@ -694,38 +702,7 @@ const S: Record<string, React.CSSProperties> = {
     textOverflow: 'ellipsis', whiteSpace: 'nowrap',
   },
   hint: { fontSize: 11, color: T.muted, lineHeight: 1.5 },
-  smallBtn: {
-    cursor: 'pointer', borderRadius: 6, padding: '2px 7px', fontSize: 11, lineHeight: '16px',
-    border: `1px solid ${T.line}`, background: T.plate, color: T.ink, flex: 'none', whiteSpace: 'nowrap',
-  },
 };
-
-/** Section tab in the strip. Same border width in both states (see iconBtnStyle). */
-const tabBtnStyle = (active: boolean): React.CSSProperties => ({
-  cursor: 'pointer', borderRadius: 6, padding: '2px 7px', fontSize: 11.5, lineHeight: '18px',
-  border: `1px solid ${active ? T.active : T.edge}`,
-  background: active ? T.accentSoft : T.ground,
-  color: active ? T.accentInk : T.soft,
-  whiteSpace: 'nowrap', flex: 'none',
-});
-
-/** A viewport-corner tool chip: translucent, shadowed, and still clickable while
- *  the picking overlay covers the stage (hence `pointerEvents` back on). */
-const viewToolStyle = (active: boolean, color = T.active): React.CSSProperties => ({
-  ...iconBtnStyle(active, color),
-  width: 66, textAlign: 'center', pointerEvents: 'auto', padding: '2px 5px',
-  background: active ? T.dangerSoft : T.chip,
-  boxShadow: T.shadowSm,
-});
-
-const iconBtnStyle = (active: boolean, color = T.active): React.CSSProperties => ({
-  cursor: 'pointer', borderRadius: 6, padding: '3px 6px', fontSize: 12, lineHeight: '18px',
-  // Border WIDTH is constant on purpose: 1px ↔ 1.5px would resize the button by a
-  // pixel every time a mode toggled, and the toolbar row's geometry must not
-  // depend on state (same reason the labels no longer swap to ✕…).
-  border: `1.5px solid ${active ? color : T.line}`,
-  background: active ? T.dangerSoft : T.plate, color: T.ink, flex: 'none', whiteSpace: 'nowrap',
-});
 
 export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement {
   useLocaleRevision();
@@ -801,6 +778,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * not know what "current" means.
    */
   const [attention, setAttention] = useState(() => attentionSnapshot());
+  // The button stylesheet (hover/pressed/focus). One install per mount; the
+  // disposer removes it only when the last panel goes away, so a remount cannot
+  // leave the page with unstyled — i.e. un-hoverable — buttons.
+  useEffect(() => installControlStyles(), []);
   useEffect(() => subscribeAttention(() => setAttention(attentionSnapshot())), []);
   const [attentionOpen, setAttentionOpen] = useState(false);
   /** Newest pin time the human dismissed the strip for; a newer raise shows it again. */
@@ -873,10 +854,36 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * cannot call a single CAD tool — see the notice near the top of the render.
    */
   const [cadScope, setCadScope] = useState<CadScope | null>(null);
-  /** Viewport ground: the user's choice, restored from localStorage. */
-  const [bgId, setBgId] = useState<string>(() => loadBackgroundId());
+  /**
+   * Viewport ground: an EXPLICIT choice, or null = follow the host theme.
+   * The stored value is null when the user never picked one, so the default can
+   * move with light/dark instead of freezing on the palette it was born in.
+   */
+  const [bgChoice, setBgChoice] = useState<string | null>(() => loadBackgroundId());
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
-  const bg = backgroundById(bgId);
+  // Repaint when the host flips `data-ds-dark-theme`; without this an "auto"
+  // ground would keep the old default until the next poll re-render.
+  const [, bumpTheme] = useState(0);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const observer = new MutationObserver(() => bumpTheme((v) => v + 1));
+    observer.observe(document.body, { attributes: true, attributeFilter: [DARK_ATTRIBUTE] });
+    return () => observer.disconnect();
+  }, []);
+  /**
+   * TEMPORARY (remove before 0.2.2 ships): backdrop ramp strength, so the user
+   * can tune "渐变差距再大一点" by eye instead of by description. 1 = authored
+   * stops, 0 = flat, >1 = steeper. Persisted so a reload keeps the experiment.
+   */
+  const [bgStrength, setBgStrength] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('cad.viewportGrad');
+      const n = raw ? Number(raw) : NaN;
+      return Number.isFinite(n) ? Math.min(2, Math.max(0, n)) : 1.2;
+    } catch { return 1.2; }
+  });
+  // No explicit pick → the theme's own ground (paper on light, midnight on dark).
+  const bg = backgroundById(bgChoice ?? defaultBackgroundId(isDarkTheme()));
   /**
    * The live scene, so a background change repaints without rebuilding it —
    * a rebuild costs a WebGL context (see the build effect).
@@ -885,6 +892,47 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   /** Latest ground for the async build to pick up (it resolves after this render). */
   const bgRef = useRef(bg);
   bgRef.current = bg;
+  const bgStrengthRef = useRef(bgStrength);
+  bgStrengthRef.current = bgStrength;
+  /**
+   * TEMPORARY (remove before 0.2.2 ships): AO strength, so the user can judge
+   * "凹槽到底还要多深才够" on the real model instead of on a number.
+   */
+  const [aoStrength, setAoStrength] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('cad.viewportAo');
+      const n = raw ? Number(raw) : NaN;
+      return Number.isFinite(n) ? Math.min(2, Math.max(0, n)) : 1;
+    } catch { return 1; }
+  });
+  const aoStrengthRef = useRef(aoStrength);
+  aoStrengthRef.current = aoStrength;
+
+  /**
+   * How the ground behaves — see ground.ts.
+   *
+   * `rig` (default) rides the camera, so the light↔ground angle never changes
+   * and the shadow keeps its length at any pitch; the cost is that the further
+   * you pitch away from the default elevation, the more the ground tilts in the
+   * world. `world` keeps a real horizontal floor — the datum you need to judge
+   * whether a part was placed level — at the price of the shadow shortening as
+   * you look down.
+   */
+  const [groundMode, setGroundMode] = useState<GroundMode>(() => {
+    try {
+      const stored = localStorage.getItem('cad.viewportGround');
+      return stored === 'rig' || stored === 'world' ? stored : DEFAULT_GROUND_MODE;
+    } catch { return DEFAULT_GROUND_MODE; }
+  });
+  const groundModeRef = useRef(groundMode);
+  groundModeRef.current = groundMode;
+  /** The reference grid. Off by default: it competes with the crease edges. */
+  const [groundGridOn, setGroundGridOn] = useState<boolean>(() => {
+    try { return localStorage.getItem('cad.viewportGrid') === '1'; } catch { return false; }
+  });
+  const groundGridRef = useRef(groundGridOn);
+  groundGridRef.current = groundGridOn;
+
   const [runReport, setRunReport] = useState<any>(null);
   const [fluidBusy, setFluidBusy] = useState(false);
   /**
@@ -1547,8 +1595,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // rebuild: `scene.background` is one property, and rebuilding would burn a
   // WebGL context and re-fit the camera under the user's hands.
   useEffect(() => {
-    if (bgSceneRef.current) bgSceneRef.current.background = new THREE.Color(bg.hex);
-  }, [bg.hex, versionId]);
+    if (bgSceneRef.current) applyBackground(bgSceneRef.current, bg, bgStrength);
+  }, [bg, bgStrength, versionId]);
+
+  // TEMPORARY (remove before 0.2.2 ships): live AO-strength slider, mirroring
+  // the ramp slider. The pass lives on the mount because it is rebuilt with
+  // every model; re-derive both the world radius and the normalized thresholds.
+  useEffect(() => {
+    const rig = (mountRef.current as unknown as {
+      __aoRig?: { pass: SSAOPass; radius: number; depthSpan: number };
+    } | null)?.__aoRig;
+    if (!rig) return;
+    rig.pass.kernelRadius = rig.radius * 0.12 * aoStrength;
+    rig.pass.minDistance = (rig.radius * 0.004) / rig.depthSpan;
+    rig.pass.maxDistance = (rig.radius * 0.5 * aoStrength) / rig.depthSpan;
+  }, [aoStrength, versionId]);
 
   // Subscribe to the shared tree (one poller, one payload, hidden tabs idle) and
   // keep the session/corpus guards that only the panel knows about.
@@ -1703,6 +1764,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     }
     setGlError(null);
     configureStudioRenderer(renderer);
+    // HiDPI: the canvas is captured with toDataURL (📸), so the drawing buffer
+    // is the export resolution. At dpr 1 a 400 mm part's silhouette is a line of
+    // hard steps; at 2 it has twice the samples to soften. Cap at 2 — beyond that
+    // the memory cost buys nothing at this panel width.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight || 420);
     mount.appendChild(renderer.domElement);
     (mount as unknown as { __renderer?: THREE.WebGLRenderer }).__renderer = renderer;
@@ -1726,14 +1792,63 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     glSurface.addEventListener('webglcontextrestored', onContextRestored, false);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(bgRef.current.hex);
+    applyBackground(scene, bgRef.current, bgStrengthRef.current);
     bgSceneRef.current = scene;
     const camera = new THREE.PerspectiveCamera(45, mount.clientWidth / (mount.clientHeight || 420), 0.1, 5000);
+    // Z-up before OrbitControls is constructed: the controller takes its
+    // azimuth axis from `camera.up`, and a Y-up camera is what made every
+    // upright assembly render lying down.
+    camera.up.set(0, 0, 1);
     // Camera-relative key/fill/rim (see lighting.ts for why the old
     // world-fixed light + 0.6 ambient was unreadable on small features).
-    attachStudioLights(scene, camera);
+    const studio = attachStudioLights(scene, camera);
+
+    // Ambient occlusion. Shadows alone darken what the KEY can see; AO darkens
+    // what the eye can see in a crevice regardless of where the key is — which
+    // is the other half of "凹槽像凸起". The composer lives per build because
+    // its passes hold the scene and the camera; disposing it with the renderer
+    // keeps a version switch from leaking render targets.
+    //
+    // SAMPLES ARE NOT OPTIONAL. `antialias: true` only multisamples the DEFAULT
+    // framebuffer; every composer pass renders into a plain render target, so
+    // routing the beauty pass through the composer silently threw MSAA away —
+    // which is exactly the stair-stepped silhouette in the v010 screenshot. Four
+    // samples on the composer target restores edge antialiasing.
+    const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const composerTarget = new THREE.WebGLRenderTarget(drawSize.x, drawSize.y, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    const composer = new EffectComposer(renderer, composerTarget);
+    const renderPass = new RenderPass(scene, camera);
+    const ssaoPass = new SSAOPass(scene, camera, mount.clientWidth || 380, mount.clientHeight || 420);
+    const outputPass = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(ssaoPass);
+    composer.addPass(outputPass);
+    // The composer's render targets are in DEVICE pixels, not CSS pixels: pass
+    // the drawing-buffer size, or the AO/beauty chain runs at dpr 1 and the
+    // canvas is upscaled on the way to the screen.
+    composer.setSize(drawSize.x, drawSize.y);
+    // Debug hook for the sandbox's A/B captures (`?ao=0`): proving that AO is
+    // actually contributing needs "the same frame without it", not an opinion.
+    (mount as unknown as { __ssaoPass?: SSAOPass }).__ssaoPass = ssaoPass;
 
     let disposed = false;
+    /**
+     * The ground frame (plane + optional grid), rebuilt with every model.
+     *
+     * A GROUP, not a plane: the shadow-catching plane and the reference grid have
+     * to share one orientation, and the orientation is no longer world-horizontal
+     * (ground.ts). Parenting the grid to the plane is what keeps them coplanar.
+     */
+    let groundGroup: THREE.Group | null = null;
+    let groundMesh: THREE.Mesh | null = null;
+    let groundGrid: THREE.LineSegments | null = null;
+    /** The part box the ground is re-seated on every frame. */
+    let groundBox: THREE.Box3 | null = null;
+    /** Crease/edge overlay, rebuilt with every model. */
+    let edgeOverlay: THREE.LineSegments | null = null;
     // Every build owns an AbortController: when the effect re-runs (a version
     // switch, a context rebuild), the previous build's mesh download must STOP.
     // Without this the superseded build kept pulling a multi-MB body that nobody
@@ -1848,6 +1963,27 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         applyClip(mesh, clipRef.current, innerMesh);
         scene.add(mesh);
 
+        // Crease overlay: shaded-only surfaces make a 6 mm step on a 250 mm plate
+        // read as a painted line (the crater illusion again, from the other
+        // side). Drawing the edges where two faces meet at more than ~24° is what
+        // "shaded with edges" does in CAD viewers: the step's rim becomes a line,
+        // and the eye no longer has to infer depth from shading alone. Coplanar
+        // tessellation stays clean because those edges are filtered out.
+        const ink = bgRef.current.ink === 'light' ? 0xdce6f0 : 0x1a2530;
+        edgeOverlay = new THREE.LineSegments(
+          // Interior creases only: a line along the silhouette would re-add the
+          // 1-px stair-step that the MSAA composer removed (see edges.ts).
+          creaseLineGeometry(geometry, 24),
+          new THREE.LineBasicMaterial({ color: ink, transparent: true, opacity: 0.42, depthWrite: false }),
+        );
+        edgeOverlay.name = 'crease-edges';
+        edgeOverlay.renderOrder = 2;
+        material.polygonOffset = true;
+        material.polygonOffsetFactor = 1;
+        material.polygonOffsetUnits = 1;
+        scene.add(edgeOverlay);
+        (mount as unknown as { __edgeOverlay?: THREE.LineSegments }).__edgeOverlay = edgeOverlay;
+
         // Frame the part: same viewing direction as before, but the distance
         // comes from the *current* viewport shape (see `fitDistance`), and it is
         // recomputed on resize as long as the user has not taken the camera over.
@@ -1861,17 +1997,61 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         // which is exactly what "剖切好像不太对" was.
         setSectionAxis(size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z');
 
-        const VIEW_DIR = new THREE.Vector3(1.6, 1.2, 1.6).normalize();
+        const VIEW_DIR = new THREE.Vector3(1.6, -1.6, 1.2).normalize();
         const applyFit = () => {
-          // OrbitControls derives the pose from world up and never rolls the
-          // camera, so a re-fit only has to restore the up vector it expects and
-          // the starting position. Keeping this explicit also repairs a camera
-          // left over from the old free-orbit implementation.
-          camera.up.set(0, 1, 0);
+          // Z-UP, like the corpus. OpenSCAD authors in Z-up and the assembly
+          // transforms are Z-up; a Y-up camera shows every upright part lying
+          // on its side (the "装配体躺着" report). OrbitControls takes its
+          // azimuth axis from `camera.up`, so this is also the one place the
+          // orbit crown has to agree with the world.
+          camera.up.set(0, 0, 1);
           camera.position.copy(center).addScaledVector(VIEW_DIR, fitDistance(camera, radius));
         };
         applyFit();
         (mesh as unknown as { __radius?: number }).__radius = radius;
+
+        // Ground the model in a world that has a floor. Without this the part
+        // floats on a colour field, and a groove's dark rim has nothing to be
+        // dark against — the crater illusion. The plane sits in XY (Z-up), at
+        // the model's own bottom, and is FrontSide so orbiting underneath does
+        // not put a sheet between the eye and the part.
+        mesh.castShadow = true;
+        configureShadowRig(studio, radius);
+        // AO distances are world units: scale them with the part, or a 2 mm pin
+        // gets a 60 mm occlusion radius (black halo) and a 500 mm frame gets none.
+        // minDistance/maxDistance are the exception: SSAOShader compares them
+        // against NORMALIZED orthographic depth (0..1 over near..far), not mm.
+        // Passing millimetres there is silent — every sample fails the threshold
+        // and the AO buffer comes out white (this is why the first cut "worked"
+        // but changed nothing). Divide by the camera's depth span.
+        const depthSpan = Math.max(camera.far - camera.near, 1e-6);
+        const aoStrength = aoStrengthRef.current;
+        ssaoPass.kernelRadius = radius * 0.12 * aoStrength;
+        ssaoPass.minDistance = (radius * 0.004) / depthSpan;
+        ssaoPass.maxDistance = (radius * 0.5 * aoStrength) / depthSpan;
+        // TEMPORARY (remove before 0.2.2 ships): the live AO-strength slider
+        // needs the part's scale and the camera's depth span to re-derive the
+        // normalized thresholds on every drag.
+        (mount as unknown as {
+          __aoRig?: { pass: SSAOPass; radius: number; depthSpan: number };
+        }).__aoRig = { pass: ssaoPass, radius, depthSpan };
+        groundMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(radius * 6, radius * 6),
+          new THREE.ShadowMaterial({ opacity: 0.3 }),
+        );
+        groundMesh.name = 'ground';
+        groundMesh.receiveShadow = true;
+        groundGrid = buildGroundGrid(radius);
+        groundGrid.visible = groundGridRef.current;
+        groundGroup = new THREE.Group();
+        groundGroup.name = 'ground-frame';
+        groundGroup.add(groundMesh, groundGrid);
+        groundBox = box.clone();
+        // Seated here only until the first frame places it properly; the initial
+        // pose keeps the very first render (before rAF) from showing a plane at
+        // the origin.
+        groundGroup.position.set(center.x, center.y, box.min.z + radius * 0.0015);
+        scene.add(groundGroup);
 
         // ── the comparison inset (T3.2) ──────────────────────────────────────
         // The main viewport keeps the SOLID part the user is looking at; the
@@ -2005,6 +2185,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           const w = mount.clientWidth;
           const h = mount.clientHeight || 420;
           renderer.setSize(w, h);
+          const resized = renderer.getDrawingBufferSize(new THREE.Vector2());
+          composer.setSize(resized.x, resized.y);
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           syncOrtho();
@@ -2024,6 +2206,23 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           // that only log GL errors.
           if (glLostRef.current) { raf = requestAnimationFrame(loop); return; }
           controls.update();
+          // The key rides the camera; its shadow camera still has to look at the
+          // PART, not the orbit pivot. The camera matrix must be current before
+          // converting the part centre into rig space.
+          camera.updateMatrixWorld(true);
+          aimShadowRig(studio, camera, center, radius);
+          // The ground rides the view (or stays level) and is re-seated on the
+          // part's support point — NOT on box.min.z: once the plane tilts, the
+          // world minimum can sit outside it, and a plane dropped there would cut
+          // through the model. ground.ts carries the derivation.
+          if (groundGroup && groundBox) {
+            const pose = groundPose(groundModeRef.current, groundBox, camera.position, center, {
+              epsilon: radius * 0.0015,
+            });
+            groundGroup.quaternion.copy(groundQuaternion(pose.normal));
+            groundGroup.position.copy(pose.point);
+            if (groundGrid) groundGrid.visible = groundGridRef.current;
+          }
           // Probe dots keep a fixed pixel size: zooming must not inflate them.
           // The ortho twin mirrors the perspective pose; syncing per frame is
           // cheap and keeps pan/zoom/drag identical in both projections.
@@ -2031,7 +2230,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           else syncOrtho();
           const shotCamera = active === ortho ? ortho : camera;
           scaleScreenDots(measureDotsRef.current, shotCamera as THREE.PerspectiveCamera, mount.clientHeight || 420);
-          renderer.render(scene, shotCamera);
+          // The composer owns the screen now: the beauty pass, the AO multiply
+          // and the tone-map/colour-space output. Feeding it the same camera
+          // the loop uses keeps persp/ortho and the screenshot path identical.
+          renderPass.camera = shotCamera;
+          ssaoPass.camera = shotCamera;
+          composer.render();
           // The comparison inset: same view DIRECTION as the main camera (that is
           // the "axes stay in sync" the user asked for), its own fit distance, so
           // both revisions are always fully in frame.
@@ -2084,6 +2288,28 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         });
       }
       insetOtherGeo?.dispose();
+      composer.dispose();
+      ssaoPass.dispose();
+      outputPass.dispose();
+      if (groundGroup) {
+        groundGroup.traverse((child) => {
+          const node = child as THREE.Mesh;
+          node.geometry?.dispose();
+          const material = node.material as THREE.Material | THREE.Material[] | undefined;
+          if (Array.isArray(material)) material.forEach((m) => m.dispose());
+          else material?.dispose();
+        });
+        scene.remove(groundGroup);
+        groundGroup = null;
+        groundMesh = null;
+        groundGrid = null;
+        groundBox = null;
+      }
+      if (edgeOverlay) {
+        edgeOverlay.geometry.dispose();
+        (edgeOverlay.material as THREE.Material).dispose();
+        edgeOverlay = null;
+      }
       renderer.dispose();
       // dispose() frees GPU resources but NOT the context: without this, every
       // version you visit leaves a live WebGL context until GC, and the browser
@@ -3409,7 +3635,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           type: 'button',
           onClick: () => { muteAttention(); setSubjectId(owner?.id ?? SCENE); setRecordId(vid); },
           title: owner ? t('ui.report.openPart', { name: owner.name, version: vid }) : t('ui.report.openVersion', { version: vid }),
-          style: S.smallBtn,
+          ...btn({ size: 'xs' }),
         }, `${owner?.name ?? t('ui.report.uncategorized')} · ${vid}`);
       }),
   );
@@ -3489,11 +3715,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       'data-measure-active': measureFamily === family ? '1' : '0',
       onClick: () => { setMeasureFamily(family); measurePicksRef.current = []; setMeasurePicks([]); setMeasure(null); },
       title: familyLabel(family),
-      style: {
-        ...S.smallBtn, flex: 'none',
+      ...btn({ size: 'xs' }, {
+         flex: 'none',
         fontWeight: measureFamily === family ? 700 : 400,
         borderColor: measureFamily === family ? T.active : undefined,
-      },
+      }),
     }, familyLabel(family)))
     : [];
   const measurementChips = measurements.map((entry) => React.createElement('span', {
@@ -3531,14 +3757,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         'data-measure-name': entry.id,
         title: tr('ui.measure.renameHint'),
         onClick: () => setRenamingId(entry.id),
-        style: { ...S.smallBtn, padding: '0 3px', fontSize: 10, flex: 'none' },
+        ...btn({ size: 'xs' }, {  padding: '0 3px', fontSize: 10, flex: 'none' }),
       }, measurementSummary(entry)),
     React.createElement('button', {
       type: 'button',
       'data-measure-delete': entry.id,
       title: tr('ui.measure.delete'),
       onClick: () => setMeasurements((list) => removeMeasurement(list, entry.id)),
-      style: { ...S.smallBtn, padding: '0 3px', fontSize: 10, flex: 'none' },
+      ...btn({ size: 'xs' }, {  padding: '0 3px', fontSize: 10, flex: 'none' }),
     }, '✕'),
   ));
 
@@ -3644,18 +3870,18 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         ),
         React.createElement('button', {
           type: 'button', onClick: () => void resendImage(item.id),
-          title: tr('ui.tray.resendTitle'), style: S.smallBtn,
+          title: tr('ui.tray.resendTitle'), ...btn({ size: 'xs' }),
         }, tr('ui.shot.resend')),
         React.createElement('button', {
           type: 'button', onClick: () => void copyImage(item.id),
-          title: tr('ui.tray.copyImageTitle'), style: S.smallBtn,
+          title: tr('ui.tray.copyImageTitle'), ...btn({ size: 'xs' }),
         }, tr('ui.shot.copyImage')),
         React.createElement('button', {
           type: 'button', onClick: () => void copyNote(item.id),
-          title: tr('ui.tray.copyTextTitle'), style: S.smallBtn,
+          title: tr('ui.tray.copyTextTitle'), ...btn({ size: 'xs' }),
         }, tr('ui.shot.copyText')),
         React.createElement('button', {
-          type: 'button', onClick: () => setTray((t) => t.filter((x) => x.id !== item.id)), style: S.smallBtn,
+          type: 'button', onClick: () => setTray((t) => t.filter((x) => x.id !== item.id)), ...btn({ size: 'xs' }),
         }, '✕'),
       ))),
     React.createElement('div', { style: { fontSize: 11, color: T.muted, lineHeight: 1.5 } },
@@ -3772,7 +3998,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           'data-fluid-run': '1',
           onClick: () => void runFluid(),
           disabled: fluidBusy,
-          style: { ...S.smallBtn, border: `1px solid ${T.info}`, background: T.infoSoft, opacity: fluidBusy ? 0.55 : 1 },
+          ...btn({ size: 'xs' }, {  border: `1px solid ${T.info}`, background: T.infoSoft, opacity: fluidBusy ? 0.55 : 1 }),
         }, fluidBusy ? tr('ui.fluid.busy')
           : version.id !== latestVersionId
             ? tr('ui.fluid.old', { version: version.id })
@@ -3783,7 +4009,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           onClick: () => void runFluid('lbm'),
           disabled: fluidBusy,
           title: `LBM: ${tr('ui.fluid.run', { version: version.id })}`,
-          style: { ...S.smallBtn, border: `1px solid ${T.active}`, background: T.activeSoft, opacity: fluidBusy ? 0.55 : 1 },
+          ...btn({ size: 'xs' }, { border: `1px solid ${T.active}`, background: T.activeSoft, opacity: fluidBusy ? 0.55 : 1 }),
         }, fluidBusy ? tr('ui.fluid.busy') : `LBM · ${tr('ui.fluid.run', { version: version.id })}`),
         fluidJob && React.createElement('span', {
           'data-fluid-progress': fluidJob.total > 0 ? String(Math.round((fluidJob.done / fluidJob.total) * 100)) : '0',
@@ -3795,7 +4021,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           type: 'button',
           'data-fluid-cancel': '1',
           onClick: () => void cancelFluid(),
-          style: { ...S.smallBtn, flex: 'none' },
+          ...btn({ size: 'xs' }, {  flex: 'none' }),
         }, tr('ui.fluid.cancel')),
         React.createElement('span', { style: S.hint }, tr('ui.fluid.hint')),
       ),
@@ -3821,10 +4047,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               ? `${plan.note}${plan.from ? ` (${plan.from})` : ''}`
               : `${plan.note}${plan.needs?.length ? ` · ${t('ui.rerun.needs')} ${plan.needs.join('、')}` : ''}`,
           onClick: () => { void rerunCheck(plan.kind); },
-          style: {
-            ...S.smallBtn, flex: 'none',
+          ...btn({ size: 'xs' }, {
+             flex: 'none',
             opacity: (plan.mode === 'direct' || plan.mode === 'replay') ? (rerunBusy ? 0.55 : 1) : 0.45,
-          },
+          }),
         }, plan.kind === 'printability' ? t('ui.rerun.kind.printability')
           : plan.kind === 'assembly-check' ? t('ui.rerun.kind.assembly-check')
             : plan.kind === 'stress' ? t('ui.rerun.kind.stress')
@@ -3939,7 +4165,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   }, [auditOpen]);
   const deliveryButton = () => React.createElement('button', {
     type: 'button', onClick: openDelivery,
-    style: { ...S.smallBtn, fontWeight: 600 },
+    ...btn({ size: 'xs' }, {  fontWeight: 600 }),
     title: tr('ui.deliver.openTitle'),
     'data-deliver-open': '1',
   }, t('ui.deliver.open'));
@@ -3991,26 +4217,26 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       machine && React.createElement('button', {
         type: 'button',
         onClick: () => { setAuditOpen(true); void refreshAudit(); },
-        style: S.smallBtn,
+        ...btn({ size: 'xs' }),
         title: tr('ui.audit.openTitle'),
         'data-audit-open': '1',
       }, t('ui.audit.open')),
       machine && React.createElement('button', {
         type: 'button',
         onClick: exportBom,
-        style: S.smallBtn,
+        ...btn({ size: 'xs' }),
         title: tr('ui.machine.bomTitle', bomGaps(machine.nodes)),
         'data-bom-csv': '1',
       }, t('ui.machine.bom')),
       machine && React.createElement('button', {
-        type: 'button', onClick: () => openMachineStage(), style: S.smallBtn,
+        type: 'button', onClick: () => openMachineStage(), ...btn({ size: 'xs' }),
         title: tr('ui.machine.previewTitle'), 'data-machine-preview': '1',
       }, tr('ui.machine.preview')),
       React.createElement('button', {
-        type: 'button', onClick: () => setTab('evidence'), style: S.smallBtn,
+        type: 'button', onClick: () => setTab('evidence'), ...btn({ size: 'xs' }),
       }, tr('ui.machine.evidenceCta', { count: machineRuns.length })),
       React.createElement('button', {
-        type: 'button', onClick: () => setTab('nodes'), style: S.smallBtn,
+        type: 'button', onClick: () => setTab('nodes'), ...btn({ size: 'xs' }),
       }, tr('ui.machine.nodesCta', { count: machine?.nodes.length ?? 0 })),
     ),
   );
@@ -4050,13 +4276,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const projectExportButtons = () => [
     deliveryButton(),
     React.createElement('button', {
-      key: 'project-zip', type: 'button', style: S.smallBtn,
+      key: 'project-zip', type: 'button', ...btn({ size: 'xs' }),
       title: t('panel.projectZipTitle'),
       onClick: () => { void downloadExport(withProject('/api/cad/project/export?format=zip')); },
     }, t('panel.projectZip')),
     React.createElement('button', {
       key: 'project-stl', type: 'button',
-      style: machine ? S.smallBtn : { ...S.smallBtn, opacity: 0.45, cursor: 'not-allowed' },
+      // Disabled styling lives in the class (`[disabled]`), not in a second object.
+      ...btn({ size: 'xs' }),
       disabled: !machine,
       title: machine
         ? t('panel.projectStlTitle')
@@ -4080,7 +4307,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     'div',
     { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
     ...['stl', '3mf', 'obj', 'off', 'wrl'].map((fmt) => React.createElement('button', {
-      key: fmt, type: 'button', style: S.smallBtn,
+      key: fmt, type: 'button', ...btn({ size: 'xs' }),
       title: version ? t('panel.exportGeometryTitle', { name: `${currentPart?.name ?? 'model'}_${version.id}.${fmt}` }) : t('panel.exportGeometry'),
       onClick: () => { if (version) void downloadExport(withProject(`/api/cad/export?v=${version.id}&format=${fmt}`)); },
     }, fmt.toUpperCase())),
@@ -4136,14 +4363,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       React.createElement('div', { style: { fontSize: 11, color: T.muted, lineHeight: 1.5 } },
         tr('ui.unreg.desc')),
       React.createElement('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-        React.createElement('button', { type: 'button', onClick: refreshUnregistered, style: S.smallBtn }, tr('ui.unreg.refresh')),
+        React.createElement('button', { type: 'button', onClick: refreshUnregistered, ...btn({ size: 'xs' }) }, tr('ui.unreg.refresh')),
         React.createElement('button', {
           type: 'button',
           onClick: () => {
             if (!workspaceCwd) { setError(tr('ui.unreg.noProjectPath')); return; }
             setFileOpen(true);
           },
-          style: S.smallBtn,
+          ...btn({ size: 'xs' }),
         }, tr('ui.unreg.importPath')),
         React.createElement('span', { style: { fontSize: 11, color: T.muted } }, tr('ui.unreg.files', { count: unregistered.length }))),
     ];
@@ -4204,7 +4431,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         tr('ui.unreg.keepOpen')),
       React.createElement('button', {
         type: 'button', disabled: importBusy, onClick: () => void importFileAsVersion(),
-        style: { ...S.smallBtn, alignSelf: 'flex-start' },
+        ...btn({ size: 'xs' }, {  alignSelf: 'flex-start' }),
       }, importBusy ? tr('ui.unreg.importing') : tr('ui.unreg.import')),
       importMsg && React.createElement('div', {
         style: { fontSize: 11, color: importMsg.startsWith(tr('ui.import.failed')) ? T.danger : T.okInk },
@@ -4296,10 +4523,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           type: 'button',
           onClick: () => { setKind('unregistered'); setRecordId(null); refreshUnregistered(); },
           title: tr('ui.unreg.previewTitle'),
-          style: { ...S.smallBtn, alignSelf: 'flex-start' },
+          ...btn({ size: 'xs' }, {  alignSelf: 'flex-start' }),
         }, t('panel.unregistered')),
         React.createElement('button', {
-          type: 'button', onClick: () => setTab('help'), style: { ...S.smallBtn, alignSelf: 'flex-start' },
+          type: 'button', onClick: () => setTab('help'), ...btn({ size: 'xs' }, {  alignSelf: 'flex-start' }),
         }, t('panel.help')),
         !record && React.createElement('div', { style: S.hint },
           parts.length === 0
@@ -4324,7 +4551,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     if (id === 'geometry' && run) {
       return React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
         ...run.parts.map((name) => React.createElement('button', {
-          key: name, type: 'button', style: S.smallBtn,
+          key: name, type: 'button', ...btn({ size: 'xs' }),
           title: tr('ui.download.title', { name: `${run.id}_${name}.stl` }),
           onClick: () => { window.location.href = withProject(`/api/cad/run/stl?id=${run.id}&part=${encodeURIComponent(name)}`); },
         }, `${name}.stl`)));
@@ -4400,18 +4627,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     style: { position: 'absolute', right: 8, top: 8, pointerEvents: 'auto', zIndex: 12 },
   },
     React.createElement('button', {
+      ...btn({ variant: 'chip', size: 'xs', on: viewMenuOpen }),
       type: 'button',
       'data-view-menu': viewMenuOpen ? 'open' : 'closed',
       'aria-haspopup': 'dialog',
       'aria-expanded': viewMenuOpen,
       onClick: () => setViewMenuOpen((open) => !open),
       title: tr('ui.view.title'),
-      style: {
-        ...S.smallBtn,
-        border: `1px solid ${viewMenuOpen ? T.accent : T.line}`,
-        background: T.chip,
-        ...(viewMenuOpen ? { boxShadow: T.ringAccent } : {}),
-      },
     }, tr('ui.view.label'),
     React.createElement('span', { style: { marginLeft: 3, fontSize: 9, color: T.soft } }, '▾')),
     viewMenuOpen && React.createElement('div', {
@@ -4433,11 +4655,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             viewToolsRef.current?.look(viewDirection(key as StandardView), key);
             setViewMenuOpen(false);
           },
-          style: {
-            ...S.smallBtn, padding: '4px 6px', textAlign: 'center',
+          ...btn({ size: 'xs' }, {
+             padding: '4px 6px', textAlign: 'center',
             // 等轴 takes the last two cells, so six planes + iso make two full rows.
             ...(key === 'iso' ? { gridColumn: 'span 2' } : {}),
-          },
+          }),
         }, tr(label))),
       ),
       React.createElement('div', { style: { fontSize: 10, color: T.muted, fontWeight: 600, marginTop: 2 } }, tr('ui.view.projection')),
@@ -4450,26 +4672,68 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           return React.createElement('button', {
             key: mode, type: 'button', 'data-projection': mode, 'aria-pressed': active,
             onClick: () => setProjection(mode),
-            style: {
-              ...S.smallBtn, padding: '4px 6px', textAlign: 'center',
+            ...btn({ size: 'xs' }, {
+               padding: '4px 6px', textAlign: 'center',
               // Constant border width: the active state is colour + fill (§6.9e).
               fontWeight: active ? 600 : 400,
               border: `1px solid ${active ? T.accent : T.line}`,
               background: active ? T.accentSoft : T.plate,
               color: active ? T.accentInk : T.ink,
-            },
+            }),
           }, tr(label));
         }),
+      ),
+      // ── the ground (see ground.ts) ──
+      // Two mutually exclusive behaviours plus the grid, in the same menu as the
+      // views they interact with: "follow the view" is a property of how you are
+      // LOOKING at the part, not of the part.
+      React.createElement('div', { style: { fontSize: 10, color: T.muted, fontWeight: 600, marginTop: 2 } }, tr('ui.view.ground')),
+      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 } },
+        ...([['rig', 'ui.view.groundRig'], ['world', 'ui.view.groundWorld']] as const).map(([m, label]) => {
+          const active = groundMode === m;
+          return React.createElement('button', {
+            key: m, type: 'button', 'data-ground-mode': m, 'aria-pressed': active,
+            title: tr(m === 'rig' ? 'ui.view.groundRigTitle' : 'ui.view.groundWorldTitle'),
+            onClick: () => {
+              setGroundMode(m);
+              try { localStorage.setItem('cad.viewportGround', m); } catch { /* private mode */ }
+            },
+            ...btn({ size: 'xs' }, {
+               padding: '4px 6px', textAlign: 'center',
+              // Constant border width, colour carries the state (the panel's rule).
+              fontWeight: active ? 600 : 400,
+              border: `1px solid ${active ? T.accent : T.line}`,
+              background: active ? T.accentSoft : T.plate,
+              color: active ? T.accentInk : T.ink,
+            }),
+          }, tr(label));
+        }),
+        React.createElement('button', {
+          type: 'button', 'data-ground-grid': groundGridOn ? 'on' : 'off', 'aria-pressed': groundGridOn,
+          title: tr('ui.view.gridTitle'),
+          onClick: () => {
+            setGroundGridOn((v) => {
+              try { localStorage.setItem('cad.viewportGrid', v ? '0' : '1'); } catch { /* private mode */ }
+              return !v;
+            });
+          },
+          ...btn({ size: 'xs' }, {
+             padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2',
+            border: `1px solid ${groundGridOn ? T.accent : T.line}`,
+            background: groundGridOn ? T.accentSoft : T.plate,
+            color: groundGridOn ? T.accentInk : T.ink,
+          }),
+        }, `${groundGridOn ? '☑' : '☐'} ${tr('ui.view.grid')}`),
       ),
       React.createElement('div', { style: { height: 1, background: T.border, margin: '2px 0 0' } }),
       React.createElement('button', {
         type: 'button', 'data-view-home': '1',
         onClick: () => { resetView(); setViewMenuOpen(false); },
         title: tr('ui.view.homeTitle'),
-        style: {
-          ...S.smallBtn, padding: '4px 8px',
+        ...btn({ size: 'xs' }, {
+           padding: '4px 8px',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-        },
+        }),
       },
         React.createElement('span', null, `⤾ ${tr('ui.view.home')}`),
         React.createElement('span', { style: { fontSize: 10, color: T.muted } }, 'Home'),
@@ -4486,14 +4750,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         ? tr('ui.compare.onTitle', { current: version.id, ghost: ghostVersionId })
         : tr('ui.compare.offTitle', { current: version.id, ghost: ghostVersionId }),
       onClick: () => setCompareOn(!compareActive),
-      style: {
-        position: 'absolute', right: 8, top: 66, zIndex: 8, cursor: 'pointer',
-        borderRadius: 6, padding: '2px 7px', fontSize: 11, lineHeight: '16px',
-        border: compareActive ? `1px solid ${T.compare}` : `1px solid ${T.line}`,
-        background: T.chip,
-        color: compareActive ? T.dangerInk : T.ink,
-        ...(compareActive ? { boxShadow: T.ringCompare } : {}),
-      },
+      ...btn(
+        { variant: 'chip', size: 'xs', on: compareActive, accent: T.compare },
+        { position: 'absolute', right: 8, top: 66, zIndex: 8 },
+      ),
     }, `${compareActive ? '◫' : '▢'} ${tr('ui.compare.label')} ${ghostVersionId}`)
     : null;
 
@@ -4511,12 +4771,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       'aria-label': tr('ui.machine.explodeChip'),
       title: tr('ui.machine.explodeChipTitle'),
       onClick: () => openMachineStage(true),
-      style: {
-        // 对比 only exists for a ghost version; with it the column grows by one.
-        position: 'absolute', right: 8, top: ghostToggle ? 96 : 66, zIndex: 8, pointerEvents: 'auto',
-        cursor: 'pointer', borderRadius: 6, padding: '2px 7px', fontSize: 11, lineHeight: '16px',
-        border: `1px solid ${T.line}`, background: T.chip, color: T.ink, whiteSpace: 'nowrap',
-      },
+      // 对比 only exists for a ghost version; with it the column grows by one.
+      ...btn({ variant: 'chip', size: 'xs' }, {
+        position: 'absolute', right: 8, top: ghostToggle ? 96 : 66, zIndex: 8,
+      }),
     }, tr('ui.machine.explodeChip'))
     : null;
 
@@ -4532,17 +4790,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         title: tr('ui.bg.title', { label: bg.label }),
         'aria-label': tr('ui.bg.aria', { label: bg.label }),
         onClick: () => setBgPickerOpen((v) => !v),
-        // A visual twin of the neighbouring 复原 pill — same plate, same type —
-        // with the CURRENT ground colour as its icon. The first version filled
-        // the whole pill with the ground colour: on pale grounds it vanished
-        // into the viewport, and on dark ones it clashed with 复原's white plate.
-        style: {
-          cursor: 'pointer', borderRadius: 6, padding: '2px 7px',
-          fontSize: 11, lineHeight: '16px',
-          border: bgPickerOpen ? `1px solid ${T.accent}` : `1px solid ${T.line}`,
-          background: T.chip, color: T.ink,
-          ...(bgPickerOpen ? { boxShadow: T.ringAccent } : {}),
-        },
+        // A visual twin of the neighbouring 视图 pill — same plate, same type.
+        // (The ground's own colour is shown INSIDE the menu, not on the pill:
+        // filling the pill with it made the control vanish on pale grounds.)
+        ...btn({ variant: 'chip', size: 'xs', on: bgPickerOpen }),
       }, tr('ui.bg.label')),
       bgPickerOpen && React.createElement(
         'div',
@@ -4554,11 +4805,33 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             borderRadius: 8, boxShadow: T.shadowSm,
           },
         },
+        React.createElement('button', {
+          key: 'auto',
+          type: 'button',
+          title: tr('ui.bg.autoTitle'),
+          onClick: () => { setBgChoice(null); clearBackgroundId(); setBgPickerOpen(false); },
+          style: {
+            display: 'flex', alignItems: 'center', gap: 6, width: 92,
+            padding: '2px 5px', cursor: 'pointer', fontSize: 11, lineHeight: '16px',
+            borderRadius: 5, background: 'transparent', textAlign: 'left',
+            border: bgChoice === null ? `1px solid ${T.accent}` : '1px solid transparent',
+            color: T.ink,
+          },
+        },
+          React.createElement('span', {
+            style: {
+              width: 14, height: 14, borderRadius: 4, flex: 'none',
+              border: `1px solid ${T.line}`,
+              background: `linear-gradient(135deg, ${SCENE_COLOR.groundPaper} 50%, ${SCENE_COLOR.groundMidnight} 50%)`,
+            },
+          }),
+          tr('ui.bg.auto'),
+        ),
         VIEWPORT_BACKGROUNDS.map((option) => React.createElement('button', {
           key: option.id,
           type: 'button',
           title: tr('ui.bg.option', { label: option.label }),
-          onClick: () => { setBgId(option.id); saveBackgroundId(option.id); setBgPickerOpen(false); },
+          onClick: () => { setBgChoice(option.id); saveBackgroundId(option.id); setBgPickerOpen(false); },
           style: {
             display: 'flex', alignItems: 'center', gap: 6, width: 92,
             padding: '2px 5px', cursor: 'pointer', fontSize: 11, lineHeight: '16px',
@@ -4572,6 +4845,53 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           }),
           option.label,
         )),
+        // TEMPORARY (remove before 0.2.2 ships): a live ramp-strength slider.
+        // The user asked to tune the gradient by eye before we freeze it; the
+        // value is persisted, so a reload keeps whatever they landed on.
+        React.createElement('div', {
+          style: {
+            display: 'flex', alignItems: 'center', gap: 6, padding: '4px 2px 1px',
+            borderTop: `1px solid ${T.line}`, marginTop: 2,
+          },
+        },
+          React.createElement('span', { style: { fontSize: 10, color: T.muted, whiteSpace: 'nowrap' } },
+            tr('ui.bg.gradient')),
+          React.createElement('input', {
+            type: 'range', min: 0, max: 2, step: 0.05, value: bgStrength,
+            'data-bg-gradient': '',
+            'aria-label': tr('ui.bg.gradient'),
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+              const v = Number(e.currentTarget.value);
+              setBgStrength(v);
+              try { localStorage.setItem('cad.viewportGrad', String(v)); } catch { /* private mode */ }
+            },
+            style: { width: 64, accentColor: T.accent, cursor: 'pointer' },
+          }),
+          React.createElement('span', {
+            style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
+          }, `${Math.round(bgStrength * 100)}%`),
+        ),
+        // TEMPORARY (remove before 0.2.2 ships): AO strength, same deal.
+        React.createElement('div', {
+          style: { display: 'flex', alignItems: 'center', gap: 6, padding: '1px 2px' },
+        },
+          React.createElement('span', { style: { fontSize: 10, color: T.muted, whiteSpace: 'nowrap' } },
+            tr('ui.bg.ao')),
+          React.createElement('input', {
+            type: 'range', min: 0, max: 2, step: 0.05, value: aoStrength,
+            'data-bg-ao': '',
+            'aria-label': tr('ui.bg.ao'),
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+              const v = Number(e.currentTarget.value);
+              setAoStrength(v);
+              try { localStorage.setItem('cad.viewportAo', String(v)); } catch { /* private mode */ }
+            },
+            style: { width: 64, accentColor: T.accent, cursor: 'pointer' },
+          }),
+          React.createElement('span', {
+            style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
+          }, `${Math.round(aoStrength * 100)}%`),
+        ),
       ),
     )
     : null;
@@ -4883,7 +5203,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             onKeyDown: (e: any) => { if (e.key === 'Escape') navClose(); },
             style: { flex: 1, minWidth: 0, height: 28, fontSize: 12, padding: '0 8px', border: `1px solid ${T.line}`, borderRadius: 6 },
           }),
-          React.createElement('button', { type: 'button', onClick: navClose, title: t('ui.nav.close'), style: S.smallBtn }, '✕'),
+          React.createElement('button', { type: 'button', onClick: navClose, title: t('ui.nav.close'), ...btn({ size: 'xs' }) }, '✕'),
         ),
         React.createElement('div', {
           style: { overflow: 'auto', padding: '4px 6px 8px', flex: 1, minHeight: 0 },
@@ -4904,7 +5224,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const pending = review.items.filter((i) => i.status === 'unread');
     const settled = review.items.filter((i) => i.status !== 'unread');
     const card = { background: T.plate, borderRadius: 10, border: `1px solid ${T.line}`, padding: '6px 8px', display: 'flex', flexDirection: 'column' as const, gap: 3 };
-    const tinyBtn = { ...S.smallBtn, padding: '1px 7px', fontSize: 11 };
+    const tinyBtn = btn({ size: 'xs' }, { padding: '1px 7px' });
 
     const row = (item: ReviewItem) => React.createElement('div', {
       key: item.id,
@@ -4946,7 +5266,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               setError(tr('ui.review.failed', { error: String(e?.message ?? e) }));
             }
           },
-          style: { ...tinyBtn, border: `1px solid ${T.dangerInk}`, color: T.dangerInk, background: T.warnSoft },
+          ...btn({ size: 'xs' }, { padding: '1px 7px', border: `1px solid ${T.dangerInk}`, color: T.dangerInk, background: T.warnSoft }),
         }, tr('ui.review.approve')),
         item.target && React.createElement('button', {
           type: 'button',
@@ -4958,15 +5278,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             void setReviewItemStatus(item.id, 'read');
             setReviewOpen(false);
           },
-          style: { ...tinyBtn, border: `1px solid ${T.info}`, background: T.infoSoft },
+          ...btn({ size: 'xs' }, { padding: '1px 7px', border: `1px solid ${T.info}`, background: T.infoSoft }),
         }, tr('ui.review.view')),
         React.createElement('button', {
           type: 'button', onClick: () => void setReviewItemStatus(item.id, item.status === 'unread' ? 'read' : 'unread'),
-          style: tinyBtn,
+          ...tinyBtn,
         }, item.status === 'unread' ? tr('ui.review.read') : tr('ui.review.unread')),
         React.createElement('button', {
           type: 'button', onClick: () => void setReviewItemStatus(item.id, 'dismissed'),
-          style: tinyBtn,
+          ...tinyBtn,
         }, tr('ui.review.ignore')),
       ),
     );
@@ -4993,7 +5313,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           review.error && React.createElement('span', { style: { fontSize: 10, color: T.danger } }, review.error),
           React.createElement('button', {
             type: 'button', onClick: () => setReviewOpen(false), title: t('ui.nav.close'),
-            style: { ...S.smallBtn, marginLeft: 'auto' },
+            ...btn({ size: 'xs' }, {  marginLeft: 'auto' }),
           }, '✕'),
         ),
         React.createElement('div', {
@@ -5101,16 +5421,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           React.createElement('button', {
             type: 'button', onClick: () => void sendShotDraft(),
             title: tr('ui.shot.sendTitle'),
-            style: { ...S.smallBtn, background: T.accentSolid, color: T.white, border: `1px solid ${T.accentSolid}`, fontWeight: 600 },
+            ...btn({ size: 'xs' }, {  background: T.accentSolid, color: T.white, border: `1px solid ${T.accentSolid}`, fontWeight: 600 }),
           }, tr('ui.shot.send')),
           React.createElement('button', {
             type: 'button', onClick: () => void parkShotDraft(),
             title: tr('ui.shot.parkTitle'),
-            style: S.smallBtn,
+            ...btn({ size: 'xs' }),
           }, tr('ui.shot.park')),
           React.createElement('button', {
             type: 'button', onClick: () => setShotDraft(null),
-            title: tr('ui.shot.discardTitle'), style: { ...S.smallBtn, marginLeft: 'auto' },
+            title: tr('ui.shot.discardTitle'), ...btn({ size: 'xs' }, {  marginLeft: 'auto' }),
           }, tr('ui.shot.cancel')),
         ),
         React.createElement('div', { style: { fontSize: 10, color: T.muted, marginTop: 6 } },
@@ -5148,7 +5468,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           React.createElement('span', { style: { flex: 1, minWidth: 0, fontSize: 11, color: T.soft, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
             audit?.summary ?? (auditError ? tr('ui.audit.error', { error: auditError }) : tr('ui.audit.loading'))),
           React.createElement('button', {
-            type: 'button', onClick: () => setAuditOpen(false), style: S.smallBtn, title: tr('ui.audit.close'),
+            type: 'button', onClick: () => setAuditOpen(false), ...btn({ size: 'xs' }), title: tr('ui.audit.close'),
             'data-audit-close': '1',
           }, '✕'),
         ),
@@ -5228,12 +5548,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
                       gaps: String((deliveryState.blockers?.length ?? 0) + (deliveryState.warnings?.length ?? 0)),
                     })),
           React.createElement('button', {
-            type: 'button', 'data-deliver-export': 'zip', style: { ...S.smallBtn, fontWeight: 600 },
+            type: 'button', 'data-deliver-export': 'zip', ...btn({ size: 'xs' }, {  fontWeight: 600 }),
             onClick: () => { void downloadExport(withProject('/api/cad/project/export?format=zip')); },
           }, t('ui.deliver.exportZip')),
           React.createElement('button', {
             type: 'button', 'data-deliver-export': 'stl',
-            style: machine ? S.smallBtn : { ...S.smallBtn, opacity: 0.45, cursor: 'not-allowed' },
+            // Disabled styling lives in the class (`[disabled]`), not in a second object.
+      ...btn({ size: 'xs' }),
             disabled: !machine,
             onClick: () => { if (machine) void downloadExport(withProject('/api/cad/project/export?format=stl')); },
           }, t('ui.deliver.exportStl')),
@@ -5428,7 +5749,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         title: t('ui.project.unregisteredTitle'),
         'aria-label': t('ui.project.unregisteredLabel'),
         onClick: () => { setKind('unregistered'); setRecordId(null); refreshUnregistered(); },
-        style: { ...S.smallBtn, padding: '2px 6px' },
+        ...btn({ size: 'xs' }, {  padding: '2px 6px' }),
       }, '📂'),
     ),
 
@@ -5456,7 +5777,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           React.createElement('button', {
             type: 'button',
             onClick: () => { muteAttention(); setRecordId(latestVersionId); },
-            style: { ...S.smallBtn, marginLeft: 'auto', padding: '1px 8px' },
+            ...btn({ size: 'xs' }, {  marginLeft: 'auto', padding: '1px 8px' }),
           }, t('ui.stale.backLatest')),
         ),
       // The inset's frame and colour key are DOM: the WebGL picture is drawn by
@@ -5514,7 +5835,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           position: 'absolute', left: 8, bottom: 8, zIndex: 5,
           display: 'flex', alignItems: 'center', gap: 6,
           padding: '3px 8px', borderRadius: 999,
-          background: T.white, border: `1px solid ${T.line}`,
+          // `T.plate`, not `T.white`: white is the "ink on a solid fill" token and
+          // is identical in both palettes, so using it as a SURFACE left pale-blue
+          // text on white in dark mode (contrast 1.52, caught by assert=theme).
+          background: T.plate, border: `1px solid ${T.line}`,
           boxShadow: T.shadowSm,
           fontSize: 11, fontWeight: 600, color: T.infoInk,
         },
@@ -5549,7 +5873,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           type: 'button',
           'data-gl-rebuild': '',
           onClick: () => setGlEpoch((epoch) => epoch + 1),
-          style: { ...S.smallBtn, marginTop: 2 },
+          ...btn({ size: 'xs' }, {  marginTop: 2 }),
         }, t('ui.glLost.rebuild')),
       ),
       meshSource && glError && React.createElement('div', {
@@ -5632,15 +5956,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       'div',
       { style: toolStripStyle },
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true }),
         type: 'button',
         title: tr('ui.unreg.shotTitle'),
         onClick: () => void onScreenshot(),
-        style: { ...viewToolStyle(false), overflow: 'hidden' },
       }, `${t('ui.tool.screenshot')}${tray.length ? ` ${tray.length}` : ''}`),
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true, on: annotateMode, accent: ANN_PALETTE[0] }),
         type: 'button', title: annotateMode ? t('ui.tool.annotateOnTitle') : t('ui.tool.annotateTitle'),
         onClick: () => setAnnotateMode((m) => !m),
-        style: viewToolStyle(annotateMode, ANN_PALETTE[0]),
       }, t('ui.tool.annotate')),
     ),
     // ── markup tools, in the viewport (top-left): these only make sense on a
@@ -5649,36 +5973,35 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       'div',
       { style: toolStripStyle },
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true }),
         type: 'button',
         title: t('ui.tool.shotTitle'),
         onClick: () => void onScreenshot(),
-        // Fixed width: the pending count must not widen the row. The count is
-        // kept to a bare number so 320px docks still fit all five chips.
-        style: { ...viewToolStyle(false), overflow: 'hidden' },
       }, `${t('ui.tool.screenshot')}${tray.length ? ` ${tray.length}` : ''}`),
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true, on: annotateMode, accent: ANN_PALETTE[0] }),
         type: 'button', title: annotateMode ? t('ui.tool.annotateOnTitle') : t('ui.tool.annotateTitle'),
         onClick: () => { setAnnotateMode((m) => !m); setMeasureMode(false); setThickMode(false); },
-        style: viewToolStyle(annotateMode, ANN_PALETTE[0]),
       }, t('ui.tool.annotate')),
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true, on: measureMode, accent: T.measure }),
         type: 'button', title: measureMode ? t('ui.tool.measureOnTitle') : t('ui.tool.measureTitle'),
         onClick: () => {
           setMeasureMode((v) => !v); setAnnotateMode(false); setThickMode(false);
           if (measureMode) clearMeasure();
         },
-        style: viewToolStyle(measureMode, T.measure),
       }, t('ui.tool.measure')),
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true, on: thickMode, accent: T.thick }),
         type: 'button',
         title: thickMode ? t('ui.tool.thicknessOnTitle') : t('ui.tool.thicknessTitle'),
         onClick: () => {
           setThickMode((v) => !v); setAnnotateMode(false); setMeasureMode(false);
           if (thickMode) clearThick();
         },
-        style: viewToolStyle(thickMode, T.thick),
       }, t('ui.tool.thickness')),
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true, on: section, accent: T.clip }),
         type: 'button', title: section ? t('ui.tool.sectionOnTitle') : t('ui.tool.sectionTitle'),
         onClick: () => {
           const next = !section;
@@ -5696,13 +6019,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           }
         },
         'data-section-toggle': '',
-        style: viewToolStyle(section, T.clip),
       }, t('ui.tool.section')),
       React.createElement('button', {
+        ...btn({ variant: 'chip', size: 'sm', strip: true, on: Boolean(heat), accent: T.danger }),
         type: 'button',
         title: t('ui.tool.heatTitle'),
         onClick: () => { void toggleHeat(); },
-        style: viewToolStyle(Boolean(heat), T.danger),
       }, t('ui.tool.heat')),
     ),
 
@@ -5736,7 +6058,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               key: 'back', type: 'button', 'data-machine-stage-close': '1',
               title: tr('ui.machine.backToPartTitle'),
               onClick: () => setMachineStage(false),
-              style: { ...S.smallBtn, flex: 'none' },
+              ...btn({ size: 'xs' }, {  flex: 'none' }),
             }, tr('ui.machine.backToPart'))],
             onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) =>
               openShotDraft(canvas, label, undefined, frame),
@@ -5767,7 +6089,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       measure && React.createElement('span', {
         style: { fontSize: 12, fontWeight: 700, color: T.danger, flex: 'none', lineHeight: '18px' },
       }, measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : t('ui.feedback.selectedOne')),
-      measure && React.createElement('button', { type: 'button', onClick: clearMeasure, style: S.smallBtn }, t('ui.feedback.clearMeasure')),
+      measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
       ...measureFamilyChips,
       ...measurementChips,
       heat && heat.layers.length > 1 && React.createElement('select', {
@@ -5789,12 +6111,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       thick && React.createElement('span', {
         style: { fontSize: 12, fontWeight: 700, color: T.thick, flex: 'none', lineHeight: '18px' },
       }, tr('ui.thickness.label', { value: thick.dist.toFixed(2) })),
-      thick && React.createElement('button', { type: 'button', onClick: clearThick, style: S.smallBtn }, t('ui.feedback.clearThickness')),
+      thick && React.createElement('button', { type: 'button', onClick: clearThick, ...btn({ size: 'xs' }) }, t('ui.feedback.clearThickness')),
       annotations.length > 0 && React.createElement('button', {
-        type: 'button', onClick: () => setAnnotations((a) => a.slice(0, -1)), style: S.smallBtn,
+        type: 'button', onClick: () => setAnnotations((a) => a.slice(0, -1)), ...btn({ size: 'xs' }),
       }, t('ui.feedback.undoAnnot')),
       annotations.length > 0 && React.createElement('button', {
-        type: 'button', onClick: () => setAnnotations([]), style: S.smallBtn,
+        type: 'button', onClick: () => setAnnotations([]), ...btn({ size: 'xs' }),
       }, t('ui.feedback.clearAnnot')),
       section && React.createElement(
         'span',
@@ -5825,11 +6147,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           'data-section-mode': sectionMode,
           title: tr(sectionMode === 'axis' ? 'ui.section.modeAxisTitle' : 'ui.section.modeViewTitle'),
           'aria-label': tr('ui.section.mode'),
-          style: {
-            ...S.smallBtn, flex: 'none',
+          ...btn({ size: 'xs' }, {
+             flex: 'none',
             color: sectionMode === 'view' ? T.accentSolid : undefined,
             borderColor: sectionMode === 'view' ? T.accentSolid : undefined,
-          },
+          }),
         }, tr(sectionMode === 'axis' ? 'ui.section.modeAxis' : 'ui.section.modeView')),
         sectionMode === 'axis'
           ? React.createElement('select', {
@@ -5850,7 +6172,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               if (camera) setSectionViewNormal(viewNormalFromCamera(camera));
               setHint(tr('ui.section.realigned'));
             },
-            style: { ...S.smallBtn, flex: 'none', fontSize: 10 },
+            ...btn({ size: 'xs' }, {  flex: 'none', fontSize: 10 }),
           }, tr('ui.section.realign')),
         React.createElement('span', { style: { fontSize: 11, color: T.clip, flex: 'none' } },
           `${(sectionPos * 100).toFixed(0)}%`),
@@ -5870,7 +6192,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           'data-section-flip': sectionKeepNegative ? 'keep' : 'cut',
           title: tr('ui.section.flipTitle'),
           'aria-label': tr('ui.section.flip'),
-          style: { ...S.smallBtn, flex: 'none' },
+          ...btn({ size: 'xs' }, {  flex: 'none' }),
         }, tr(sectionKeepNegative ? 'ui.section.flipKeep' : 'ui.section.flipCut')),
       ),
       // THE QUEUE OWNS THIS LINE when something is waiting. It sits directly
@@ -5958,14 +6280,17 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         type: 'button',
         title: tr('ui.overlay.view', { label: t.label }),
         onClick: () => { setTab(t.id); setSheet((cur) => (cur && cur !== 'tray' ? t.id : cur)); },
-        style: tabBtnStyle(t.id === tab && !sheet),
+        // The tab strip is the panel's one "which section am I in" control: it uses
+        // the primitive's `tab` variant, so its states (hover/active/focus) come
+        // from the stylesheet instead of being baked into a style object.
+        ...btn({ variant: 'tab', on: t.id === tab && !sheet }),
       }, t.label)),
       React.createElement('button', {
         key: '__expand',
         type: 'button',
         title: sheet ? tr('ui.overlay.collapse') : tr('ui.overlay.expand'),
         onClick: () => setSheet((cur) => (cur ? null : tab)),
-        style: { ...S.smallBtn, marginLeft: 'auto', padding: '2px 6px' },
+        ...btn({ size: 'xs' }, {  marginLeft: 'auto', padding: '2px 6px' }),
       }, sheet ? '⤡' : '⤢'),
     ),
 
@@ -5992,7 +6317,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         run && React.createElement('span', { style: { fontSize: 11, color: T.muted } }, run.id),
         React.createElement('button', {
           type: 'button', onClick: () => setSheet(null),
-          title: tr('ui.overlay.close'), style: { ...S.smallBtn, marginLeft: 'auto' },
+          title: tr('ui.overlay.close'), ...btn({ size: 'xs' }, {  marginLeft: 'auto' }),
         }, tr('ui.overlay.closeShort')),
       ),
       React.createElement('div', { style: S.sheetBody }, sectionBody(sheet)),

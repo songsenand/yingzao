@@ -22,7 +22,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { createFreeOrbit } from './free-orbit';
-import { attachStudioLights, configureStudioRenderer } from './lighting';
+import { applyBackground, attachStudioLights, backgroundFromHex, configureStudioRenderer } from './lighting';
 import { fitDistance } from './fit';
 import { SCENE, T } from './tokens.ts';
 import {
@@ -167,8 +167,9 @@ export function LocalFileDialog(props: LocalFileDialogProps): React.ReactElement
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(background);
+    applyBackground(scene, backgroundFromHex(background));
     const camera = new THREE.PerspectiveCamera(45, (host.clientWidth || 480) / (host.clientHeight || 320), 0.1, 20000);
+    camera.up.set(0, 0, 1);
     attachStudioLights(scene, camera);
 
     // Stock orbit, like the main preview: this dialog inspects an STL before

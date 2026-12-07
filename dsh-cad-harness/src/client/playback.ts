@@ -15,7 +15,7 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { ViewportOverlay, type OverlayScene } from './overlay';
 import { fitBoxDistance, fitDistance } from './fit';
-import { attachStudioLights, configureStudioRenderer } from './lighting';
+import { applyBackground, attachStudioLights, backgroundFromHex, configureStudioRenderer } from './lighting';
 import { withProject } from './project';
 import { placementEuler } from './placement';
 import { planExplosion } from './explode';
@@ -62,7 +62,7 @@ interface SceneHandle {
  */
 function useGround(sceneRef: React.MutableRefObject<SceneHandle | null>, background?: string): void {
   useEffect(() => {
-    if (sceneRef.current) sceneRef.current.scene.background = new THREE.Color(background ?? SCENE.groundPaper);
+    if (sceneRef.current) applyBackground(sceneRef.current.scene, backgroundFromHex(background ?? SCENE.groundPaper));
   }, [background]);
 }
 
@@ -82,9 +82,12 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
   mount.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(background ?? SCENE.groundPaper);
+  applyBackground(scene, backgroundFromHex(background ?? SCENE.groundPaper));
   const aspect = mount.clientWidth / (mount.clientHeight || 420);
   const camera = new THREE.PerspectiveCamera(45, aspect, 0.1, 100_000);
+  // Z-up, like the corpus and the version viewport: a run replayed with a Y-up
+  // camera shows the mechanism lying on its side.
+  camera.up.set(0, 0, 1);
   // Same studio rig as the model viewport: a replay is looked at from every
   // angle too, and a world-fixed key left half of it in the dark.
   attachStudioLights(scene, camera);
