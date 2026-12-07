@@ -295,13 +295,15 @@ export function planePointFor(
 /**
  * Crease-edge opacity, split between the two copies.
  *
- * They composite: 1 − (1 − 0.16)(1 − 0.30) ≈ 0.41 on the kept half, which is the
+ * They composite: 1 − (1 − 0.08)(1 − 0.36) ≈ 0.41 on the kept half, which is the
  * single-overlay 0.42 the panel used to draw — so "no section" looks unchanged.
- * On the cut half only the ghost copy lands, i.e. 0.16: the wireframe is there to
- * say "this is what was removed", not to compete with the cut face.
+ * On the cut half only the ghost copy lands, i.e. 0.08: at 0.16 the removed half
+ * still read as a drawing of its own ("还是重了"), so it was halved and the kept
+ * copy took the difference. The ghost says "this is what was removed"; it is not
+ * a second subject.
  */
-const EDGE_GHOST_OPACITY = 0.16;
-const EDGE_KEPT_OPACITY = 0.3;
+const EDGE_GHOST_OPACITY = 0.08;
+const EDGE_KEPT_OPACITY = 0.36;
 
 function applyClip(
   mesh: THREE.Mesh,
@@ -920,6 +922,19 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   bgRef.current = bg;
   const bgStrengthRef = useRef(bgStrength);
   bgStrengthRef.current = bgStrength;
+  /**
+   * TEMPORARY (remove before 0.2.2 ships): the cut-away wireframe's weight.
+   *
+   * "还是重了" is a judgement about a picture, so it is a slider until the user has
+   * made that judgement — same deal as the gradient and AO ramps.
+   */
+  const [ghostOpacity, setGhostOpacity] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('cad.viewportGhost');
+      const n = raw ? Number(raw) : NaN;
+      return Number.isFinite(n) ? Math.min(0.4, Math.max(0, n)) : EDGE_GHOST_OPACITY;
+    } catch { return EDGE_GHOST_OPACITY; }
+  });
   /**
    * TEMPORARY (remove before 0.2.2 ships): AO strength, so the user can judge
    * "凹槽到底还要多深才够" on the real model instead of on a number.
@@ -1638,6 +1653,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const ink = bg.ink === 'light' ? SCENE_COLOR.edgeInkOnDark : SCENE_COLOR.edgeInkOnLight;
     for (const m of edgeMaterialsRef.current) m.color.set(ink);
   }, [bg, bgStrength, versionId]);
+
+  // TEMPORARY (remove before 0.2.2 ships): live weight for the cut-away wireframe.
+  useEffect(() => {
+    const [ghost] = edgeMaterialsRef.current;
+    if (ghost) ghost.opacity = ghostOpacity;
+  }, [ghostOpacity, versionId]);
 
   // TEMPORARY (remove before 0.2.2 ships): live AO-strength slider, mirroring
   // the ramp slider. The pass lives on the mount because it is rebuilt with
@@ -4951,6 +4972,27 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           React.createElement('span', {
             style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
           }, `${Math.round(bgStrength * 100)}%`),
+        ),
+        // TEMPORARY (remove before 0.2.2 ships): the cut-away wireframe's weight.
+        React.createElement('div', {
+          style: { display: 'flex', alignItems: 'center', gap: 6, padding: '1px 2px' },
+        },
+          React.createElement('span', { style: { fontSize: 10, color: T.muted, whiteSpace: 'nowrap' } },
+            tr('ui.bg.ghost')),
+          React.createElement('input', {
+            type: 'range', min: 0, max: 0.4, step: 0.01, value: ghostOpacity,
+            'data-bg-ghost': '',
+            'aria-label': tr('ui.bg.ghost'),
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+              const v = Number(e.currentTarget.value);
+              setGhostOpacity(v);
+              try { localStorage.setItem('cad.viewportGhost', String(v)); } catch { /* private mode */ }
+            },
+            style: { width: 64, accentColor: T.accent, cursor: 'pointer' },
+          }),
+          React.createElement('span', {
+            style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
+          }, `${Math.round(ghostOpacity * 100)}%`),
         ),
         // TEMPORARY (remove before 0.2.2 ships): AO strength, same deal.
         React.createElement('div', {
