@@ -1287,6 +1287,7 @@ export function FluidPlaybackView(props: {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [showData, setShowData] = useState(false);
   const [pointsReady, setPointsReady] = useState(0);
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneHandle | null>(null);
@@ -1455,28 +1456,82 @@ export function FluidPlaybackView(props: {
     verdict?: { label?: string; confidence?: string; reason?: string; caveat?: string };
   } | undefined)?.verdict;
   const verdictTone = verdict?.label === '能流' ? T.ok : verdict?.label === '发散' ? T.danger : T.warn;
+  const rpt = (props.report ?? {}) as Record<string, unknown>;
+  const fieldPaths = (rpt.fields ?? {}) as Record<string, string>;
+  const num = (k: string): string => typeof rpt[k] === 'number' ? (rpt[k] as number).toFixed(4) : '—';
+  const verdictCard = verdict?.label
+    ? React.createElement('div', {
+        'data-fluid-verdict': verdict.label,
+        style: {
+          position: 'absolute', right: 14, top: 14, width: 230, padding: '10px 12px',
+          border: `2px solid ${verdictTone}`, borderRadius: 4, background: 'rgba(255,255,255,0.90)',
+          boxShadow: '0 4px 18px rgba(0,0,0,0.18)', transform: 'rotate(-2deg)',
+        },
+      },
+      React.createElement('div', {
+        style: { fontSize: 26, fontWeight: 800, letterSpacing: 2, color: verdictTone, textAlign: 'center' },
+      }, verdict.label),
+      React.createElement('div', { style: { fontSize: 11, color: T.soft, textAlign: 'center', marginTop: 2 } },
+        `置信度 ${verdict.confidence ?? '—'}`),
+      React.createElement('div', { style: { fontSize: 11, color: T.ink, marginTop: 6, lineHeight: 1.35 } },
+        verdict.reason ?? ''),
+      React.createElement('div', { style: { fontSize: 10, color: T.muted, marginTop: 6, lineHeight: 1.3 } },
+        verdict.caveat ?? ''),
+    )
+    : null;
+  const centerline = Array.isArray(rpt.centerline) ? rpt.centerline as number[] : [];
+  const advancedPanel = showData
+    ? React.createElement('div', {
+        'data-fluid-advanced': '1',
+        style: {
+          position: 'absolute', left: 14, top: 14, width: 280, maxHeight: 'calc(100% - 28px)', overflow: 'auto',
+          padding: '10px 12px', border: `1px solid ${T.border}`, borderRadius: 4,
+          background: 'rgba(255,255,255,0.94)', boxShadow: '0 4px 18px rgba(0,0,0,0.14)', fontSize: 11,
+        },
+      },
+      React.createElement('div', { style: { fontWeight: 700, marginBottom: 6, color: T.ink } }, 'LBM 数据'),
+      ...[
+        ['backend', String(rpt.engine ?? rpt.backend ?? '—')],
+        ['profile / license', `${String(rpt.fluidProfile ?? '—')} / ${String(rpt.backendLicense ?? '—')}`],
+        ['grid', JSON.stringify(rpt.grid ?? '—')],
+        ['Re / u', `${num('reynolds')} / ${num('latticeVelocity')}`],
+        ['steps', num('steps')],
+        ['peakUx', num('peakUx')],
+        ['通量不平衡', `${(Number(rpt.massBalanceRelative) * 100 || 0).toFixed(2)}%`],
+        ['mirror', `${(Number(rpt.mirrorError) * 100 || 0).toFixed(3)}%`],
+        ['ms/step', num('msPerStep')],
+      ].map(([k, v]) => React.createElement('div', { key: k, style: { display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' } },
+        React.createElement('span', { style: { color: T.muted } }, k),
+        React.createElement('span', { style: { color: T.ink, fontVariantNumeric: 'tabular-nums' } }, v))),
+      centerline.length > 1
+        ? React.createElement('svg', { width: 250, height: 54, style: { marginTop: 6, display: 'block' } },
+            React.createElement('polyline', {
+              fill: 'none', stroke: T.info, strokeWidth: 1.5,
+              points: centerline.map((v, i) => {
+                const max = Math.max(...centerline, 1e-9);
+                return `${(i / (centerline.length - 1)) * 246 + 2},${50 - (v / max) * 44}`;
+              }).join(' '),
+            }))
+        : null,
+      Object.keys(fieldPaths).length
+        ? React.createElement('div', { style: { marginTop: 8, paddingTop: 6, borderTop: `1px solid ${T.border}` } },
+            React.createElement('div', { style: { color: T.muted, marginBottom: 3 } }, '场导出'),
+            ...Object.entries(fieldPaths).map(([name, p]) => React.createElement('a', {
+              key: name,
+              href: withProject(`/api/cad/run/field?id=${encodeURIComponent(props.runId)}&name=${encodeURIComponent(p.split('/').pop() ?? name)}`),
+              download: p.split('/').pop() ?? name,
+              style: { display: 'inline-block', marginRight: 8, color: T.info, textDecoration: 'underline' },
+            }, name)))
+        : null,
+      React.createElement('div', { style: { marginTop: 8, color: T.muted, fontSize: 10, lineHeight: 1.3 } },
+        '格点单位；筛查不是认证。'),
+    )
+    : null;
 
   return React.createElement(PlaybackFrame, {
     mountRef,
-    overlay: verdict?.label
-      ? React.createElement('div', {
-          'data-fluid-verdict': verdict.label,
-          style: {
-            position: 'absolute', right: 14, top: 14, width: 230, padding: '10px 12px',
-            border: `2px solid ${verdictTone}`, borderRadius: 4, background: 'rgba(255,255,255,0.90)',
-            boxShadow: '0 4px 18px rgba(0,0,0,0.18)', transform: 'rotate(-2deg)',
-          },
-        },
-        React.createElement('div', {
-          style: { fontSize: 26, fontWeight: 800, letterSpacing: 2, color: verdictTone, textAlign: 'center' },
-        }, verdict.label),
-        React.createElement('div', { style: { fontSize: 11, color: T.soft, textAlign: 'center', marginTop: 2 } },
-          `置信度 ${verdict.confidence ?? '—'}`),
-        React.createElement('div', { style: { fontSize: 11, color: T.ink, marginTop: 6, lineHeight: 1.35 } },
-          verdict.reason ?? ''),
-        React.createElement('div', { style: { fontSize: 10, color: T.muted, marginTop: 6, lineHeight: 1.3 } },
-          verdict.caveat ?? ''),
-      )
+    overlay: verdictCard || advancedPanel
+      ? React.createElement(React.Fragment, null, verdictCard, advancedPanel)
       : undefined,
     data: fluidFacts ? React.createElement(RunDataStrip, {
       facts: fluidFacts,
@@ -1510,6 +1565,10 @@ export function FluidPlaybackView(props: {
         style: { fontSize: 11, padding: '2px 4px' },
       }, [0.25, 0.5, 1, 2].map((s) => React.createElement('option', { key: s, value: s }, `${s}×`))),
       loading && React.createElement('span', { key: 'ld', style: { fontSize: 11, color: T.warn } }, tr('playback.loadingFrame')),
+      React.createElement('button', {
+        key: 'data', onClick: () => setShowData((v) => !v), style: btn(showData, T.info),
+        title: '显示/隐藏 LBM 数据面板',
+      }, showData ? '数据 ✓' : '数据'),
       React.createElement('span', { key: 'legend', style: { fontSize: 11, color: T.soft } },
         `${tr('playback.speed')} `, React.createElement('span', { style: { color: SCENE.speedLow, fontWeight: 700 } }, '■'),
         '→', React.createElement('span', { style: { color: SCENE.speedHigh, fontWeight: 700 } }, '■'),

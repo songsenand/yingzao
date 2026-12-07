@@ -354,6 +354,63 @@ def _face_flux(f, solid, nx, ny, nz, xface):
     return total
 
 
+def _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm):
+    """Write mid-z / mid-y slices (CSV) and a full structured-point VTK.
+
+    Values are LATTICE units (ux/uy/uz/speed), not mm/s; the CSV header says so.
+    Solid cells in the VTK are zero so the grid stays rectangular.
+    """
+    import os
+    os.makedirs(field_dir, exist_ok=True)
+    ox, oy, oz = (float(v) for v in origin_mm)
+    dx = float(dx_mm)
+    ux, uy, uz = u[0], u[1], u[2]
+    speed = np.sqrt(ux * ux + uy * uy + uz * uz)
+    files = {}
+
+    for axis, index in (("z", nz // 2), ("y", ny // 2)):
+        name = f"slice_{axis}.csv"
+        path = os.path.join(field_dir, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("# native LBM slice; units=lattice; flow=+x\n")
+            fh.write("x_mm,y_mm,z_mm,ux,uy,uz,speed\n")
+            if axis == "z":
+                cells = ((x, y, index) for x in range(nx) for y in range(ny) if not solid[x, y, index])
+            else:
+                cells = ((x, index, z) for x in range(nx) for z in range(nz) if not solid[x, index, z])
+            for x, y, z in cells:
+                fh.write(
+                    f"{ox + (x + 0.5) * dx:.6f},{oy + (y + 0.5) * dx:.6f},{oz + (z + 0.5) * dx:.6f},"
+                    f"{ux[x, y, z]:.8f},{uy[x, y, z]:.8f},{uz[x, y, z]:.8f},{speed[x, y, z]:.8f}\n"
+                )
+        files[f"slice_{axis}"] = path
+
+    vtk = os.path.join(field_dir, "volume.vtk")
+    with open(vtk, "w", encoding="utf-8") as fh:
+        fh.write("# vtk DataFile Version 3.0\n")
+        fh.write("native LBM field (lattice units; solid cells zero)\n")
+        fh.write("ASCII\nDATASET STRUCTURED_POINTS\n")
+        fh.write(f"DIMENSIONS {nx} {ny} {nz}\n")
+        fh.write(f"ORIGIN {ox:.6f} {oy:.6f} {oz:.6f}\n")
+        fh.write(f"SPACING {dx:.6f} {dx:.6f} {dx:.6f}\n")
+        fh.write(f"POINT_DATA {nx * ny * nz}\n")
+        fh.write("VECTORS velocity float\n")
+        for z in range(nz):
+            for y in range(ny):
+                for x in range(nx):
+                    if solid[x, y, z]:
+                        fh.write("0 0 0\n")
+                    else:
+                        fh.write(f"{ux[x, y, z]:.8f} {uy[x, y, z]:.8f} {uz[x, y, z]:.8f}\n")
+        fh.write("SCALARS speed float 1\nLOOKUP_TABLE default\n")
+        for z in range(nz):
+            for y in range(ny):
+                for x in range(nx):
+                    fh.write("0\n" if solid[x, y, z] else f"{speed[x, y, z]:.8f}\n")
+    files["volume"] = vtk
+    return files
+
+
 def run_channel(
     grid_shape=None,
     lattice_velocity=0.05,
@@ -369,6 +426,7 @@ def run_channel(
     sample_x=None,
     snapshot_dir=None,
     snapshot_count=8,
+    field_dir=None,
     check_every=200,
 ):
     """Run a 3D channel (or a supplied solid mask) and report flow metrics.
@@ -502,6 +560,7 @@ def run_channel(
     timed_steps = max(1, steps - 1)
 
     _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
+    field_exports = _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm) if field_dir else {}
     if snapshot_dir and stable and steps not in snap_steps:
         _capture(steps)
     ux = u[0]
@@ -533,6 +592,7 @@ def run_channel(
         },
         "snapshots": snapshots,
         "snapshotVmax": round(snap_vmax, 6),
+        "fields": field_exports,
         "reynolds": re,
         "latticeVelocity": u_in,
         "tau": round(tau, 6),
@@ -570,6 +630,7 @@ def run_stl(
     inlet="zouhe",
     snapshot_dir=None,
     snapshot_count=8,
+    field_dir=None,
 ):
     """Voxelize a solid STL and run the native LBM through its void.
 
@@ -588,6 +649,7 @@ def run_stl(
         source="stl",
         snapshot_dir=snapshot_dir,
         snapshot_count=snapshot_count,
+        field_dir=field_dir,
         inlet=inlet,
     )
     result.update(stats)

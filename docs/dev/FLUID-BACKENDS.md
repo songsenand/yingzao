@@ -308,7 +308,7 @@ worker op `fluid_backends` 返回：
 Phase 1 + F4 是**通道/直管验证内核**，用来证明“后端管线 + 数值基线 + STL 体素 + worker/tool 转发”成立；
 它能做通道/方管/直圆管的低 Re 定性筛查，**不能回答“这个阀/泵能不能用”**。F5 已完成 capability
 registry / `--fluid` profile / 同意/审计 / solver manifest；V1 可视化+裁决已落（`simulate_fluid_lbm`），
-下一步是 V2 切片/高级面板，F7 才是 XLB 3D 扩展。
+下一步是 V3 流线/死区/射流，F7 才是 XLB 3D 扩展（独立插件包等后面抽手再做）。
 
 ## 10. 验收入口
 
@@ -355,7 +355,7 @@ node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **V1（已落）** | project-scoped `simulate_fluid_lbm`：run + wall STL + 8 帧 + manifest + playback + 裁决卡 | `accept-fluid-lbm` 16/16：同 version 出 run；8 帧可读；`report.verdict` 一致；wall STL 存在 |
-| **V2** | 切片/场导出 + 高级数据面板 | 切片与 centerline 对得上；CSV/VTK 可读 |
+| **V2（已落）** | 切片/场导出 + 高级数据面板 | `accept-fluid-lbm` 25/25：`slice_z.csv`/`slice_y.csv`/`volume.vtk`；report/manifest 带 profile/license；面板有「数据」开关、centerline sparkline、字段下载 |
 | **V3** | 流线、死区/回流/射流检测 + 仪式感打磨 | 检测结果能在画面上定位；不改变裁决口径 |
 
 **科学诚实：** 示踪粒子/流线是可视化采样，不是物理水分子；裁决卡必须给“存疑”档，

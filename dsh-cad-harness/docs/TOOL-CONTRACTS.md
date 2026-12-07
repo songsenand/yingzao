@@ -952,7 +952,7 @@ Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the 
 cad_simulate({ action: "lbm-fluid", args: { versionId: "…" } })
 ```
 
-returns: `runId`, `playback`, `overallStatus`, `verdict`, `metrics`, `frames`
+returns: `runId`, `playback`, `overallStatus`, `verdict`, `metrics`, `frames`, `fields`
 
 
 ## `simulate_lbm`

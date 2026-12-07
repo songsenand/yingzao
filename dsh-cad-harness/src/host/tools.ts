@@ -4625,6 +4625,7 @@ export function registerCadTools(
       throw new Error('simulate_fluid_lbm needs pipeScad or versionId');
     }
     const sourceVersionIds = a.versionId ? [a.versionId] : [];
+    const profile = readFluidProfile();
     const dxMm = a.dxMm ?? 2;
     const steps = a.steps ?? 4000;
     const run = await beginRun(runStore, {
@@ -4642,6 +4643,7 @@ export function registerCadTools(
       steps,
       snapshotDir: join(run.dir, 'frames'),
       snapshotCount: 8,
+      fieldDir: join(run.dir, 'field'),
     });
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
     if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
@@ -4655,6 +4657,9 @@ export function registerCadTools(
       kind: 'lbm',
       units: 'lattice',
       source: result.source ?? 'stl',
+      fluidProfile: profile.profile,
+      backendLicense: 'Apache-2.0',
+      fields: result.fields ?? {},
     };
     await run.json('fluid-manifest.json', manifest);
 
@@ -4683,6 +4688,8 @@ export function registerCadTools(
       frames: frames.map((f) => join(run.dir, 'frames', f.file)),
       verdict,
       flowAxis: 'x',
+      fluidProfile: profile.profile,
+      backendLicense: 'Apache-2.0',
     });
     await run.commit({
       title: `LBM 流体 · ${provenanceLabel(sourceVersionIds)}`,
@@ -4696,6 +4703,7 @@ export function registerCadTools(
       verdict,
       metrics: result as unknown as Record<string, Json>,
       frames: frames.map((f) => join(run.dir, 'frames', f.file)),
+      fields: (result.fields ?? {}) as Record<string, string>,
       playback: PLAYBACK_HINT(run.id, 'fluid-manifest.json'),
     };
   }
@@ -4836,6 +4844,7 @@ export function registerCadTools(
           },
           metrics: { type: 'object', required: true, additionalProperties: true },
           frames: { type: 'array', required: true, items: { type: 'string' } },
+          fields: { type: 'object', required: true, additionalProperties: true },
         },
       },
       render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }],
@@ -4854,7 +4863,7 @@ export function registerCadTools(
       return result;
     },
     finalizeContent(_exec, result) {
-      const value = (result as { value?: { runId: string; playback: string; overallStatus: string; verdict: { label: string; confidence: string; reason: string; caveat: string }; metrics: Record<string, unknown>; frames: string[] } }).value;
+      const value = (result as { value?: { runId: string; playback: string; overallStatus: string; verdict: { label: string; confidence: string; reason: string; caveat: string }; metrics: Record<string, unknown>; frames: string[]; fields?: Record<string, string> } }).value;
       if (!value) return undefined;
       const m = value.metrics;
       const n = (k: string): string => {
@@ -12009,6 +12018,8 @@ export function registerCadTools(
       (_q, id) => downloadName([id, 'trajectory'], 'json'));
     runFileRoute('/api/cad/run/fluid-manifest', () => 'fluid-manifest.json', 'not a fluid run', 'application/json',
       (_q, id) => downloadName([id, 'fluid-manifest'], 'json'));
+    runFileRoute('/api/cad/run/field', (q) => `field/${q.get('name') ?? 'NONE'}`, 'no such field in this run',
+      'application/octet-stream', (q, id) => downloadName([id, (q.get('name') ?? 'field').split('/').pop() ?? 'field'], 'bin'));
     runFileRoute('/api/cad/run/stl', (q) => {
       const part = safePart(q.get('part'));
       return `parts/${part ?? 'NONE'}.stl`;

@@ -8988,3 +8988,72 @@ V1 `simulate_fluid_lbm` 仍未实现；XLB/lettuce 的独立插件安装仍未�
 `docs/TOOL-CONTRACTS.md`/`TOOL-SURFACE-V1.json`/`TOOL-SURFACE-MAP.md`、TODO V1 done、
 FLUID-BACKENDS §2.2/§11、DESIGN §29、skills/cad-simulation、engines.md。
 V2（切片/场导出/高级面板）、V3（流线/死区/射流）仍未做。
+
+## 2026-12-07：视口地面并入相机刚性架（转台模型）
+
+**触发条件：** 第 1 条（用户拍板：地面/相机/光源要"一个坐标系"，零件在里面转；并明确"不能锁死俯仰""地面始终过零件最低点"）；第 4 条（地面朝向决定后续基准网格、剖切与"是否放平"判读的做法）。
+
+**要解决的问题：** 灯已经跟着相机走（可见面永远有光），但地面仍是世界水平面。这造成一个**结构性的不对称**：相机一俯仰，灯与地面的夹角就变，影长随之变——同一根立柱，俯仰 28°→85°，影长/零件高 从 1.56 拉到 2.77（+78%）。用户的描述是"换了个角度看，影子却忽长忽短"。三选一（A 全相机相对 / B′ 灯锁仰角 / C 地面随视角）里，只有 C 满足"地面、相机、光源刚性"，且不需要牺牲俯仰。
+
+**决策内容：**
+
+1. **地面挂进相机刚性架**：法线在相机坐标系里固定，Δ = 基准仰角 − 当前仰角，`n = (sinΔ·cosA, sinΔ·sinA, cosΔ)`；基准取默认等轴视角 27.9°，因此 Δ=0 时与旧行为逐像素相同（"打开面板看不出变化"）。
+2. **落位改用支撑点**：每帧取 AABB 在 −n 方向的支撑点，平面贴住 +0.0015R。**不再用 `box.min.z`**——平面一倾斜，世界最低点可能落在平面外，会把零件切开。这同时满足用户"地面始终过零件最低点"的约束。
+3. **保留 `世界水平` 模式**（`视图 → 地面`，localStorage 记忆）：判读"零件是否放平"必须用真水平面，展示图用跟随视角。默认跟随视角。
+4. **倾斜上限放开到 90°**（即不设限），钳位仅作为保留旋钮；用户看过 85°（地面倾角 57°）并明确接受，且网格默认关闭时"地面立起来"几乎不可见。
+5. **基准网格默认关闭**（用户指定）：面板已有折边线，两套线系统会互相干扰；网格需要时在 `视图 → 地面 → 基准网格` 打开，并作为地面的子节点一起倾斜（保证影子与网格共面）。
+
+**理由：** 转台模型下，灯与地面的夹角恒定 → 影长恒定，这正是用户要的"影子位置基本固定、始终看到亮面"；而"地面是真水平面"这个语义只在判读"放平没有"时才需要，用一个开关就能保住。若把地面做成世界水平而靠锁灯仰角（B′）补偿，视觉上等价但灯在屏幕上的位置会随俯仰漂移，且语义更绕。
+
+**依据：**
+
+- 灯·法线余弦（影长 ∝ 1/cos）：跟随视角 **0.640 / 0.640 / 0.640**（28°/60°/85°），世界水平 0.641 / 0.551 / 0.362 —— 影长/零件高 1.56 vs 1.56 / 1.81 / 2.77。
+- `accept-lighting` **83 条 ALL PASS**，其中新增 16 条地面断言：默认仰角地面水平、俯仰 60° 恰好倾斜 32.1°、world 模式任何俯仰都不动、钳位在极限处生效、**支撑点在 −30°/28°/70° 三种姿态下都只高 ε=0.05**、支撑点等于 8 角点真最小、仰角读数以零件中心为基准（不是 z=0）、panel 确实经由 `ground.ts` 且不再用 `box.min.z`、网格开关已接线。
+- 截图对照（沙箱 Xvfb + llvmpipe，真实面板）：`sandbox/shots/pillar-compare.png`（无网格，28°/85° × 两模式）、`grid-compare.png`（网格开，可见"地立起来"）、`ground-modes-compare.png`（托盘，两模式三俯仰）。
+- 用户逐图确认："85° 这个完全能接受"。
+
+**影响：** 新增 `src/client/ground.ts`（法线、支撑点、姿态、网格构建，全部纯函数）；`src/client/panel.ts`（地面改为 Group、每帧经 `groundPose` 落位、清理逻辑改为 traverse）；`src/client/tokens.ts`（`SCENE.gridInk`）；`src/client/i18n.ts`（地面/网格 8 条中英词条）；`scripts/accept-lighting.mjs`（+16 条）；沙箱新增 `?pitch=` / `?groundmode=` / `?grid=` 三个出图参数；`DESIGN.md` §6.8b。后续：基准网格若用于尺寸判读，需要在"世界水平"模式下另行设计（跟随视角下的网格不是测量基准）。
+
+## 2026-12-07（追加）：地面默认改为「世界水平」
+
+**触发条件：** 第 1 条（用户对比两种模式后拍板）。
+
+**要解决的问题：** 上一条把默认定为「跟随视角」（影子长度绝对恒定）。用户在实际画面里对比了 `pillar-compare.png`（28°/85° × 两模式）与 `grid-compare.png`（网格开）之后，认为**世界水平看起来更舒服**，要求以它为准。
+
+**决策内容：** 默认模式改为 `world`（`DEFAULT_GROUND_MODE`，`src/client/ground.ts`），面板从该常量取默认而不是硬编码；「跟随视角」保留为 `视图 → 地面` 里的可选项，代码与测试都不删。
+
+**理由：** 转台模式换来的是"影长恒定"，付出的是"高俯仰时地面立起来"；世界水平换来的是"任何角度都像地面"，付出的是影长随俯仰变化（1.56× → 2.77×）。两种都成立，取舍是观感问题，由用户决定。
+
+**依据：** 同一机位、无 localStorage 种子的新会话截图（`sandbox/shots/default-mode-85.png`）与两种模式在 85° 的既有截图做像素差：对 `world` 的 RMSE **0.0053**，对 `rig` **0.0134** —— 默认确实落在 `world`。`accept-lighting` 新增两条断言（`DEFAULT_GROUND_MODE === 'world'`、panel 不再硬编码模式）**ALL PASS（87 条）**。
+
+**影响：** `src/client/ground.ts`（新增 `DEFAULT_GROUND_MODE`）、`src/client/panel.ts`（默认值来源）、`scripts/accept-lighting.mjs`、`DESIGN.md` §6.8b。上一条决策的其余内容（支撑点落位、90° 钳位旋钮、网格默认关）不变。
+
+## 2026-12-07：V2 LBM 切片/VTK + 高级数据面板
+
+**触发条件：** 第 1 条（用户“接着往下做”，并明确独立 solver 插件包等后面再做）；第 4 条（run 产物、HTTP 路由、面板契约）。
+
+**要解决的问题：** V1 只有格点中心点云，用户能看到“流动”，但高级用户无法拿到切片/场数据；裁决卡之外缺少
+可核对的数值面板。
+
+**决策内容：**
+
+1. native `run_channel`/`run_stl` 增加 `field_dir`：写 `field/slice_z.csv`、`field/slice_y.csv`、
+   `field/volume.vtk`（STRUCTURED_POINTS + velocity/speed；solid 置零；CSV 标 `units=lattice`）。
+2. `lbm_native_fluid` 接 `fieldDir`；`simulate_fluid_lbm` 在 run 下写 `field/`，report/manifest 带
+   `fields`、`fluidProfile`、`backendLicense`。
+3. 新增 `GET /api/cad/run/field?id=&name=`，按 run 安全路径下载字段文件。
+4. 面板加「数据」开关：backend/profile/license、grid、Re/u、steps、peak、通量不平衡、mirror、ms/step、
+   centerline sparkline、字段下载；默认收起，不挤占 3D 回放。
+5. V3（流线/死区/回流/射流）仍未做；独立 XLB/lettuce 插件包按用户要求**暂缓**，当前保持 manifest/test-only。
+
+**理由：** V2 的目标是让高级用户能核对 V1 的图，不是把页面做成仪表盘；字段文件与面板都必须从同一份
+run/report 来，避免“图一套、数一套”。UI 默认收起，保留初级用户的裁决卡主视觉。
+
+**依据：** `accept-fluid-lbm` **25/25 PASS**：V1 的 16 项 + `slice_z/slice_y/volume` 存在、CSV 标
+`units=lattice`、VTK 是 STRUCTURED_POINTS 且有 velocity、report/manifest 带 profile/license；
+`accept-tool-contracts`/`accept-docs-consistency` 通过；typecheck/build 通过。
+**没有真实浏览器截图验收**，只到组件/build 级。
+
+**影响：** `python/cad_worker/lbm_native.py`、`worker.py`、`src/host/tools.ts`（fieldDir/report/manifest/route）、
+`src/client/playback.ts`（数据开关/advanced panel）、`scripts/accept-fluid-lbm.mjs`、
+`docs/TOOL-CONTRACTS.md`、TODO（V2 done；V3 next）、FLUID-BACKENDS §11、本报告。

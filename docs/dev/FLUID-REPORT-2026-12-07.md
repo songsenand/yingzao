@@ -1,7 +1,7 @@
 # 流体后端与可视化工作报告（2026-12-07）
 
 **范围：** 从“XLB channel + MPM”推进到 **native 默认、XLB test-only、capability profile、solver manifest、project-scoped LBM 回放与裁决卡**。
-**结论：** 功能筛查链路已打通，native 通道/直管与 XLB 的 cross-engine 已对齐；**阀/泵几何、物理精度、V2/V3 可视化、真正的独立 solver 插件仍未完成**。
+**结论：** 功能筛查链路已打通，native 通道/直管与 XLB 的 cross-engine 已对齐；**阀/泵几何、物理精度、V3 流线/死区/射流、真正的独立 solver 插件仍未完成**。V2 切片/场导出/高级面板已落。
 **入口：** 设计见 [FLUID-BACKENDS.md](FLUID-BACKENDS.md)；决策见 [DECISION-LOG.md](../DECISION-LOG.md) 2026-12-06/07；本报告是完成/缺口的汇总。
 
 ---
@@ -93,7 +93,15 @@
 - 面板 `FluidPlaybackView` 增加裁决卡（`data-fluid-verdict`）：
   **能流 / 存疑 / 会堵 / 发散** + 置信度 + 理由 + “筛查不是认证”。
 - 图例按 `units: "lattice"` 显示，不再假装 mm/s。
-- `accept-fluid-lbm`：**16/16 PASS**。
+- `accept-fluid-lbm`：**25/25 PASS**（V2 加入切片/VTK/字段路径/profile/license）。
+
+### 2.7 V2：切片/场导出 + 高级数据面板
+
+- native 新增 `field_dir`：写 `field/slice_z.csv`、`field/slice_y.csv`、`field/volume.vtk`（结构化点 + velocity/speed；solid 置零；CSV 标 `units=lattice`）。
+- worker `lbm_native_fluid` 接 `fieldDir`；tool 在 run 下写 `field/`，report/manifest 带 `fields`。
+- 新增 `/api/cad/run/field?id&name=` 下载路由。
+- 面板加「数据」开关：backend/profile/license、grid、Re/u、steps、peak、通量不平衡、mirror、ms/step、centerline sparkline、字段下载。
+- 边界：UI 组件/build 已过，**没有真实浏览器截图验收**；V3 流线/死区/射流仍未做。
 
 ---
 
@@ -106,7 +114,7 @@
 | `accept-lbm-channel` | **ALL PASS**（XLB test env） |
 | `accept-setup-fluid` | **11/11 PASS** |
 | `accept-fluid-manifest` | **23/23 PASS** |
-| `accept-fluid-lbm` | **16/16 PASS** |
+| `accept-fluid-lbm` | **25/25 PASS** |
 | `accept-docs-consistency` | **93/0** |
 | `accept-tool-contracts` / `accept-tool-surface` | **PASS** |
 | `typecheck` / `build` | **PASS** |
@@ -134,7 +142,7 @@
 ### 4.2 可视化
 
 - V1 是**格点中心点云**，不是流线；方向感弱。
-- 没有切片/场导出/CSV/VTK；没有 V2 高级面板。
+- V2 已加 `field/slice_z.csv`、`field/slice_y.csv`、`field/volume.vtk`，面板有「数据」开关 + centerline sparkline + 字段下载；但**没有真实浏览器截图验收**。
 - 没有死区/回流/射流检测；V3 未做。
 - 裁决卡组件与 build 已过，但**没有真实浏览器截图验收**；字号/位置/遮挡仍需 UI 走查。
 - 示踪粒子/流线是可视化采样，不是物理水分子；裁决卡保留“存疑”档。
@@ -149,7 +157,7 @@
 ### 4.4 工程/验收
 
 - `simulate_fluid_lbm` 只支持 +x；没有进度/取消（N15 仍在）。
-- 没有把 `fluidProfile/consent` 写进每个 run 的元数据（目前只在 tool metrics/manifest 部分体现）。
+- `fluidProfile`/`backendLicense` 已进 report/manifest，但 consent 的完整审计（谁在何时同意）只在 `$DSH_HOME/cad/fluid.json`，还未复制进 run。
 - `massError` 仍保留为域内库存；尚未完全从所有旧报告口径中移除。
 - 工作区仍有 unrelated lighting/panel/playback/i18n 改动；`TOOL-CONTRACTS`/`playback` 只提交了本次 hunks。
 
@@ -181,8 +189,8 @@
 
 ## 7. 下一步
 
-1. **V2**：切片/场导出（CSV/VTK）+ 高级数据面板（centerline、通量、Re/分辨率/后端/许可证）。
-2. **V3**：流线/死区/回流/射流检测 + 裁决卡视觉打磨（真实浏览器走查）。
+1. **V3**：流线/死区/回流/射流检测 + 裁决卡视觉打磨（真实浏览器走查）。
+2. **独立 solver 插件**：等后面抽手再做；当前保持 manifest/test-only。
 3. **XLB/lettuce 独立 DSH 插件**：manifest → 包 → 安装/卸载/registry；XLB 先 test-only；默认锁保持无 JAX/Warp。
 4. **native 几何扩展**：非 +x 流道、复杂进出口识别、阀/泵体素；先做趋势，不承诺 Δp/Cv。
 5. **质量/审计**：run 元数据记录 `fluidProfile/consent/backend version`；把 `massError` 从验收口径彻底替换为通量平衡。
@@ -200,7 +208,7 @@ node scripts/accept-lbm-cross.mjs  # test-only XLB
 node scripts/accept-lbm-channel.mjs
 npm run accept:setup-fluid       # 11/11
 npm run accept:fluid-manifest    # 23/23
-npm run accept:fluid-lbm         # 16/16
+npm run accept:fluid-lbm         # 25/25
 node scripts/accept-docs-consistency.mjs
 npm run typecheck
 npm run build

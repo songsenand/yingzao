@@ -71,6 +71,23 @@ const report = JSON.parse(readFileSync(reportPath, 'utf8'));
 check(report.verdict?.label === value.verdict.label, 'report carries the same verdict', JSON.stringify(report.verdict));
 check(report.snapshots?.length === 8, 'report carries snapshot metadata', String(report.snapshots?.length));
 check(report.massBalanceRelative !== undefined, 'report carries flux balance', String(report.massBalanceRelative));
+check(value.fields?.slice_z && value.fields?.slice_y && value.fields?.volume, 'returns field export paths', JSON.stringify(value.fields));
+for (const [name, path] of Object.entries(value.fields ?? {})) {
+  check(existsSync(path), `field ${name} exists`, String(path));
+}
+if (value.fields?.slice_z && existsSync(value.fields.slice_z)) {
+  const head = readFileSync(value.fields.slice_z, 'utf8').split('\n').slice(0, 2).join('\n');
+  check(head.includes('units=lattice') && head.includes('x_mm,y_mm,z_mm'), 'slice CSV is labeled lattice', head);
+}
+if (value.fields?.volume && existsSync(value.fields.volume)) {
+  const head = readFileSync(value.fields.volume, 'utf8');
+  check(head.includes('STRUCTURED_POINTS') && head.includes('VECTORS velocity'), 'VTK is structured points with velocity', head);
+}
+check(report.fields?.slice_z === value.fields.slice_z, 'report carries the same field paths');
+check(report.fluidProfile === 'native' && report.backendLicense === 'Apache-2.0',
+  'report carries profile/license', `${report.fluidProfile}/${report.backendLicense}`);
+check(manifest.fluidProfile === 'native' && manifest.backendLicense === 'Apache-2.0',
+  'manifest carries profile/license', `${manifest.fluidProfile}/${manifest.backendLicense}`);
 
 console.log(failed ? `\n${failed} FAILURE(S)` : '\nOK');
 process.exit(failed ? 1 : 0);
