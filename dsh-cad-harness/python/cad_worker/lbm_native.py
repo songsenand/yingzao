@@ -367,6 +367,8 @@ def run_channel(
     inlet="zouhe",
     outlet="pressure",
     sample_x=None,
+    snapshot_dir=None,
+    snapshot_count=8,
     check_every=200,
 ):
     """Run a 3D channel (or a supplied solid mask) and report flow metrics.
@@ -446,6 +448,37 @@ def run_channel(
     mass0 = _total_mass(f, solid, nx, ny, nz)
     inlet_mass = 0.0
     outlet_mass = 0.0
+    snapshots = []
+    snap_steps = set()
+    snap_pos = None
+    snap_fluid = None
+    snap_vmax = 0.0
+    if snapshot_dir:
+        import os
+        os.makedirs(snapshot_dir, exist_ok=True)
+        snap_fluid = ~solid
+        snap_cells = np.argwhere(snap_fluid)
+        origin = np.asarray(origin_mm, dtype=np.float64)
+        snap_pos = origin + (snap_cells + 0.5) * float(dx_mm)
+        if snapshot_count > 0:
+            if snapshot_count == 1:
+                snap_steps = {steps}
+            else:
+                snap_steps = {max(2, int(round(2 + i * (steps - 2) / (snapshot_count - 1)))) for i in range(snapshot_count)}
+                snap_steps.add(steps)
+
+    def _capture(step_no):
+        nonlocal snap_vmax
+        _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
+        speed = np.sqrt(u[0] ** 2 + u[1] ** 2 + u[2] ** 2)
+        vals = speed[snap_fluid]
+        arr = np.concatenate([snap_pos.ravel(), vals]).astype(np.float32)
+        name = f"frame_{int(step_no):06d}.bin"
+        arr.tofile(os.path.join(snapshot_dir, name))
+        vmax = float(vals.max()) if vals.size else 0.0
+        snap_vmax = max(snap_vmax, vmax)
+        snapshots.append({"step": int(step_no), "timeSec": int(step_no), "points": int(vals.size), "vmax": round(vmax, 6), "file": name})
+
     t0 = time.perf_counter()
     for step in range(2, steps + 1):
         _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
@@ -459,6 +492,8 @@ def run_channel(
         _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
         inlet_mass += _face_flux(f, solid, nx, ny, nz, 0)
         outlet_mass += _face_flux(f, solid, nx, ny, nz, nx - 1)
+        if step in snap_steps:
+            _capture(step)
         if step % check_every == 0 or step == steps:
             if not np.isfinite(f).all():
                 stable = False
@@ -467,6 +502,8 @@ def run_channel(
     timed_steps = max(1, steps - 1)
 
     _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
+    if snapshot_dir and stable and steps not in snap_steps:
+        _capture(steps)
     ux = u[0]
     mid_z = nz // 2
     sample_x = int(nx // 2 if sample_x is None else sample_x)
@@ -490,6 +527,12 @@ def run_channel(
         "grid": [nx, ny, nz],
         "dxMm": float(dx_mm),
         "originMm": [float(v) for v in origin_mm],
+        "boundsMm": {
+            "min": [float(v) for v in origin_mm],
+            "max": [float(origin_mm[i]) + nx * float(dx_mm) if i == 0 else float(origin_mm[i]) + ny * float(dx_mm) if i == 1 else float(origin_mm[i]) + nz * float(dx_mm) for i in range(3)],
+        },
+        "snapshots": snapshots,
+        "snapshotVmax": round(snap_vmax, 6),
         "reynolds": re,
         "latticeVelocity": u_in,
         "tau": round(tau, 6),
@@ -525,6 +568,8 @@ def run_stl(
     pad=0.0,
     seal_outside=True,
     inlet="zouhe",
+    snapshot_dir=None,
+    snapshot_count=8,
 ):
     """Voxelize a solid STL and run the native LBM through its void.
 
@@ -541,6 +586,8 @@ def run_stl(
         dx_mm=dx_mm,
         origin_mm=origin,
         source="stl",
+        snapshot_dir=snapshot_dir,
+        snapshot_count=snapshot_count,
         inlet=inlet,
     )
     result.update(stats)

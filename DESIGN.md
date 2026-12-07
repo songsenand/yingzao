@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 52 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 53 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -3283,7 +3283,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > `cad_simulate hotspots`、`cad_deliver affected/retire`）；2026-11-29 再增 `cad_part retire`（零件注销）；
 > 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控）；2026-12-01 再增
 > `cad_inspect versions`（项目索引）；2026-12-02 再增 `cad_part library`（标准件目录 `list`/`get`/`import`），2026-12-03 再增 `cad_part revert`（单零件回退：旧几何的新版本 + 同一调用内改指契约，见 `docs/dev/REVERT-PLAN.md`），
-> 当前是 **9 个 surface / 51 个 op**；
+> 当前是 **9 个 surface / 53 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -3293,7 +3293,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > | `cad_part` | `create` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
 > | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
-> | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `stress` · `hotspots` |
+> | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 > | `cad_see` | `render` · `review` · `reference` |
 > | `cad_python` | `run` · `runtime` |
@@ -3634,7 +3634,7 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 - cross-engine（48×24×24/Re100）native **0.980** vs XLB **0.980**，centerline RMS **0.08%**。
 - `--fluid=off|native|xlb-test|lettuce` 写 `$DSH_HOME/cad/fluid.json`；重后端需 `--fluid-consent`。
 - solver manifest：`schemas/fluid-solver.schema.json` + `schemas/examples/xlb.fluid-solver.json`。
-- 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决；V1）。
+- 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决；V1 已落）。
 - 可视化不是新求解器：native 已有完整 `u/rho` 场，缺的是场导出、run artifact、viewport 接线。
 
 **决策链**：SU2 预编译捆绑（同日晨）→ 实跑 probe 暴露"配置面考古成本 + v7 文档 vs v8
@@ -3687,7 +3687,7 @@ Skill 两层同步：cad-toolbox 路由表 + Discipline 注意事项；cad-simul
 Poiseuille 发展带（基线 0.753，阈值 [0.60,0.95]）、镜像对称 0.00%、入口生效、
 修复探测器 false、`off` 门控响亮。性能 **2.06 ms/步 @ 48×24×24（CPU）**。
 
-**边界与后续**：阶段 A 只做盒子/直管（无阀体/泵体/热/多相）；**V1 可视化+裁决**是下一项
+**边界与后续**：阶段 A 只做盒子/直管（无阀体/泵体/热/多相）；**V1 可视化+裁决**已落（`simulate_fluid_lbm`）
 （`simulate_fluid_lbm` + wall STL + 8 帧 + playback + 裁决卡），再 V2 切片/高级面板、V3 流线/死区；
 **阶段 B（FluidX3D，自由液面/
 多相）冻结——仅在必要场景出现时解冻**（2026-10-15 用户拍板）；SU2 留作高 Re RANS/

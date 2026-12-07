@@ -933,6 +933,28 @@ cad_simulate({ action: "fluid", args: { pipeScad: "…" } })
 returns: `runId`, `overallStatus`, `metrics`, `frames`
 
 
+## `simulate_fluid_lbm`
+
+Model-facing call: `cad_simulate` action `lbm-fluid` (this section documents the internal op).
+
+Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the solid, runs the +x through-void, writes a run with wall STL, field frames and a verdict. This is the visual/project entry (playback + verdict card); use simulate_lbm for the global quick channel. Stage-A: straight +x through-void, low Re, lattice units; not industrial CFD, not a certification. The run has fluid-manifest.json; open playback from the returned runId.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `versionId` | string | — | Saved version id whose model.stl is the solid; the void is the fluid. |
+| `pipeScad` | string | — | Alternatively, a complete OpenSCAD source compiled to STL (versionId wins if both are given). |
+| `dxMm` | number | — | Voxel size in mm. Default 2; coarser is faster and less resolved. |
+| `reynolds` | number | — | Reynolds number based on (ny-1) cells. Default 100; keep low (100–200 trustworthy). |
+| `latticeVelocity` | number | — | Inlet speed in lattice units. Default 0.05; keep ≤0.1. |
+| `steps` | number | — | Lattice steps. Default 4000; raise together with Re/length. |
+
+```js
+cad_simulate({ action: "lbm-fluid", args: { versionId: "…" } })
+```
+
+returns: `runId`, `playback`, `overallStatus`, `verdict`, `metrics`, `frames`
+
+
 ## `simulate_lbm`
 
 Model-facing call: `cad_simulate` action `lbm` (this section documents the internal op).

@@ -8952,3 +8952,39 @@ schema/example JSON 可解析；`accept-docs-consistency` 93/0。
 `schemas/fluid-solver.schema.json` + example、`scripts/accept-setup-fluid.mjs`、`package.json`、
 TODO（F5 done；V1-V3）、`FLUID-BACKENDS.md` §2.2/2.3/4/11、`DESIGN.md` §29、`docs/llm/engines.md`。
 V1 `simulate_fluid_lbm` 仍未实现；XLB/lettuce 的独立插件安装仍未实现（F6/F7）。
+
+## 2026-12-07：V1 LBM project playback + 裁决卡
+
+**触发条件：** 第 1 条（用户“接着搞”；此前已同意 B 双入口）；第 4 条（新工具入口、run 产物、面板契约）。
+
+**要解决的问题：** `simulate_lbm` 只返回指标，用户看不到流动；MPM 有 run/playback，LBM 没有。
+用户要求初级用户有“裁决仪式感”，高级用户能看数据；B 方案已定：global 快速通道与 project 裁决分开。
+
+**决策内容：**
+
+1. 新工具 `simulate_fluid_lbm`（`cad_simulate` action `lbm-fluid`），project/version-scoped：
+   读 `versionId`/`pipeScad` → native STL 体素 → run（`kind:"fluid"`）+ wall STL + 8 帧 +
+   `fluid-manifest.json` + `report.json` + `verdict`。
+2. native `run_channel`/`run_stl` 增加 `snapshot_dir`/`snapshot_count`：帧格式复用 MPM 的
+   `Float32 pos[3N] ++ speed[N]`（16B/点），位置是流体格点中心，速度是 LBM 格点速度。
+3. `fluid-manifest.json` 标记 `kind:"lbm"`、`units:"lattice"`；playback 图例按 lattice 显示，
+   不再假装 mm/s。
+4. 裁决卡（`data-fluid-verdict`）显示 **能流 / 存疑 / 会堵 / 发散** + 置信度 + 理由 + “筛查不是认证”；
+   裁决由稳定性、出口质量、通量不平衡、峰值推导，不由画面“看起来顺”决定。
+5. `simulate_lbm` 保持 global，不写 run；B 双入口不改 `accept-project-scope` 的 global 约束。
+
+**理由：** LBM 有完整欧拉场，缺的是场导出/run/viewport，不是方法不适合可视化。先做 V1 让初级用户
+看到裁决，同时保留高级数据（report/metrics/manifest）；流线/切片留 V2/V3，避免第一步就做重渲染。
+
+**依据：** `accept-fluid-lbm` **16/16 PASS**：`simulate_fluid_lbm` 注册；runId；8 帧；
+`fluid-manifest.json`/wall.stl/report.json 存在；manifest `kind=lbm/units=lattice`；
+帧大小 = points×16B；report 与 tool verdict 一致；report 带 snapshots/通量平衡。
+`accept-tool-contracts`、`accept-tool-surface`（ledger 已加 `cad_simulate.lbm-fluid`）、
+`accept-docs-consistency` 93/0、typecheck/build 通过。
+
+**影响：** `src/host/tools.ts`（`simulate_fluid_lbm` + `runLbmFluidJob`）、`tool-groups.ts`、
+`python/cad_worker/lbm_native.py`（snapshots）、`worker.py`（`lbm_native_fluid`）、
+`src/client/playback.ts`（verdict overlay + lattice legend）、`scripts/accept-fluid-lbm.mjs`、
+`docs/TOOL-CONTRACTS.md`/`TOOL-SURFACE-V1.json`/`TOOL-SURFACE-MAP.md`、TODO V1 done、
+FLUID-BACKENDS §2.2/§11、DESIGN §29、skills/cad-simulation、engines.md。
+V2（切片/场导出/高级面板）、V3（流线/死区/射流）仍未做。

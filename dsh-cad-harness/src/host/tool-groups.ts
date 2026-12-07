@@ -18,7 +18,7 @@ export const CAD_TOOL_GROUPS: Record<CadToolGroup, readonly string[]> = {
   // pointers: where to look next; never gate, never silent
   detect: ['analyze', 'scan_attention', 'check_sweep', 'check_printability', 'check_sheet2d', 'check_turning', 'check_cnc_access', 'check_edm_access', 'check_appearance', 'review_visual', 'simulate_stress', 'scan_stress_hotspots', 'simulate_motion', 'request_review', 'suggest_interfaces', 'affected_checks'],
   // scenario-driven: meaningless without a declared case; produces EVIDENCE
-  simulate: ['simulate_physics', 'simulate_motion', 'simulate_fluid', 'simulate_lbm', 'simulate_stress'],
+  simulate: ['simulate_physics', 'simulate_motion', 'simulate_fluid', 'simulate_fluid_lbm', 'simulate_lbm', 'simulate_stress'],
   // truth: numbers + coordinates, neither gates nor points
   instrument: [
     'generate_part', 'create_part', 'import_part', 'library_part', 'merge_parts', 'set_datums', 'write_assembly', 'validate_assembly',

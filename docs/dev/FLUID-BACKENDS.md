@@ -61,7 +61,7 @@ XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不
 | 入口 | 作用域 | 输出 | 用途 |
 |---|---|---|---|
 | `simulate_lbm` | global | 指标 JSON + `centerline` | 快速通道筛查、agent 迭代、无项目上下文 |
-| `simulate_fluid_lbm`（V1 待落） | project / version | run 目录 + wall STL + 8 帧 + `fluid-manifest.json` + 裁决卡 | 用户回放、裁决仪式感、可复现证据 |
+| `simulate_fluid_lbm`（V1 已落） | project / version | run 目录 + wall STL + 8 帧 + `fluid-manifest.json` + 裁决卡 | 用户回放、裁决仪式感、可复现证据 |
 
 两条入口共用 native/XLB adapter、BC、单位、报告 schema；**不共用工具入口**。
 `simulate_lbm` 保持 `accept-project-scope` 的 global 约束；`simulate_fluid_lbm` 显式读 project/version 并写 run。
@@ -306,7 +306,8 @@ worker op `fluid_backends` 返回：
 
 Phase 1 + F4 是**通道/直管验证内核**，用来证明“后端管线 + 数值基线 + STL 体素 + worker/tool 转发”成立；
 它能做通道/方管/直圆管的低 Re 定性筛查，**不能回答“这个阀/泵能不能用”**。F5 已完成 capability
-registry / `--fluid` profile / 同意/审计 / solver manifest；下一步是 **V1 可视化+裁决**，F7 才是 XLB 3D 扩展。
+registry / `--fluid` profile / 同意/审计 / solver manifest；V1 可视化+裁决已落（`simulate_fluid_lbm`），
+下一步是 V2 切片/高级面板，F7 才是 XLB 3D 扩展。
 
 ## 10. 验收入口
 
@@ -352,7 +353,7 @@ node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| **V1** | project-scoped `simulate_fluid_lbm`：run + wall STL + 8 帧 + manifest + playback + 裁决卡 | 同一 version 出 run；面板能播；裁决卡字段来自 metrics；不写假动画 |
+| **V1（已落）** | project-scoped `simulate_fluid_lbm`：run + wall STL + 8 帧 + manifest + playback + 裁决卡 | `accept-fluid-lbm` 16/16：同 version 出 run；8 帧可读；`report.verdict` 一致；wall STL 存在 |
 | **V2** | 切片/场导出 + 高级数据面板 | 切片与 centerline 对得上；CSV/VTK 可读 |
 | **V3** | 流线、死区/回流/射流检测 + 仪式感打磨 | 检测结果能在画面上定位；不改变裁决口径 |
 

@@ -1266,6 +1266,8 @@ interface FluidManifest {
   boundsMm: { min: number[]; max: number[] };
   vmaxMmPerSec: number;
   frames: { step: number; timeSec: number; particles: number; file: string }[];
+  kind?: string;
+  units?: 'lattice' | 'mm/s';
 }
 
 export function FluidPlaybackView(props: {
@@ -1449,9 +1451,33 @@ export function FluidPlaybackView(props: {
 
   const entry = manifest.frames[Math.min(frameIdx, manifest.frames.length - 1)]!;
   const fluidFacts = runFacts('fluid', props.report, props.status);
+  const verdict = (props.report as {
+    verdict?: { label?: string; confidence?: string; reason?: string; caveat?: string };
+  } | undefined)?.verdict;
+  const verdictTone = verdict?.label === '能流' ? T.ok : verdict?.label === '发散' ? T.danger : T.warn;
 
   return React.createElement(PlaybackFrame, {
     mountRef,
+    overlay: verdict?.label
+      ? React.createElement('div', {
+          'data-fluid-verdict': verdict.label,
+          style: {
+            position: 'absolute', right: 14, top: 14, width: 230, padding: '10px 12px',
+            border: `2px solid ${verdictTone}`, borderRadius: 4, background: 'rgba(255,255,255,0.90)',
+            boxShadow: '0 4px 18px rgba(0,0,0,0.18)', transform: 'rotate(-2deg)',
+          },
+        },
+        React.createElement('div', {
+          style: { fontSize: 26, fontWeight: 800, letterSpacing: 2, color: verdictTone, textAlign: 'center' },
+        }, verdict.label),
+        React.createElement('div', { style: { fontSize: 11, color: T.soft, textAlign: 'center', marginTop: 2 } },
+          `置信度 ${verdict.confidence ?? '—'}`),
+        React.createElement('div', { style: { fontSize: 11, color: T.ink, marginTop: 6, lineHeight: 1.35 } },
+          verdict.reason ?? ''),
+        React.createElement('div', { style: { fontSize: 10, color: T.muted, marginTop: 6, lineHeight: 1.3 } },
+          verdict.caveat ?? ''),
+      )
+      : undefined,
     data: fluidFacts ? React.createElement(RunDataStrip, {
       facts: fluidFacts,
       onSeek: (timeSec: number) => {
@@ -1487,7 +1513,9 @@ export function FluidPlaybackView(props: {
       React.createElement('span', { key: 'legend', style: { fontSize: 11, color: T.soft } },
         `${tr('playback.speed')} `, React.createElement('span', { style: { color: SCENE.speedLow, fontWeight: 700 } }, '■'),
         '→', React.createElement('span', { style: { color: SCENE.speedHigh, fontWeight: 700 } }, '■'),
-        ` 0…${manifest.vmaxMmPerSec.toFixed(0)}mm/s`),
+        manifest.units === 'lattice'
+          ? ` 0…${manifest.vmaxMmPerSec.toFixed(3)} lattice`
+          : ` 0…${manifest.vmaxMmPerSec.toFixed(0)}mm/s`),
       props.onScreenshot && sceneRef.current
         ? React.createElement('button', {
             key: 'shot',

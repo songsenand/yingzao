@@ -22,7 +22,7 @@ const missing = ungroupedTools(names);
 check(missing.length === 0, 'every registered tool is in a group (a new tool cannot be silently ungrouped)',
   missing.length ? missing.join(', ') : '');
 
-check(toolsInGroups(['simulate']).length === 5 && toolsInGroups(['simulate']).every((n) => n.startsWith('simulate_')),
+check(toolsInGroups(['simulate']).length === 6 && toolsInGroups(['simulate']).every((n) => n.startsWith('simulate_')),
   'declaring "simulate" keeps exactly the simulate_* tools', toolsInGroups(['simulate']).join(','));
 check(toolsInGroups(undefined) === null && toolsInGroups([]) === null,
   'no declaration = whole catalog (capability stays open, narrowing is opt-in)');

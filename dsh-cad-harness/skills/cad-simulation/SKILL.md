@@ -1,6 +1,6 @@
 ---
 name: cad-simulation
-description: "Simulation engines in short: motion (kinematics + interference), physics (rigid bodies + gravity), fluid (fixed-boundary MPM), LBM (lattice channel), stress (linear-elastic, the only one with a force). Full model boundaries: ../../docs/llm/engines.md."
+description: "Simulation engines in short: motion (kinematics + interference), physics (rigid bodies + gravity), fluid (fixed-boundary MPM), LBM (lattice channel + project playback), stress (linear-elastic, the only one with a force). Full model boundaries: ../../docs/llm/engines.md."
 whenToUse: "Before running any `cad_simulate` action, or when asked whether a mechanism moves, topples, holds under friction, fills with fluid, or what the velocity profile in a duct looks like."
 ---
 
@@ -59,6 +59,7 @@ Motion is kinematics + an exact interference timeline; physics is rigid bodies u
 - **Lattice units**, not millimetres: keep `latticeVelocity ≤ 0.1`, state your length/viscosity conversion; compare `metrics.peakUx` to `1.5×latticeVelocity`.
 - `overallStatus: developing` → quote shape/symmetry only, not drag/shear, until `developed`; raise `steps` with `reynolds`.
 - Stage A has box walls only: no part in the flow, no heat, no free surface. `overallStatus: diverged` is not a partial answer.
+- **`cad_simulate` action `lbm-fluid` is the project visual entry** (`simulate_fluid_lbm`): `versionId`/`pipeScad` + `dxMm`/`reynolds`/`latticeVelocity`/`steps`; writes a run with wall STL, 8 field frames and `fluid-manifest.json`. Quote `runId`, `playback`, and `verdict`; the verdict card is screening, not certification. Stage-A requires a straight +x through-void.
 
 ## Stress (`cad_simulate` action `stress`)
 

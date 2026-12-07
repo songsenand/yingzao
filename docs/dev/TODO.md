@@ -17,8 +17,9 @@
 5. **U19** 面板审计视图（audit + preflight）
 6. **F1** 流体域闭合余项
 7. ~~F5 capability registry / `--fluid` 安装 profile~~（2026-12-07 done）
-8. **V1** LBM 可视化 + 裁决：`simulate_fluid_lbm` project run + playback + 裁决卡
-9. **N15** 流体进度 / 取消（A：只做流体）
+8. ~~V1 LBM 可视化 + 裁决~~（2026-12-07 done）
+9. **V2** LBM 切片/场导出 + 高级数据面板
+10. **N15** 流体进度 / 取消（A：只做流体）
 
 其余按 P 排队；0.2.0 门禁见 §0.1；`U13`/`U24` 只占位，不排期。
 
@@ -137,7 +138,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 | F5 | P1 | **done** | capability registry + `--fluid` profile + 同意/审计 + solver manifest | `fluid_backends` + `simulate_lbm` 的 `capability-missing`；`dsh-cad-setup --fluid=off|native|xlb-test|lettuce` 写 `$DSH_HOME/cad/fluid.json`；重后端需 `--fluid-consent` 并记 size/license；`schemas/fluid-solver.schema.json` + XLB 示例；`accept-setup-fluid` 通过 | 5–8d |
 | F6 | P1 | planned | lettuce **DSH 独立仿真插件**（可选） | 不是本插件内部 adapter：独立包/manifest/版本/依赖/测试；核心只保留 contract；Poiseuille/通道与 native 同指标；总体积约 250MB；用户可见大小/许可证 | 5–8d |
 | F7 | P2 | planned | XLB **DSH 独立仿真插件** + 3D 扩展 | 先作为 **test-only 独立插件**（默认锁不含 xlb/jax/warp）；3D STL/IBM/压力 BC；与 native 同 BC 的 cross-engine；不默认安装 | 10–15d |
-| V1 | P1 | planned | **project-scoped `simulate_fluid_lbm` + playback + 裁决卡** | 同一 version 出 run、wall STL、8 帧、`fluid-manifest.json`；面板能播；裁决来自 metrics（通量/峰值/稳定性），不写假动画；`simulate_lbm` 保持 global | 3–5d |
+| V1 | P1 | **done** | **project-scoped `simulate_fluid_lbm` + playback + 裁决卡** | `accept-fluid-lbm` 16/16：run、wall STL、8 帧、`fluid-manifest.json`、`report.verdict`；面板 `data-fluid-verdict` 卡；`simulate_lbm` 保持 global | 3–5d |
 | V2 | P2 | planned | 切片/场导出 + 高级数据面板 | 切片/centerline 对得上；CSV/VTK 可读；Re/分辨率/后端/许可证可见 | 3–5d |
 | V3 | P2 | planned | 流线/死区/回流/射流 + 仪式感打磨 | 检测结果能在画面上定位；不改裁决口径；“存疑”档保留 | 3–5d |
 

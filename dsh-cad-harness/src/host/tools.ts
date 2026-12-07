@@ -4602,6 +4602,104 @@ export function registerCadTools(
     trim: trimSimulateMotion,
   });
 
+  interface LbmFluidArgs {
+    versionId?: string;
+    pipeScad?: string;
+    dxMm?: number;
+    reynolds?: number;
+    latticeVelocity?: number;
+    steps?: number;
+  }
+
+  /** Project-scoped native LBM: run + wall STL + field frames + verdict. */
+  async function runLbmFluidJob(a: LbmFluidArgs, project: ProjectStores) {
+    const { store, runStore } = project;
+    let pipeStl: Uint8Array;
+    if (a.versionId) {
+      pipeStl = new Uint8Array(await readFile(join(store.root, 'versions', a.versionId, 'model.stl')));
+    } else if (a.pipeScad) {
+      const c = await compileStlOnly(a.pipeScad);
+      if (!c.success || !c.stl) throw new Error(`pipe compile failed: ${c.errors.join('; ')}`);
+      pipeStl = c.stl;
+    } else {
+      throw new Error('simulate_fluid_lbm needs pipeScad or versionId');
+    }
+    const sourceVersionIds = a.versionId ? [a.versionId] : [];
+    const dxMm = a.dxMm ?? 2;
+    const steps = a.steps ?? 4000;
+    const run = await beginRun(runStore, {
+      kind: 'fluid',
+      title: `LBM 流体 · ${provenanceLabel(sourceVersionIds)}`,
+    });
+    await run.part('wall', pipeStl);
+    const stlPath = join(run.dir, 'lbm-input.stl');
+    await writeFile(stlPath, pipeStl);
+    const result = await (await ensurePythonWorker()).request<Record<string, unknown>>('lbm_native_fluid', {
+      stlPath,
+      dxMm,
+      reynolds: a.reynolds ?? 100,
+      latticeVelocity: a.latticeVelocity ?? 0.05,
+      steps,
+      snapshotDir: join(run.dir, 'frames'),
+      snapshotCount: 8,
+    });
+    const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
+    if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
+    const frames = snapshots.map((s) => ({ step: s.step, timeSec: s.timeSec, particles: s.points, file: s.file }));
+    const manifest = {
+      particleCount0: frames[0]!.particles,
+      dxMm: Number(result.dxMm) || dxMm,
+      boundsMm: result.boundsMm,
+      vmaxMmPerSec: Math.max(Number(result.snapshotVmax) || 0, 1e-9),
+      frames,
+      kind: 'lbm',
+      units: 'lattice',
+      source: result.source ?? 'stl',
+    };
+    await run.json('fluid-manifest.json', manifest);
+
+    const stable = result.stable === true;
+    const balance = Number(result.massBalanceRelative) || 0;
+    const peak = Number(result.peakUx) || 0;
+    const outlet = Number(result.outletMass) || 0;
+    const uIn = Number(result.latticeVelocity) || 0.05;
+    const peakRatio = peak / (1.5 * uIn);
+    const overallStatus = !stable ? 'diverged' : peakRatio >= 0.9 ? 'developed' : peakRatio >= 0.6 ? 'developing' : 'underdeveloped';
+    const label = !stable ? '发散' : peak < 0.01 || outlet <= 0 ? '会堵' : balance > 0.05 ? '存疑' : '能流';
+    const verdict = {
+      label,
+      confidence: stable && balance <= 0.02 && peak >= 0.01 ? 'high' : 'low',
+      reason: !stable
+        ? '求解器发散，结果不可用'
+        : peak < 0.01 || outlet <= 0
+          ? '出口没有有效质量流出，可能堵塞或进出口面识别错误'
+          : balance > 0.05
+            ? `进出口通量不平衡 ${(balance * 100).toFixed(1)}%，结果只能当趋势`
+            : `稳定；通量不平衡 ${(balance * 100).toFixed(2)}%，峰值 ${peak.toFixed(4)}（格点单位）`,
+      caveat: 'Stage-A 通道/直管筛查，不是工业级 CFD；不是认证',
+    };
+    await run.json('report.json', {
+      ...result,
+      frames: frames.map((f) => join(run.dir, 'frames', f.file)),
+      verdict,
+      flowAxis: 'x',
+    });
+    await run.commit({
+      title: `LBM 流体 · ${provenanceLabel(sourceVersionIds)}`,
+      sourceVersionIds,
+      status: label === '能流' ? 'pass' : 'check',
+      summary: `${label} · 通量不平衡 ${(balance * 100).toFixed(2)}% · ${frames.length} 帧`,
+    });
+    return {
+      runId: run.id,
+      overallStatus,
+      verdict,
+      metrics: result as unknown as Record<string, Json>,
+      frames: frames.map((f) => join(run.dir, 'frames', f.file)),
+      playback: PLAYBACK_HINT(run.id, 'fluid-manifest.json'),
+    };
+  }
+
   // --- simulate_fluid: MPM through-flow validation (M4) ---
   registerTool(defineTool({
     name: 'simulate_fluid',
@@ -4703,6 +4801,77 @@ export function registerCadTools(
       return blocks as never;
     },
   }), { id: 'cad_simulate', action: 'fluid' });
+
+  // --- simulate_fluid_lbm: project-scoped native LBM + playback (V1, 2026-12-07) ---
+  registerTool(defineTool({
+    name: 'simulate_fluid_lbm',
+    description:
+      'Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the solid, runs the +x through-void, writes a run with wall STL, field frames and a verdict. ' +
+      'This is the visual/project entry (playback + verdict card); use simulate_lbm for the global quick channel. ' +
+      'Stage-A: straight +x through-void, low Re, lattice units; not industrial CFD, not a certification. ' +
+      'The run has fluid-manifest.json; open playback from the returned runId.',
+    parameters: {
+      versionId: { type: 'string', description: 'Saved version id whose model.stl is the solid; the void is the fluid.' },
+      pipeScad: { type: 'string', description: 'Alternatively, a complete OpenSCAD source compiled to STL (versionId wins if both are given).' },
+      dxMm: { type: 'number', description: 'Voxel size in mm. Default 2; coarser is faster and less resolved.' },
+      reynolds: { type: 'number', description: 'Reynolds number based on (ny-1) cells. Default 100; keep low (100–200 trustworthy).' },
+      latticeVelocity: { type: 'number', description: 'Inlet speed in lattice units. Default 0.05; keep ≤0.1.' },
+      steps: { type: 'number', description: 'Lattice steps. Default 4000; raise together with Re/length.' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          runId: { type: 'string', required: true, description: 'Run id for playback/report.' },
+          playback: { type: 'string', required: true, description: 'Where to watch this run; quote it to the user.' },
+          overallStatus: { type: 'string', required: true },
+          verdict: {
+            type: 'object', required: true, additionalProperties: false,
+            properties: {
+              label: { type: 'string', required: true },
+              confidence: { type: 'string', required: true },
+              reason: { type: 'string', required: true },
+              caveat: { type: 'string', required: true },
+            },
+          },
+          metrics: { type: 'object', required: true, additionalProperties: true },
+          frames: { type: 'array', required: true, items: { type: 'string' } },
+        },
+      },
+      render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
+    timeoutMs: 600_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = (args ?? {}) as LbmFluidArgs;
+      if (!a.versionId && !a.pipeScad) {
+        throw argError('simulate_fluid_lbm', 'pipeScad',
+          'is required when versionId is absent',
+          'a complete OpenSCAD source, or pass versionId to use a saved version',
+          { received: { versionId: a?.versionId, pipeScad: a?.pipeScad } });
+      }
+      const result = await runLbmFluidJob(a, await allStores(exec));
+      await pinRunAttention(exec, a.versionId ? [a.versionId] : [], result.runId, 'LBM 回放');
+      return result;
+    },
+    finalizeContent(_exec, result) {
+      const value = (result as { value?: { runId: string; playback: string; overallStatus: string; verdict: { label: string; confidence: string; reason: string; caveat: string }; metrics: Record<string, unknown>; frames: string[] } }).value;
+      if (!value) return undefined;
+      const m = value.metrics;
+      const n = (k: string): string => {
+        const v = m[k];
+        return typeof v === 'number' ? v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : '—';
+      };
+      const lines = [
+        `LBM fluid ${value.overallStatus} (run ${value.runId}).`,
+        `裁决：${value.verdict.label}（置信度 ${value.verdict.confidence}）— ${value.verdict.reason}`,
+        `峰值 ${n('peakUx')} · 通量不平衡 ${(Number(m.massBalanceRelative) * 100 || 0).toFixed(2)}% · ` +
+          `网格 ${JSON.stringify(m.grid)} · ${n('msPerStep')} ms/step · ${value.frames.length} 帧。`,
+        `回放：${value.playback}`,
+        value.verdict.caveat,
+      ];
+      return [{ type: 'text', text: lines.join('\n') }] as never;
+    },
+  }), { id: 'cad_simulate', action: 'lbm-fluid' });
 
   // --- simulate_lbm: lattice-Boltzmann channel template (CFD lane stage A, 2026-10-15) ---
   registerTool(defineTool({

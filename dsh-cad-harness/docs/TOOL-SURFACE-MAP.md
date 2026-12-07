@@ -2,7 +2,7 @@
 
 > `node scripts/audit-tool-surface.mjs --write`
 >
-> **Frozen** 2026-11-26, revision 10 (2026-12-04).
+> **Frozen** 2026-11-26, revision 11 (2026-12-07).
 > Under the 0.2.0 contract the nine surface names and every action name below are
 > **frozen: add only**. `docs/TOOL-SURFACE-V1.json` is the machine copy this page is
 > rendered from; `accept-tool-surface` and `accept-cad-all-surfaces` compare the live
@@ -78,6 +78,7 @@ Call the surface/action on the right, not the tool on the left.
 | `set_part_role` | `cad_part` action `role` |
 | `set_project_kernel` | `cad_session` action `kernel` |
 | `simulate_fluid` | `cad_simulate` action `fluid` |
+| `simulate_fluid_lbm` | `cad_simulate` action `lbm-fluid` |
 | `simulate_lbm` | `cad_simulate` action `lbm` |
 | `simulate_motion` | `cad_simulate` action `motion` |
 | `simulate_physics` | `cad_simulate` action `physics` |
@@ -98,6 +99,6 @@ Call the surface/action on the right, not the tool on the left.
 | `cad_python` | 2 | `run`, `runtime` |
 | `cad_see` | 3 | `reference`, `render`, `review` |
 | `cad_session` | 5 | `bind`, `info`, `init`, `kernel`, `review` |
-| `cad_simulate` | 6 | `fluid`, `hotspots`, `lbm`, `motion`, `physics`, `stress` |
+| `cad_simulate` | 7 | `fluid`, `hotspots`, `lbm`, `lbm-fluid`, `motion`, `physics`, `stress` |
 
 Budget: the nine surface schemas must stay ≤ 6144 chars (Q1).

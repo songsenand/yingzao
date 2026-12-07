@@ -1,0 +1,76 @@
+// V1 acceptance: project-scoped LBM run -> wall STL + field frames + verdict.
+//
+// Uses a simple pipe SCAD (flow +x) and the real tool, so the test covers the
+// tool -> worker -> run artifacts -> manifest path, not just the Python kernel.
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const INHERITED_HOME = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh');
+const INHERITED_RUNTIME = process.env.DSH_CAD_PYTHON_ROOT?.trim() || join(INHERITED_HOME, 'cad', 'runtime');
+const HOME = mkdtempSync(join(tmpdir(), 'cad-lbm-visual-home-'));
+const WORK = mkdtempSync(join(tmpdir(), 'cad-lbm-visual-work-'));
+process.env.DSH_HOME = HOME;
+process.env.DSH_CAD_PYTHON_ROOT = INHERITED_RUNTIME;
+process.env.DSH_CAD_FLUID = 'native';
+const PROJ = join(WORK, 'project');
+mkdirSync(PROJ, { recursive: true });
+
+const { registerCadTools } = await import('../src/host/tools.ts');
+const { createProjectMarker, bindSessionToProject } = await import('../src/host/project.ts');
+
+let passed = 0, failed = 0;
+const check = (ok, label, detail = '') => {
+  if (ok) { passed++; console.log(`  PASS ${label}`); }
+  else { failed++; console.error(`  FAIL ${label}${detail ? ` — ${detail}` : ''}`); }
+};
+
+const tools = new Map();
+const ctx = {
+  tools: { register: (def) => { tools.set(def.name, def); return () => {}; } },
+  attachments: { saveImages: async (images) => images },
+  reflect: { get: () => undefined }, on: () => {}, effect: (fn) => fn(),
+  logger: { debug() {}, info() {}, warn() {}, error() {} },
+};
+registerCadTools(ctx, { toolScope: 'preset', presets: ['cad'] });
+await createProjectMarker(PROJ, 'lbm visual fixture');
+const exec = { agent: { session: { header: { id: 'lbm-visual', cwd: PROJ } } } };
+await bindSessionToProject(exec, PROJ);
+
+const scad = `
+difference() {
+  rotate([0,90,0]) cylinder(h=30, r=10, center=true, $fn=32);
+  rotate([0,90,0]) cylinder(h=32, r=5, center=true, $fn=32);
+}
+`;
+const tool = tools.get('simulate_fluid_lbm');
+check(Boolean(tool), 'simulate_fluid_lbm registered');
+const value = await tool.execute({ pipeScad: scad, dxMm: 1.5, steps: 600, reynolds: 50 }, exec);
+check(typeof value.runId === 'string' && value.runId.length > 0, 'returns a runId', value.runId);
+check(Array.isArray(value.frames) && value.frames.length === 8, '8 field frames', String(value.frames?.length));
+check(value.overallStatus === 'developed' || value.overallStatus === 'diverged', 'overallStatus is stable/diverged', value.overallStatus);
+check(['能流', '存疑', '会堵', '发散'].includes(value.verdict?.label), 'verdict label is one of the four', JSON.stringify(value.verdict));
+check(value.verdict?.caveat?.includes('不是工业级'), 'verdict carries the caveat', value.verdict?.caveat);
+
+const runRoot = join(PROJ, 'cad-data', 'runs', value.runId);
+const manifestPath = join(runRoot, 'fluid-manifest.json');
+const reportPath = join(runRoot, 'report.json');
+check(existsSync(manifestPath), 'fluid-manifest.json written');
+check(existsSync(join(runRoot, 'parts', 'wall.stl')), 'wall.stl written');
+check(existsSync(reportPath), 'report.json written');
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+check(manifest.kind === 'lbm' && manifest.units === 'lattice', 'manifest marks kind/units', JSON.stringify({ kind: manifest.kind, units: manifest.units }));
+check(manifest.frames.length === 8 && manifest.particleCount0 > 0, 'manifest has 8 frames and particles', `${manifest.frames.length}/${manifest.particleCount0}`);
+const first = join(runRoot, 'frames', manifest.frames[0].file);
+check(existsSync(first), 'first frame exists', first);
+if (existsSync(first)) {
+  const expected = manifest.frames[0].particles * 4 * 4;
+  check(statSync(first).size === expected, 'frame is Float32 pos[3N]+speed[N]', `${statSync(first).size}/${expected}`);
+}
+const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+check(report.verdict?.label === value.verdict.label, 'report carries the same verdict', JSON.stringify(report.verdict));
+check(report.snapshots?.length === 8, 'report carries snapshot metadata', String(report.snapshots?.length));
+check(report.massBalanceRelative !== undefined, 'report carries flux balance', String(report.massBalanceRelative));
+
+console.log(failed ? `\n${failed} FAILURE(S)` : '\nOK');
+process.exit(failed ? 1 : 0);

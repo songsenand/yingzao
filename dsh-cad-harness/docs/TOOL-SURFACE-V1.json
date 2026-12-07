@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-04",
-  "revision": 10,
+  "updatedAt": "2026-12-07",
+  "revision": 11,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -71,6 +71,7 @@
       "fluid",
       "hotspots",
       "lbm",
+      "lbm-fluid",
       "motion",
       "physics",
       "stress"
@@ -256,6 +257,10 @@
     "simulate_fluid": {
       "surface": "cad_simulate",
       "action": "fluid"
+    },
+    "simulate_fluid_lbm": {
+      "surface": "cad_simulate",
+      "action": "lbm-fluid"
     },
     "simulate_lbm": {
       "surface": "cad_simulate",

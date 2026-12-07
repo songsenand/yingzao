@@ -8260,6 +8260,20 @@ def op_lbm_native_channel(params: dict) -> dict:
     )
 
 
+def op_lbm_native_fluid(params: dict) -> dict:
+    """Project-scoped native LBM run: STL voxel + metrics + field frames."""
+    mod = _load_lbm_native()
+    return mod.run_stl(
+        params["stlPath"],
+        dx_mm=float(params.get("dxMm") or 1.0),
+        lattice_velocity=float(params.get("latticeVelocity") or 0.05),
+        reynolds=float(params.get("reynolds") or 100),
+        steps=int(params.get("steps") or 2000),
+        snapshot_dir=params.get("snapshotDir"),
+        snapshot_count=int(params.get("snapshotCount") or 8),
+    )
+
+
 def op_import_mesh(params: dict) -> dict:
     """Parse → shells → scale → weld → solid verdict for `import_part`.
 
@@ -9621,6 +9635,7 @@ HANDLERS = {
     "ping": op_ping,
     "versions": op_versions,
     "fluid_backends": op_fluid_backends,
+    "lbm_native_fluid": op_lbm_native_fluid,
     "stl_stats": op_stl_stats,
     "closest_points": op_closest_points,
     "closest_mesh_mesh": op_closest_mesh_mesh,
