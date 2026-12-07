@@ -417,18 +417,6 @@ const wheel = (deltaY: number) => {
   }
 }
 
-// ?grad=<0..2> — seed the temporary backdrop-ramp strength before mount, so a
-// capture can show a specific slider position without dragging.
-{
-  const grad = q.get('grad');
-  if (grad !== null && grad !== '') {
-    try { localStorage.setItem('cad.viewportGrad', String(Number(grad))); } catch { /* private */ }
-  }
-  const aostr = q.get('aostr');
-  if (aostr !== null && aostr !== '') {
-    try { localStorage.setItem('cad.viewportAo', String(Number(aostr))); } catch { /* private */ }
-  }
-}
 const openParam = q.get('open');
 const recordParam = q.get('record');
 const wheelParam = q.get('wheel');

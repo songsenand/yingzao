@@ -302,6 +302,24 @@ export function planePointFor(
  * it is not a second subject, which is also why the creases can be switched off
  * entirely — see `edgesOn`.
  */
+/**
+ * Backdrop gradient strength, as a multiple of each preset's authored stops.
+ *
+ * 1.2 is the value the user settled on with the (now removed) live slider: at 1.0
+ * the ramp is studio-subtle, at 1.2 it reads as depth without turning into a
+ * vignette.
+ */
+const BACKGROUND_GRADIENT_STRENGTH = 1.2;
+
+/**
+ * Ambient-occlusion strength: a multiplier on the SSAO kernel radius.
+ *
+ * 1 is the calibrated value (`radius * 0.12`); the temporary slider that explored
+ * 0…2 is gone, but the factor stays because the maths reads better with a named
+ * knob than with a bare 0.12 at the call site.
+ */
+const AO_STRENGTH = 1;
+
 const EDGE_GHOST_OPACITY = 0.04;
 const EDGE_KEPT_OPACITY = 0.4;
 
@@ -903,13 +921,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * can tune "渐变差距再大一点" by eye instead of by description. 1 = authored
    * stops, 0 = flat, >1 = steeper. Persisted so a reload keeps the experiment.
    */
-  const [bgStrength, setBgStrength] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem('cad.viewportGrad');
-      const n = raw ? Number(raw) : NaN;
-      return Number.isFinite(n) ? Math.min(2, Math.max(0, n)) : 1.2;
-    } catch { return 1.2; }
-  });
+  const bgStrength = BACKGROUND_GRADIENT_STRENGTH;
   // No explicit pick → the theme's own ground (paper on light, midnight on dark).
   const bg = backgroundById(bgChoice ?? defaultBackgroundId(isDarkTheme()));
   /**
@@ -923,17 +935,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const bgStrengthRef = useRef(bgStrength);
   bgStrengthRef.current = bgStrength;
 
-  /**
-   * TEMPORARY (remove before 0.2.2 ships): AO strength, so the user can judge
-   * "凹槽到底还要多深才够" on the real model instead of on a number.
-   */
-  const [aoStrength, setAoStrength] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem('cad.viewportAo');
-      const n = raw ? Number(raw) : NaN;
-      return Number.isFinite(n) ? Math.min(2, Math.max(0, n)) : 1;
-    } catch { return 1; }
-  });
+
+  const aoStrength = AO_STRENGTH;
   const aoStrengthRef = useRef(aoStrength);
   aoStrengthRef.current = aoStrength;
 
@@ -1669,15 +1672,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // TEMPORARY (remove before 0.2.2 ships): live AO-strength slider, mirroring
   // the ramp slider. The pass lives on the mount because it is rebuilt with
   // every model; re-derive both the world radius and the normalized thresholds.
-  useEffect(() => {
-    const rig = (mountRef.current as unknown as {
-      __aoRig?: { pass: SSAOPass; radius: number; depthSpan: number };
-    } | null)?.__aoRig;
-    if (!rig) return;
-    rig.pass.kernelRadius = rig.radius * 0.12 * aoStrength;
-    rig.pass.minDistance = (rig.radius * 0.004) / rig.depthSpan;
-    rig.pass.maxDistance = (rig.radius * 0.5 * aoStrength) / rig.depthSpan;
-  }, [aoStrength, versionId]);
+  // (the live AO-strength effect went with its temporary slider)
+
 
   // Subscribe to the shared tree (one poller, one payload, hidden tabs idle) and
   // keep the session/corpus guards that only the panel knows about.
@@ -2125,12 +2121,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         ssaoPass.kernelRadius = radius * 0.12 * aoStrength;
         ssaoPass.minDistance = (radius * 0.004) / depthSpan;
         ssaoPass.maxDistance = (radius * 0.5 * aoStrength) / depthSpan;
-        // TEMPORARY (remove before 0.2.2 ships): the live AO-strength slider
-        // needs the part's scale and the camera's depth span to re-derive the
-        // normalized thresholds on every drag.
-        (mount as unknown as {
-          __aoRig?: { pass: SSAOPass; radius: number; depthSpan: number };
-        }).__aoRig = { pass: ssaoPass, radius, depthSpan };
         groundMesh = new THREE.Mesh(
           new THREE.PlaneGeometry(radius * 6, radius * 6),
           new THREE.ShadowMaterial({ opacity: 0.3 }),
@@ -4972,53 +4962,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           }),
           option.label,
         )),
-        // TEMPORARY (remove before 0.2.2 ships): a live ramp-strength slider.
-        // The user asked to tune the gradient by eye before we freeze it; the
-        // value is persisted, so a reload keeps whatever they landed on.
-        React.createElement('div', {
-          style: {
-            display: 'flex', alignItems: 'center', gap: 6, padding: '4px 2px 1px',
-            borderTop: `1px solid ${T.line}`, marginTop: 2,
-          },
-        },
-          React.createElement('span', { style: { fontSize: 10, color: T.muted, whiteSpace: 'nowrap' } },
-            tr('ui.bg.gradient')),
-          React.createElement('input', {
-            type: 'range', min: 0, max: 2, step: 0.05, value: bgStrength,
-            'data-bg-gradient': '',
-            'aria-label': tr('ui.bg.gradient'),
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-              const v = Number(e.currentTarget.value);
-              setBgStrength(v);
-              try { localStorage.setItem('cad.viewportGrad', String(v)); } catch { /* private mode */ }
-            },
-            style: { width: 64, accentColor: T.accent, cursor: 'pointer' },
-          }),
-          React.createElement('span', {
-            style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
-          }, `${Math.round(bgStrength * 100)}%`),
-        ),
-        // TEMPORARY (remove before 0.2.2 ships): AO strength, same deal.
-        React.createElement('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 6, padding: '1px 2px' },
-        },
-          React.createElement('span', { style: { fontSize: 10, color: T.muted, whiteSpace: 'nowrap' } },
-            tr('ui.bg.ao')),
-          React.createElement('input', {
-            type: 'range', min: 0, max: 2, step: 0.05, value: aoStrength,
-            'data-bg-ao': '',
-            'aria-label': tr('ui.bg.ao'),
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-              const v = Number(e.currentTarget.value);
-              setAoStrength(v);
-              try { localStorage.setItem('cad.viewportAo', String(v)); } catch { /* private mode */ }
-            },
-            style: { width: 64, accentColor: T.accent, cursor: 'pointer' },
-          }),
-          React.createElement('span', {
-            style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
-          }, `${Math.round(aoStrength * 100)}%`),
-        ),
       ),
     )
     : null;
