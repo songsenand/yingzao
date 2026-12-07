@@ -8911,3 +8911,44 @@ DoNothing 出口的旧 `massError` 为 **17%**、通量平衡 **98.8%**（说明
 （capability-missing + backend enum）、`python/cad_worker/lbm_native.py`（通量指标）、
 `scripts/accept-lbm-native.mjs`（25 项）、docs/TODO。`--fluid`/consent/audit 与
 XLB/lettuce 独立插件 manifest 仍未做。
+
+## 2026-12-07：流体策略落盘：F5 profile/manifest + B 双入口 + 可视化 V1
+
+**触发条件：** 第 1 条（用户拍板：先做 F5 剩余；B 方案同意；整体思路落盘）；第 4 条（安装 profile、工具入口、solver 插件、可视化都成为后续前提）。
+
+**要解决的问题：** ① F5 只有只读 `fluid_backends`，没有 `--fluid` 安装 profile、用户同意记录和运行时策略门；
+② XLB/lettuce 的“独立 DSH 插件”只有 TODO 里一句约束，没有 manifest 契约；
+③ 可视化只有指标，没有 project run/回放/裁决卡；且 `simulate_lbm` 是 global，不能硬塞进 project run。
+
+**决策内容：**
+
+1. **`--fluid` profile**：`dsh-cad-setup --fluid=off|native|xlb-test|lettuce` 写
+   `$DSH_HOME/cad/fluid.json`（`schema/profile/allowed/consent/updatedAt`）。重后端
+   （`xlb-test` 746 MB、`lettuce` 250 MB）必须同时给 `--fluid-consent`，否则拒绝并打印大小/许可证；
+   setup **不下载**，只记录同意，安装仍由独立 solver 插件显式完成。
+2. **运行时门**：`simulate_lbm` 先读 `fluid.json`；backend 不在 `allowed` 或未安装/未接 adapter
+   → `overallStatus: "capability-missing"`，带 `fluidProfile / requestedBackend / sizeMB / license /
+   proposal / fallback`；不自动 fallback、不自行安装。
+3. **solver manifest**：`schemas/fluid-solver.schema.json` 定契约（id/version/capabilities/
+   entrypoint/reportContract/license/sizeMB/gpu/testOnly/dependencies/consent/visual）；
+   `schemas/examples/xlb.fluid-solver.json` 为首个示例。XLB/lettuce 是独立 DSH solver 插件，
+   核心只保留 geometry/BC/report/validation。
+4. **B 双入口**：`simulate_lbm` 保持 **global 快速通道**（只返回指标，不写 run）；
+   新增 **project-scoped `simulate_fluid_lbm`（V1 待落）** 写 run/wall STL/8 帧/manifest/回放/裁决卡。
+   不把 global 工具硬改成半个 project 工具。
+5. **可视化 V1-V3**：V1 project run + playback + 裁决卡；V2 切片/场导出/高级面板；
+   V3 流线/死区/回流/射流。裁决由指标推导，画面只解释；保留“存疑”档和“筛查不是认证”。
+
+**理由：** 安装同意必须可审计、不可静默；solver 插件的依赖/发版负担必须离开核心；
+快速通道和用户裁决是两种产品形态，混在一个工具里会破坏 `accept-project-scope` 的 global 约束。
+LBM 有完整欧拉场，可视化不是方法问题，是场导出/run/viewport 没接。
+
+**依据：** `accept-setup-fluid` **11/11 PASS**（native/off、无 consent 拒绝、consent 记录 746 MB/Apache-2.0、
+`--check` 只读、kernel 字段保留）；`accept:lbm-native` **26/26 PASS**（新增 profile off 门禁）；
+`accept-lbm-channel` ALL PASS（`DSH_CAD_FLUID=xlb-test`）；`accept-lbm-cross` 0.980/0.980；
+schema/example JSON 可解析；`accept-docs-consistency` 93/0。
+
+**影响：** `scripts/setup.mjs`、`src/host/fluid-profile.ts`、`src/host/tools.ts`、
+`schemas/fluid-solver.schema.json` + example、`scripts/accept-setup-fluid.mjs`、`package.json`、
+TODO（F5 done；V1-V3）、`FLUID-BACKENDS.md` §2.2/2.3/4/11、`DESIGN.md` §29、`docs/llm/engines.md`。
+V1 `simulate_fluid_lbm` 仍未实现；XLB/lettuce 的独立插件安装仍未实现（F6/F7）。

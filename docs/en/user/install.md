@@ -59,7 +59,7 @@ After changing host code you must rebuild `lib/` and restart dsh (the host bundl
 
 If either piece fails, the plugin is **still installed** (the preset was written) and the command exits `3`; re-run it after fixing the network/source. `--python=off` / `--openscad=off` are explicit opt-outs for CI/offline.
 
-`--python=system` uses an existing interpreter and accepts **CPython 3.13 only** (the lock ships cp313 wheels); dependencies still go into `$DSH_HOME/cad/runtime/venv`, never the system Python. `--from-python <file>` installs from a local PBS archive (hash-checked). `--openscad=official|mirror|system` picks the OpenSCAD source. `--kernel openscad|cadquery` only **records** the authoring kernel; the CadQuery pack is a post-install step: `npx dsh-cad-provision --cadquery` (add `--select` to switch the kernel). `--check` and `--json` never download. Restart dsh afterwards.
+`--python=system` uses an existing interpreter and accepts **CPython 3.13 only** (the lock ships cp313 wheels); dependencies still go into `$DSH_HOME/cad/runtime/venv`, never the system Python. `--from-python <file>` installs from a local PBS archive (hash-checked). `--openscad=official|mirror|system` picks the OpenSCAD source. `--fluid=off|native|xlb-test|lettuce` only **records** the fluid profile (native is the default and needs no extra download); `xlb-test`/`lettuce` are heavy optional backends and require `--fluid-consent`; setup records consent, it does not install them. `--kernel openscad|cadquery` only **records** the authoring kernel; the CadQuery pack is a post-install step: `npx dsh-cad-provision --cadquery` (add `--select` to switch the kernel). `--check` and `--json` never download. Restart dsh afterwards.
 
 Then check the environment:
 

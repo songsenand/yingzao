@@ -1,6 +1,6 @@
 # 流体后端分层（2026-12-06 用户拍板）
 
-**状态：** 决策已定；Phase 1 + F4（native 通道/STL/worker/tool）已完成（2026-12-06）。
+**状态：** 决策已定；Phase 1 + F4（native 通道/STL/worker/tool）+ F5（`--fluid` profile/同意/注册表）已完成（2026-12-07）。
 **来源：** 2026-12-06 会话讨论；DECISION-LOG 同日条目。
 **相关：** TODO §2.2（F3–F6）、[engines.md](../llm/engines.md)、
 `dsh-cad-harness/python/cad_worker/lbm_native.py`、`lbm_xlb.py`、
@@ -8,8 +8,8 @@
 
 ## 0. 一句话
 
-**一个工具 + 共用前端 + 后端 adapter；默认 native；lettuce/XLB 可选；一个可选 CFD venv；
-安装和按需安装都必须经过用户同意。**
+**一个 solver 契约 + 两条入口 + 共用前端；默认 native；XLB/lettuce 是独立 DSH solver 插件；
+安装和按需安装都必须经过用户同意；XLB 当前 test-only。**
 
 ## 1. 背景：为什么现在要定
 
@@ -37,13 +37,14 @@ XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不
 
 | ID | 决策 | 理由 |
 |---|---|---|
-| **D1** | **一个工具 + `backend` 参数**；几何/体素、BC、单位、报告、验证共用；adapter 只做 solver + BC 映射 | 避免三套脚本/报告/验证各写各的；否则维护量 ×3 |
+| **D1** | **一个 solver 契约 + 共用 geometry/BC/report/validation**；工具入口分两条：`simulate_lbm`（global 快速通道）与 `simulate_fluid_lbm`（project-scoped 可视/裁决，V1 待落）。adapter 只做 solver + BC 映射 | 避免三套脚本/报告/验证各写各的；又不把 global 快速通道硬改成半个 project 工具 |
 | **D2** | **默认 native**；`lettuce`/`xlb` 是 **DSH 独立 solver 插件**（不是本插件内部 adapter）；**不按 backend 建 venv** | native 零重依赖；第三方 solver 的 release burden 归各自插件 |
 | **D3** | **安装时选择 + 运行时按需**；运行时返回 `capability-missing`，用户同意后才 provision | 不阻塞工具、不绕过同意、不静默安装 |
 | **D4** | **XLB/JAX/Warp 已移出默认锁**（2026-12-06）；XLB 先做测试环境 | JAX 只服务 XLB；不是 CAD 核心；默认包少约 746 MB |
 | **D5** | **Tier 1 = native；Tier 2 = 一个可选后端；另一个 experimental** | 不做三个一等公民；CI/triage 可控 |
 | **D6** | **能力矩阵 + 显式失败**；缺 backend/不支持就报错，不静默 fallback | 防止“跑了个假答案” |
 | **D7** | **版本 pin + run 元数据 + 卸载** | 可复现、可回滚、可解释 |
+| **D8** | **快速通道与项目裁决分开**：`simulate_lbm` 不写 run；`simulate_fluid_lbm` 写 project run + 回放/裁决 | 保留 global 工具的轻量契约；可视化/裁决需要 project/version/run |
 
 ### 2.1 XLB / lettuce 是独立 DSH 插件（2026-12-06 用户指定）
 
@@ -54,6 +55,44 @@ XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不
 - 通过 DSH service/registry 注册 backend；核心只认 manifest 和统一的 geometry/BC/report/validation 契约。
 - 核心不复制 solver 的 report/几何代码；solver plugin 也不复制核心契约。
 - 默认只装 **native + numba**；XLB/lettuce 的发版负担归各自插件。
+
+### 2.2 两条入口（B 方案，2026-12-07 用户同意）
+
+| 入口 | 作用域 | 输出 | 用途 |
+|---|---|---|---|
+| `simulate_lbm` | global | 指标 JSON + `centerline` | 快速通道筛查、agent 迭代、无项目上下文 |
+| `simulate_fluid_lbm`（V1 待落） | project / version | run 目录 + wall STL + 8 帧 + `fluid-manifest.json` + 裁决卡 | 用户回放、裁决仪式感、可复现证据 |
+
+两条入口共用 native/XLB adapter、BC、单位、报告 schema；**不共用工具入口**。
+`simulate_lbm` 保持 `accept-project-scope` 的 global 约束；`simulate_fluid_lbm` 显式读 project/version 并写 run。
+
+### 2.3 Solver plugin manifest（DSH 独立插件契约）
+
+XLB/lettuce 不是本插件内部 adapter。它们各自是一个 **DSH solver 插件**，通过 manifest 声明能力；
+核心只认 manifest 和统一报告契约。Schema：`dsh-cad-harness/schemas/fluid-solver.schema.json`；
+示例：`schemas/examples/xlb.fluid-solver.json`。
+
+```json
+{
+  "schema": 1,
+  "id": "xlb",
+  "version": "0.3.1",
+  "kind": "solver-plugin",
+  "capabilities": ["lbm.channel", "lbm.stl_voxel"],
+  "entrypoint": { "tool": "simulate_lbm", "backend": "xlb", "pythonModule": "cad_worker.lbm_xlb" },
+  "reportContract": "fluid/v1",
+  "license": "Apache-2.0",
+  "sizeMB": 746,
+  "gpu": "recommended",
+  "testOnly": true,
+  "dependencies": { "python": ["xlb==0.3.1"], "lock": "scripts/requirements-xlb-test.txt" },
+  "consent": { "sizeMB": 746, "license": "Apache-2.0" },
+  "visual": { "fieldFrames": true, "wallStl": true, "playback": true }
+}
+```
+
+规则：manifest 必须带 `license/sizeMB/consent`；核心不复制 solver 的 geometry/report 代码；
+solver 不复制核心契约；`testOnly` 的插件默认不安装；安装前必须把大小/许可证交给用户确认。
 
 ## 3. 能力矩阵（目标，不是现状）
 
@@ -74,11 +113,11 @@ XLB 在依赖里也不会自动解决；XLB 当前只是 channel 模板，接不
 ## 4. 安装 profile 与同意流程
 
 ```bash
-# 安装时（默认 native）
-dsh-cad-setup --fluid=off|native|lettuce|xlb
-
-# 按需（用户同意后）
-dsh-cad-provision --fluid=lettuce|xlb|remove
+# 安装时（默认 native；只记录 profile，不下载）
+dsh-cad-setup --fluid=off|native|xlb-test|lettuce
+# 重后端必须同时给同意；否则拒绝并打印大小/许可证
+dsh-cad-setup --fluid=xlb-test --fluid-consent
+dsh-cad-setup --fluid=lettuce --fluid-consent
 ```
 
 | profile | 新增 | 大小 | 适用 |
@@ -86,28 +125,32 @@ dsh-cad-provision --fluid=lettuce|xlb|remove
 | `off` | 无流体 | 0 | 不做流体 |
 | `native`（默认） | numba 已有 | ~0 | 通道/定性/功能筛查 |
 | `lettuce` | torch + h5py + matplotlib | ~250 MB | CPU 3D |
-| `xlb`（test-only） | xlb + warp + jax + jaxlib | ~746 MB | 测试环境/GPU；不默认安装 |
+| `xlb-test` | xlb + warp + jax + jaxlib | ~746 MB | 测试环境/GPU；不默认安装；需 `--fluid-consent` |
 
 运行时的 `capability-missing` 返回至少包含：
 
 ```json
 {
-  "status": "capability-missing",
-  "backend": "xlb",
-  "reason": "3D valve geometry needs an embedded-solid backend",
-  "sizeMB": 746,
-  "gpu": true,
-  "license": "Apache-2.0",
-  "proposal": "dsh-cad-provision --fluid=xlb",
-  "fallback": "native can run a lower-fidelity channel screen"
+  "overallStatus": "capability-missing",
+  "metrics": {
+    "requestedBackend": "xlb",
+    "fluidProfile": "native",
+    "installed": false,
+    "kind": "test-only",
+    "sizeMB": 746,
+    "license": "Apache-2.0",
+    "proposal": "run dsh-cad-setup --fluid=xlb-test --fluid-consent, then install the solver plugin",
+    "fallback": "native (Stage-A channel/straight-pipe only)"
+  }
 }
 ```
 
 规则：
 
 - agent **不得**自行 `pip install` / provision；
-- 用户拒绝 → native 做低一档筛查，结果标 `capability-limited`；
-- 安装后记录 `backend` / 版本 / 时间 / 同意来源到 run 元数据。
+- 用户拒绝 → 不自动 fallback；返回的 `fallback` 只是信息，由用户决定是否换 native；
+- 安装/同意记录在 `$DSH_HOME/cad/fluid.json`（profile/allowed/consent/updatedAt），
+  V1 run 元数据再记录 `backend` / 版本 / profile 来源。
 
 ## 5. venv 策略
 
@@ -168,15 +211,17 @@ venv 不是安全沙箱（权限/沙箱是另一层）。
 |---|---|---:|
 | P1（本次） | native 通道 + 验收 | 3–5 人日 |
 | P2（F4 已完成） | 直管 STL 体素 + Zou-He + worker op + tool `backend` | — |
-| P3（F5） | capability registry + `--fluid` profile + 同意/审计 | 5–8 人日 |
-| P4 | lettuce adapter（可选） | 5–8 人日 |
-| P5 | XLB 3D 扩展（STL/IBM/压力 BC） | 10–15 人日 |
+| P3（F5 完成） | capability registry + `--fluid` profile + 同意/审计 + solver manifest | — |
+| P4 | lettuce **独立 DSH 插件**（可选） | 5–8 人日 |
+| P5 | XLB **独立 DSH 插件** + 3D 扩展（STL/IBM/压力 BC） | 10–15 人日 |
 | P6 | 共用验证套件 + CI 分级 | 5–10 人日 |
+| P7（V1） | `simulate_fluid_lbm` project run + playback + 裁决卡 | 3–5 人日 |
+| P8（V2/V3） | 切片/场导出 + 流线/死区/射流 | 6–10 人日 |
 
 ## 8. 未决问题
 
 1. “native”是否同时包含 MPM，还是 MPM 单独一条车道？（本文件按“native = 自研 LBM”写。）
-2. lettuce 和 XLB 是否都要长期保留？若只保留一个，另一个只做 experimental。
+2. lettuce 和 XLB 都作为独立 solver 插件保留；核心只保留 native，谁都不进默认锁。
 3. STL→体素 mask 放共用前端还是各 adapter 自己实现？（建议共用。）
 4. 阀门 Δp 的验收阈值：和公开 Cv/Δp 比，还是只看跨后端趋势？
 5. GPU 机器是否作为 CI 的常驻 runner？没有 GPU 时 XLB 只做 CPU 冒烟。
@@ -246,7 +291,7 @@ worker op `fluid_backends` 返回：
 `simulate_lbm({backend:"lettuce"})` 现在返回 `overallStatus: "capability-missing"`：
 带 `requestedBackend` / `installed` / `kind` / `license` / `sizeMB` / `proposal` / `fallback`，
 **不安装、不 fallback、不报假结果**。默认 `native` 不受影响。
-`--fluid` 安装 profile、用户同意/审计、XLB/lettuce 独立插件 manifest 仍待 F5/F6/F7。
+`--fluid` profile、同意/审计、solver manifest 已在 F5 落地；XLB/lettuce 的独立插件安装仍是 F6/F7。
 
 ### 9.4 明确不能做（缺口）
 
@@ -260,17 +305,56 @@ worker op `fluid_backends` 返回：
 ### 9.5 结论
 
 Phase 1 + F4 是**通道/直管验证内核**，用来证明“后端管线 + 数值基线 + STL 体素 + worker/tool 转发”成立；
-它能做通道/方管/直圆管的低 Re 定性筛查，**不能回答“这个阀/泵能不能用”**。下一步 F5 是 capability
-registry / `--fluid` 安装 profile；F7 才是 XLB 3D 扩展。
+它能做通道/方管/直圆管的低 Re 定性筛查，**不能回答“这个阀/泵能不能用”**。F5 已完成 capability
+registry / `--fluid` profile / 同意/审计 / solver manifest；下一步是 **V1 可视化+裁决**，F7 才是 XLB 3D 扩展。
 
 ## 10. 验收入口
 
 ```bash
 cd dsh-cad-harness
-npm run accept:lbm-native      # 20/20 PASS
+npm run accept:lbm-native      # 26/26 PASS
+npm run accept:setup-fluid     # 11/11 PASS（profile/consent/只读）
+npm run accept:fluid-manifest  # schema + XLB 示例
 npm run probe:lbm-native       # quick；--full 复跑 §9 矩阵
 node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 ```
 
-当前结果：**25/25 PASS**（通道 + 通量平衡 + Zou-He + STL 直管 + worker/tool + capability-missing）；
+当前结果：**26/26 PASS**（通道 + 通量平衡 + Zou-He + STL 直管 + worker/tool + capability-missing）；
 `accept:lbm-cross` **PASS**（native vs XLB 0.980/0.980，RMS 0.08%）。
+
+
+## 11. 可视化与裁决（B 方案，V1 待落）
+
+**结论：LBM 不是“不适合可视化”，而是之前没做。** LBM 输出完整欧拉场（`rho, ux, uy, uz`），
+比 MPM 的粒子快照更适合切片、流线、示踪粒子和速度云图。当前 `simulate_lbm` 只返回
+`centerline/metrics`；场在 `run_channel` 内被丢弃，也没有 run/playback。
+
+**两条入口（B）：**
+
+- `simulate_lbm`：global 快速通道，只返回指标；不写 run。
+- `simulate_fluid_lbm`（V1）：project-scoped，写 `run`、墙 STL、8 帧和 `fluid-manifest.json`；
+  复用 MPM 的 `Float32 pos[3N] ++ speed[N]` 帧格式与 `playback.ts`，不新写渲染器。
+
+**初级用户（裁决仪式感）：**
+
+- 3D 透明管/阀体 + 流线/示踪粒子，速度着色；
+- 大裁决章：**能流 / 存疑 / 会堵 / 会冲 / 会炸**；
+- 一句理由 + 置信度 + “筛查，不是认证”；
+- 动画只解释裁决，裁决由指标（通量平衡、峰值、回流/死区、稳定性）推导。
+
+**高级用户（同一 run 展开）：**
+
+- X/Y/Z 切片、速度云图、centerline 曲线；
+- 通量平衡、Re/分辨率/Mach/后端/许可证；
+- 探针、CSV/VTK 导出、native/XLB 对照。
+
+**分阶段：**
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| **V1** | project-scoped `simulate_fluid_lbm`：run + wall STL + 8 帧 + manifest + playback + 裁决卡 | 同一 version 出 run；面板能播；裁决卡字段来自 metrics；不写假动画 |
+| **V2** | 切片/场导出 + 高级数据面板 | 切片与 centerline 对得上；CSV/VTK 可读 |
+| **V3** | 流线、死区/回流/射流检测 + 仪式感打磨 | 检测结果能在画面上定位；不改变裁决口径 |
+
+**科学诚实：** 示踪粒子/流线是可视化采样，不是物理水分子；裁决卡必须给“存疑”档，
+不能在网格不足/Re 过高/两引擎不一致时假装“能流”。

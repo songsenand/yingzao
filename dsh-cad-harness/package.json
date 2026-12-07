@@ -156,6 +156,8 @@
     "backend": "node scripts/backend.mjs",
     "clean": "node scripts/clean.mjs",
     "accept:setup": "node scripts/accept-setup.mjs",
+    "accept:setup-fluid": "node scripts/accept-setup-fluid.mjs",
+    "accept:fluid-manifest": "node scripts/accept-fluid-manifest.mjs",
     "accept:doctor": "node scripts/accept-doctor.mjs",
     "accept:backend": "node scripts/accept-backend.mjs",
     "accept:dsh-matrix": "node scripts/accept-dsh-matrix.mjs",

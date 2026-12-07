@@ -60,7 +60,7 @@
 | 装配间隙数值验证 | 完整实现 |
 | 轻量刚体物理仿真（rapier） | 完整实现 |
 | MPM 流体仿真 | CPU 离线内核已交付（M4）；M4R：库化开放给 LLM（自有 shell + 真实模块，无专用场景 API） |
-| LBM 通用 CFD（阶段 A：通道模板） | 引擎落地（2026-10-15）：XLB 进 hash 锁 + worker `lbm_channel` + `simulate_lbm` 工具面；三处上游规避带验收探测器（§29） |
+| LBM 通用 CFD（native 默认，XLB test-only） | 2026-12-07：native numba D3Q19 BGK 默认；XLB/JAX/Warp 出默认锁（−746 MB）；`simulate_lbm`（global 快速）+ `simulate_fluid_lbm`（project 可视/裁决，V1 待落）双入口；solver 插件独立（§29） |
 | MPM 结果可视化 | M4R 主线：面板粒子回放 + 渲染参数化进库 + 帧数据落盘（可视化一等公民） |
 | MPM 结果 → 修改建议 | ~~规则引擎~~ 取消（v2.4）：插件供数据与渲染，解读归 LLM |
 | 版本管理 | 完整实现 |
@@ -3626,7 +3626,16 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 - 验收样本：`scripts/fixtures/cad-import/`（来源与基线见其 README）。
 
 
-## 29. 通用 CFD 车道：XLB LBM 引擎 + `simulate_lbm`（v2.33，2026-10-15）
+## 29. 通用 CFD 车道：native LBM 默认 + XLB test-only（v2.33，2026-10-15；2026-12-07 更新）
+
+**2026-12-07 当前状态（覆盖下文旧描述）：**
+- 默认后端是 **native**（numba D3Q19 BGK，通道/直管 STL）；`simulate_lbm` 默认 `backend: "native"`。
+- XLB/JAX/Warp 已移出默认锁，XLB 是 **test-only solver 插件**；默认安装少约 746 MB。
+- cross-engine（48×24×24/Re100）native **0.980** vs XLB **0.980**，centerline RMS **0.08%**。
+- `--fluid=off|native|xlb-test|lettuce` 写 `$DSH_HOME/cad/fluid.json`；重后端需 `--fluid-consent`。
+- solver manifest：`schemas/fluid-solver.schema.json` + `schemas/examples/xlb.fluid-solver.json`。
+- 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决；V1）。
+- 可视化不是新求解器：native 已有完整 `u/rho` 场，缺的是场导出、run artifact、viewport 接线。
 
 **决策链**：SU2 预编译捆绑（同日晨）→ 实跑 probe 暴露"配置面考古成本 + v7 文档 vs v8
 二进制漂移"，与"LLM 能力"维度冲突 → 用户审阅后改道**双轨 LBM**（DECISION-LOG
@@ -3634,7 +3643,7 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 出局；Code_Saturne（无任何预编译渠道）与 OpenFOAM（GPL-3 + Arch 无包）降为
 "系统自装 + 子进程"将来分支；FluidX3D（MIT，自由液面/多相）留作阶段 B。
 
-**引擎车道**（对齐 numba 采纳模式）：
+**XLB lane（2026-12-07 起 test-only；以下为原始 2026-10-15 记录）**：
 - 依赖：`xlb==0.3.1`（Apache-2.0，纯 py）+ `warp-lang==1.12.1`（**钉版**——1.18 移除
   `warp.utils.ScopedTimer` 炸 import）+ `jax/jaxlib==0.11.2`；musl×2 与 darwin-x64 按 wheel
   实际覆盖 cad-exclude（jaxlib/warp 无 musl/darwin-x64 wheel）。闭包解析用锁约束下
@@ -3666,17 +3675,21 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
   全量排查无罪（experiments/20261015_xlb_lbm_probe.md），编码规范进评审关注项。
 
 **工具面**：`simulate_lbm`（tools.ts，窄 schema 对齐 simulate_fluid 输出形态
-`overallStatus + metrics`）：`cells / reynolds / latticeVelocity / steps` 四参，
+`overallStatus + metrics`）：`backend / cells / reynolds / latticeVelocity / steps` 五参
+（默认 native），
 `overallStatus` 按 Poiseuille 峰值发展比（developed ≥0.9 / developing ≥0.6 /
 underdeveloped / diverged）；finalizeContent 报峰值 vs 理论 1.5U、镜像对称、入口。
 Skill 两层同步：cad-toolbox 路由表 + Discipline 注意事项；cad-simulation 深度节
 （lattice units 换算归 LLM 声明、发展长度随 Re、阶段 A 无嵌固件）。
 
-**验收**：`scripts/accept-lbm-channel.mjs` 11/11——xlb 报告、冒烟稳定、确定性逐位一致、
+**验收**：`scripts/accept-lbm-native.mjs` 26/26（native 通道/通量/STL/worker/tool/capability-missing）；
+`scripts/accept-lbm-cross.mjs`（test-only XLB）0.980/0.980；`scripts/accept-lbm-channel.mjs` 11/11——xlb 报告、冒烟稳定、确定性逐位一致、
 Poiseuille 发展带（基线 0.753，阈值 [0.60,0.95]）、镜像对称 0.00%、入口生效、
 修复探测器 false、`off` 门控响亮。性能 **2.06 ms/步 @ 48×24×24（CPU）**。
 
-**边界与后续**：阶段 A 只做盒子通道（无嵌固件/热/多相）；**阶段 B（FluidX3D，自由液面/
+**边界与后续**：阶段 A 只做盒子/直管（无阀体/泵体/热/多相）；**V1 可视化+裁决**是下一项
+（`simulate_fluid_lbm` + wall STL + 8 帧 + playback + 裁决卡），再 V2 切片/高级面板、V3 流线/死区；
+**阶段 B（FluidX3D，自由液面/
 多相）冻结——仅在必要场景出现时解冻**（2026-10-15 用户拍板）；SU2 留作高 Re RANS/
 可压缩将来分支（probe 产物存 `experiments/artifacts/20261015_cfd_probe/`）。上游追踪：
 xlb 发版（携 ZouHe 修复与 PR #168 warp 升级）→ 升级撤双 shim（验收探测器自动提醒）。

@@ -24,6 +24,9 @@ import { pythonRuntimeStatus, repairPythonRuntime } from '../src/host/python-run
 
 import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
 
+// XLB is test-only; the tool gate must allow it for this acceptance.
+process.env.DSH_CAD_FLUID = 'xlb-test';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const REPO = resolve(ROOT, '..');

@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "xlb",
+  "name": "XLB lattice-Boltzmann",
+  "version": "0.3.1",
+  "kind": "solver-plugin",
+  "capabilities": [
+    "lbm.channel",
+    "lbm.stl_voxel",
+    "lbm.pressure_outlet"
+  ],
+  "entrypoint": {
+    "tool": "simulate_lbm",
+    "backend": "xlb",
+    "pythonModule": "cad_worker.lbm_xlb"
+  },
+  "reportContract": "fluid/v1",
+  "license": "Apache-2.0",
+  "sizeMB": 746,
+  "gpu": "recommended",
+  "testOnly": true,
+  "dependencies": {
+    "python": [
+      "xlb==0.3.1",
+      "warp-lang==1.12.1",
+      "jax==0.11.2",
+      "jaxlib==0.11.2"
+    ],
+    "lock": "scripts/requirements-xlb-test.txt",
+    "note": "test-only in 0.2.x; default install must not carry jax/warp"
+  },
+  "consent": {
+    "sizeMB": 746,
+    "license": "Apache-2.0"
+  },
+  "visual": {
+    "fieldFrames": true,
+    "wallStl": true,
+    "playback": true,
+    "slice": false,
+    "streamlines": false
+  },
+  "homepage": "https://github.com/Autodesk/XLB"
+}

@@ -19,6 +19,9 @@ import { fileURLToPath } from 'node:url';
 
 import { resolveRuntimeDir } from './lib/runtime-dir.mjs';
 
+// Pin the profile so a user's real fluid.json cannot change this acceptance.
+process.env.DSH_CAD_FLUID = 'native';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const REPO = resolve(ROOT, '..');
@@ -159,6 +162,12 @@ mesh.export(${JSON.stringify(stl)})
     check(missing.overallStatus === 'capability-missing', 'lettuce returns capability-missing', String(missing.overallStatus));
     check(missing.metrics?.sizeMB === 250 && missing.metrics?.fallback === 'native (Stage-A channel/straight-pipe only)',
       'capability-missing carries size/fallback', JSON.stringify(missing.metrics));
+
+    process.env.DSH_CAD_FLUID = 'off';
+    const disabled = await def.execute({ cells: [24, 12, 12], steps: 2000 });
+    check(disabled.overallStatus === 'capability-missing' && disabled.metrics?.fluidProfile === 'off',
+      'fluid profile off gates native', JSON.stringify(disabled.metrics));
+    process.env.DSH_CAD_FLUID = 'native';
   }
   const caps = await worker.request('fluid_backends', {});
   check(caps.default === 'native' && caps.backends?.native?.installed === true,

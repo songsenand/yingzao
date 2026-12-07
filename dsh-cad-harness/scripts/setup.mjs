@@ -57,6 +57,10 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
   --from-python <file> local PBS archive for an offline install (sha256-checked)
   --kernel <id>        openscad|cadquery — record the authoring kernel; does NOT
                        install the CadQuery pack (run: npx dsh-cad-provision --cadquery)
+  --fluid <profile>    off|native|xlb-test|lettuce — record the fluid profile;
+                       xlb-test/lettuce need --fluid-consent and are NOT installed here
+  --fluid-consent      explicit consent to the profile's download size/license;
+                       without it a heavy profile is refused
   --no-interactive     accepted for compatibility; setup never prompts
 
 OpenSCAD is mandatory: take the system copy when it is 2025.06+, otherwise
@@ -97,6 +101,27 @@ if (explicitKernel && !['openscad', 'cadquery'].includes(explicitKernel)) {
   process.exit(2);
 }
 
+// --- fluid profile (F5): explicit, consented, auditable; never installs here ---
+const FLUID_PROFILES = {
+  off: { allowed: [], sizeMB: 0, license: '—', testOnly: false },
+  native: { allowed: ['native'], sizeMB: 0, license: 'Apache-2.0', testOnly: false },
+  'xlb-test': { allowed: ['native', 'xlb'], sizeMB: 746, license: 'Apache-2.0', testOnly: true },
+  lettuce: { allowed: ['native', 'lettuce'], sizeMB: 250, license: 'MIT', testOnly: false },
+};
+const explicitFluid = argValue('--fluid');
+if (explicitFluid && !Object.prototype.hasOwnProperty.call(FLUID_PROFILES, explicitFluid)) {
+  console.error(`dsh-cad-setup: unknown --fluid ${explicitFluid} (use off|native|xlb-test|lettuce)`);
+  process.exit(2);
+}
+const fluidConsent = process.argv.includes('--fluid-consent');
+if (explicitFluid && FLUID_PROFILES[explicitFluid].sizeMB > 0 && !fluidConsent) {
+  const p = FLUID_PROFILES[explicitFluid];
+  console.error(`dsh-cad-setup: --fluid=${explicitFluid} is a heavy optional solver (${p.sizeMB} MB, ${p.license}).`);
+  console.error('  Nothing is installed by this command. Re-run with --fluid-consent to record consent,');
+  console.error('  then install the solver plugin explicitly when it ships.');
+  process.exit(2);
+}
+
 const DSH_HOME_RAW = process.env.DSH_HOME?.trim();
 const DSH_HOME = DSH_HOME_RAW && isAbsolute(DSH_HOME_RAW) ? DSH_HOME_RAW : join(homedir(), '.dsh');
 const backendFile = join(DSH_HOME, 'cad', 'backend.json');
@@ -134,6 +159,71 @@ function writeKernel(kernelId) {
   return { changed: previous.kernel !== kernelId, file: backendFile, config: next };
 }
 
+const fluidFile = join(DSH_HOME, 'cad', 'fluid.json');
+
+function readFluid() {
+  try {
+    const parsed = JSON.parse(readFileSync(fluidFile, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Explicit flag wins; otherwise the recorded profile; otherwise native. */
+function fluidProfileId() {
+  const existing = readFluid().profile;
+  return explicitFluid ?? (Object.prototype.hasOwnProperty.call(FLUID_PROFILES, existing) ? existing : 'native');
+}
+
+function writeFluid(profileId) {
+  if (check) return { changed: false, file: fluidFile };
+  const previous = readFluid();
+  const spec = FLUID_PROFILES[profileId];
+  const consent = { ...(previous.consent && typeof previous.consent === 'object' ? previous.consent : {}) };
+  for (const backend of spec.allowed) {
+    if (backend === 'native' || spec.sizeMB === 0) continue;
+    consent[backend] = {
+      accepted: true,
+      at: new Date().toISOString(),
+      sizeMB: spec.sizeMB,
+      license: spec.license,
+    };
+  }
+  const next = {
+    schema: 1,
+    profile: profileId,
+    allowed: spec.allowed,
+    consent,
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    mkdirSync(join(DSH_HOME, 'cad'), { recursive: true });
+    writeFileSync(fluidFile, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  } catch (error) {
+    console.error(`dsh-cad-setup: cannot write ${fluidFile}`);
+    console.error(`  ${error instanceof Error ? error.message : String(error)}`);
+    console.error('  the profile directory is read-only; use a writable DSH_HOME (absolute path)');
+    process.exit(2);
+  }
+  const changed = JSON.stringify(previous) !== JSON.stringify(next);
+  return { changed, file: fluidFile, config: next };
+}
+
+let fluidWrite = { changed: false, file: fluidFile, skipped: true };
+function commitFluid() {
+  if (!explicitFluid || check) return;
+  fluidWrite = writeFluid(explicitFluid);
+  if (asJson) return;
+  const spec = FLUID_PROFILES[explicitFluid];
+  console.log(`dsh-cad-setup: fluid profile ${explicitFluid} recorded (${spec.allowed.join(', ') || 'none'}; ${spec.sizeMB} MB).`);
+  if (explicitFluid === 'xlb-test') {
+    console.log('  XLB is test-only; build a test runtime with scripts/requirements-xlb-test.txt.');
+  } else if (explicitFluid === 'lettuce') {
+    console.log('  lettuce is not installed; its DSH solver plugin is future work (F6).');
+  }
+}
+
 let kernelWrite = { changed: false, file: backendFile, skipped: true };
 function commitKernel() {
   if (!explicitKernel || check) return;
@@ -158,6 +248,10 @@ function status(ok, extra = {}) {
     kernel,
     kernelFile: backendFile,
     kernelChanged: Boolean(kernelWrite?.changed),
+    fluid: fluidProfileId(),
+    fluidFile,
+    fluidAllowed: FLUID_PROFILES[fluidProfileId()].allowed,
+    fluidChanged: Boolean(fluidWrite?.changed),
     pythonMode,
     openscadMode,
     pending: [],
@@ -267,6 +361,7 @@ if (!asJson && (openscadMode !== 'off' || pythonMode !== 'off')) {
 }
 
 commitKernel();
+commitFluid();
 
 const ok = pending.length === 0;
 status(ok, { changed, pending, provision });

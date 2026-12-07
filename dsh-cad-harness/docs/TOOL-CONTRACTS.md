@@ -937,17 +937,18 @@ returns: `runId`, `overallStatus`, `metrics`, `frames`
 
 Model-facing call: `cad_simulate` action `lbm` (this section documents the internal op).
 
-Lattice-Boltzmann channel flow (XLB, CPU): developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Stage-A template — the domain is a rectangular channel with box walls; no embedded solids, no heat, single phase.
+Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Stage-A template — the domain is a rectangular channel with box walls; no embedded solids, no heat, single phase. backend "native" (default) is the self-contained numba D3Q19 BGK engine (no JAX/Warp/torch); backend "xlb" is the optional/test XLB+JAX engine.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
+| `backend` | string (native \| xlb \| lettuce) | — | LBM engine. "native" (default) = self-contained numba D3Q19 BGK (no JAX/Warp/torch); "xlb" = test-only XLB+JAX; "lettuce" = planned DSH solver plugin (returns capability-missing until installed). All are Stage-A channel templates: box walls, no embedded solids. |
 | `cells` | array | — | Lattice resolution [nx,ny,nz]; nx is the flow direction. Default [48,24,24]. Keep the product ≤ ~200k on CPU; runtime is linear in steps×cells. |
 | `reynolds` | number | — | Channel Reynolds number based on (ny-1) cells. Default 100. Development length grows ~with Re — raise steps together with Re. |
 | `latticeVelocity` | number | — | Inlet speed in lattice units. Default 0.05; keep ≤0.1 (weakly compressible LBM). |
 | `steps` | number | — | Time steps. Default 20000 (≈75% developed on the default grid); quote numbers only near the developed end. |
 
 ```js
-cad_simulate({ action: "lbm", args: { cells: [] } })
+cad_simulate({ action: "lbm", args: { backend: "native" } })
 ```
 
 returns: `overallStatus`, `metrics`

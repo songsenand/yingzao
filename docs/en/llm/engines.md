@@ -69,7 +69,8 @@ what is missing — do not build another one.
 - **Development length grows with Re.** `overallStatus: developing` means the parabola is still forming: quote symmetry and shape trends only, not drag/shear numbers, until `developed`; increase `steps` with `reynolds`.
 - **Two engines: `backend: "native"` (default) or `"xlb"` (test-only).** Native is the bundled numba D3Q19 BGK (CPU, no JAX/Warp/torch) with a Zou-He inlet; XLB was moved out of the default lock and is available only in the test environment; both remain Stage-A channel templates and the tool surface exposes no STL/immersed solids.
 - **Stage A has no immersed solids.** Only box walls: no part in the flow, no heat, no free surface, no multiphase. “Flow around my part” is currently out of scope — say so, do not run a fake answer.
-- **`overallStatus: capability-missing` means "not installed / not wired", not a failed run.** Read `metrics.requestedBackend / kind / license / sizeMB / proposal / fallback`; do not install on your own — give the proposal and size to the user for approval.
+- **`overallStatus: capability-missing` means "not installed / not wired / disabled by the fluid profile", not a failed run.** Read `metrics.requestedBackend / fluidProfile / kind / license / sizeMB / proposal / fallback`; do not install on your own and do not present a profile block as a physics failure — give the proposal and size to the user for approval.
+- **The visual entry is the project-scoped `simulate_fluid_lbm` (V1, not shipped yet), not `simulate_lbm`.** `simulate_lbm` returns metrics JSON only; do not promise playback.
 - **`overallStatus: diverged` is divergence, not a partial answer.**
 
 ## Stress (`cad_simulate` action `stress`)

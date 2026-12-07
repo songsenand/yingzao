@@ -68,6 +68,9 @@ npx dsh-cad-doctor
 可完全离线）。`--openscad=official|mirror|system` 控制 OpenSCAD 来源。
 
 `--kernel openscad|cadquery` **只记录**作者内核，不下载 pack；`--check` 只检查预设，不写、不下载；
+`--fluid=off|native|xlb-test|lettuce` 只记录流体 profile（默认 native，零额外下载）；`xlb-test`/`lettuce`
+是重后端，必须同时给 `--fluid-consent`，setup 只记同意、不替你安装。
+
 `--json` 也不下载（给 doctor 用）。**CadQuery pack 约 1.6 GiB，属于后装**：
 `npx dsh-cad-provision --cadquery`（加 `--select` 顺便把内核切过去）。改完需重启 dsh。
 

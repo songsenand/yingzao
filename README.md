@@ -183,6 +183,9 @@ npx dsh-cad-doctor                  # kind=ok，或有解释的 degraded
 Python 默认用内置 CPython 3.13（`--python=system` 可复用系统 3.13，`--from-python` 支持离线归档，
 `--python=off` 明确跳过）。OpenSCAD 系统已有 2025.06+ 就直接用，否则下载固定版本。
 作者内核写入 `$DSH_HOME/cad/backend.json`，`--kernel` 只记录选择；**CadQuery pack 约 1.6 GiB，属于后装**：
+流体默认 **native**（numpy+numba，无额外下载）；`--fluid=off|native|xlb-test|lettuce` 只记录 profile，
+`xlb-test`/`lettuce` 这类重后端还必须加 `--fluid-consent`，setup 不会替你下载。
+
 `npx dsh-cad-provision --cadquery`（加 `--select` 顺便切换内核）。OpenSCAD 仍是四视图渲染/网格导出的常驻依赖。
 
 CadQuery 作者契约、`result`/`show_object`、datum 顺序与错误码见 [CadQuery 指南](docs/llm/cadquery.md)；端到端示例在 [bracket.py](dsh-cad-harness/examples/cadquery/bracket.py)。

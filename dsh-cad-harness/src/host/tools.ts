@@ -92,6 +92,7 @@ import { registerPythonTools } from './python-tools.ts';
 import { rememberLegacyRoute } from './legacy-route.ts';
 import { pythonRuntimeStatus } from './python-runtime.ts';
 import { readBackendConfig } from './backend.ts';
+import { readFluidProfile } from './fluid-profile.ts';
 import { effectiveKernelForSession } from './kernel-context.ts';
 import { cancelJob, getJob, listJobs, openJobStore, startCompileJob } from './jobs.ts';
 import { resetPythonWorker, ensurePythonWorker, workerScratchDir } from './python-worker.ts';
@@ -4749,31 +4750,45 @@ export function registerCadTools(
       const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number };
       const backend = a.backend ?? 'native';
       const worker = await ensurePythonWorker();
-      if (backend !== 'native') {
-        const caps = await worker.request<{
-          default: string;
-          backends: Record<string, { installed: boolean; kind: string; license: string; sizeMB: number; proposal?: string; note?: string }>;
-        }>('fluid_backends', {});
-        const cap = caps.backends[backend];
-        const adapterReady = backend === 'xlb';
-        if (!cap || !cap.installed || !adapterReady) {
-          return {
-            overallStatus: 'capability-missing',
-            metrics: {
-              requestedBackend: backend,
-              defaultBackend: caps.default,
-              installed: Boolean(cap?.installed),
-              kind: cap?.kind ?? 'unknown',
-              license: cap?.license ?? '—',
-              sizeMB: cap?.sizeMB ?? null,
-              proposal: cap?.proposal ?? `install the ${backend} solver plugin`,
-              fallback: 'native (Stage-A channel/straight-pipe only)',
-              reason: cap?.installed
-                ? `the ${backend} adapter is not implemented in this version`
-                : `the ${backend} solver plugin is not installed`,
-            },
-          };
-        }
+      const profile = readFluidProfile();
+      const caps = await worker.request<{
+        default: string;
+        backends: Record<string, { installed: boolean; kind: string; license: string; sizeMB: number; proposal?: string; note?: string }>;
+      }>('fluid_backends', {});
+      const cap = caps.backends[backend];
+      const adapterReady = backend === 'native' || backend === 'xlb';
+      const missing = (reason: string, proposal: string) => ({
+        overallStatus: 'capability-missing',
+        metrics: {
+          requestedBackend: backend,
+          defaultBackend: caps.default,
+          fluidProfile: profile.profile,
+          profileSource: profile.source,
+          allowed: profile.allowed,
+          installed: Boolean(cap?.installed),
+          kind: cap?.kind ?? 'unknown',
+          license: cap?.license ?? '—',
+          sizeMB: cap?.sizeMB ?? null,
+          proposal,
+          fallback: 'native (Stage-A channel/straight-pipe only)',
+          reason,
+        },
+      });
+      if (!profile.allowed.includes(backend)) {
+        return missing(
+          `fluid profile "${profile.profile}" does not allow "${backend}"`,
+          backend === 'native'
+            ? 'run dsh-cad-setup --fluid=native'
+            : `run dsh-cad-setup --fluid=${backend === 'xlb' ? 'xlb-test' : backend} --fluid-consent, then install the solver plugin`,
+        );
+      }
+      if (!cap || !cap.installed || !adapterReady) {
+        return missing(
+          cap?.installed
+            ? `the ${backend} adapter is not implemented in this version`
+            : `the ${backend} solver plugin is not installed`,
+          cap?.proposal ?? `install the ${backend} solver plugin`,
+        );
       }
       const op = backend === 'native' ? 'lbm_native_channel' : 'lbm_channel';
       const result = await worker.request<Record<string, unknown>>(op, {
@@ -4782,6 +4797,9 @@ export function registerCadTools(
         latticeVelocity: a.latticeVelocity ?? 0.05,
         steps: a.steps ?? 20000,
       });
+      const metrics = result as { [key: string]: Json };
+      metrics.fluidProfile = profile.profile;
+      metrics.profileSource = profile.source;
       const latticeVelocity = Number(result.latticeVelocity) || 0.05;
       const peakRatio = (Number(result.peakUx) || 0) / (1.5 * latticeVelocity);
       const overallStatus = result.stable !== true
@@ -4791,7 +4809,7 @@ export function registerCadTools(
           : peakRatio >= 0.6
             ? 'developing'
             : 'underdeveloped';
-      return { overallStatus, metrics: result as unknown as { [key: string]: Json } };
+      return { overallStatus, metrics };
     },
     finalizeContent(_exec, result) {
       const value = (result as { value?: { overallStatus: string; metrics: Record<string, unknown> } }).value;

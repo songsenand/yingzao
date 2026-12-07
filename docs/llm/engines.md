@@ -63,7 +63,8 @@
 - **发展长度随 Re 增长。** `overallStatus: developing` 表示抛物线还在形成：只引对称性和形状趋势，不引阻力/剪切数，直到 `developed`；`steps` 要随 `reynolds` 一起加。
 - **两个 engine：`backend: "native"`（默认）或 `"xlb"`（test-only）。** native 是自带的 numba D3Q19 BGK（CPU，无 JAX/Warp/torch），Zou-He 入口；XLB 已移出默认锁，只在测试环境可用；两者都还是 Stage-A 通道模板，工具面没有 STL/嵌入固体。
 - **Stage A 没有嵌入固体。** 只有箱壁：没有零件在流里，没有热，没有自由表面，没有多相。“绕我的零件流动”目前超出范围——直接说，不要跑一个假答案。
-- **`overallStatus: capability-missing` 是“没装/没接”，不是失败结果。** 读 `metrics.requestedBackend / kind / license / sizeMB / proposal / fallback`；不要自行安装，把 proposal 和大小交给用户确认。
+- **`overallStatus: capability-missing` 是“没装/没接/被 profile 禁用”，不是失败结果。** 读 `metrics.requestedBackend / fluidProfile / kind / license / sizeMB / proposal / fallback`；不要自行安装，也不要把“profile 禁用”当成物理不行；把 proposal 和大小交给用户确认。
+- **可视化入口是 project-scoped `simulate_fluid_lbm`（V1 待落），不是 `simulate_lbm`。** `simulate_lbm` 只返回指标 JSON；不要向用户承诺“已有回放”。
 - **`overallStatus: diverged` 是发散，不是部分答案。**
 
 ## 应力（`cad_simulate` action `stress`）
