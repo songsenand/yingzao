@@ -295,15 +295,15 @@ export function planePointFor(
 /**
  * Crease-edge opacity, split between the two copies.
  *
- * They composite: 1 − (1 − 0.08)(1 − 0.36) ≈ 0.41 on the kept half, which is the
- * single-overlay 0.42 the panel used to draw — so "no section" looks unchanged.
- * On the cut half only the ghost copy lands, i.e. 0.08: at 0.16 the removed half
- * still read as a drawing of its own ("还是重了"), so it was halved and the kept
- * copy took the difference. The ghost says "this is what was removed"; it is not
- * a second subject.
+ * They composite: 1 − (1 − 0.04)(1 − 0.40) ≈ 0.42 on the kept half, which is the
+ * single-overlay value the panel drew before the split — so "no section" looks
+ * unchanged. On the cut half only the ghost copy lands, i.e. 0.04: the user's
+ * settled value ("隐约看到轮廓即可"). The ghost says "this is what was removed";
+ * it is not a second subject, which is also why the creases can be switched off
+ * entirely — see `edgesOn`.
  */
-const EDGE_GHOST_OPACITY = 0.08;
-const EDGE_KEPT_OPACITY = 0.36;
+const EDGE_GHOST_OPACITY = 0.04;
+const EDGE_KEPT_OPACITY = 0.4;
 
 function applyClip(
   mesh: THREE.Mesh,
@@ -922,19 +922,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   bgRef.current = bg;
   const bgStrengthRef = useRef(bgStrength);
   bgStrengthRef.current = bgStrength;
-  /**
-   * TEMPORARY (remove before 0.2.2 ships): the cut-away wireframe's weight.
-   *
-   * "还是重了" is a judgement about a picture, so it is a slider until the user has
-   * made that judgement — same deal as the gradient and AO ramps.
-   */
-  const [ghostOpacity, setGhostOpacity] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem('cad.viewportGhost');
-      const n = raw ? Number(raw) : NaN;
-      return Number.isFinite(n) ? Math.min(0.4, Math.max(0, n)) : EDGE_GHOST_OPACITY;
-    } catch { return EDGE_GHOST_OPACITY; }
-  });
+
   /**
    * TEMPORARY (remove before 0.2.2 ships): AO strength, so the user can judge
    * "凹槽到底还要多深才够" on the real model instead of on a number.
@@ -967,6 +955,20 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   });
   const groundModeRef = useRef(groundMode);
   groundModeRef.current = groundMode;
+  /**
+   * Crease edges on/off.
+   *
+   * ON by default — "shaded with edges" is what makes a 6 mm step on a 250 mm plate
+   * readable. The switch exists because the overlay is a READING AID, not
+   * decoration: on a busy assembly (or an organic surface) the lines can get in the
+   * way, and a display choice must never cost the user the ability to see the
+   * thing. Persisted like the ground mode.
+   */
+  const [edgesOn, setEdgesOn] = useState<boolean>(() => {
+    try { return localStorage.getItem('cad.viewportEdges') !== '0'; } catch { return true; }
+  });
+  const edgesOnRef = useRef(edgesOn);
+  edgesOnRef.current = edgesOn;
   /** The reference grid. Off by default: it competes with the crease edges. */
   const [groundGridOn, setGroundGridOn] = useState<boolean>(() => {
     try { return localStorage.getItem('cad.viewportGrid') === '1'; } catch { return false; }
@@ -1148,6 +1150,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    */
   const edgeKeptRef = useRef<THREE.LineSegments | null>(null);
   const edgeMaterialsRef = useRef<THREE.LineBasicMaterial[]>([]);
+  /** The whole crease overlay, so it can be switched off as one thing. */
+  const edgeGroupRef = useRef<THREE.Group | null>(null);
   /** Double-sided twin of the mesh, used only for raycasting (see the builder). */
   const pickMeshRef = useRef<THREE.Mesh | null>(null);
   /** Back-face twin that tints the interior exposed by the section cut. */
@@ -1654,11 +1658,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     for (const m of edgeMaterialsRef.current) m.color.set(ink);
   }, [bg, bgStrength, versionId]);
 
-  // TEMPORARY (remove before 0.2.2 ships): live weight for the cut-away wireframe.
+  // The crease overlay is one unit: switching it off hides the ghost wireframe and
+  // the kept edges together (the section cut keeps its cap and its material cut).
   useEffect(() => {
-    const [ghost] = edgeMaterialsRef.current;
-    if (ghost) ghost.opacity = ghostOpacity;
-  }, [ghostOpacity, versionId]);
+    if (edgeGroupRef.current) edgeGroupRef.current.visible = edgesOn;
+  }, [edgesOn, versionId]);
+
+
 
   // TEMPORARY (remove before 0.2.2 ships): live AO-strength slider, mirroring
   // the ramp slider. The pass lives on the mount because it is rebuilt with
@@ -2067,6 +2073,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         scene.add(edgeGroup);
         edgeKeptRef.current = edgeKept;
         edgeMaterialsRef.current = [ghostMat, keptMat];
+        edgeGroupRef.current = edgeGroup;
+        edgeGroup.visible = edgesOnRef.current;
         (mount as unknown as { __edgeOverlay?: THREE.Group }).__edgeOverlay = edgeGroup;
 
         // Frame the part: same viewing direction as before, but the distance
@@ -2411,6 +2419,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         edgeKept = null;
         edgeKeptRef.current = null;
         edgeMaterialsRef.current = [];
+        edgeGroupRef.current = null;
       }
       renderer.dispose();
       // dispose() frees GPU resources but NOT the context: without this, every
@@ -4826,6 +4835,22 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             color: groundGridOn ? T.accentInk : T.ink,
           }),
         }, `${groundGridOn ? '☑' : '☐'} ${tr('ui.view.grid')}`),
+        React.createElement('button', {
+          type: 'button', 'data-edges-toggle': edgesOn ? 'on' : 'off', 'aria-pressed': edgesOn,
+          title: tr('ui.view.edgesTitle'),
+          onClick: () => {
+            setEdgesOn((v) => {
+              try { localStorage.setItem('cad.viewportEdges', v ? '0' : '1'); } catch { /* private mode */ }
+              return !v;
+            });
+          },
+          style: {
+            ...btn({ size: 'xs' }, { padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2' }),
+            border: `1px solid ${edgesOn ? T.accent : T.line}`,
+            background: edgesOn ? T.accentSoft : T.plate,
+            color: edgesOn ? T.accentInk : T.ink,
+          },
+        }, `${edgesOn ? '☑' : '☐'} ${tr('ui.view.edges')}`),
       ),
       React.createElement('div', { style: { height: 1, background: T.border, margin: '2px 0 0' } }),
       React.createElement('button', {
@@ -4972,27 +4997,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           React.createElement('span', {
             style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
           }, `${Math.round(bgStrength * 100)}%`),
-        ),
-        // TEMPORARY (remove before 0.2.2 ships): the cut-away wireframe's weight.
-        React.createElement('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 6, padding: '1px 2px' },
-        },
-          React.createElement('span', { style: { fontSize: 10, color: T.muted, whiteSpace: 'nowrap' } },
-            tr('ui.bg.ghost')),
-          React.createElement('input', {
-            type: 'range', min: 0, max: 0.4, step: 0.01, value: ghostOpacity,
-            'data-bg-ghost': '',
-            'aria-label': tr('ui.bg.ghost'),
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-              const v = Number(e.currentTarget.value);
-              setGhostOpacity(v);
-              try { localStorage.setItem('cad.viewportGhost', String(v)); } catch { /* private mode */ }
-            },
-            style: { width: 64, accentColor: T.accent, cursor: 'pointer' },
-          }),
-          React.createElement('span', {
-            style: { fontSize: 10, color: T.muted, width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
-          }, `${Math.round(ghostOpacity * 100)}%`),
         ),
         // TEMPORARY (remove before 0.2.2 ships): AO strength, same deal.
         React.createElement('div', {
