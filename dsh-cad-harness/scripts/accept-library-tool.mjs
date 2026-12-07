@@ -27,6 +27,7 @@ const workspace = join(HOME, 'workspace');
 mkdirSync(workspace, { recursive: true });
 
 const { registerCadTools } = await import('../src/host/tools.ts');
+const { defaultLibraryPartName } = await import('../src/host/library.ts');
 const { projectStores } = await import('../src/host/project.ts');
 const { readVersionEntry } = await import('../src/host/version.ts');
 const { libraryRoot, readLibraryCatalog } = await import('../src/host/library.ts');
@@ -99,7 +100,7 @@ check(!unknown.ok && /unknown specId/.test(unknown.error) && /did you mean|op:"l
 
 // ---------------------------------------------------------------- import fit
 const imported = await call({ op: 'import', specId: 'iso4762.M5x16', render: false });
-check(typeof imported.versionId === 'string' && imported.part === `${detail.spec} ${detail.familyName}`,
+check(typeof imported.versionId === 'string' && imported.part === defaultLibraryPartName(detail),
   'import fit creates a version on the human-named part', `${imported.versionId} · ${imported.part}`);
 check(imported.libraryRef?.specId === 'iso4762.M5x16' && imported.libraryRef?.lod === 'fit'
   && imported.libraryRef?.catalogVersion === catalog.catalogVersion,

@@ -2475,7 +2475,7 @@ export function registerCadTools(
       family: { type: 'string', description: 'list filter: family id, e.g. "iso4762".' },
       query: { type: 'string', description: 'list filter: substring of id/spec/standard/tags.' },
       limit: { type: 'number', description: 'list rows; default 30, max 100.' },
-      part: { type: 'string', description: 'import: target part name; defaults to "<spec> <familyName>" (e.g. "M5×16 内六角圆柱头螺钉"). Re-import iterates that part.' },
+      part: { type: 'string', description: 'import: target part name; defaults to "<spec> <standard>" (e.g. "M5×16 ISO 4762"; pass an English/Chinese name to localize). Re-import iterates that part.' },
       userIntent: { type: 'string', description: 'import: one sentence; defaults to the catalogue identity.' },
       render: { type: 'boolean', description: 'import: render preview views (default true).' },
     },

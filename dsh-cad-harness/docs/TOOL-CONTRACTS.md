@@ -465,7 +465,7 @@ The bundled standard-parts catalogue: 99 pre-generated specs / 14 families (fit 
 | `family` | string | — | list filter: family id, e.g. "iso4762". |
 | `query` | string | — | list filter: substring of id/spec/standard/tags. |
 | `limit` | number | — | list rows; default 30, max 100. |
-| `part` | string | — | import: target part name; defaults to "<spec> <familyName>" (e.g. "M5×16 内六角圆柱头螺钉"). Re-import iterates that part. |
+| `part` | string | — | import: target part name; defaults to "<spec> <standard>" (e.g. "M5×16 ISO 4762"; pass an English/Chinese name to localize). Re-import iterates that part. |
 | `userIntent` | string | — | import: one sentence; defaults to the catalogue identity. |
 | `render` | boolean | — | import: render preview views (default true). |
 

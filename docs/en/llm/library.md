@@ -33,7 +33,7 @@ cad_part({ action: "library", args: { op: "import", specId: "iso4762.M5x16", lod
   `libraryRef`: `{ specId, lod, catalogVersion, package, family, stlSha256, stepSha256 }`.
 
 `import` also writes the `part.json` datums (`axis` / `seat` / `top` …) into the version, so the assembly
-manifest can reference them directly. The default part name is the `specId`; importing the same spec again
+manifest can reference them directly. The default part name is the language-neutral `<spec> <standard>` (`M5×16 ISO 4762`), not the `specId`; pass `part` to localize it (`M5×16 socket head cap screw` / `M5×16 内六角圆柱头螺钉`). Importing the same spec again
 iterates that part (a new version, not a new part). The catalogue SHA-256 is checked before import; a mismatch
 refuses the bytes.
 

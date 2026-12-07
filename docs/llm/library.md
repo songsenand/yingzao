@@ -33,7 +33,7 @@ cad_part({ action: "library", args: { op: "import", specId: "iso4762.M5x16", lod
   `libraryRef`：`{ specId, lod, catalogVersion, package, family, stlSha256, stepSha256 }`。
 
 `import` 会把 `part.json` 里的 datums（`axis` / `seat` / `top` …）一起写进版本，所以装配清单可以直接引用；
-默认 part 名 = `specId`，再次 import 同一 spec 会**迭代同一个 part**（新增版本，不新建零件）。
+默认 part 名是语言中性的 `<spec> <standard>`（如 `M5×16 ISO 4762`），不是 `specId`；再次 import 同一 spec 会**迭代同一个 part**（新增版本，不新建零件）。知道用户语言时传 `part` 本地化（`M5×16 内六角圆柱头螺钉` / `M5×16 socket head cap screw`）。
 导入前会核对 catalog 里的 SHA-256；不匹配就拒绝，不导入未验证的字节。
 
 ## fit 与 visual

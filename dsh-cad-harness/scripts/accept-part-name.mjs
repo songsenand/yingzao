@@ -36,7 +36,7 @@ const good = [
   '底座', '阀体', '输出齿轮', '面板-中板', '左叉', '把手', '轴', '销',
   'M5×16 内六角螺钉', '6000 轴承', 'Ø5×30 销', 'M8',
   '十字轴+销（运动等效体）', '多旋翼螺旋桨 正桨 Ø144×3叶',
-  'bracket', 'base', 'top beam', 'prototype',
+  'bracket', 'base', 'top beam', 'prototype', 'output gear', 'valve body', 'M8 bolt', 'M5×16 ISO 4762',
 ];
 for (const name of good) {
   const result = validatePartName(name);
@@ -61,6 +61,8 @@ const bad = [
   ['part1', 'process-word'],
   ['齿轮 v2', 'version-word'],
   ['做一个底座', 'verb-prefix'],
+  ['make a base', 'verb-prefix'],
+  ['design bracket', 'verb-prefix'],
   ['把吊盘与立柱合成整机', 'verb-prefix'],
   ['6000', 'no-word'],
   ['a/b', 'path'],
@@ -75,7 +77,8 @@ for (const [name, code] of bad) {
 
 check(suggestPartName('测试-凳面') === '凳面', 'suggests 凳面 for 测试-凳面', suggestPartName('测试-凳面'));
 check(suggestPartName('hook_body') === 'hook body', 'suggests hook body for hook_body', suggestPartName('hook_body'));
-check(suggestPartName('做一个底座') === '底座', 'strips a request verb', suggestPartName('做一个底座'));
+check(suggestPartName('做一个底座') === '底座', 'strips a Chinese request verb', suggestPartName('做一个底座'));
+check(suggestPartName('make a base') === 'base', 'strips an English request verb', suggestPartName('make a base'));
 check(suggestPartName('part1') === undefined, 'a numbered placeholder has no suggestion', String(suggestPartName('part1')));
 check(suggestPartName('p003') === undefined, 'a store id has no suggestion', String(suggestPartName('p003')));
 
@@ -154,8 +157,8 @@ const retiredRename = await call('rename', { part: '输出齿轮', name: '旧齿
 check(!retiredRename.ok && /retired/.test(retiredRename.error), 'a retired part cannot be renamed', retiredRename.error);
 
 // ── 3. the library default is a name, not a catalogue key ──────────────────
-const libraryName = defaultLibraryPartName({ spec: 'M5×16', familyName: '内六角圆柱头螺钉' });
-check(libraryName === 'M5×16 内六角圆柱头螺钉', 'library default is <spec> <familyName>', libraryName);
+const libraryName = defaultLibraryPartName({ spec: 'M5×16', familyName: '内六角圆柱头螺钉', family: 'iso4762', standard: 'ISO 4762' });
+check(libraryName === 'M5×16 ISO 4762', 'library default is the language-neutral <spec> <standard>', libraryName);
 check(validatePartName(libraryName).ok, 'the library default passes the convention');
 
 const libraryRefused = await call('library', { op: 'import', specId: 'iso4762.M5x16', part: 'hook_body', render: false });

@@ -87,7 +87,7 @@ const VERSION_SUFFIX = /(?:^|[\s_-])(?:v|ver|version)\s*\d+$/i;
  * No `把`/`将`: `把手` (a handle) is a legitimate part, and the two characters
  * cannot be told apart without parsing the sentence.
  */
-const VERB_PREFIX = /^(?:请|帮我|麻烦|做一个|做个|做|设计一个|设计|画一个|画|生成一个|生成|建模|创建一个|创建|制作一个|制作|建一个)\s*/;
+const VERB_PREFIX = /^(?:(?:请|帮我|麻烦|做一个|做个|做|设计一个|设计|画一个|画|生成一个|生成|建模|创建一个|创建|制作一个|制作|建一个)\s*|(?:please\s+)?(?:make|create|design|generate)\s+(?:a|an|the)?\s*)/i;
 
 const EDGE_PUNCTUATION = /^[\s\-_.,;:!?，。；：！？、]+|[\s\-_.,;:!?，。；：！？、]+$/;
 

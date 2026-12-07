@@ -209,12 +209,22 @@ export interface LibrarySpecDetail {
 /**
  * The human name an imported standard part gets by default.
  *
- * `iso4762.M5x16` is a catalogue key; a person says "M5×16 内六角圆柱头螺钉".
- * The spec string already uses the engineering spelling (`M5×16`), and the
- * family name is the Chinese/English family label from the catalogue.
+ * `iso4762.M5x16` is a catalogue key, not a name. The default is a LANGUAGE-
+ * NEUTRAL engineering designation — size then standard — e.g. `M5×16 ISO 4762`.
+ * The catalogue's family labels are Chinese, so using one here would hand an
+ * English user a Chinese part name by default. An agent that knows the user's
+ * language should pass `part` explicitly (`M5×16 socket head cap screw` or
+ * `M5×16 内六角圆柱头螺钉`); this fallback stays readable in either.
+ *
+ * Standards with a slash/comma/colon (`ISO 4014 / ISO 4017`, `ISO 15:2017,
+ * 6000 series`) are cut at the first separator: a name may not contain `/` or
+ * `:` (it would be a path or a sentence fragment).
  */
-export function defaultLibraryPartName(detail: Pick<LibrarySpecDetail, 'spec' | 'familyName'>): string {
-  return `${detail.spec} ${detail.familyName}`.trim();
+export function defaultLibraryPartName(
+  detail: Pick<LibrarySpecDetail, 'spec' | 'familyName' | 'family' | 'standard'>,
+): string {
+  const standard = detail.standard?.split(/[\/,:]/)[0]?.trim();
+  return `${detail.spec} ${standard || detail.family}`.trim();
 }
 
 export function librarySpecDetail(catalog: LibraryCatalog, root: string, id: string): LibrarySpecDetail {
