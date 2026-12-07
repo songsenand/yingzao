@@ -9085,3 +9085,29 @@ Points/Sphere 渲染，不需要新求解器或新渲染器。
 **影响：** `python/cad_worker/lbm_native.py`（tracer/features）、`worker.py`、`src/host/tools.ts`
 （tracers/frameStyle）、`src/client/playback.ts`（3D 标记/数据行）、`scripts/accept-fluid-lbm.mjs`、
 TODO（V3 done；N15 next）、FLUID-BACKENDS §11、DESIGN §29、engines.md、本报告。
+
+## 2026-12-07：N15 扩展到 LBM（进度/取消）
+
+**触发条件：** 第 1 条（用户“继续”）；第 4 条（LBM 项目运行进入面板按钮与 job 路由）。
+
+**要解决的问题：** MPM 长跑已有进度/取消（N15，2026-11-27），但 `simulate_fluid_lbm` 是一次同步
+worker 请求：面板没有 LBM 按钮，长跑没有百分比，取消也没有可杀的 job。
+
+**决策内容：**
+
+1. native `run_channel`/`run_stl` 增加 `progress(done,total)`；worker `lbm_native_fluid` 用现有
+   `_progress` 发约 5% 步进帧。
+2. `runLbmFluidJob` 接 `onProgress` 并透传给 `PythonWorker.request`；`/api/cad/fluid/job`
+   增加 `engine:"lbm"`，共用 `FluidJobRegistry`；取消仍走 `resetPythonWorker()` 杀进程。
+3. 面板在 MPM 流体按钮旁加 **LBM · …** 按钮，共用 `fluidBusy`/`fluidJob` 进度/取消；MPM 路径不变。
+4. 未做真实浏览器点击走查；V4 负责。
+
+**理由：** 复用现有 N15 registry/progress/取消通道，不引入第二套 job 机制；LBM 与 MPM 的
+“长跑必须可取消”是同一语义。
+
+**依据：** `accept-fluid-lbm` **32/32 PASS**（新增 worker 进度到 200/200、单调、stable）；
+`accept-fluid-jobs` 仍 PASS（registry/取消/无孤儿进程）；typecheck/build 通过。
+**没有真实浏览器点击/截图验收**。
+
+**影响：** `lbm_native.py`、`worker.py`、`tools.ts`（onProgress/job engine）、`panel.ts`（LBM 按钮）、
+`accept-fluid-lbm.mjs`、TODO（N15 done；V4 next）、FLUID-BACKENDS §11、DESIGN §29、本报告。

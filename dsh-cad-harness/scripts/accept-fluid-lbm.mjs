@@ -17,6 +17,7 @@ const PROJ = join(WORK, 'project');
 mkdirSync(PROJ, { recursive: true });
 
 const { registerCadTools } = await import('../src/host/tools.ts');
+const { ensurePythonWorker } = await import('../src/host/python-worker.ts');
 const { createProjectMarker, bindSessionToProject } = await import('../src/host/project.ts');
 
 let passed = 0, failed = 0;
@@ -88,6 +89,20 @@ check(report.fields?.slice_z === value.fields.slice_z, 'report carries the same 
 check(report.frameStyle === 'streamlines', 'report marks streamline frames', String(report.frameStyle));
 check(Array.isArray(report.flowFeatures) && report.flowFeatures.length > 0, 'report carries flow features', JSON.stringify(report.flowFeatures));
 check(report.flowFeatures?.some((f) => f.kind === 'jet' || f.kind === 'dead'), 'flow features include jet/dead', JSON.stringify(report.flowFeatures));
+const inputStl = join(runRoot, 'lbm-input.stl');
+const progress = [];
+const worker = await ensurePythonWorker();
+const progressDir = mkdtempSync(join(tmpdir(), 'cad-lbm-progress-'));
+const progressRun = await worker.request('lbm_native_fluid', {
+  stlPath: inputStl, dxMm: 2, steps: 200, snapshotDir: join(progressDir, 'frames'),
+  snapshotCount: 4, fieldDir: join(progressDir, 'field'), tracers: false,
+}, { onProgress: (done, total) => progress.push([done, total]) });
+check(progress.length > 0 && progress.at(-1)?.[0] === 200 && progress.at(-1)?.[1] === 200,
+  'LBM worker emits progress to the final step', JSON.stringify(progress.slice(-2)));
+check(progress.every((v, i) => i === 0 || v[0] >= progress[i - 1][0]), 'LBM progress is monotonic',
+  JSON.stringify(progress));
+check(progressRun.stable === true, 'LBM progress run is stable');
+
 check(report.fluidProfile === 'native' && report.backendLicense === 'Apache-2.0',
   'report carries profile/license', `${report.fluidProfile}/${report.backendLicense}`);
 check(manifest.fluidProfile === 'native' && manifest.backendLicense === 'Apache-2.0',

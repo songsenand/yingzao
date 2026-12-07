@@ -3074,7 +3074,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     }
   };
 
-  const runFluid = async () => {
+  const runFluid = async (engine: 'mpm' | 'lbm' = 'mpm') => {
     if (!versionId || fluidBusy) return;
     setFluidBusy(true);
     setError(null);
@@ -3082,7 +3082,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const started = await fetch(withProject('/api/cad/fluid/job'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ versionId }),
+        body: JSON.stringify({ versionId, engine }),
       });
       if (!started.ok) throw new Error(`HTTP ${started.status}: ${await started.text()}`);
       const { id } = await started.json() as { id: string };
@@ -3777,6 +3777,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           : version.id !== latestVersionId
             ? tr('ui.fluid.old', { version: version.id })
             : tr('ui.fluid.run', { version: version.id })),
+        React.createElement('button', {
+          type: 'button',
+          'data-fluid-lbm-run': '1',
+          onClick: () => void runFluid('lbm'),
+          disabled: fluidBusy,
+          title: `LBM: ${tr('ui.fluid.run', { version: version.id })}`,
+          style: { ...S.smallBtn, border: `1px solid ${T.active}`, background: T.activeSoft, opacity: fluidBusy ? 0.55 : 1 },
+        }, fluidBusy ? tr('ui.fluid.busy') : `LBM · ${tr('ui.fluid.run', { version: version.id })}`),
         fluidJob && React.createElement('span', {
           'data-fluid-progress': fluidJob.total > 0 ? String(Math.round((fluidJob.done / fluidJob.total) * 100)) : '0',
           style: { fontSize: 11, fontWeight: 600, color: T.infoInk, flex: 'none' },

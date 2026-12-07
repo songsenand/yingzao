@@ -308,7 +308,7 @@ worker op `fluid_backends` 返回：
 Phase 1 + F4 是**通道/直管验证内核**，用来证明“后端管线 + 数值基线 + STL 体素 + worker/tool 转发”成立；
 它能做通道/方管/直圆管的低 Re 定性筛查，**不能回答“这个阀/泵能不能用”**。F5 已完成 capability
 registry / `--fluid` profile / 同意/审计 / solver manifest；V1 可视化+裁决已落（`simulate_fluid_lbm`），
-V1–V3 已落；F7 才是 XLB 3D 扩展（独立插件包等后面抽手再做），N15 是流体进度/取消。
+V1–V3 + N15 已落；F7 才是 XLB 3D 扩展（独立插件包等后面抽手再做），V4 是真实浏览器 UI 走查。
 
 ## 10. 验收入口
 
@@ -334,7 +334,7 @@ node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 **两条入口（B）：**
 
 - `simulate_lbm`：global 快速通道，只返回指标；不写 run。
-- `simulate_fluid_lbm`（V1+V2+V3）：project-scoped，写 `run`、墙 STL、8 帧流线、`fluid-manifest.json`、`field/` CSV/VTK 和 `flowFeatures`；
+- `simulate_fluid_lbm`（V1+V2+V3）：project-scoped，写 `run`、墙 STL、8 帧流线、`fluid-manifest.json`、`field/` CSV/VTK 和 `flowFeatures`；带 progress/cancel（job route `engine:"lbm"`）；
   复用 MPM 的 `Float32 pos[3N] ++ speed[N]` 帧格式与 `playback.ts`，不新写渲染器。
 
 **初级用户（裁决仪式感）：**

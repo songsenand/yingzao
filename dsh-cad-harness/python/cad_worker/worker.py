@@ -8274,6 +8274,7 @@ def op_lbm_native_fluid(params: dict) -> dict:
         field_dir=params.get("fieldDir"),
         tracers=bool(params.get("tracers", True)),
         tracer_count=int(params.get("tracerCount") or 8),
+        progress=lambda done, total: _progress(done, total),
     )
 
 

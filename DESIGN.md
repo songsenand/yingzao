@@ -60,7 +60,7 @@
 | 装配间隙数值验证 | 完整实现 |
 | 轻量刚体物理仿真（rapier） | 完整实现 |
 | MPM 流体仿真 | CPU 离线内核已交付（M4）；M4R：库化开放给 LLM（自有 shell + 真实模块，无专用场景 API） |
-| LBM 通用 CFD（native 默认，XLB test-only） | 2026-12-07：native numba D3Q19 BGK 默认；XLB/JAX/Warp 出默认锁（−746 MB）；`simulate_lbm`（global 快速）+ `simulate_fluid_lbm`（project 可视/裁决，V1+V2+V3 已落）双入口；solver 插件独立（§29） |
+| LBM 通用 CFD（native 默认，XLB test-only） | 2026-12-07：native numba D3Q19 BGK 默认；XLB/JAX/Warp 出默认锁（−746 MB）；`simulate_lbm`（global 快速）+ `simulate_fluid_lbm`（project 可视/裁决，V1+V2+V3+N15 已落）双入口；solver 插件独立（§29） |
 | MPM 结果可视化 | M4R 主线：面板粒子回放 + 渲染参数化进库 + 帧数据落盘（可视化一等公民） |
 | MPM 结果 → 修改建议 | ~~规则引擎~~ 取消（v2.4）：插件供数据与渲染，解读归 LLM |
 | 版本管理 | 完整实现 |
@@ -3634,7 +3634,7 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 - cross-engine（48×24×24/Re100）native **0.980** vs XLB **0.980**，centerline RMS **0.08%**。
 - `--fluid=off|native|xlb-test|lettuce` 写 `$DSH_HOME/cad/fluid.json`；重后端需 `--fluid-consent`。
 - solver manifest：`schemas/fluid-solver.schema.json` + `schemas/examples/xlb.fluid-solver.json`。
-- 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决+切片/场导出+流线/特征；V1+V2+V3 已落）。
+- 工具面分两条：`simulate_lbm`（global，JSON 指标）与 `simulate_fluid_lbm`（project，run+回放+裁决+切片/场导出+流线/特征+进度/取消；V1+V2+V3+N15 已落）。
 - 可视化不是新求解器：native 已有完整 `u/rho` 场，缺的是场导出、run artifact、viewport 接线。
 
 **决策链**：SU2 预编译捆绑（同日晨）→ 实跑 probe 暴露"配置面考古成本 + v7 文档 vs v8

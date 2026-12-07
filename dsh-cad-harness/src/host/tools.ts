@@ -4612,7 +4612,11 @@ export function registerCadTools(
   }
 
   /** Project-scoped native LBM: run + wall STL + field frames + verdict. */
-  async function runLbmFluidJob(a: LbmFluidArgs, project: ProjectStores) {
+  async function runLbmFluidJob(
+    a: LbmFluidArgs,
+    project: ProjectStores,
+    onProgress?: (done: number, total: number) => void,
+  ) {
     const { store, runStore } = project;
     let pipeStl: Uint8Array;
     if (a.versionId) {
@@ -4646,7 +4650,7 @@ export function registerCadTools(
       fieldDir: join(run.dir, 'field'),
       tracers: true,
       tracerCount: 8,
-    });
+    }, onProgress ? { onProgress } : undefined);
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
     if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
     const frames = snapshots.map((s) => ({ step: s.step, timeSec: s.timeSec, particles: s.points, file: s.file }));
@@ -12483,12 +12487,15 @@ export function registerCadTools(
           return new Response(JSON.stringify(record), { status: 200, headers: { 'content-type': 'application/json' } });
         }
         try {
-          const body = await request.json() as FluidToolArgs;
+          const body = await request.json() as FluidToolArgs & { engine?: string };
           if (!body?.pipeScad && !body?.versionId) return new Response('bad request: pipeScad or versionId required', { status: 400 });
           const project = requestStores(request);
+          const engine = body.engine === 'lbm' ? 'lbm' : 'mpm';
           const id = fluidJobs.start({
             ...(body.versionId ? { versionId: body.versionId } : {}),
-            run: (onProgress) => runFluidJob(body, project, { onProgress }),
+            run: (onProgress) => engine === 'lbm'
+              ? runLbmFluidJob(body as LbmFluidArgs, project, onProgress)
+              : runFluidJob(body, project, { onProgress }),
             // Cancelling is KILLING the worker: the solve runs in that process, and a
             // promise that merely stops being awaited would leave it burning a core
             // — the orphan this registry exists to prevent.

@@ -553,6 +553,7 @@ def run_channel(
     field_dir=None,
     tracers=False,
     tracer_count=8,
+    progress=None,
     check_every=200,
 ):
     """Run a 3D channel (or a supplied solid mask) and report flow metrics.
@@ -665,7 +666,10 @@ def run_channel(
         snapshots.append({"step": int(step_no), "timeSec": int(step_no), "points": int(vals.size), "vmax": round(vmax, 6), "file": name})
 
     t0 = time.perf_counter()
+    progress_every = max(10, steps // 20)
     for step in range(2, steps + 1):
+        if progress is not None and step % progress_every == 0:
+            progress(step, steps)
         _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
         _collide(f, f_post, solid, tau, nx, ny, nz)
         _stream(f_post, f_new, solid, nx, ny, nz)
@@ -766,6 +770,7 @@ def run_stl(
     field_dir=None,
     tracers=False,
     tracer_count=8,
+    progress=None,
 ):
     """Voxelize a solid STL and run the native LBM through its void.
 
@@ -787,6 +792,7 @@ def run_stl(
         field_dir=field_dir,
         tracers=tracers,
         tracer_count=tracer_count,
+        progress=progress,
         inlet=inlet,
     )
     result.update(stats)
