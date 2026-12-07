@@ -41,6 +41,17 @@ export interface FreeOrbitControls extends TrackballControls {
   enableGizmos: boolean;
 }
 
+/**
+ * Drag sensitivity, relative to the library default.
+ *
+ * 1 was reported as "慢了一点点": the trackball rotates by the pointer's arc on
+ * the sphere, and at a 520 px dock that arc is short, so a full-height drag only
+ * turns the part about 100°. 1.4 keeps the motion clearly attached to the cursor
+ * (no skating) while making a single drag cover the angles the user actually
+ * reaches for. Raise it here, not at the call site — every viewport shares it.
+ */
+export const CAD_ROTATE_SPEED = 1.4;
+
 export interface FreeOrbitOptions {
   /** World point the camera orbits. */
   target: THREE.Vector3;
@@ -76,7 +87,7 @@ export function createFreeOrbit(
   // No polar clamp, no gizmo, no hidden up-vector dependency: a trackball rotates
   // the camera by the screen-space arc between two pointer positions, so every
   // orientation is reachable and the drag direction always follows the pointer.
-  controls.rotateSpeed = 1;
+  controls.rotateSpeed = CAD_ROTATE_SPEED;
   controls.zoomSpeed = 1;
   controls.panSpeed = 1;
   controls.staticMoving = true;

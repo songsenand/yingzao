@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const { createFreeOrbit } = await import('../src/client/free-orbit.ts');
+const { createFreeOrbit, CAD_ROTATE_SPEED } = await import('../src/client/free-orbit.ts');
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -73,6 +73,9 @@ check(controls.target.lengthSq() === 0 && controls.minDistance === 2 && controls
   'the CAD target and distance range are applied');
 check(!('minPolarAngle' in controls) && !('maxPolarAngle' in controls),
   'the controller has no polar clamp (the whole point of the swap)');
+check(controls.rotateSpeed === CAD_ROTATE_SPEED && controls.rotateSpeed > 1,
+  'the drag sensitivity is the tuned value, faster than the library default',
+  `${controls.rotateSpeed}×`);
 check(typeof controls.reset === 'function' && typeof controls.handleResize === 'function',
   'the stock trackball API is what the panel drives (reset / handleResize)');
 let resynced = false;

@@ -1032,6 +1032,10 @@ if (q.get('assert') === 'orbit') {
     const startAzim = azim();
     let maxElev = startElev;
     let minElev = startElev;
+    // Track the azimuth swing DURING the drag, not just at the end: a fast enough
+    // drag can wrap a full turn and come back to where it started (the end value
+    // then reads 0° even though it went all the way round).
+    let maxAzimSwing = 0;
     // Sampling the full orientation, not just position, catches a "sudden mirror
     // flip": a jump in the quaternion between two frames.
     const qStep = (a: any, b: any) =>
@@ -1049,6 +1053,7 @@ if (q.get('assert') === 'orbit') {
       const e = elev();
       maxElev = Math.max(maxElev, e);
       minElev = Math.min(minElev, e);
+      maxAzimSwing = Math.max(maxAzimSwing, Math.abs(((azim() - startAzim + 540) % 360) - 180));
       const q = cam.quaternion.clone();
       maxStep = Math.max(maxStep, qStep(prevQ, q));
       prevQ = q;
@@ -1069,7 +1074,7 @@ if (q.get('assert') === 'orbit') {
     // "No clamp" means the camera can travel THROUGH a pole: elevation reaches
     // ±90° and then the azimuth flips to the other side. OrbitControls stops at
     // the pole instead (elevation saturates, azimuth never flips).
-    const crossedPole = (maxElev > 88 || minElev < -88) && azimDelta > 90;
+    const crossedPole = (maxElev > 88 || minElev < -88) && maxAzimSwing > 90;
     // The camera must still AIM at the target after the drag; a controller that
     // moves the eye without re-aiming leaves an empty viewport, which is exactly
     // what the arcball trial produced.
@@ -1080,7 +1085,7 @@ if (q.get('assert') === 'orbit') {
       `orbit (dock ${w}×${h})`,
       `${moved > 0.02 ? 'PASS' : 'FAIL'}  a drag rotates the camera (moved ${(moved * 100).toFixed(1)}% of the radius)`,
       `elevation: start ${startElev.toFixed(1)}°, max ${maxElev.toFixed(1)}°, end ${endElev.toFixed(1)}°; azimuth delta ${azimDelta.toFixed(1)}°`,
-      `${crossedPole ? 'PASS' : 'FAIL'}  the camera can pass THROUGH a pole (no clamp): elevation ${minElev.toFixed(1)}…${maxElev.toFixed(1)}°, azimuth flipped ${azimDelta.toFixed(1)}°`,
+      `${crossedPole ? 'PASS' : 'FAIL'}  the camera can pass THROUGH a pole (no clamp): elevation ${minElev.toFixed(1)}…${maxElev.toFixed(1)}°, azimuth swung ${maxAzimSwing.toFixed(1)}°`,
       `${maxStep < 90 ? 'PASS' : 'FAIL'}  no mirror flip during the drag (max orientation step ${maxStep.toFixed(1)}°)`,
       `${det > 0.99 ? 'PASS' : 'FAIL'}  the camera basis stays right-handed (det ${det.toFixed(3)})`,
       `${aim > 0.999 ? 'PASS' : 'FAIL'}  the camera still aims at the target (dot ${aim.toFixed(4)})`,
