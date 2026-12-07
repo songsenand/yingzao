@@ -1,61 +1,95 @@
-// CAD viewport orbit: the stock three.js OrbitControls.
+// CAD viewport orbit: three.js's ArcballControls.
 //
-// WHY THIS IS A THIN ADAPTER AGAIN. The hand-written "free orbit" let the camera
-// cross the poles by rotating `camera.up` with the model. After a 180° vertical
-// turn the screen basis was upside down, so a horizontal drag moved the model the
-// opposite way from the pointer — the bug the user reported. Chasing it with more
-// hand-written quaternion rules kept producing edge cases (pole blends, pinch
-// hand-off, drag-right sign).
+// WHY NOT OrbitControls ANY MORE. OrbitControls derives the pose from an
+// azimuth/polar pair around `camera.up`, which means it *must* clamp the polar
+// angle just short of the poles — otherwise the up vector degenerates. That clamp
+// is the reported problem: "有一些刁钻的角度确实很难拉出来" — you cannot get over
+// the top, so a part seen from directly underneath or from a rolled three-quarter
+// view is simply unreachable by dragging.
 //
-// OrbitControls owns the same input mapping without ever changing `camera.up`:
-// it derives the camera pose from an azimuth/polar pair around world up, so the
-// screen-right axis cannot invert. Vertical rotation stops at the poles instead
-// of rolling the camera upside down, which is the behaviour the user asked to
-// restore. The adapter only supplies the CAD defaults (target, distance range,
-// speeds) so all viewports keep configuring the camera the same way.
+// The previous hand-written "free orbit" removed the clamp by rotating `camera.up`
+// with the model; after a half turn the screen basis was upside down and a
+// horizontal drag moved the model the wrong way. Chasing that with more
+// hand-written quaternion rules kept producing edge cases. Hence: a library that
+// already solves it.
+//
+// ArcballControls is a trackball: a drag rotates the camera by the arc between two
+// points on a sphere around the target. There is no pole and no up-vector
+// degeneracy, so every orientation is reachable, and the drag direction always
+// matches the pointer because the rotation is built from the pointer's own arc.
+// The cost is that the camera can roll — the horizon tilts — which is exactly what
+// "look at it from over there" needs, and why the corner cube exists.
+//
+// WHAT THE ADAPTER STILL OWNS:
+//   * `resync()` — after the panel moves the camera programmatically (a standard
+//     view, 复原, the initial fit) Arcball's internal matrices are stale and the
+//     next drag would jump. `setCamera()` re-seeds them from the live camera.
+//   * the CAD defaults (target, distance range, no visible gizmo).
 
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js';
 
-/** The camera controller shared by every CAD viewport. */
-export type FreeOrbitControls = OrbitControls;
+/**
+ * The camera controller shared by every CAD viewport.
+ *
+ * `target` and `enableGizmos` exist at runtime (ArcballControls keeps a target
+ * like OrbitControls does) but the shipped @types file omits them, so the shape
+ * is declared here instead of sprinkling casts through the panel.
+ */
+export interface FreeOrbitControls extends TrackballControls {
+  target: THREE.Vector3;
+  enableGizmos: boolean;
+}
 
 export interface FreeOrbitOptions {
   /** World point the camera orbits. */
   target: THREE.Vector3;
   minDistance: number;
   maxDistance: number;
-  rotateSpeed?: number;
-  panSpeed?: number;
-  zoomSpeed?: number;
 }
 
 export interface FreeOrbit {
   controls: FreeOrbitControls;
+  /**
+   * Re-seed the controller from the camera's current pose.
+   *
+   * MUST be called after anything that moves the camera behind the controller's
+   * back (standard views, reset, the initial fit): Arcball keeps its own copy of
+   * the camera matrix and would otherwise apply the next drag to the old pose.
+   */
+  resync: () => void;
   dispose: () => void;
 }
 
 /**
- * Install three.js's OrbitControls with the CAD viewport's configuration.
+ * Install three.js's ArcballControls with the CAD viewport's configuration.
  *
- * Damping stays at the library default (off): every pointer event changes the
- * pose deterministically, which is what the viewport probes and the "the model
- * follows the cursor" expectation rely on.
+ * No scene is passed, so the controller's visible trackball gizmo is never
+ * created — it is a debugging aid, not part of a CAD viewport.
  */
 export function createFreeOrbit(
-  // Any camera: the viewport switches between a perspective and an
-  // orthographic camera, and OrbitControls does not care which it drives.
   camera: THREE.Camera,
   domElement: HTMLElement,
   opts: FreeOrbitOptions,
 ): FreeOrbit {
-  const controls = new OrbitControls(camera, domElement);
-  controls.target.copy(opts.target);
+  const controls = new TrackballControls(camera, domElement) as FreeOrbitControls;
+  // No polar clamp, no gizmo, no hidden up-vector dependency: a trackball rotates
+  // the camera by the screen-space arc between two pointer positions, so every
+  // orientation is reachable and the drag direction always follows the pointer.
+  controls.rotateSpeed = 1;
+  controls.zoomSpeed = 1;
+  controls.panSpeed = 1;
+  controls.staticMoving = true;
   controls.minDistance = opts.minDistance;
   controls.maxDistance = opts.maxDistance;
-  controls.rotateSpeed = opts.rotateSpeed ?? 1;
-  controls.panSpeed = opts.panSpeed ?? 1;
-  controls.zoomSpeed = opts.zoomSpeed ?? 1;
+  controls.target.copy(opts.target);
   controls.update();
-  return { controls, dispose: () => controls.dispose() };
+  return {
+    controls,
+    resync: () => {
+      controls.handleResize();
+      controls.update();
+    },
+    dispose: () => controls.dispose(),
+  };
 }

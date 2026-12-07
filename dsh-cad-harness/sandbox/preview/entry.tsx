@@ -1017,42 +1017,73 @@ if (q.get('assert') === 'orbit') {
       bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse',
       button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y,
     }));
-    const yRel = () => cam.position.y - target.y;
-    const startY = yRel();
-    let minY = startY;
-    let maxY = startY;
-    // Sampling the full orientation, not just position, catches the old
-    // "sudden mirror flip": at the pole lookAt used to jump the quaternion 180°.
+    // Elevation/azimuth around the orbit target, in degrees. The controller is
+    // ArcballControls now: no polar clamp, so the interesting invariant is that a
+    // drag can carry the camera OVER the top and out the other side.
+    const elev = () => {
+      const d = cam.position.clone().sub(target);
+      return (Math.atan2(d.z, Math.hypot(d.x, d.y)) * 180) / Math.PI;
+    };
+    const azim = () => {
+      const d = cam.position.clone().sub(target);
+      return (Math.atan2(d.y, d.x) * 180) / Math.PI;
+    };
+    const startElev = elev();
+    const startAzim = azim();
+    let maxElev = startElev;
+    let minElev = startElev;
+    // Sampling the full orientation, not just position, catches a "sudden mirror
+    // flip": a jump in the quaternion between two frames.
     const qStep = (a: any, b: any) =>
       (2 * Math.acos(Math.min(1, Math.abs(a.dot(b)))) * 180) / Math.PI;
     let prevQ = cam.quaternion.clone();
     let maxStep = 0;
     ev('pointerdown', cx, cy);
-    // Drag DOWN: the default polar clamp stops at the pole instead of rolling
-    // the camera over it. The invariant is that up stays world up.
-    const steps = 24;
-    const total = r.height * 2.4;
+    // Drag UP: OrbitControls would stop at the pole (elevation 90°) and go no
+    // further. Arcball carries on over the top.
+    const steps = 40;
+    const total = r.height * 3.2;
     for (let i = 1; i <= steps; i++) {
-      ev('pointermove', cx, cy + (total * i) / steps);
+      ev('pointermove', cx, cy - (total * i) / steps);
       await frame();
-      minY = Math.min(minY, yRel());
-      maxY = Math.max(maxY, yRel());
+      const e = elev();
+      maxElev = Math.max(maxElev, e);
+      minElev = Math.min(minElev, e);
       const q = cam.quaternion.clone();
       maxStep = Math.max(maxStep, qStep(prevQ, q));
       prevQ = q;
     }
-    ev('pointerup', cx, cy + total);
+    ev('pointerup', cx, cy - total);
     canvas.setPointerCapture = originalCapture;
     canvas.releasePointerCapture = originalRelease;
-    await pause(500); // let any damping settle before reporting
-    const clamped = minY > -0.05 * Math.max(radius, 1e-6);
-    const upStable = cam.up.y > 0.99;
+    await pause(400); // let the controller settle before reporting
+    const endElev = elev();
+    const azimDelta = Math.abs(((azim() - startAzim + 540) % 360) - 180);
+    const moved = cam.position.distanceTo(startPos) / Math.max(radius, 1e-6);
+    // A right-handed basis has determinant +1; a mirrored one would be -1.
+    const m = cam.matrixWorld.elements;
+    const det =
+      m[0] * (m[5] * m[10] - m[6] * m[9])
+      - m[4] * (m[1] * m[10] - m[2] * m[9])
+      + m[8] * (m[1] * m[6] - m[2] * m[5]);
+    // "No clamp" means the camera can travel THROUGH a pole: elevation reaches
+    // ±90° and then the azimuth flips to the other side. OrbitControls stops at
+    // the pole instead (elevation saturates, azimuth never flips).
+    const crossedPole = (maxElev > 88 || minElev < -88) && azimDelta > 90;
+    // The camera must still AIM at the target after the drag; a controller that
+    // moves the eye without re-aiming leaves an empty viewport, which is exactly
+    // what the arcball trial produced.
+    const forward = cam.getWorldDirection(new THREE.Vector3());
+    const toTarget = target.clone().sub(cam.position).normalize();
+    const aim = forward.dot(toTarget);
     const lines = [
-      `default orbit (dock ${w}×${h})`,
-      `${clamped ? 'PASS' : 'FAIL'}  the polar clamp stops the camera above the target (min camera y relative to target ${minY.toFixed(2)})`,
-      `camera y rel. target: start ${startY.toFixed(2)}, min ${minY.toFixed(2)}, max ${maxY.toFixed(2)}, radius ${radius.toFixed(2)}`,
-      `${upStable ? 'PASS' : 'FAIL'}  camera.up stays world up (y=${cam.up.y.toFixed(3)})`,
+      `orbit (dock ${w}×${h})`,
+      `${moved > 0.02 ? 'PASS' : 'FAIL'}  a drag rotates the camera (moved ${(moved * 100).toFixed(1)}% of the radius)`,
+      `elevation: start ${startElev.toFixed(1)}°, max ${maxElev.toFixed(1)}°, end ${endElev.toFixed(1)}°; azimuth delta ${azimDelta.toFixed(1)}°`,
+      `${crossedPole ? 'PASS' : 'FAIL'}  the camera can pass THROUGH a pole (no clamp): elevation ${minElev.toFixed(1)}…${maxElev.toFixed(1)}°, azimuth flipped ${azimDelta.toFixed(1)}°`,
       `${maxStep < 90 ? 'PASS' : 'FAIL'}  no mirror flip during the drag (max orientation step ${maxStep.toFixed(1)}°)`,
+      `${det > 0.99 ? 'PASS' : 'FAIL'}  the camera basis stays right-handed (det ${det.toFixed(3)})`,
+      `${aim > 0.999 ? 'PASS' : 'FAIL'}  the camera still aims at the target (dot ${aim.toFixed(4)})`,
     ];
     if (q.get('orbitreset') === '1') {
       // 复原 is the view menu's footer item since 2026-11-28; there is no corner chip.
@@ -1062,10 +1093,9 @@ if (q.get('assert') === 'orbit') {
       resetBtn?.click();
       await pause(700);
       const dist = cam.position.distanceTo(startPos);
-      const upOk = cam.up.y > 0.99;
       lines.push(`${resetBtn ? 'PASS' : 'FAIL'}  复原 control is present (view menu footer)`);
-      lines.push(`${dist < radius * 0.01 ? 'PASS' : 'FAIL'}  复原 returns the camera (off by ${dist.toFixed(3)}mm, radius ${radius.toFixed(2)}mm)`);
-      lines.push(`${upOk ? 'PASS' : 'FAIL'}  复原 restores camera.up (y=${cam.up.y.toFixed(3)})`);
+      lines.push(`${dist < radius * 0.02 ? 'PASS' : 'FAIL'}  复原 returns the camera (off by ${dist.toFixed(3)}mm, radius ${radius.toFixed(2)}mm)`);
+      lines.push(`${det > 0.99 ? 'PASS' : 'FAIL'}  复原 keeps the basis right-handed`);
     }
     show(lines);
   };

@@ -1836,6 +1836,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
     let disposed = false;
     /**
+     * Re-seeds the camera controller after a programmatic pose change. Assigned
+     * below (the fit runs before the controller exists), so it is a holder rather
+     * than a const: the first `applyFit()` happens during the mesh load.
+     */
+    const controller: { resync: (() => void) | null } = { resync: null };
+    /**
      * The ground frame (plane + optional grid), rebuilt with every model.
      *
      * A GROUP, not a plane: the shadow-catching plane and the reference grid have
@@ -2008,6 +2014,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           camera.position.copy(center).addScaledVector(VIEW_DIR, fitDistance(camera, radius));
         };
         applyFit();
+        // Same reason as the standard views: the fit moves the camera behind the
+        // controller's back.
+        controller.resync?.();
         (mesh as unknown as { __radius?: number }).__radius = radius;
 
         // Ground the model in a world that has a floor. Without this the part
@@ -2108,11 +2117,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
         // Mouse interaction: wheel zoom, left-drag orbit, right-drag pan — the
         // stock three.js mapping, shared by every CAD viewport.
-        const { controls, dispose: disposeControls } = createFreeOrbit(camera, renderer.domElement, {
+        const { controls, resync, dispose: disposeControls } = createFreeOrbit(camera, renderer.domElement, {
           target: center,
           minDistance: radius * 0.3,
           maxDistance: radius * 10,
         });
+        controller.resync = resync;
 
         // U11: an orthographic twin. Both cameras sit at the same place looking
         // the same way; only the projection differs, so switching does not move
@@ -2164,7 +2174,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           camera.up.set(up[0], up[1], up[2]);
           camera.position.copy(controls.target).addScaledVector(dir, distance);
           camera.lookAt(controls.target);
-          controls.update();
+          // Arcball keeps its own copy of the camera matrix; without this the
+          // next drag is applied to the pose we just left (a visible jump).
+          controller.resync?.();
           syncOrtho();
         };
         viewToolsRef.current = {
@@ -2175,7 +2187,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         versionResetRef.current = () => {
           controls.target.copy(center);
           applyFit();
-          controls.update();
+          controller.resync?.();
         };
 
         // Resize with the panel (right sidebar width changes on drag).
@@ -2185,6 +2197,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           const w = mount.clientWidth;
           const h = mount.clientHeight || 420;
           renderer.setSize(w, h);
+          // TrackballControls maps the pointer through the canvas rectangle it
+          // measured when it was built; without this a resized dock rotates at the
+          // wrong rate (the right sidebar is dragged all the time).
+          controls.handleResize();
           const resized = renderer.getDrawingBufferSize(new THREE.Vector2());
           composer.setSize(resized.x, resized.y);
           camera.aspect = w / h;
