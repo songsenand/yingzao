@@ -74,7 +74,9 @@ check(first.inletUx >= 0.85 * first.latticeVelocity, 'inlet drive effective', `i
 const ratio = first.peakUx / (1.5 * first.latticeVelocity);
 check(ratio >= 0.90 && ratio <= 1.10, 'Poiseuille development band', `peak ratio=${ratio.toFixed(3)} (band 0.90–1.10)`);
 check(first.mirrorError <= 0.01, 'centerline mirror symmetry ≤ 1% of peak', `${(first.mirrorError * 100).toFixed(3)}%`);
-check(first.massError <= 0.02, 'mass drift ≤ 2%', `${(first.massError * 100).toFixed(2)}%`);
+check(first.massError <= 0.02, 'domain mass drift ≤ 2%', `${(first.massError * 100).toFixed(2)}%`);
+check(first.massBalanceRelative <= 0.02, 'flux balance residual ≤ 2% of inlet',
+  `${(first.massBalanceRelative * 100).toFixed(2)}%`);
 
 const same = JSON.stringify(first.centerline) === JSON.stringify(second.centerline)
   && first.peakUx === second.peakUx && first.inletUx === second.inletUx;
@@ -115,7 +117,9 @@ mesh.export(${JSON.stringify(stl)})
         check(pipe.solidFraction >= 0.4 && pipe.solidFraction <= 0.8, 'pipe wall fraction is plausible',
           String(pipe.solidFraction));
         check(pipe.peakUx > 0.5 * pipe.latticeVelocity, 'pipe flow has a positive peak', String(pipe.peakUx));
-        check(pipe.massError <= 0.03, 'pipe mass drift ≤ 3%', `${(pipe.massError * 100).toFixed(2)}%`);
+        check(pipe.massError <= 0.03, 'pipe domain mass drift ≤ 3%', `${(pipe.massError * 100).toFixed(2)}%`);
+        check(pipe.massBalanceRelative <= 0.03, 'pipe flux balance residual ≤ 3% of inlet',
+          `${(pipe.massBalanceRelative * 100).toFixed(2)}%`);
       }
     }
   } finally {
@@ -150,7 +154,15 @@ mesh.export(${JSON.stringify(stl)})
     check(value.metrics?.engine === 'native', 'simulate_lbm forwards native backend', String(value.metrics?.engine));
     check(['developed', 'developing', 'underdeveloped'].includes(value.overallStatus),
       'simulate_lbm returns a tool-level overallStatus', String(value.overallStatus));
+
+    const missing = await def.execute({ backend: 'lettuce', cells: [24, 12, 12], steps: 2000 });
+    check(missing.overallStatus === 'capability-missing', 'lettuce returns capability-missing', String(missing.overallStatus));
+    check(missing.metrics?.sizeMB === 250 && missing.metrics?.fallback === 'native (Stage-A channel/straight-pipe only)',
+      'capability-missing carries size/fallback', JSON.stringify(missing.metrics));
   }
+  const caps = await worker.request('fluid_backends', {});
+  check(caps.default === 'native' && caps.backends?.native?.installed === true,
+    'fluid_backends registry: native installed/default', JSON.stringify(caps.backends?.native));
 }
 
 console.log(failures ? `\naccept-lbm-native: ${failures} FAILURE(S)` : '\naccept-lbm-native: PASS');

@@ -204,7 +204,49 @@ def op_versions(_params: dict) -> dict:
     import importlib.util
 
     found["xlb"] = "available (spec)" if importlib.util.find_spec("xlb") else "unavailable: not installed"
+    found["lettuce"] = "available (spec)" if importlib.util.find_spec("lettuce") else "unavailable: not installed"
+    found["native"] = "built-in"
     return {"python": sys.version.split()[0], "packages": found}
+
+
+def op_fluid_backends(_params: dict) -> dict:
+    """Capability registry for the fluid backends (F5, 2026-12-07)."""
+    import importlib.util
+
+    def installed(name: str) -> bool:
+        return importlib.util.find_spec(name) is not None
+
+    return {
+        "default": "native",
+        "backends": {
+            "native": {
+                "installed": True,
+                "kind": "core",
+                "license": "Apache-2.0",
+                "sizeMB": 0,
+                "gpu": "none",
+                "note": "numba D3Q19 BGK channel/straight-pipe; no XLB/JAX/Warp/torch",
+            },
+            "xlb": {
+                "installed": installed("xlb"),
+                "kind": "test-only",
+                "license": "Apache-2.0",
+                "sizeMB": 746,
+                "gpu": "recommended",
+                "proposal": "build scripts/requirements-xlb-test.txt into a test runtime; set --xlb-runtime",
+                "note": "Stage-A channel; not in the default lock",
+            },
+            "lettuce": {
+                "installed": installed("lettuce"),
+                "kind": "optional",
+                "license": "MIT",
+                "sizeMB": 250,
+                "gpu": "optional",
+                "proposal": "future DSH solver plugin (F6); not installed",
+                "note": "PyTorch LBM; channel/3D adapter planned",
+            },
+        },
+    }
 
 
 def op_stl_stats(params: dict) -> dict:
@@ -9578,6 +9620,7 @@ def op_retention(params: dict) -> dict:
 HANDLERS = {
     "ping": op_ping,
     "versions": op_versions,
+    "fluid_backends": op_fluid_backends,
     "stl_stats": op_stl_stats,
     "closest_points": op_closest_points,
     "closest_mesh_mesh": op_closest_mesh_mesh,

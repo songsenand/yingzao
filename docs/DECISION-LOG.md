@@ -8880,3 +8880,34 @@ XLB peak/1.5U 0.980 vs native 0.980，centerline RMS 0.08%，mirror 均 0.00%；
 （default/outlet/sample_x/CLI）、`src/host/tools.ts`（native default）、`scripts/requirements-xlb-test.txt`、
 `scripts/accept-lbm-cross.mjs`、`package.json`（`accept:lbm-cross`）、docs/TODO。
 XLB/lettuce 作为 DSH 独立插件的 manifest/registry 仍未实现（F5/F6/F7）。
+
+## 2026-12-07：流体 capability registry + 通量平衡（F5 partial）
+
+**触发条件：** 第 1 条（用户“继续下一步”）；第 4 条（工具错误语义、验收指标、后续 solver 插件契约）。
+
+**要解决的问题：** ① 缺 backend 时 `simulate_lbm` 会直接抛 worker 错误，agent 既不知道“没装”还是“算坏了”，
+也没有大小/许可证/安装建议；② `massError` 是 start/end 的域内总质量变化，不是质量守恒，且已被
+DoNothing 出口的 17% 域内漂移证明会误导。
+
+**决策内容：**
+
+1. worker 新增 `fluid_backends` capability registry：`native`（core）/`xlb`（test-only）/
+   `lettuce`（optional）各自 `installed / kind / license / sizeMB / GPU / proposal`。
+2. `simulate_lbm({backend})` 先查 registry；缺失时返回 `overallStatus: "capability-missing"` +
+   `requestedBackend / installed / kind / license / sizeMB / proposal / fallback`，**不安装、不静默 fallback**。
+3. native 新增通量平衡指标：`inletMass` / `outletMass` / `massBalanceResidual` /
+   `massBalanceRelative = |ΔM - (M_in - M_out)| / M_in`；`massError` 保留但降级为“域内库存变化”。
+4. `--fluid` 安装 profile、用户同意/审计、solver plugin manifest 仍留 F5；本次只落 registry + 错误语义 + 指标。
+
+**理由：** agent 需要先区分“没装”和“算坏”，否则会把缺依赖当成物理失败；质量守恒必须用通量，
+不能用域内总量。capability-missing 的 proposal/大小/许可证也是后续“安装必须用户同意”的输入。
+
+**依据：** 通道 32×16×16/Re100：`massBalanceRelative` **0.38%**；直圆管 STL：**0.70%**；
+DoNothing 出口的旧 `massError` 为 **17%**、通量平衡 **98.8%**（说明旧口径不能当守恒）；
+`accept-lbm-native` **25/25 PASS**；`accept-lbm-cross` native/XLB **0.980/0.980**，RMS **0.08%**；
+`accept-lbm-channel` ALL PASS；typecheck/build 通过。
+
+**影响：** `python/cad_worker/worker.py`（`fluid_backends`）、`src/host/tools.ts`
+（capability-missing + backend enum）、`python/cad_worker/lbm_native.py`（通量指标）、
+`scripts/accept-lbm-native.mjs`（25 项）、docs/TODO。`--fluid`/consent/audit 与
+XLB/lettuce 独立插件 manifest 仍未做。

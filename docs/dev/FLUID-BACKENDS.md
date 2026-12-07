@@ -202,7 +202,8 @@ venv 不是安全沙箱（权限/沙箱是另一层）。
 | 长度 | 16×32×32 → 0.815；32×16×16 → 1.033；64×16×16 → 1.219 | 长度 **≥32 格**（且截面要够）；16 格入口未发展 |
 | Re | 5 → 1.488 / mass 5.83%；10 → 1.437 / 2.75%；25 → 1.341 / 1.02%；50 → 1.198 / 0.48%；100 → 1.033 / 0.21%；200 → 0.916 / 0.08%；300 → 0.867；350 → 0.862；400 → 0.859；500 → 0.851；800 → **unstable** | 可信区间约 **100–200**；50–500 可看趋势但绝对值别引；**800 发散**；低 Re 的“峰值偏高”是入口/参考值限制，不是精确解 |
 | u（格点速度） | .01 → 1.034 / mass .01%；.03 → 1.030 / .04%；.05 → 1.033 / .21%；.08 → 1.045 / .76%；.10 → 1.057 / 1.36%；.15 → 1.103 / 4.21%；.20 → **unstable** | 建议 **≤0.10**；>0.15 可压缩/质量误差明显 |
-| 质量漂移 | 常规 0.01–1.36%；30k 步 0.50% | 不随步数累积；入口/出口边界有一次性偏移 |
+| 质量漂移（旧口径） | 常规 0.01–1.36%；30k 步 0.50% | 只是域内库存变化，不作为守恒证据 |
+| **通量平衡**（新） | 通道 **0.38%**；直管 **0.70%**（占入口通量） | `ΔM - (M_in - M_out)`；出口 DoNothing 会到 ~99%，证明旧口径无用 |
 | 确定性 | 两次相同输入逐位一致（无 RNG） | 可做回归 |
 
 > `peak/1.5U` 是通道参考；三维方管/圆管的真实中心线峰值不是严格的 1.5U（圆管更接近 2U）。
@@ -227,7 +228,27 @@ venv 不是安全沙箱（权限/沙箱是另一层）。
 native **0.980** vs XLB **0.980**（peak/1.5U），centerline RMS **0.08%**，两者 mirror 0.00%；`accept:lbm-cross` PASS。
 之前的 0.753 vs 1.020 是**比较对象不一致**：XLB 只建了 y 壁（z 周期）且用 halfway 壁（流体宽度 ny），native 是四壁方管（流体宽度 ny-2）。XLB 改成四壁 fullway + 压力出口后两者对齐。
 
-### 9.3 明确不能做（缺口）
+### 9.3 能力注册表与 capability-missing（F5 部分）
+
+worker op `fluid_backends` 返回：
+
+```json
+{
+  "default": "native",
+  "backends": {
+    "native":  {"installed": true,  "kind": "core",      "license": "Apache-2.0", "sizeMB": 0},
+    "xlb":     {"installed": false, "kind": "test-only", "license": "Apache-2.0", "sizeMB": 746, "gpu": "recommended"},
+    "lettuce": {"installed": false, "kind": "optional",  "license": "MIT",        "sizeMB": 250, "gpu": "optional"}
+  }
+}
+```
+
+`simulate_lbm({backend:"lettuce"})` 现在返回 `overallStatus: "capability-missing"`：
+带 `requestedBackend` / `installed` / `kind` / `license` / `sizeMB` / `proposal` / `fallback`，
+**不安装、不 fallback、不报假结果**。默认 `native` 不受影响。
+`--fluid` 安装 profile、用户同意/审计、XLB/lettuce 独立插件 manifest 仍待 F5/F6/F7。
+
+### 9.4 明确不能做（缺口）
 
 - **任意复杂几何**：STL 体素目前只验证了“沿 +x 开口的直管/直方管”；阀体、泵体、弯头、障碍物、斜置管都还没有进出口面识别和验证。
 - **压力入口/质量流/周期边界/运动壁面/动网格**：只有 Zou-He 速度入口 + 压力出口。
@@ -236,7 +257,7 @@ native **0.980** vs XLB **0.980**（peak/1.5U），centerline RMS **0.08%**，�
 - **Δp / 流量 / Cv / 全场导出 / 收敛判据 / 物理单位换算**：当前只给中心线、峰值、稳定性指标。
 - **回放**：`simulate_lbm` 有 `backend: native`，但只返回 JSON 指标，没有 3D 回放；MPM 才是回放车道。
 
-### 9.4 结论
+### 9.5 结论
 
 Phase 1 + F4 是**通道/直管验证内核**，用来证明“后端管线 + 数值基线 + STL 体素 + worker/tool 转发”成立；
 它能做通道/方管/直圆管的低 Re 定性筛查，**不能回答“这个阀/泵能不能用”**。下一步 F5 是 capability
@@ -251,4 +272,5 @@ npm run probe:lbm-native       # quick；--full 复跑 §9 矩阵
 node scripts/accept-lbm-cross.mjs   # test-only XLB；无 xlb 时 SKIP
 ```
 
-当前结果：**20/20 PASS**（通道 + Zou-He + STL 直管 + worker + tool）；`accept:lbm-cross` **PASS**（native vs XLB 0.980/0.980，RMS 0.08%）。
+当前结果：**25/25 PASS**（通道 + 通量平衡 + Zou-He + STL 直管 + worker/tool + capability-missing）；
+`accept:lbm-cross` **PASS**（native vs XLB 0.980/0.980，RMS 0.08%）。

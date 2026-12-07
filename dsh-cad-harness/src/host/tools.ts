@@ -4712,8 +4712,8 @@ export function registerCadTools(
     parameters: {
       backend: {
         type: 'string',
-        enum: ['xlb', 'native'],
-        description: 'LBM engine. "native" (default) = self-contained numba D3Q19 BGK (no JAX/Warp/torch); "xlb" = optional/test XLB+JAX. Both are Stage-A channel templates: box walls, no embedded solids.',
+        enum: ['native', 'xlb', 'lettuce'],
+        description: 'LBM engine. "native" (default) = self-contained numba D3Q19 BGK (no JAX/Warp/torch); "xlb" = test-only XLB+JAX; "lettuce" = planned DSH solver plugin (returns capability-missing until installed). All are Stage-A channel templates: box walls, no embedded solids.',
       },
       cells: {
         type: 'array',
@@ -4748,8 +4748,35 @@ export function registerCadTools(
     async execute(args: unknown) {
       const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number };
       const backend = a.backend ?? 'native';
+      const worker = await ensurePythonWorker();
+      if (backend !== 'native') {
+        const caps = await worker.request<{
+          default: string;
+          backends: Record<string, { installed: boolean; kind: string; license: string; sizeMB: number; proposal?: string; note?: string }>;
+        }>('fluid_backends', {});
+        const cap = caps.backends[backend];
+        const adapterReady = backend === 'xlb';
+        if (!cap || !cap.installed || !adapterReady) {
+          return {
+            overallStatus: 'capability-missing',
+            metrics: {
+              requestedBackend: backend,
+              defaultBackend: caps.default,
+              installed: Boolean(cap?.installed),
+              kind: cap?.kind ?? 'unknown',
+              license: cap?.license ?? '—',
+              sizeMB: cap?.sizeMB ?? null,
+              proposal: cap?.proposal ?? `install the ${backend} solver plugin`,
+              fallback: 'native (Stage-A channel/straight-pipe only)',
+              reason: cap?.installed
+                ? `the ${backend} adapter is not implemented in this version`
+                : `the ${backend} solver plugin is not installed`,
+            },
+          };
+        }
+      }
       const op = backend === 'native' ? 'lbm_native_channel' : 'lbm_channel';
-      const result = await (await ensurePythonWorker()).request<Record<string, unknown>>(op, {
+      const result = await worker.request<Record<string, unknown>>(op, {
         gridShape: a.cells ?? [48, 24, 24],
         reynolds: a.reynolds ?? 100,
         latticeVelocity: a.latticeVelocity ?? 0.05,
@@ -4770,6 +4797,16 @@ export function registerCadTools(
       const value = (result as { value?: { overallStatus: string; metrics: Record<string, unknown> } }).value;
       if (!value) return undefined;
       const m = value.metrics as Record<string, unknown>;
+      if (value.overallStatus === 'capability-missing') {
+        const size = typeof m.sizeMB === 'number' ? `${m.sizeMB} MB` : 'unknown size';
+        return [{
+          type: 'text',
+          text: `LBM backend ${String(m.requestedBackend)} is unavailable (${String(m.reason)}). ` +
+            `Kind: ${String(m.kind)} · license: ${String(m.license)} · size: ${size}. ` +
+            `Proposal: ${String(m.proposal)}. Fallback: ${String(m.fallback)}. ` +
+            'Nothing was installed; installation needs explicit user approval.',
+        }] as never;
+      }
       const n = (k: string): string => {
         const v = m[k];
         return typeof v === 'number' ? v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : '—';

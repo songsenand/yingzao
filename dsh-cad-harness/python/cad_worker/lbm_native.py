@@ -341,6 +341,19 @@ def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True):
     return solid, origin, cells, stats
 
 
+@njit(cache=True)
+def _face_flux(f, solid, nx, ny, nz, xface):
+    """Mass flux Σ f_i c_ix through an x-normal face (lattice units)."""
+    total = 0.0
+    for y in range(ny):
+        for z in range(nz):
+            if solid[xface, y, z]:
+                continue
+            for i in range(19):
+                total += f[i, xface, y, z] * C[i, 0]
+    return total
+
+
 def run_channel(
     grid_shape=None,
     lattice_velocity=0.05,
@@ -431,6 +444,8 @@ def run_channel(
 
     stable = True
     mass0 = _total_mass(f, solid, nx, ny, nz)
+    inlet_mass = 0.0
+    outlet_mass = 0.0
     t0 = time.perf_counter()
     for step in range(2, steps + 1):
         _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
@@ -442,6 +457,8 @@ def run_channel(
         else:
             _apply_outlet_pressure(f, solid, u, nx, ny, nz)
         _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
+        inlet_mass += _face_flux(f, solid, nx, ny, nz, 0)
+        outlet_mass += _face_flux(f, solid, nx, ny, nz, nx - 1)
         if step % check_every == 0 or step == steps:
             if not np.isfinite(f).all():
                 stable = False
@@ -462,6 +479,8 @@ def run_channel(
         n = len(interior)
         mirror_err = max(abs(interior[i] - interior[n - 1 - i]) for i in range(n)) / (abs(peak) or 1.0)
     mass1 = _total_mass(f, solid, nx, ny, nz)
+    mass_balance_residual = (mass1 - mass0) - (inlet_mass - outlet_mass)
+    mass_balance_relative = abs(mass_balance_residual) / max(abs(inlet_mass), 1e-12)
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     max_rss_mb = rss / (1024 * 1024) if sys.platform == "darwin" else rss / 1024
     return {
@@ -483,6 +502,10 @@ def run_channel(
         "peakUx": float(peak),
         "mirrorError": float(mirror_err),
         "massError": float(abs(mass1 - mass0) / (abs(mass0) or 1.0)),
+        "inletMass": round(inlet_mass, 6),
+        "outletMass": round(outlet_mass, 6),
+        "massBalanceResidual": round(mass_balance_residual, 9),
+        "massBalanceRelative": round(mass_balance_relative, 6),
         "maxRSS_MB": round(max_rss_mb, 1),
         "msPerStep": round(wall / timed_steps * 1000.0, 3),
         "wallSeconds": round(wall, 2),

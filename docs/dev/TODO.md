@@ -131,9 +131,9 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
 | F3 | P0 | **done** | native LBM 通道（numba） | `accept:lbm-native` 的通道段 8/8；边界表：截面 ≥24 格、长度 ≥32 格、Re 100–200 可信、u ≤0.1；`probe:lbm-native --full` 可复跑 | 3–5d |
-| F4 | P0 | **done** | STL 体素 + Zou-He + worker op + `simulate_lbm` 的 `backend: native` | **20/20 PASS**：直圆管 STL（solid 11,520 / fluid 4,480，峰值 0.0959，mass 0.90%）；worker `lbm_native_channel`；`simulate_lbm({backend:"native"})` 转发；**cross-engine 48×24×24/Re100：native 0.980 vs XLB 0.980，centerline RMS 0.08%** | 5–8d |
+| F4 | P0 | **done** | STL 体素 + Zou-He + worker op + `simulate_lbm` 的 `backend: native` | **25/25 PASS**：直圆管 STL（solid 11,520 / fluid 4,480，峰值 0.0959）；通道/直管通量平衡 0.38%/0.70%；worker `lbm_native_channel`；`simulate_lbm({backend:"native"})` 转发；**cross-engine 48×24×24/Re100：native 0.980 vs XLB 0.980，centerline RMS 0.08%** | 5–8d |
 | F5.0 | P0 | **done** | native 默认 + XLB/JAX/Warp 出默认锁 | 默认 `simulate_lbm` 走 native；`requirements.lock` 去掉 xlb/jax/jaxlib/ml_dtypes/opt_einsum/warp（约 749MB）；XLB 改 test-only（`scripts/requirements-xlb-test.txt`）；`accept-lbm-cross` 对齐 0.980/0.980 | 2–3d |
-| F5 | P1 | planned | capability registry + `--fluid` profile + 同意/审计 | `--fluid=off / native / lettuce / xlb`；缺 backend 返回 `capability-missing`；用户同意后 provision；run 元数据记录 backend/版本 | 5–8d |
+| F5 | P1 | **partial** | capability registry + `--fluid` profile + 同意/审计 | `fluid_backends` op + `simulate_lbm` 的 `capability-missing` 已落（native/xlb/lettuce 的大小/许可证/proposal/fallback）；`--fluid` profile、用户同意/审计、solver plugin manifest 仍待做 | 5–8d |
 | F6 | P1 | planned | lettuce **DSH 独立仿真插件**（可选） | 不是本插件内部 adapter：独立包/manifest/版本/依赖/测试；核心只保留 contract；Poiseuille/通道与 native 同指标；总体积约 250MB；用户可见大小/许可证 | 5–8d |
 | F7 | P2 | planned | XLB **DSH 独立仿真插件** + 3D 扩展 | 先作为 **test-only 独立插件**（默认锁不含 xlb/jax/warp）；3D STL/IBM/压力 BC；与 native 同 BC 的 cross-engine；不默认安装 | 10–15d |
 
