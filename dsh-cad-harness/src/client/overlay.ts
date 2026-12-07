@@ -10,7 +10,9 @@
 // be verified in the sandbox harness.
 import React, { useEffect, useRef } from 'react';
 import { t as tr } from './i18n.ts';
-import { AXIS_PALETTE, SCENE, T } from './tokens.ts';
+import { SCENE, T } from './tokens.ts';
+import { CUBE_FACES, projectCube, type CubeFaceKey } from './view-cube';
+import type { AxisSnap, StandardView } from './view-orientation';
 import * as THREE from 'three';
 
 export interface OverlayScene {
@@ -26,11 +28,18 @@ const PLATE: React.CSSProperties = {
   backdropFilter: 'blur(1.5px)',
 };
 
-const AXES: { label: string; dir: [number, number, number]; color: string }[] = [
-  { label: 'X', dir: [1, 0, 0], color: AXIS_PALETTE.x },
-  { label: 'Y', dir: [0, 1, 0], color: AXIS_PALETTE.y },
-  { label: 'Z', dir: [0, 0, 1], color: AXIS_PALETTE.z },
-];
+/**
+ * Half-edge of the projected cube, in plate units.
+ *
+ * The plate is 78 units wide with a 6-unit margin; at 15 the cube spans 30 units
+ * of the 66 usable ones, which leaves room for a label on each visible face and
+ * still reads as a solid at 56 CSS px.
+ */
+const CUBE_SIZE = 17;
+
+/** The plate's centre, in the SVG's own units (viewBox is 78 wide, 6..72). */
+const PLATE_CX = 33;
+const PLATE_CY = 33;
 
 /** The scale bar never changes length; only its readout does. */
 const SCALE_BAR_PX = 52;
@@ -59,11 +68,19 @@ export function ViewportOverlay(props: {
    * one control group). Positioned by the caller; pointer events are its own.
    */
   chrome?: React.ReactNode;
+  /**
+   * Snap to a standard view when a cube face is clicked.
+   *
+   * The cube is the control, not a decoration: the triad it replaces could only
+   * be read, and the 视图 menu was the only way to say "look at the top".
+   */
+  onLook?: (view: StandardView | AxisSnap) => void;
 }): React.ReactElement {
   const ink = props.ink ?? { color: SCENE.overlayInk, halo: SCENE.overlayHalo };
   const rootRef = useRef<HTMLDivElement>(null);
-  const lineRefs = useRef<(SVGLineElement | null)[]>([]);
-  const labelRefs = useRef<(SVGTextElement | null)[]>([]);
+  /** One polygon per cube face, keyed by view; reused across frames. */
+  const faceRefs = useRef<Map<CubeFaceKey, SVGPolygonElement | null>>(new Map());
+  const faceTextRefs = useRef<Map<CubeFaceKey, SVGTextElement | null>>(new Map());
   const barRef = useRef<HTMLDivElement>(null);
   // NB: `labelRefs` above is the triad's SVG <text> elements; these are the
   // pinned DOM chips. Read the specs through a ref (callers pass a fresh array).
@@ -80,7 +97,7 @@ export function ViewportOverlay(props: {
   useEffect(() => {
     // Arms are length-scaled by the axis's own foreshortening, so an axis
     // pointing at the viewer shrinks to a stub — that is the depth cue.
-    const CX = 33, CY = 33, ARM = 26, ARM_MIN = 8;
+    const CX = PLATE_CX, CY = PLATE_CY;
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
@@ -94,36 +111,51 @@ export function ViewportOverlay(props: {
         top?: number; bottom?: number; isOrthographicCamera?: boolean;
       };
       const e = cam.matrixWorld.elements;
-      // Camera basis in world space (columns of matrixWorld).
-      const right = [e[0]!, e[4]!, e[8]!];
-      const up = [e[1]!, e[5]!, e[9]!];
-      const back = [e[2]!, e[6]!, e[10]!];       // +Z of the camera = away from the eye
+      // Camera basis in world space. `elements` is COLUMN-major, so the basis
+      // vectors are e[0..2] / e[4..6] / e[8..10]; the old code read e[0],e[4],e[8]
+      // — the matrix's first ROW — which is the inverse rotation. That is why the
+      // corner triad appeared to spin the wrong way ("坐标轴乱转") and why the cube
+      // first came out as two detached rhombi.
+      const right = [e[0]!, e[1]!, e[2]!];
+      const up = [e[4]!, e[5]!, e[6]!];
+      const back = [e[8]!, e[9]!, e[10]!];       // +Z of the camera = toward the eye
       const eye = [e[12]!, e[13]!, e[14]!];
 
-      // --- coordinate triad: project each world axis onto the screen ---
-      for (let i = 0; i < AXES.length; i++) {
-        const a = AXES[i]!;
-        const [ax, ay, az] = a.dir;
-        const sx = ax * right[0]! + ay * right[1]! + az * right[2]!;
-        const sy = -(ax * up[0]! + ay * up[1]! + az * up[2]!);
-        const len = Math.hypot(sx, sy) || 1e-6;
-        const arm = Math.max(ARM_MIN, len * ARM);
-        const depth = ax * back[0]! + ay * back[1]! + az * back[2]!;  // >0 = pointing away
-        const x2 = CX + (sx / len) * arm;
-        const y2 = CY + (sy / len) * arm;
-        const line = lineRefs.current[i];
-        if (line) {
-          line.setAttribute('x1', String(CX));
-          line.setAttribute('y1', String(CY));
-          line.setAttribute('x2', x2.toFixed(1));
-          line.setAttribute('y2', y2.toFixed(1));
-          line.setAttribute('opacity', depth > 0.15 ? '0.45' : '1');
+      // --- the view cube: three visible faces, labelled 顶/底/前/后/左/右 ---
+      // Same camera basis as the old triad, so this stays an orthographic
+      // projection of a real cube (view-cube.ts owns the maths).
+      const cube = projectCube(
+        {
+          right: [right[0]!, right[1]!, right[2]!],
+          up: [up[0]!, up[1]!, up[2]!],
+          back: [back[0]!, back[1]!, back[2]!],
+        },
+        { x: CX, y: CY },
+        CUBE_SIZE,
+      );
+      const visible = new Set<CubeFaceKey>();
+      for (const face of cube) {
+        visible.add(face.key);
+        const poly = faceRefs.current.get(face.key);
+        if (poly) {
+          poly.setAttribute('points', face.points);
+          // A face seen edge-on is a sliver; fading it keeps the cube from
+          // reading as a jagged star at the extremes.
+          poly.setAttribute('opacity', (0.35 + 0.65 * face.facing).toFixed(3));
         }
-        const label = labelRefs.current[i];
-        if (label) {
-          label.setAttribute('x', (CX + (sx / len) * (arm + 7)).toFixed(1));
-          label.setAttribute('y', (CY + (sy / len) * (arm + 7)).toFixed(1));
-          label.setAttribute('opacity', depth > 0.15 ? '0.45' : '1');
+        const text = faceTextRefs.current.get(face.key);
+        if (text) {
+          text.setAttribute('x', face.labelX.toFixed(1));
+          text.setAttribute('y', face.labelY.toFixed(1));
+          text.setAttribute('display', face.showLabel ? 'inline' : 'none');
+          text.setAttribute('opacity', (0.35 + 0.65 * face.facing).toFixed(3));
+        }
+      }
+      // A face that turned away must not keep a stale polygon from last frame.
+      for (const [key, poly] of faceRefs.current) {
+        if (!visible.has(key)) {
+          poly?.setAttribute('opacity', '0');
+          faceTextRefs.current.get(key)?.setAttribute('display', 'none');
         }
       }
 
@@ -213,23 +245,31 @@ export function ViewportOverlay(props: {
           width: 56, height: 56, viewBox: '-6 -6 78 78',
           style: { display: 'block' },
         },
-        React.createElement('circle', {
-          cx: 33, cy: 33, r: 2.4, fill: SCENE.overlayDot, opacity: 0.85,
-        }),
-        ...AXES.map((a, i) => React.createElement('line', {
-          key: `l${a.label}`,
-          ref: (el: SVGLineElement | null) => { lineRefs.current[i] = el; },
-          x1: 33, y1: 33, x2: 33, y2: 33,
-          stroke: a.color, strokeWidth: 2, strokeLinecap: 'round',
+        // Faces are painted in `projectCube`'s painter order (farthest first),
+        // but the DOM order is fixed here; opacity carries the depth instead, so
+        // the near face always reads as the near face.
+        ...CUBE_FACES.map((face) => React.createElement('polygon', {
+          key: `f${face.key}`,
+          ref: (el: SVGPolygonElement | null) => { faceRefs.current.set(face.key, el); },
+          'data-cube-face': face.key,
+          points: `${PLATE_CX},${PLATE_CY} ${PLATE_CX},${PLATE_CY} ${PLATE_CX},${PLATE_CY} ${PLATE_CX},${PLATE_CY}`,
+          fill: ink.color, fillOpacity: 0.16,
+          stroke: ink.color, strokeWidth: 1.2, strokeLinejoin: 'round',
+          opacity: 0,
+          // The cube IS the control: only a face that can be seen can be clicked.
+          style: { cursor: 'pointer', pointerEvents: 'auto' },
+          onClick: () => props.onLook?.(face.key),
         })),
-        ...AXES.map((a, i) => React.createElement('text', {
-          key: `t${a.label}`,
-          ref: (el: SVGTextElement | null) => { labelRefs.current[i] = el; },
-          x: 33, y: 33,
-          fill: a.color, fontSize: 10, fontWeight: 700,
+        ...CUBE_FACES.map((face) => React.createElement('text', {
+          key: `t${face.key}`,
+          ref: (el: SVGTextElement | null) => { faceTextRefs.current.set(face.key, el); },
+          'data-cube-label': face.key,
+          x: PLATE_CX, y: PLATE_CY,
+          fill: ink.color, fontSize: 9, fontWeight: 700,
           textAnchor: 'middle', dominantBaseline: 'middle',
-          style: { paintOrder: 'stroke', stroke: ink.halo, strokeWidth: 2.5 },
-        }, a.label)),
+          display: 'none',
+          style: { paintOrder: 'stroke', stroke: ink.halo, strokeWidth: 2, pointerEvents: 'none' },
+        }, face.label)),
       ),
       React.createElement(
         'div',

@@ -5892,6 +5892,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       meshSource && !glError && React.createElement(ViewportOverlay, {
         getScene: () => versionSceneRef.current,
         ink: overlayInk(bg),
+        // The cube's faces are the view control: same entry point as the menu's
+        // standard views, so a click and a menu item cannot drift apart.
+        onLook: (view) => viewToolsRef.current?.look(viewDirection(view), view),
         chrome: React.createElement(React.Fragment, null, viewMenu, ghostToggle, bgPicker, machineChip),
         // No `onReset` here on purpose: 复原 is the view menu's footer item (the
         // corner chip it used to be is gone). Playback keeps the overlay chip,
