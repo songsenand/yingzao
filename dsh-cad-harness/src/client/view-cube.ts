@@ -16,6 +16,7 @@
 // standard views, so clicking 顶 lands exactly where the 视图 menu's 顶 does.
 
 import type { AxisSnap, StandardView } from './view-orientation';
+import type { CadKey } from './i18n';
 
 /**
  * The six directions the cube exposes.
@@ -29,7 +30,8 @@ export type CubeFaceKey = 'front' | 'back' | 'left' | 'right' | 'top' | '-z';
 /** One face of the cube: which world direction it looks along, and its label. */
 export interface CubeFace {
   key: CubeFaceKey;
-  label: string;
+  /** i18n key, not a literal: the six faces are the same words as the 视图 menu. */
+  labelKey: CadKey;
   /** Outward normal in world space. */
   normal: [number, number, number];
 }
@@ -41,12 +43,12 @@ export interface CubeFace {
  * when it looks along −X (from +X), `top` from above — see `view-orientation.ts`.
  */
 export const CUBE_FACES: readonly CubeFace[] = [
-  { key: 'front', label: '前', normal: [0, -1, 0] },
-  { key: 'back', label: '后', normal: [0, 1, 0] },
-  { key: 'right', label: '右', normal: [1, 0, 0] },
-  { key: 'left', label: '左', normal: [-1, 0, 0] },
-  { key: 'top', label: '顶', normal: [0, 0, 1] },
-  { key: '-z', label: '底', normal: [0, 0, -1] },
+  { key: 'front', labelKey: 'ui.view.front', normal: [0, -1, 0] },
+  { key: 'back', labelKey: 'ui.view.back', normal: [0, 1, 0] },
+  { key: 'right', labelKey: 'ui.view.right', normal: [1, 0, 0] },
+  { key: 'left', labelKey: 'ui.view.left', normal: [-1, 0, 0] },
+  { key: 'top', labelKey: 'ui.view.top', normal: [0, 0, 1] },
+  { key: '-z', labelKey: 'ui.view.bottom', normal: [0, 0, -1] },
 ];
 
 /** The camera basis, in the order the projection consumes it. */
@@ -60,7 +62,7 @@ export interface CubeBasis {
 /** One face as it should be drawn: a screen-space polygon plus its label. */
 export interface ProjectedFace {
   key: CubeFaceKey;
-  label: string;
+  labelKey: CadKey;
   /** SVG `points` value, already offset by the cube's centre. */
   points: string;
   /** Face centre on screen, for the label. */
@@ -119,7 +121,7 @@ export function projectCube(
     const labelY = corners.reduce((sum, c) => sum + c[1], 0) / corners.length;
     out.push({
       key: face.key,
-      label: face.label,
+      labelKey: face.labelKey,
       points,
       labelX,
       labelY,

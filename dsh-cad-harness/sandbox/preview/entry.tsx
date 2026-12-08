@@ -1629,7 +1629,7 @@ if (q.get('assert') === 'section') {
     if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
     pre.textContent = lines.join('\n');
   };
-  const tick = () => {
+  const tick = async () => {
     const tools = document.querySelector('[data-playback-tools]') as HTMLElement | null;
     // The sandbox freezes the canvas into an <img> at ~2.9s for the capture;
     // the 3D surface is still there, just no longer a <canvas> node.
@@ -1657,6 +1657,17 @@ if (q.get('assert') === 'section') {
     const key = scene?.getObjectByName?.('key');
     let creases = 0;
     scene?.traverse?.((o: any) => { if (o?.userData?.playbackCrease) creases++; });
+    // P2: the replay's view cube is a CONTROL, not decoration. Click 顶 and
+    // measure the camera direction; the shared view-orientation maths is what
+    // makes it land where the part viewport's 视图 menu would.
+    const cubeTop = document.querySelector('[data-cube-face="top"]') as SVGElement | null;
+    cubeTop?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 350));
+    const p = host?.__camera?.position;
+    const t = host?.__controls?.target;
+    const d = p && t ? [p.x - t.x, p.y - t.y, p.z - t.z] : [0, 0, 0];
+    const len = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
+    const topDot = d[2]! / len;
     show([
       `section cut (dock ${w}×${h})`,
       `${canvas ? 'PASS' : 'FAIL'}  the playback canvas is present`,
@@ -1669,6 +1680,7 @@ if (q.get('assert') === 'section') {
       `${ground && grid ? 'PASS' : 'FAIL'}  the replay has a floor and a reference grid`,
       `${creases > 0 ? 'PASS' : 'FAIL'}  the replay parts carry crease overlays (${creases})`,
       `${key?.castShadow ? 'PASS' : 'FAIL'}  the replay key light casts shadows`,
+      `${cubeTop && Math.abs(topDot - 1) < 1e-3 ? 'PASS' : 'FAIL'}  a cube face click snaps to that view (top dot ${topDot.toFixed(4)})`,
     ]);
   };
   setTimeout(tick, 3000);

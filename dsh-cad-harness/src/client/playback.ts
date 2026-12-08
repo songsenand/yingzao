@@ -15,6 +15,7 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { ViewportOverlay, type OverlayScene } from './overlay';
 import { fitBoxDistance, fitDistance } from './fit';
+import { cameraUpFor, viewDirection, type AxisSnap, type StandardView } from './view-orientation';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
@@ -59,6 +60,8 @@ interface SceneHandle {
   setBounds: (box: THREE.Box3) => void;
   /** Clip every part material with this plane (null restores full geometry). */
   setClip: (plane: THREE.Plane | null) => void;
+  /** Snap the camera to a named view, same directions as the part viewport. */
+  look: (view: StandardView | AxisSnap) => void;
   /** Recolour the crease overlays when the caller's ground changes. */
   setEdgeInk: (color: string) => void;
   dispose: () => void;
@@ -208,6 +211,21 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     controls.update();
   };
 
+  /**
+   * Named views for the replay's view cube. The directions are the shared
+   * `view-orientation` ones, so a cube click lands where the part viewport's
+   * 视图 menu would; the pole rule (up switches to +Y) is the same function.
+   */
+  const look = (view: StandardView | AxisSnap) => {
+    const direction = new THREE.Vector3(...viewDirection(view));
+    const distance = Math.max(camera.position.distanceTo(controls.target), 1e-6);
+    camera.position.copy(controls.target).addScaledVector(direction, distance);
+    const up = cameraUpFor([direction.x, direction.y, direction.z]);
+    camera.up.set(up[0], up[1], up[2]);
+    camera.lookAt(controls.target);
+    controls.update();
+  };
+
   let ground: THREE.Mesh | null = null;
   let groundGrid: THREE.LineSegments | null = null;
   let currentEdgeInk: string = edgeInk;
@@ -340,6 +358,7 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     get bounds() { return bounds; },
     setBounds: (box: THREE.Box3) => { bounds = box.clone(); decorate(box); },
     setClip,
+    look,
     setEdgeInk,
     // Recomputed from the camera's live aspect, so 复原 also repairs the frame
     // after the dock (or an open disclosure) changed the viewport's shape.
@@ -420,12 +439,14 @@ const PlaybackFrame: React.FC<{
   fallback?: React.ReactNode;
   /** Short dock: hide secondary rows so the 3D viewport keeps room. */
   compact?: boolean;
-  /** Live scene for the corner overlays (triad + scale bar + reset). */
+  /** Live scene for the corner overlays (view cube + scale bar + reset). */
   getScene?: () => OverlayScene | null;
   onReset?: () => void;
+  /** Snap to a named view when a cube face is clicked. */
+  onLook?: (view: StandardView | AxisSnap) => void;
   /** Drawn above the canvas, inside the viewport box (annotation boxes, hints). */
   overlay?: React.ReactNode;
-}> = ({ mountRef, data, controls, moreKeys, fallback, compact, getScene, onReset, overlay }) => {
+}> = ({ mountRef, data, controls, moreKeys, fallback, compact, getScene, onReset, onLook, overlay }) => {
   // A FIXED function region below the canvas. Its height is bought once; the
   // 3D canvas gets everything else and never re-fits when content changes.
   // Export/settings that nobody needs on every frame live behind 更多 and
@@ -454,7 +475,7 @@ const PlaybackFrame: React.FC<{
       },
       fallback ?? React.createElement('div', { ref: mountRef, style: { position: 'absolute', inset: 0 } }),
       overlay ?? null,
-      !fallback && getScene && React.createElement(ViewportOverlay, { getScene, onReset }),
+      !fallback && getScene && React.createElement(ViewportOverlay, { getScene, onReset, onLook }),
     ),
     React.createElement(
       'div',
@@ -1330,6 +1351,7 @@ export function MotionPlaybackView(props: {
       ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }
       : null),
     onReset: () => { if (!err) sceneRef.current?.refit(); },
+    onLook: (view) => sceneRef.current?.look(view),
     controls: [
       // The toolbar is grouped by FUNCTION, not by the order things were added:
       // transport (time), playback settings (what the playhead does), export
@@ -1825,6 +1847,7 @@ export function FluidPlaybackView(props: {
       ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }
       : null),
     onReset: () => sceneRef.current?.refit(),
+    onLook: (view) => sceneRef.current?.look(view),
     controls: [
       React.createElement('button', { key: 'play', onClick: () => setPlaying((p) => !p), style: btn(playing, T.info) },
         playing ? tr('playback.fluidPlaying') : tr('playback.fluidPaused')),
@@ -2215,6 +2238,7 @@ export function PartsPreview(props: {
       if (view) sceneRef.current?.frame(view.center, view.radius, false);
       else sceneRef.current?.refit();
     },
+    onLook: (view) => sceneRef.current?.look(view),
     controls: [
       props.label && React.createElement('span', { key: 'label', style: { fontSize: 11, color: T.soft } }, props.label),
       ...(props.extraControls ?? []),

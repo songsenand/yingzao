@@ -269,7 +269,7 @@ export function ViewportOverlay(props: {
           textAnchor: 'middle', dominantBaseline: 'middle',
           display: 'none',
           style: { paintOrder: 'stroke', stroke: ink.halo, strokeWidth: 2, pointerEvents: 'none' },
-        }, face.label)),
+        }, tr(face.labelKey))),
       ),
       React.createElement(
         'div',
