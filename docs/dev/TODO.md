@@ -134,7 +134,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 > 一个可选 CFD venv；安装/按需安装都要用户同意；缺能力显式报 `capability-missing`。
 >
 > **本轮完成/缺口/证据：** [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)。
-> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15/G0-0/G0-1/G0-2a（已从下表删除）；下表只剩未完成项（F6/F7/V4）。
+> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15/G0-0/G0-1/G0-2a/G0-2b（已从下表删除）；下表只剩未完成项（F6/F7/V4/G0-2c）。
 > **顺序（2026-12-07 用户拍板）：** G0 → G1；F6/F7（solver 插件打包）等抽出手再做。
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
@@ -164,7 +164,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 |---|---|---|---|---|---|
 | G0-0b | P0 | planned | 面板去掉 MPM 按钮 | 只剩 `LBM ·` 一个流体入口；`data-fluid-run` 消失。**阻塞**：`panel.ts` 有并行未提交的 `modeHint/toast` 重构，需等那笔先提交，否则会把别人的 WIP 混进来 | 0.2d |
 | G0-1 | P0 | **已收口** | 单位层：lattice→SI | `physical` 块进 result/report/manifest；`U=Re·ν/L`、`dt=dx/(U/u_lat)`、`pv=p·ρ(U/u_lat)²`、`Q` 自洽；换流体预设格点场逐位不变；`accept:lbm-native` 37/37、`accept-fluid-lbm` 37/37 | — |
-| G0-2b | P0 | next | 任意流向 + 任意开口 | 把几何旋到 +x（保留世界坐标回映射），弯头/三通可跑；开口从 STL 自动识别或显式给面；`accept-fluid-openings`。Δp 驱动已单独收口（G0-2a） | 5–7d |
+| G0-2c | P0 | next | 任意开口（侧向/多出口） | 开口从 STL 自动识别或显式给面；侧向进口、多出口、T 型三通的流量分配；`accept-fluid-openings`。流向（G0-2b）与 Δp（G0-2a）已收口 | 4–6d |
 | G0-3 | P0 | planned | 力/通量积分（MEM） | 圆柱绕流 Cd 对文献 ≤10%（Re 100/1000）；阻力/升力/扭矩进 `physical` | 4–6d |
 | G0-4 | P0 | planned | 稳定碰撞 + LES + 插值反弹 | Re 1e4–1e6 稳定不炸；曲壁（圆柱）阻力不随网格台阶跳变；τ→0.5 区间可跑 | 8–12d |
 | G0-5 | P1 | planned | 响应一致套件 | 参数扰动自动测：灵敏度非零/符号/连续/可比；进 `accept:preview` | 3–4d |

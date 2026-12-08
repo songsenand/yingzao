@@ -4722,6 +4722,7 @@ export function registerCadTools(
     kinematicViscosityM2PerSec?: number;
     lengthMm?: number;
     deltaPPa?: number;
+    flowAxis?: string;
   }
 
   /** Fluid preset (+ optional explicit overrides) as the worker expects it. */
@@ -4782,6 +4783,7 @@ export function registerCadTools(
       fluid: fluidSpecOf(a),
       lengthMm: a.lengthMm,
       ...(a.deltaPPa !== undefined ? { deltaPPa: a.deltaPPa } : {}),
+      ...(a.flowAxis ? { flowAxis: a.flowAxis } : {}),
     }, onProgress ? { onProgress } : undefined);
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
     if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
@@ -5001,6 +5003,11 @@ export function registerCadTools(
       deltaPPa: {
         type: 'number',
         description: 'Drive with a pressure difference (Pa) instead of an inlet velocity: the inlet density is raised so p_in−p_out = deltaPPa, and the flow rate becomes an output. Needs the pressure outlet (default). Keep the resulting lattice velocity ≤0.1 — the run reports it.',
+      },
+      flowAxis: {
+        type: 'string',
+        enum: ['x', '-x', 'y', '-y', 'z', '-z'],
+        description: 'Which way the flow runs through the part. Default "x". The geometry is rotated onto the solver axis and every output (frames, bounds, feature centroids, slice CSV) is mapped back to the part frame; the results are identical to the same part laid along x.',
       },
     },
     output: {

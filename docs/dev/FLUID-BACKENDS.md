@@ -505,3 +505,31 @@ f_i  = f_i^eq(ρ_in,u) + (f_opp − f_opp^eq(ρ_in,u))
 
 **边界**：Δp 选大了 `maxLatticeVelocity` 会顶到 0.1（实测这组是 0.0998），必须提示；
 `accept:lbm-native` 断言 Q 比值 ≤10%、通量平衡 ≤2%、`maxLatticeVelocity` 进 `physical`。
+
+### 12.9 G0-2b：任意流向（2026-12-08 已落）
+
+求解器只会沿 +x 流；**通用性放在几何侧**：把实体旋到 +x，再跑，再把输出映回零件坐标。
+
+```text
+R    : R @ (flow direction) = +x            （Rodrigues；0°/180° 单独处理）
+mesh : v_flow = R @ v_world                 体素化前旋转顶点
+out  : p_world = p_flow @ R                 帧 / bounds / 特征质心 / 切片 CSV
+```
+
+- 入口参数：`flowAxis = x|-x|y|-y|z|-z`（CLI `--axis`，工具面 `flowAxis`）。
+- 输出新增 `frame: {flowAxis, rotated, rotation}`；`boundsMm` 一律是**世界坐标**。
+- 旋转后 `volume.vtk` 不再写（STRUCTURED_POINTS 表达不了旋转网格），只留 `slice_*.csv`；
+  CSV 坐标已映回世界坐标。**宁可不给，也不给错标注的场。**
+
+**验收：同一根管子，沿 x 与沿 z 各跑一次**（Ø20/Ø12×40，dx1，Re100，2000 步）：
+
+| | grid | peak | Q (L/min) | bounds 跨度 |
+|---|---|---|---:|---|
+| pipe_x | 40×20×20 | 0.095912 | 0.035824 | 40×20×20 |
+| pipe_z | 40×20×20 | 0.095912 | 0.035824 | **20×20×40** |
+
+峰值与流量**逐位相同**，只有 bounds 按零件方向翻转——这说明旋转是精确的（90° 是整置换），
+回映射没有丢信息。`accept:lbm-native` **46/46**。
+
+**仍未做（G0-2c）**：开口只能在流向的两个端面。侧向进口、多出口、T 型三通还需要
+开口识别/显式指定；那一步才真正覆盖“任意开口”。

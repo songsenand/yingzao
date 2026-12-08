@@ -97,6 +97,55 @@ def _hydraulic_diameter_mm(solid, nx, ny, nz, dx_mm):
     return 4.0 * best_n * float(dx_mm) * float(dx_mm) / (edges * float(dx_mm))
 
 
+AXIS_VECTORS = {
+    "x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0),
+    "y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
+    "z": (0.0, 0.0, 1.0), "-z": (0.0, 0.0, -1.0),
+}
+
+
+def parse_flow_axis(axis):
+    """'x' | '-y' | 'z' | [dx,dy,dz] -> unit vector in world coordinates."""
+    if axis is None:
+        return np.array([1.0, 0.0, 0.0])
+    if isinstance(axis, str):
+        key = axis.strip().lower()
+        if key not in AXIS_VECTORS:
+            raise ValueError(f"flow axis must be one of {sorted(AXIS_VECTORS)} or a 3-vector")
+        return np.array(AXIS_VECTORS[key], dtype=np.float64)
+    vec = np.asarray(axis, dtype=np.float64).reshape(-1)
+    if vec.shape != (3,) or float(np.linalg.norm(vec)) == 0.0:
+        raise ValueError("flow axis must be a non-zero 3-vector")
+    return vec / float(np.linalg.norm(vec))
+
+
+def rotation_from_to(src, dst):
+    """3x3 R with R @ src_hat == dst_hat (Rodrigues, with the 0/180 cases)."""
+    a = np.asarray(src, dtype=np.float64)
+    a = a / np.linalg.norm(a)
+    b = np.asarray(dst, dtype=np.float64)
+    b = b / np.linalg.norm(b)
+    v = np.cross(a, b)
+    c = float(np.dot(a, b))
+    if c > 1.0 - 1e-12:
+        return np.eye(3)
+    if c < -1.0 + 1e-12:
+        axis = np.array([1.0, 0.0, 0.0]) if abs(a[0]) <= 0.9 else np.array([0.0, 1.0, 0.0])
+        axis = axis - a * float(np.dot(axis, a))
+        axis = axis / np.linalg.norm(axis)
+        return 2.0 * np.outer(axis, axis) - np.eye(3)
+    vx = np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
+    return np.eye(3) + vx + vx @ vx * (1.0 / (1.0 + c))
+
+
+def to_world(points, rotation):
+    """Flow-frame mm -> world mm.  rotation is R with v_flow = R @ v_world,
+    so the inverse on row vectors is `p @ R`."""
+    if rotation is None:
+        return points
+    return np.asarray(points, dtype=np.float64) @ np.asarray(rotation, dtype=np.float64)
+
+
 # D3Q19.  Order matters for OPP; keep this table and the opposite table in
 # sync.  Weights sum to 1.
 C = np.array(
@@ -343,7 +392,7 @@ def _total_mass(f, solid, nx, ny, nz):
     return total
 
 
-def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True):
+def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True, flow_dir=None):
     """Rasterize a solid STL to a boolean solid mask along x.
 
     The ray is cast along +x for every (y,z) cell centre and the hit intervals
@@ -370,6 +419,16 @@ def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True):
         mesh = trimesh.util.concatenate(tuple(mesh.geometry.values()))
     if mesh.is_empty:
         raise ValueError(f"empty STL: {stl_path}")
+    # Rotate the SOLID so the requested flow direction becomes +x; the solver
+    # only ever streams along +x.  `rotation` maps world -> flow frame, and the
+    # outputs are mapped back with `to_world`.
+    rotation = None
+    if flow_dir is not None:
+        direction = parse_flow_axis(flow_dir)
+        candidate = rotation_from_to(direction, (1.0, 0.0, 0.0))
+        if not np.allclose(candidate, np.eye(3)):
+            mesh.vertices = np.asarray(mesh.vertices, dtype=np.float64) @ candidate.T
+            rotation = candidate
     bounds = np.asarray(mesh.bounds, dtype=np.float64)
     origin = bounds[0] - float(pad) * dx
     span = bounds[1] - bounds[0] + 2.0 * float(pad) * dx
@@ -447,6 +506,7 @@ def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True):
         "solidCells": solid_cells,
         "fluidCells": fluid_cells,
         "sealedOutsideCells": sealed,
+        "rotation": None if rotation is None else [[float(v) for v in row] for row in rotation],
     }
     return solid, origin, cells, stats
 
@@ -464,7 +524,7 @@ def _face_flux(f, solid, nx, ny, nz, xface):
     return total
 
 
-def _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm):
+def _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, rotation=None):
     """Write mid-z / mid-y slices (CSV) and a full structured-point VTK.
 
     Values are LATTICE units (ux/uy/uz/speed), not mm/s; the CSV header says so.
@@ -489,12 +549,19 @@ def _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm):
             else:
                 cells = ((x, index, z) for x in range(nx) for z in range(nz) if not solid[x, index, z])
             for x, y, z in cells:
+                px, py, pz = to_world(
+                    [[ox + (x + 0.5) * dx, oy + (y + 0.5) * dx, oz + (z + 0.5) * dx]], rotation
+                )[0]
                 fh.write(
-                    f"{ox + (x + 0.5) * dx:.6f},{oy + (y + 0.5) * dx:.6f},{oz + (z + 0.5) * dx:.6f},"
+                    f"{float(px):.6f},{float(py):.6f},{float(pz):.6f},"
                     f"{ux[x, y, z]:.8f},{uy[x, y, z]:.8f},{uz[x, y, z]:.8f},{speed[x, y, z]:.8f}\n"
                 )
         files[f"slice_{axis}"] = path
 
+    # STRUCTURED_POINTS cannot carry a rotation: a rotated grid is not
+    # axis-aligned, so the VTK is omitted rather than silently mislabelled.
+    if rotation is not None:
+        return files
     vtk = os.path.join(field_dir, "volume.vtk")
     with open(vtk, "w", encoding="utf-8") as fh:
         fh.write("# vtk DataFile Version 3.0\n")
@@ -521,7 +588,7 @@ def _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm):
     return files
 
 
-def _write_tracer_frames(out_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, frame_count):
+def _write_tracer_frames(out_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, frame_count, rotation=None):
     """Integrate massless tracers through the steady field and write playback frames.
 
     Not physical particles: each seed follows the final velocity field with a
@@ -581,7 +648,7 @@ def _write_tracer_frames(out_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, frame_
             spd.append(speeds[idx])
             vmax = max(vmax, speeds[idx])
         arr = np.empty((len(pos), 4), dtype=np.float32)
-        arr[:, :3] = np.asarray(pos, dtype=np.float32)
+        arr[:, :3] = to_world(np.asarray(pos, dtype=np.float64), rotation).astype(np.float32)
         arr[:, 3] = np.asarray(spd, dtype=np.float32)
         name = f"stream_{k:06d}.bin"
         # Playback layout is pos[3N] ++ speed[N], not interleaved.
@@ -597,7 +664,7 @@ def _write_tracer_frames(out_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, frame_
     return frames
 
 
-def _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm):
+def _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm, rotation=None):
     """Simple qualitative features for the verdict card: dead zone, backflow, jet."""
     ux, uy, uz = u[0], u[1], u[2]
     speed = np.sqrt(ux * ux + uy * uy + uz * uz)
@@ -616,14 +683,13 @@ def _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm):
             return
         idx = np.argwhere(mask)
         c = idx.mean(axis=0)
+        centre = to_world([[ox + (float(c[0]) + 0.5) * dx,
+                            oy + (float(c[1]) + 0.5) * dx,
+                            oz + (float(c[2]) + 0.5) * dx]], rotation)[0]
         features.append({
             "kind": kind,
             "count": count,
-            "centroidMm": [
-                round(ox + (float(c[0]) + 0.5) * dx, 4),
-                round(oy + (float(c[1]) + 0.5) * dx, 4),
-                round(oz + (float(c[2]) + 0.5) * dx, 4),
-            ],
+            "centroidMm": [round(float(centre[0]), 4), round(float(centre[1]), 4), round(float(centre[2]), 4)],
             "severity": round(float(severity), 4),
         })
 
@@ -632,13 +698,16 @@ def _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm):
         add("backflow", interior & fluid & (ux < -0.02 * peak), 0.02 * peak)
         if peak > 1.05 * inlet_speed and inlet_speed > 0:
             idx = np.unravel_index(int(np.argmax(speed)), speed.shape)
+            jc = to_world([[ox + (float(idx[0]) + 0.5) * dx,
+                            oy + (float(idx[1]) + 0.5) * dx,
+                            oz + (float(idx[2]) + 0.5) * dx]], rotation)[0]
             features.append({
                 "kind": "jet",
                 "count": 1,
                 "centroidMm": [
-                    round(ox + (float(idx[0]) + 0.5) * dx, 4),
-                    round(oy + (float(idx[1]) + 0.5) * dx, 4),
-                    round(oz + (float(idx[2]) + 0.5) * dx, 4),
+                    round(float(jc[0]), 4),
+                    round(float(jc[1]), 4),
+                    round(float(jc[2]), 4),
                 ],
                 "severity": round(peak / max(inlet_speed, 1e-12), 4),
             })
@@ -661,6 +730,7 @@ def run_channel(
     length_mm=None,
     drive="velocity",
     delta_p_pa=None,
+    rotation=None,
     sample_x=None,
     snapshot_dir=None,
     snapshot_count=8,
@@ -811,7 +881,7 @@ def run_channel(
         snap_fluid = ~solid
         snap_cells = np.argwhere(snap_fluid)
         origin = np.asarray(origin_mm, dtype=np.float64)
-        snap_pos = origin + (snap_cells + 0.5) * float(dx_mm)
+        snap_pos = to_world(origin + (snap_cells + 0.5) * float(dx_mm), rotation)
         if snapshot_count > 0:
             if snapshot_count == 1:
                 snap_steps = {steps}
@@ -860,10 +930,10 @@ def run_channel(
     timed_steps = max(1, steps - 1)
 
     _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
-    flow_features = _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm)
-    field_exports = _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm) if field_dir else {}
+    flow_features = _flow_features(u, solid, nx, ny, nz, origin_mm, dx_mm, rotation)
+    field_exports = _write_field_exports(field_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, rotation) if field_dir else {}
     if snapshot_dir and tracers:
-        snapshots = _write_tracer_frames(snapshot_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, tracer_count)
+        snapshots = _write_tracer_frames(snapshot_dir, u, solid, nx, ny, nz, origin_mm, dx_mm, tracer_count, rotation)
         snap_vmax = max((s["vmax"] for s in snapshots), default=0.0)
     elif snapshot_dir and stable and steps not in snap_steps:
         _capture(steps)
@@ -905,6 +975,17 @@ def run_channel(
     re_actual = u_mean_lat * (length_m / dx_m) / nu if nu > 0 else 0.0
     u_lat_max = float(np.sqrt(ux * ux + u[1] * u[1] + u[2] * u[2]).max())
     hydraulic_mm = _hydraulic_diameter_mm(solid, nx, ny, nz, dx_mm)
+    box = np.array([
+        [float(origin_mm[0]) + a * nx * float(dx_mm),
+         float(origin_mm[1]) + b * ny * float(dx_mm),
+         float(origin_mm[2]) + c * nz * float(dx_mm)]
+        for a in (0.0, 1.0) for b in (0.0, 1.0) for c in (0.0, 1.0)
+    ])
+    box_world = to_world(box, rotation)
+    bounds_mm = {
+        "min": [round(float(v), 6) for v in box_world.min(axis=0)],
+        "max": [round(float(v), 6) for v in box_world.max(axis=0)],
+    }
     physical = {
         "units": "si",
         "fluid": fluid_props,
@@ -935,10 +1016,7 @@ def run_channel(
         "grid": [nx, ny, nz],
         "dxMm": float(dx_mm),
         "originMm": [float(v) for v in origin_mm],
-        "boundsMm": {
-            "min": [float(v) for v in origin_mm],
-            "max": [float(origin_mm[i]) + nx * float(dx_mm) if i == 0 else float(origin_mm[i]) + ny * float(dx_mm) if i == 1 else float(origin_mm[i]) + nz * float(dx_mm) for i in range(3)],
-        },
+        "boundsMm": bounds_mm,
         "snapshots": snapshots,
         "snapshotVmax": round(snap_vmax, 6),
         "frameStyle": frame_style,
@@ -948,6 +1026,11 @@ def run_channel(
         "latticeVelocity": u_in,
         "drive": drive,
         "deltaPPa": None if delta_p_pa is None else float(delta_p_pa),
+        "frame": {
+            "flowAxis": "custom" if rotation is not None else "x",
+            "rotated": rotation is not None,
+            "rotation": None if rotation is None else [[float(v) for v in row] for row in np.asarray(rotation)],
+        },
         "rhoInlet": float(rho_in),
         "physical": physical,
         "tau": round(tau, 6),
@@ -987,6 +1070,7 @@ def run_stl(
     length_mm=None,
     drive="velocity",
     delta_p_pa=None,
+    flow_axis=None,
     snapshot_dir=None,
     snapshot_count=8,
     field_dir=None,
@@ -999,7 +1083,11 @@ def run_stl(
     The STL is the SOLID (pipe wall/valve body); the void inside is fluid.  The
     mesh must be open along +x for the inlet/outlet faces to have fluid cells.
     """
-    solid, origin, cells, stats = voxelize_stl(stl_path, dx_mm=dx_mm, pad=pad, seal_outside=seal_outside)
+    solid, origin, cells, stats = voxelize_stl(
+        stl_path, dx_mm=dx_mm, pad=pad, seal_outside=seal_outside, flow_dir=flow_axis
+    )
+    rotation = stats.get("rotation")
+    rotation = None if rotation is None else np.asarray(rotation, dtype=np.float64)
     result = run_channel(
         grid_shape=cells,
         lattice_velocity=lattice_velocity,
@@ -1020,8 +1108,10 @@ def run_stl(
         length_mm=length_mm,
         drive=drive,
         delta_p_pa=delta_p_pa,
+        rotation=rotation,
     )
     result.update(stats)
+    result["flowAxis"] = str(flow_axis or "x")
     result["solidFraction"] = round(stats["solidCells"] / max(1, stats["solidCells"] + stats["fluidCells"]), 4)
     return result
 
@@ -1042,6 +1132,8 @@ def main(argv=None):
     parser.add_argument("--length-mm", type=float, default=None, help="characteristic length in mm (default: (ny-1) cells)")
     parser.add_argument("--drive", choices=["velocity", "delta_p"], default="velocity", help="velocity inlet or prescribed delta_p")
     parser.add_argument("--dp", type=float, default=None, help="pressure drop in Pa (with --drive delta_p)")
+    parser.add_argument("--axis", default=None, help="flow direction in the part: x|-x|y|-y|z|-z (default +x)")
+    parser.add_argument("--field-dir", default=None, help="write slice CSV / VTK here")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     fluid = resolve_fluid(args.fluid)
@@ -1051,7 +1143,8 @@ def main(argv=None):
         fluid["kinematicViscosity"] = float(args.nu)
     if args.stl:
         result = run_stl(args.stl, args.dx, args.u, args.re, args.steps, fluid=fluid, length_mm=args.length_mm,
-                         drive=args.drive, delta_p_pa=args.dp)
+                         drive=args.drive, delta_p_pa=args.dp, flow_axis=args.axis,
+                         field_dir=args.field_dir)
     else:
         result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet,
                              sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm,

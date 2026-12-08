@@ -340,3 +340,28 @@ u    = 1 − (K + neg)/ρ_in
 `typecheck`、`build` 通过。
 
 **缺口**：仍是 +x 单一流向；任意流向 + 任意开口是 G0-2b。
+
+---
+
+## G0-2b 任意流向（2026-12-08，已落）
+
+**做法**：求解器保持 +x，把实体旋到 +x（Rodrigues），跑完把帧 / bounds / 特征质心 / 切片 CSV
+映回零件坐标；`flowAxis` 支持 `x|-x|y|-y|z|-z`。
+
+**验收：同一根管子沿 x 与沿 z 各跑一次**
+
+| | grid | peak | Q (L/min) | bounds 跨度 |
+|---|---|---|---:|---|
+| pipe_x | 40×20×20 | 0.095912 | 0.035824 | 40×20×20 |
+| pipe_z | 40×20×20 | 0.095912 | 0.035824 | 20×20×40 |
+
+峰值与流量逐位相同，只有 bounds 按零件方向翻转——90° 旋转是整置换，回映射无损。
+
+**证据**：`accept:lbm-native` **46/46**（新增 6 项：z 案 JSON/稳定/帧标记/网格不变/峰值不变/
+流量不变/bounds 回映射）；`accept-tool-contracts`、`accept-tool-surface`、`accept-compat`、
+`accept-docs-consistency`（93/0）通过；`typecheck`、`build` 通过。
+
+**取舍**：旋转后不写 `volume.vtk`（STRUCTURED_POINTS 无法表达旋转网格），只写切片 CSV，
+且 CSV 坐标已映回世界坐标——宁可不给，也不给错标注的场。
+
+**缺口**：开口仍只在流向两端面（G0-2c）。

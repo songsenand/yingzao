@@ -139,14 +139,17 @@ console.log(`    perf: ${first.msPerStep} ms/step @ ${first.grid.join('x')} (${f
 {
   const dir = mkdtempSync(join(ROOT, '.tmp-lbm-native-'));
   const stl = join(dir, 'pipe_x.stl');
+  const stlZ = join(dir, 'pipe_z.stl');
   try {
     const gen = spawnSync(venvPython, ['-c', `
 import trimesh, numpy as np
 outer = trimesh.creation.cylinder(radius=10.0, height=40.0, sections=64)
 inner = trimesh.creation.cylinder(radius=6.0, height=42.0, sections=64)
 mesh = trimesh.boolean.difference([outer, inner])
-mesh.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0]))
-mesh.export(${JSON.stringify(stl)})
+mesh.export(${JSON.stringify(stlZ)})
+x = mesh.copy()
+x.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0]))
+x.export(${JSON.stringify(stl)})
 `], { encoding: 'utf8', timeout: 120_000 });
     check(gen.status === 0, 'pipe STL generated for voxel test', (gen.stderr || '').slice(-120));
     if (gen.status === 0) {
@@ -168,6 +171,37 @@ mesh.export(${JSON.stringify(stl)})
         check(pipe.massError <= 0.03, 'pipe domain mass drift ≤ 3%', `${(pipe.massError * 100).toFixed(2)}%`);
         check(pipe.massBalanceRelative <= 0.03, 'pipe flux balance residual ≤ 3% of inlet',
           `${(pipe.massBalanceRelative * 100).toFixed(2)}%`);
+
+        // --- flow axis (G0-2b) -------------------------------------------
+        // The SAME pipe, once along +x and once along +z.  The physics must be
+        // identical; only the mapped world bounds may differ.  This is the
+        // test that the rotation is exact and that outputs come back in the
+        // part's own coordinates.
+        const zResult = spawnSync(venvPython, [
+          module, '--json', '--stl', stlZ, '--dx', '1',
+          '--u', '0.05', '--re', '100', '--steps', '2000', '--axis', 'z',
+        ], { encoding: 'utf8', timeout: 180_000 });
+        let pipeZ = null;
+        try { pipeZ = JSON.parse((zResult.stdout ?? '').trim().split('\n').pop()); } catch { /* below */ }
+        check(Boolean(pipeZ), 'z-axis pipe run returns JSON', zResult.stderr?.slice(-120));
+        if (pipeZ) {
+          check(pipeZ.stable === true, 'z-axis pipe is stable', `peak=${pipeZ.peakUx}`);
+          check(pipeZ.flowAxis === 'z' && pipeZ.frame?.rotated === true,
+            'z-axis run reports its frame', `${pipeZ.flowAxis}/${pipeZ.frame?.rotated}`);
+          check(JSON.stringify(pipeZ.grid) === JSON.stringify(pipe.grid),
+            'rotating the pipe keeps the grid shape', `${pipeZ.grid} vs ${pipe.grid}`);
+          check(Math.abs(pipeZ.peakUx - pipe.peakUx) <= 0.02 * pipe.peakUx,
+            'rotation leaves the peak velocity unchanged (≤2%)',
+            `${pipeZ.peakUx} vs ${pipe.peakUx}`);
+          check(Math.abs(pipeZ.physical.flowRateLPerMin / pipe.physical.flowRateLPerMin - 1) <= 0.02,
+            'rotation leaves the flow rate unchanged (≤2%)',
+            `${pipeZ.physical.flowRateLPerMin} vs ${pipe.physical.flowRateLPerMin}`);
+          const span = (b) => [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
+          const zs = span(pipeZ.boundsMm);
+          check(Math.abs(zs[0] - 20) < 1 && Math.abs(zs[1] - 20) < 1 && Math.abs(zs[2] - 40) < 1,
+            'z-axis bounds are mapped back to the part frame (20x20x40)',
+            JSON.stringify(zs.map((v) => Math.round(v))));
+        }
       }
     }
   } finally {
