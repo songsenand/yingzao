@@ -15,7 +15,15 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { ViewportOverlay, type OverlayScene } from './overlay';
 import { fitBoxDistance, fitDistance } from './fit';
-import { applyBackground, attachStudioLights, backgroundFromHex, configureStudioRenderer } from './lighting';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { creaseLineGeometry } from './edges';
+import { buildGroundGrid } from './ground';
+import {
+  applyBackground, attachStudioLights, aimShadowRig, backgroundFromHex, configureShadowRig, configureStudioRenderer,
+} from './lighting';
 import { withProject } from './project';
 import { placementEuler } from './placement';
 import { planExplosion } from './explode';
@@ -51,6 +59,8 @@ interface SceneHandle {
   setBounds: (box: THREE.Box3) => void;
   /** Clip every part material with this plane (null restores full geometry). */
   setClip: (plane: THREE.Plane | null) => void;
+  /** Recolour the crease overlays when the caller's ground changes. */
+  setEdgeInk: (color: string) => void;
   dispose: () => void;
 }
 
@@ -62,7 +72,13 @@ interface SceneHandle {
  */
 function useGround(sceneRef: React.MutableRefObject<SceneHandle | null>, background?: string): void {
   useEffect(() => {
-    if (sceneRef.current) applyBackground(sceneRef.current.scene, backgroundFromHex(background ?? SCENE.groundPaper));
+    if (!sceneRef.current) return;
+    const spec = backgroundFromHex(background ?? SCENE.groundPaper);
+    applyBackground(sceneRef.current.scene, spec);
+    // The crease ink is ground-dependent (dark ink disappears on midnight).
+    // A ground change repaints the clear colour only; without this the lines
+    // keep the ink of the ground they were built on.
+    sceneRef.current.setEdgeInk(spec.ink === 'light' ? SCENE.edgeInkOnDark : SCENE.edgeInkOnLight);
   }, [background]);
 }
 
@@ -82,7 +98,9 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
   mount.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  applyBackground(scene, backgroundFromHex(background ?? SCENE.groundPaper));
+  const backgroundSpec = backgroundFromHex(background ?? SCENE.groundPaper);
+  applyBackground(scene, backgroundSpec);
+  const edgeInk = backgroundSpec.ink === 'light' ? SCENE.edgeInkOnDark : SCENE.edgeInkOnLight;
   const aspect = mount.clientWidth / (mount.clientHeight || 420);
   const camera = new THREE.PerspectiveCamera(45, aspect, 0.1, 100_000);
   // Z-up, like the corpus and the version viewport: a run replayed with a Y-up
@@ -90,7 +108,24 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
   camera.up.set(0, 0, 1);
   // Same studio rig as the model viewport: a replay is looked at from every
   // angle too, and a world-fixed key left half of it in the dark.
-  attachStudioLights(scene, camera);
+  const studio = attachStudioLights(scene, camera);
+
+  // Same post-processing chain as the part viewport: SSAO is what makes a groove
+  // read as a groove rather than a bump, and the composer target carries 4× MSAA
+  // because every composer pass otherwise loses the default framebuffer's AA.
+  const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const composerTarget = new THREE.WebGLRenderTarget(drawSize.x, drawSize.y, {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  });
+  const composer = new EffectComposer(renderer, composerTarget);
+  const renderPass = new RenderPass(scene, camera);
+  const ssaoPass = new SSAOPass(scene, camera, mount.clientWidth || 380, mount.clientHeight || 420);
+  const outputPass = new OutputPass();
+  composer.addPass(renderPass);
+  composer.addPass(ssaoPass);
+  composer.addPass(outputPass);
+  composer.setSize(drawSize.x, drawSize.y);
 
   // Stock orbit: same navigation as the version viewport (see panel.ts /
   // free-orbit.ts). The replay views share this scene builder, so a run can be
@@ -109,6 +144,8 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     const w = mount.clientWidth;
     const h = mount.clientHeight || 420;
     renderer.setSize(w, h);
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    composer.setSize(size.x, size.y);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     if (!userMoved && lastFit) fit(lastFit.center, lastFit.radius);
@@ -119,10 +156,15 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
 
   let disposed = false;
   let raf = 0;
+  /** Where the shadow rig aims: the scene's current bounds. */
+  const shadowCenter = new THREE.Vector3();
+  let shadowRadius = 1;
   const loop = () => {
     if (disposed) return;
     controls.update();
-    renderer.render(scene, camera);
+    camera.updateMatrixWorld(true);
+    aimShadowRig(studio, camera, shadowCenter, shadowRadius);
+    composer.render();
     raf = requestAnimationFrame(loop);
   };
   loop();
@@ -166,10 +208,99 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     controls.update();
   };
 
+  let ground: THREE.Mesh | null = null;
+  let groundGrid: THREE.LineSegments | null = null;
+  let currentEdgeInk: string = edgeInk;
+
+  /** Recolour every crease overlay; called when the caller's ground changes. */
+  const setEdgeInk = (color: string) => {
+    currentEdgeInk = color;
+    scene.traverse((o) => {
+      const line = o as THREE.LineSegments;
+      if (!line.userData.playbackCrease) return;
+      const mat = line.material as THREE.LineBasicMaterial | undefined;
+      mat?.color.set(color);
+    });
+  };
+
+  /**
+   * Add the floor, the shadow rig and the crease overlay.
+   *
+   * This used to be the part viewport's private look. The replay views show the
+   * same geometry and were judged "flat" for exactly the same reason: no
+   * occlusion and no place for the part to stand. The floor is world-horizontal
+   * (a replay is not a turntable; the run has its own coordinates) and the key
+   * light is aimed at the scene centre every frame in the render loop.
+   */
+  const decorate = (box: THREE.Box3) => {
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+    shadowCenter.copy(center);
+    shadowRadius = radius;
+
+    if (!ground) {
+      ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.ShadowMaterial({ color: SCENE.shadowInk, opacity: 0.26 }),
+      );
+      ground.name = 'playback-ground';
+      ground.receiveShadow = true;
+      scene.add(ground);
+    }
+    const size = Math.max(radius * 6, 10);
+    ground.scale.set(size, size, 1);
+    ground.position.set(center.x, center.y, box.min.z - Math.max(radius * 0.001, 0.001));
+
+    if (groundGrid) {
+      scene.remove(groundGrid);
+      groundGrid.geometry.dispose();
+      (groundGrid.material as THREE.Material).dispose();
+    }
+    groundGrid = buildGroundGrid(radius, 12);
+    groundGrid.name = 'playback-ground-grid';
+    groundGrid.position.set(center.x, center.y, ground.position.z + Math.max(radius * 0.0008, 0.0005));
+    (groundGrid.material as THREE.LineBasicMaterial).opacity = 0.38;
+    scene.add(groundGrid);
+
+    configureShadowRig(studio, radius);
+
+    // Every loaded part participates: it casts onto the floor, receives its
+    // neighbours' shadows, and gets its own crease overlay as a child (so the
+    // lines follow a moving part without per-frame matrix work).
+    scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!(mesh as unknown as { isMesh?: boolean }).isMesh || mesh === ground) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const seeThrough = mats.some((m) => m.transparent && (m.opacity ?? 1) < 0.3);
+      mesh.castShadow = !seeThrough;
+      mesh.receiveShadow = true;
+      if (mesh.userData.playbackCreases) return;
+      mesh.userData.playbackCreases = true;
+      // A 16% ghost wall is a boundary, not a surface: creasing it would draw a
+      // wireframe box over the particles. Parts translucent enough to see
+      // through (fixed bodies at 45%) still keep their creases.
+      if (seeThrough) return;
+      if (!mesh.geometry?.getAttribute('position')) return;
+      const creases = creaseLineGeometry(mesh.geometry, 24);
+      const position = creases.getAttribute('position');
+      if (!position || position.count === 0) {
+        creases.dispose();
+        return;
+      }
+      const line = new THREE.LineSegments(creases, new THREE.LineBasicMaterial({
+        color: currentEdgeInk, transparent: true, opacity: 0.34, depthWrite: false,
+      }));
+      line.name = 'playback-creases';
+      line.userData.playbackCrease = true;
+      mesh.add(line);
+    });
+  };
+
   const setClip = (plane: THREE.Plane | null) => {
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!(mesh as unknown as { isMesh?: boolean }).isMesh) return;
+      if (!(mesh as unknown as { isMesh?: boolean }).isMesh || mesh === ground) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const mat of mats) {
         const m = mat as THREE.MeshStandardMaterial;
@@ -180,6 +311,24 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     });
   };
 
+  // Sandbox/test hooks: the same names the part viewport exposes. The playback
+  // assertions otherwise have no way to tell a composed frame from a plain
+  // `renderer.render` call.
+  const host = mount as unknown as {
+    __renderer?: THREE.WebGLRenderer;
+    __scene?: THREE.Scene;
+    __camera?: THREE.Camera;
+    __controls?: FreeOrbitControls;
+    __ssaoPass?: SSAOPass;
+    __studio?: unknown;
+  };
+  host.__renderer = renderer;
+  host.__scene = scene;
+  host.__camera = camera;
+  host.__controls = controls;
+  host.__ssaoPass = ssaoPass;
+  host.__studio = studio;
+
   return {
     renderer,
     scene,
@@ -189,8 +338,9 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     frame,
     frameBox,
     get bounds() { return bounds; },
-    setBounds: (box: THREE.Box3) => { bounds = box.clone(); },
+    setBounds: (box: THREE.Box3) => { bounds = box.clone(); decorate(box); },
     setClip,
+    setEdgeInk,
     // Recomputed from the camera's live aspect, so 复原 also repairs the frame
     // after the dock (or an open disclosure) changed the viewport's shape.
     refit: () => { if (lastFit) fit(lastFit.center, lastFit.radius); },
@@ -200,6 +350,17 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
       disposeControls();
       ro.disconnect();
       window.removeEventListener('resize', onResize);
+      composer.dispose();
+      if (ground) {
+        ground.geometry.dispose();
+        (ground.material as THREE.Material).dispose();
+        ground = null;
+      }
+      if (groundGrid) {
+        groundGrid.geometry.dispose();
+        (groundGrid.material as THREE.Material).dispose();
+        groundGrid = null;
+      }
       renderer.dispose();
       // Release the context now rather than at GC: the browser caps live
       // contexts, and switching between runs/versions would exhaust it.
@@ -1364,6 +1525,13 @@ export function FluidPlaybackView(props: {
       points.frustumCulled = false;
       handle.scene.add(points);
       pointsRef.current = points;
+      // The manifest bounds are the floor the run was simulated in: use them
+      // rather than the wall mesh (optional) or the live points (frame 0 may be
+      // empty), so the ground does not jump when playback starts.
+      handle.setBounds(new THREE.Box3(
+        new THREE.Vector3(min[0]!, min[1]!, min[2]!),
+        new THREE.Vector3(max[0]!, max[1]!, max[2]!),
+      ));
       setPointsReady((v) => v + 1);
     })();
 
@@ -1795,6 +1963,7 @@ export function PartsPreview(props: {
         }));
         partsRef.current = records;
         baseViewRef.current = { center: center.clone(), radius };
+        handle.setBounds(box);
         handle.fit(center, radius);
       }
       setReady((v) => v + 1);

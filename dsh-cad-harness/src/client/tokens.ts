@@ -298,6 +298,8 @@ export const SCENE = {
    * disappear on the pale ones nor glow on the dark ones.
    */
   gridInk: 'rgba(128,140,152,0.38)',
+  /** The replay viewport's shadow catcher (a ShadowMaterial tint). */
+  shadowInk: '#000000',
   /** The triad dot and the default overlay ink (used when no ground is given). */
   overlayDot: '#6b7280',
   overlayInk: '#26303a',

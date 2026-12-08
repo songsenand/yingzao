@@ -1620,12 +1620,26 @@ if (q.get('assert') === 'section') {
       }
       return;
     }
+    const host = (canvas?.parentElement ?? null) as any;
+    const scene = host?.__scene as any;
+    const ssao = host?.__ssaoPass as { enabled?: boolean } | undefined;
+    const ground = scene?.getObjectByName?.('playback-ground');
+    const grid = scene?.getObjectByName?.('playback-ground-grid');
+    const key = scene?.getObjectByName?.('key');
+    let creases = 0;
+    scene?.traverse?.((o: any) => { if (o?.userData?.playbackCrease) creases++; });
     show([
       `section cut (dock ${w}×${h})`,
       `${canvas ? 'PASS' : 'FAIL'}  the playback canvas is present`,
       `${text.includes('剖切') ? 'PASS' : 'FAIL'}  the section toggle is present`,
       `${text.includes('无封盖') ? 'PASS' : 'FAIL'}  opening it exposes the live-clip controls (无封盖)`,
       `${tools.querySelector('input[type=range]') ? 'PASS' : 'FAIL'}  the section position slider is present`,
+      // P1: the replay must carry the same read-the-shape pass as the part
+      // viewport, or "凹槽像凸起" comes back on this page.
+      `${ssao && ssao.enabled !== false ? 'PASS' : 'FAIL'}  the replay renders through the SSAO composer`,
+      `${ground && grid ? 'PASS' : 'FAIL'}  the replay has a floor and a reference grid`,
+      `${creases > 0 ? 'PASS' : 'FAIL'}  the replay parts carry crease overlays (${creases})`,
+      `${key?.castShadow ? 'PASS' : 'FAIL'}  the replay key light casts shadows`,
     ]);
   };
   setTimeout(tick, 3000);
