@@ -8252,6 +8252,8 @@ def op_lbm_native_channel(params: dict) -> dict:
             inlet=str(params.get("inlet") or "zouhe"),
             fluid=params.get("fluid"),
             length_mm=params.get("lengthMm"),
+            drive="delta_p" if params.get("deltaPPa") else "velocity",
+            delta_p_pa=params.get("deltaPPa"),
         )
     return mod.run_channel(
         grid_shape=[int(v) for v in (params.get("gridShape") or [48, 24, 24])],
@@ -8261,6 +8263,8 @@ def op_lbm_native_channel(params: dict) -> dict:
         inlet=str(params.get("inlet") or "zouhe"),
         fluid=params.get("fluid"),
         length_mm=params.get("lengthMm"),
+        drive="delta_p" if params.get("deltaPPa") else "velocity",
+        delta_p_pa=params.get("deltaPPa"),
     )
 
 
@@ -8280,6 +8284,8 @@ def op_lbm_native_fluid(params: dict) -> dict:
         tracer_count=int(params.get("tracerCount") or 8),
         fluid=params.get("fluid"),
         length_mm=params.get("lengthMm"),
+        drive="delta_p" if params.get("deltaPPa") else "velocity",
+        delta_p_pa=params.get("deltaPPa"),
         progress=lambda done, total: _progress(done, total),
     )
 

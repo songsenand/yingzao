@@ -114,6 +114,23 @@ check(phys.flowRateLPerMin > 0, 'flow rate is positive', `${phys.flowRateLPerMin
 check(phys.characteristicLengthBasis === 'transverse cells (ny-1)',
   'characteristic-length basis is reported', String(phys.characteristicLengthBasis));
 
+// --- delta_p drive (G0-2a) ------------------------------------------------
+// Round trip: the velocity run's pressure drop, scaled from the probe span to
+// the full channel, must reproduce the same flow rate when imposed as a
+// pressure difference.  This is what "give it a Δp, get a flow rate" means.
+const spanRatio = (first.grid[0] - 1) / Math.max(1, phys.pressureDropSpanMm / (phys.voxelSizeMm || 1));
+const dpFull = phys.pressureDropPa * spanRatio;
+const pressureRun = run(['--drive', 'delta_p', '--dp', String(dpFull)]);
+check(pressureRun.stable === true, 'delta_p drive is stable', `umax=${pressureRun.physical?.maxLatticeVelocity}`);
+check(pressureRun.drive === 'delta_p' && pressureRun.rhoInlet > 1,
+  'delta_p drive reports its mode and inlet density', `${pressureRun.drive}/${pressureRun.rhoInlet}`);
+const qRatio = pressureRun.physical.flowRateLPerMin / phys.flowRateLPerMin;
+check(Math.abs(qRatio - 1) <= 0.10,
+  'delta_p reproduces the velocity run flow rate (±10%)',
+  `Q ${pressureRun.physical.flowRateLPerMin.toFixed(6)} vs ${phys.flowRateLPerMin.toFixed(6)} (ratio ${qRatio.toFixed(4)})`);
+check(pressureRun.massBalanceRelative <= 0.02,
+  'delta_p flux balance residual ≤ 2% of inlet', `${(pressureRun.massBalanceRelative * 100).toFixed(2)}%`);
+
 console.log(`    perf: ${first.msPerStep} ms/step @ ${first.grid.join('x')} (${first.wallSeconds}s wall for ${first.steps} steps)`);
 
 // STL → voxel mask: a round pipe (wall thickness 4 mm, bore Ø12, length 40 mm),

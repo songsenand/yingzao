@@ -967,6 +967,7 @@ Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the 
 | `steps` | number | — | Lattice steps. Default 4000; raise together with Re/length. |
 | `fluid` | string (water \| air) | — | Fluid preset used only for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run. |
 | `lengthMm` | number | — | Characteristic length in mm for the Reynolds number and the SI conversion. Default: (ny-1) voxels, the channel convention — set it for a pipe diameter or a general geometry. |
+| `deltaPPa` | number | — | Drive with a pressure difference (Pa) instead of an inlet velocity: the inlet density is raised so p_in−p_out = deltaPPa, and the flow rate becomes an output. Needs the pressure outlet (default). Keep the resulting lattice velocity ≤0.1 — the run reports it. |
 
 ```js
 cad_simulate({ action: "lbm-fluid", args: { versionId: "…" } })
@@ -990,6 +991,7 @@ Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille par
 | `steps` | number | — | Time steps. Default 20000 (≈75% developed on the default grid); quote numbers only near the developed end. |
 | `fluid` | string (water \| air) | — | Fluid preset for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run. |
 | `lengthMm` | number | — | Characteristic length in mm for Re and the SI conversion. Default: (ny-1) cells. |
+| `deltaPPa` | number | — | Drive with a pressure difference (Pa) instead of an inlet velocity; the flow rate becomes an output. native only. |
 
 ```js
 cad_simulate({ action: "lbm", args: { backend: "native" } })

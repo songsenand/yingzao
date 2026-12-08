@@ -306,3 +306,37 @@ D_h = 4A/P（最大流体横截面）
 - Δp 在短通道（32 格）含入口发展段，对 Darcy–Weisbach 偏高 ~1.7×；长通道 128 格回落到 ~1.2×。
   这不是单位错误，是入口效应，验收只用自洽性 + 正值，不卡解析带。
 - MPM 冻结只记录了决定，工具面未动（G0-0）。
+
+---
+
+## G0-2a Δp 驱动（2026-12-08，已落）
+
+**要回答的**：阀的工况是“给定压差，看流量”，不是“给定入口速度”。
+
+**做了什么**：新增 Zou-He 压力入口（ρ 给定、u 解出），出口沿用 ρ=1 的压力出口：
+
+```text
+ρ_in = 1 + 3·Δp_pa/p_scale
+u    = 1 − (K + neg)/ρ_in
+```
+
+`drive="velocity"|"delta_p"`，CLI `--drive delta_p --dp <Pa>`，工具面 `deltaPPa`（`simulate_lbm` /
+`simulate_fluid_lbm` 都支持，native only）。压力驱动的初值用线性密度斜坡，省掉“先把整柱压起来”的瞬态。
+
+**往返验证**：速度入口跑出 Δp（按探针跨度换算到全长）→ 以该 Δp 作压力入口重跑：
+
+| | Q (L/min) |
+|---|---:|
+| 速度入口 | 0.079078 |
+| Δp 入口 | 0.078775 |
+| 比值 | **0.9962** |
+
+**语义**：Δp 模式下 `reynolds` 只是速度尺度锚，实际 Re 是输出（`physical.reynoldsActual`）；
+`maxLatticeVelocity` 进 `physical`，这组实测 0.0998，已到 0.1 的上限，Δp 再大就要提示降尺度。
+
+**证据**：`accept:lbm-native` **40/40 PASS**（新增 4 项：Δp 稳定、模式/入口密度、Q 比值 ≤10%、
+通量平衡 ≤2%）；`accept-tool-contracts` / `accept-tool-surface` / `accept-compat` /
+`accept-docs-consistency`（93/0）/ `accept-docs-parity` / `accept-setup-fluid` 全过；
+`typecheck`、`build` 通过。
+
+**缺口**：仍是 +x 单一流向；任意流向 + 任意开口是 G0-2b。

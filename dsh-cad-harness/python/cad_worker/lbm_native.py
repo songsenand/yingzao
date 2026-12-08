@@ -263,6 +263,46 @@ def _zouhe_inlet(f, solid, nx, ny, nz, u_in):
 
 
 @njit(cache=True)
+def _zouhe_inlet_pressure(f, solid, nx, ny, nz, rho_in):
+    """Zou-He PRESSURE inlet for an x-normal face: rho prescribed, ux solved.
+
+    Same unknown set as the velocity inlet (cx>0).  From mass and x-momentum:
+        N = rho - K,   rho*u = -neg + N   =>   u = 1 - (K + neg)/rho
+    with K the known-population sum and neg the cx<0 sum.  The unknowns then
+    take the non-equilibrium bounce-back of their opposites.
+    """
+    for y in range(ny):
+        for z in range(nz):
+            if solid[0, y, z]:
+                continue
+            known_sum = 0.0
+            negative_sum = 0.0
+            for i in range(19):
+                is_unknown = False
+                for k in range(5):
+                    if i == UNKNOWN_X[k]:
+                        is_unknown = True
+                        break
+                if is_unknown:
+                    continue
+                fi = f[i, 0, y, z]
+                known_sum += fi
+                if C[i, 0] < 0:
+                    negative_sum += fi
+            ux = 1.0 - (known_sum + negative_sum) / rho_in
+            if ux > 0.35:
+                ux = 0.35
+            elif ux < -0.35:
+                ux = -0.35
+            for k in range(5):
+                i = UNKNOWN_X[k]
+                j = OPP[i]
+                f[i, 0, y, z] = _feq(i, rho_in, ux, 0.0, 0.0) + (
+                    f[j, 0, y, z] - _feq(j, rho_in, ux, 0.0, 0.0)
+                )
+
+
+@njit(cache=True)
 def _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe):
     if use_zouhe:
         _zouhe_inlet(f, solid, nx, ny, nz, u_in)
@@ -619,6 +659,8 @@ def run_channel(
     outlet="pressure",
     fluid=None,
     length_mm=None,
+    drive="velocity",
+    delta_p_pa=None,
     sample_x=None,
     snapshot_dir=None,
     snapshot_count=8,
@@ -690,6 +732,24 @@ def run_channel(
     if tau <= 0.5:
         raise ValueError("tau <= 0.5: choose a larger viscosity/lower Re")
 
+    # Driving mode.  "velocity" keeps the Zou-He velocity inlet; "delta_p"
+    # prescribes rho at the inlet so that p_in - p_out = delta_p_pa and the flow
+    # rate is an OUTPUT.  Both share the same (nu, c_ref): the pressure is
+    # converted with p_scale, so the pair still means the same physical fluid.
+    if drive not in ("velocity", "delta_p"):
+        raise ValueError("drive must be 'velocity' or 'delta_p'")
+    pressure_driven = drive == "delta_p"
+    if pressure_driven:
+        if delta_p_pa is None or float(delta_p_pa) <= 0.0:
+            raise ValueError("drive='delta_p' needs a positive delta_p_pa")
+        if outlet != "pressure":
+            raise ValueError("drive='delta_p' needs outlet='pressure' (the reference pressure)")
+        rho_in = 1.0 + 3.0 * float(delta_p_pa) / p_scale
+        if rho_in <= 1.0:
+            raise ValueError("delta_p_pa is too small for this velocity scale")
+    else:
+        rho_in = 1.0
+
     f = np.zeros((19, nx, ny, nz), dtype=np.float64)
     f_post = np.zeros_like(f)
     f_new = np.zeros_like(f)
@@ -697,9 +757,22 @@ def run_channel(
     u = np.zeros((3, nx, ny, nz), dtype=np.float64)
 
     # Initial condition: equilibrium at rest, then the inlet BC sets the drive.
-    for i in range(19):
-        f[i, :, :, :] = _feq(i, 1.0, 0.0, 0.0, 0.0)
-    _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
+    # A pressure-driven run starts on the linear density ramp instead, so the
+    # body force is already in place at step 0 (otherwise the inlet has to
+    # pressurise the whole column first).
+    if pressure_driven:
+        for x in range(nx):
+            frac = x / max(1, nx - 1)
+            r = rho_in + (1.0 - rho_in) * frac
+            for i in range(19):
+                f[i, x, :, :] = _feq(i, r, 0.0, 0.0, 0.0)
+    else:
+        for i in range(19):
+            f[i, :, :, :] = _feq(i, 1.0, 0.0, 0.0, 0.0)
+    if pressure_driven:
+        _zouhe_inlet_pressure(f, solid, nx, ny, nz, rho_in)
+    else:
+        _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
     if outlet == "pressure":
         _apply_outlet_pressure(f, solid, u, nx, ny, nz)
 
@@ -716,7 +789,10 @@ def run_channel(
         f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
     else:
         _apply_outlet_pressure(f, solid, u, nx, ny, nz)
-    _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
+    if pressure_driven:
+        _zouhe_inlet_pressure(f, solid, nx, ny, nz, rho_in)
+    else:
+        _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
     compile_seconds = time.perf_counter() - t_compile0
 
     stable = True
@@ -768,7 +844,10 @@ def run_channel(
             f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
         else:
             _apply_outlet_pressure(f, solid, u, nx, ny, nz)
-        _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
+        if pressure_driven:
+            _zouhe_inlet_pressure(f, solid, nx, ny, nz, rho_in)
+        else:
+            _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe)
         inlet_mass += _face_flux(f, solid, nx, ny, nz, 0)
         outlet_mass += _face_flux(f, solid, nx, ny, nz, nx - 1)
         if step in snap_steps:
@@ -821,6 +900,10 @@ def run_channel(
     rho_out = float(rho[x_out][outlet_plane].mean()) if outlet_plane.any() else 1.0
     dp_lat = (1.0 / 3.0) * (rho_in - rho_out)
     q_m3s = q_lat * dx_m * dx_m * c_ref
+    n_inlet = int(inlet_plane.sum()) if inlet_plane.any() else 0
+    u_mean_lat = q_lat / n_inlet if n_inlet else 0.0
+    re_actual = u_mean_lat * (length_m / dx_m) / nu if nu > 0 else 0.0
+    u_lat_max = float(np.sqrt(ux * ux + u[1] * u[1] + u[2] * u[2]).max())
     hydraulic_mm = _hydraulic_diameter_mm(solid, nx, ny, nz, dx_mm)
     physical = {
         "units": "si",
@@ -840,6 +923,9 @@ def run_channel(
         "flowRateLPerMin": round(q_m3s * 60000.0, 12),
         "massFlowKgPerSec": round(q_m3s * float(fluid_props["density"]), 12),
         "peakVelocityMmPerSec": round(float(peak) * c_ref * 1000.0, 9),
+        "meanVelocityMmPerSec": round(u_mean_lat * c_ref * 1000.0, 9),
+        "reynoldsActual": round(re_actual, 6),
+        "maxLatticeVelocity": round(u_lat_max, 6),
         "note": "incompressible LBM; SI is derived from Re, dx and the fluid preset, not measured",
     }
     return {
@@ -860,6 +946,9 @@ def run_channel(
         "flowFeatures": flow_features,
         "reynolds": re,
         "latticeVelocity": u_in,
+        "drive": drive,
+        "deltaPPa": None if delta_p_pa is None else float(delta_p_pa),
+        "rhoInlet": float(rho_in),
         "physical": physical,
         "tau": round(tau, 6),
         "steps": int(steps),
@@ -896,6 +985,8 @@ def run_stl(
     inlet="zouhe",
     fluid=None,
     length_mm=None,
+    drive="velocity",
+    delta_p_pa=None,
     snapshot_dir=None,
     snapshot_count=8,
     field_dir=None,
@@ -927,6 +1018,8 @@ def run_stl(
         inlet=inlet,
         fluid=fluid,
         length_mm=length_mm,
+        drive=drive,
+        delta_p_pa=delta_p_pa,
     )
     result.update(stats)
     result["solidFraction"] = round(stats["solidCells"] / max(1, stats["solidCells"] + stats["fluidCells"]), 4)
@@ -947,6 +1040,8 @@ def main(argv=None):
     parser.add_argument("--rho", type=float, default=None, help="density kg/m3 (overrides the preset)")
     parser.add_argument("--nu", type=float, default=None, help="kinematic viscosity m2/s (overrides the preset)")
     parser.add_argument("--length-mm", type=float, default=None, help="characteristic length in mm (default: (ny-1) cells)")
+    parser.add_argument("--drive", choices=["velocity", "delta_p"], default="velocity", help="velocity inlet or prescribed delta_p")
+    parser.add_argument("--dp", type=float, default=None, help="pressure drop in Pa (with --drive delta_p)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     fluid = resolve_fluid(args.fluid)
@@ -955,10 +1050,12 @@ def main(argv=None):
     if args.nu is not None:
         fluid["kinematicViscosity"] = float(args.nu)
     if args.stl:
-        result = run_stl(args.stl, args.dx, args.u, args.re, args.steps, fluid=fluid, length_mm=args.length_mm)
+        result = run_stl(args.stl, args.dx, args.u, args.re, args.steps, fluid=fluid, length_mm=args.length_mm,
+                         drive=args.drive, delta_p_pa=args.dp)
     else:
         result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet,
-                             sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm)
+                             sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm,
+                             drive=args.drive, delta_p_pa=args.dp)
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
     else:

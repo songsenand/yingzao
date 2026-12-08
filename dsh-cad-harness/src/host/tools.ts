@@ -4721,6 +4721,7 @@ export function registerCadTools(
     densityKgPerM3?: number;
     kinematicViscosityM2PerSec?: number;
     lengthMm?: number;
+    deltaPPa?: number;
   }
 
   /** Fluid preset (+ optional explicit overrides) as the worker expects it. */
@@ -4780,6 +4781,7 @@ export function registerCadTools(
       tracerCount: 8,
       fluid: fluidSpecOf(a),
       lengthMm: a.lengthMm,
+      ...(a.deltaPPa !== undefined ? { deltaPPa: a.deltaPPa } : {}),
     }, onProgress ? { onProgress } : undefined);
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
     if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
@@ -4996,6 +4998,10 @@ export function registerCadTools(
         type: 'number',
         description: 'Characteristic length in mm for the Reynolds number and the SI conversion. Default: (ny-1) voxels, the channel convention — set it for a pipe diameter or a general geometry.',
       },
+      deltaPPa: {
+        type: 'number',
+        description: 'Drive with a pressure difference (Pa) instead of an inlet velocity: the inlet density is raised so p_in−p_out = deltaPPa, and the flow rate becomes an output. Needs the pressure outlet (default). Keep the resulting lattice velocity ≤0.1 — the run reports it.',
+      },
     },
     output: {
       schema: {
@@ -5100,6 +5106,10 @@ export function registerCadTools(
         type: 'number',
         description: 'Characteristic length in mm for Re and the SI conversion. Default: (ny-1) cells.',
       },
+      deltaPPa: {
+        type: 'number',
+        description: 'Drive with a pressure difference (Pa) instead of an inlet velocity; the flow rate becomes an output. native only.',
+      },
     },
     output: {
       schema: {
@@ -5114,7 +5124,7 @@ export function registerCadTools(
     },
     timeoutMs: 300_000,
     async execute(args: unknown) {
-      const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number; fluid?: string; lengthMm?: number };
+      const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number; fluid?: string; lengthMm?: number; deltaPPa?: number };
       const backend = a.backend ?? 'native';
       const worker = await ensurePythonWorker();
       const profile = readFluidProfile();
@@ -5165,7 +5175,11 @@ export function registerCadTools(
         steps: a.steps ?? 20000,
         // native owns the lattice→SI conversion; xlb's template has no such block
         ...(backend === 'native'
-          ? { fluid: a.fluid ?? 'water', ...(a.lengthMm !== undefined ? { lengthMm: a.lengthMm } : {}) }
+          ? {
+              fluid: a.fluid ?? 'water',
+              ...(a.lengthMm !== undefined ? { lengthMm: a.lengthMm } : {}),
+              ...(a.deltaPPa !== undefined ? { deltaPPa: a.deltaPPa } : {}),
+            }
           : {}),
       });
       const metrics = result as { [key: string]: Json };

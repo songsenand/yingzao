@@ -479,3 +479,29 @@ surface/action 只增不删，删除最早要等一个 minor（0.2.x 标弃用 �
 - `docs/llm/engines.md`（+en）标弃用；`TOOL-CONTRACTS.md` 由工具描述重新生成。
 
 **删除（`--force` + changelog 命名已弃用的发行版）留到 0.3.0。**
+
+### 12.8 G0-2a：Δp 驱动（2026-12-08 已落）
+
+阀的真实工况是“给定压差，看流量”，不是“给定入口速度”。本轮加了压力入口（Zou-He 压力形式，
+ρ 给定、u 解出），出口沿用 ρ=1 的压力出口，于是 `p_in − p_out = delta_p_pa`，流量变成**输出**。
+
+```text
+ρ_in = 1 + 3·Δp_pa / p_scale        p_scale = ρ·(U/u_lat)²
+u    = 1 − (K + neg)/ρ_in           K = 已知分布和，neg = cx<0 的和
+f_i  = f_i^eq(ρ_in,u) + (f_opp − f_opp^eq(ρ_in,u))
+```
+
+**语义要点**：`reynolds` 在 Δp 模式下只是**速度尺度锚**（它决定 `c_ref` 与 `ν_lat`），不是“目标 Re”。
+实际 Re 是输出（`physical.reynoldsActual`）。这不是近似——`(ν_lat, Δρ)` 用的是同一个 `c_ref`，
+所以这一对仍然代表真实的 `(ν, Δp)`。
+
+**验收（往返）**：速度入口跑出 Δp → 按探针跨度换算到全长 → 以该 Δp 作压力入口重跑：
+
+| | 流量 Q |
+|---|---:|
+| 速度入口 | 0.079078 L/min |
+| Δp 入口（同一物理压差） | 0.078775 L/min |
+| 比值 | **0.9962** |
+
+**边界**：Δp 选大了 `maxLatticeVelocity` 会顶到 0.1（实测这组是 0.0998），必须提示；
+`accept:lbm-native` 断言 Q 比值 ≤10%、通量平衡 ≤2%、`maxLatticeVelocity` 进 `physical`。
