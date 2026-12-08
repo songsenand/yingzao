@@ -432,16 +432,35 @@ const PlaybackFrame: React.FC<{
     },
     React.createElement(
       'div',
-      { 'data-playback-viewport': '1', style: { flex: 1, position: 'relative', minHeight: 0 } },
+      {
+        'data-playback-viewport': '1',
+        // The 3D view is the product; the data/transport stack is the caption.
+        // A minimum height stops the caption from eating the product on a phone
+        // or a short dock. The panel below scrolls instead of stealing pixels.
+        style: { flex: '1 1 auto', position: 'relative', minHeight: 180 },
+      },
       fallback ?? React.createElement('div', { ref: mountRef, style: { position: 'absolute', inset: 0 } }),
       overlay ?? null,
       !fallback && getScene && React.createElement(ViewportOverlay, { getScene, onReset }),
     ),
-    data ?? null,
+    // One scrollable caption block. Before this, the data strip + transport +
+    // timeline were flex children with no cap: at 520×900 they left the viewport
+    // 153px (measured), and on a phone it was barely a strip.
     React.createElement(
       'div',
-      { style: { display: 'flex', gap: 6, rowGap: 4, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 } },
-      ...controls,
+      {
+        'data-playback-panel': '1',
+        style: {
+          flex: '0 1 45%', minHeight: 0, overflowY: 'auto', overflowX: 'hidden',
+          display: 'flex', flexDirection: 'column', gap: 4,
+        },
+      },
+      data ?? null,
+      React.createElement(
+        'div',
+        { style: { display: 'flex', gap: 6, rowGap: 4, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 } },
+        ...controls,
+      ),
     ),
   );
 

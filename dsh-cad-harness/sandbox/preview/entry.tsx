@@ -1583,7 +1583,7 @@ if (q.get('assert') === 'playback') {
       `${pause ? 'PASS' : 'FAIL'}  the 'pause at keyframe' control is present`,
       `${chart || compact ? 'PASS' : 'FAIL'}  the time-series chart is rendered${compact ? ' (compact → report tab)' : ''}`,
       `${strip || compact ? 'PASS' : 'FAIL'}  the keyframe thumbnail strip is rendered${compact ? ' (compact → report tab)' : ''}`,
-      `${viewport && viewport.getBoundingClientRect().height >= 80 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥80)`,
+      `${viewport && viewport.getBoundingClientRect().height >= 160 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥160, floor is 180)`,
     ]);
   };
   setTimeout(tick, 1200);

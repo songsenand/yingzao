@@ -38,6 +38,9 @@ const SCENARIOS = [
   // The same comprehension surface at the narrow dock width: the data strip,
   // transport and timeline must not squeeze the 3D viewport out.
   { name: 'playback-380', query: 'w=380&h=900&assert=playback&debug=0', resolve: 'motion' },
+  // The phone-width dock: the 3D viewport must still get its 180px floor; the
+  // data/transport block scrolls instead of taking the model's pixels.
+  { name: 'playback-320', query: 'w=320&h=900&assert=playback&debug=0', resolve: 'motion' },
   // The playback toolbar's 「▭ 标注」: a screen-space box that must survive a drag
   // (and must not steal the orbit controls while disarmed).
   { name: 'playback-ann', query: 'w=520&h=900&assert=playback-annotate&debug=0', resolve: 'motion' },

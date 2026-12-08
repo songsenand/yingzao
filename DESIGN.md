@@ -654,6 +654,8 @@ profile 层（不属于任何项目）：
 
 **回放三视图共用同一套观看条件（2026-12-08，P1）**。`createScene()`（`src/client/playback.ts`）原先只挂三点光，运动/流体/装配回放因此没有遮蔽、没有地面、没有折边——「凹槽像凸起」会在回放页回来。现在四条与零件视口对齐：①`EffectComposer` + `SSAOPass`（4× MSAA target）；②世界水平 `ShadowMaterial` 地面 + `buildGroundGrid` 基准网格（地面在场景包围盒最低点，不随动画跳动）；③主光 `castShadow`，`configureShadowRig` 按场景半径建阴影相机，`aimShadowRig` 每帧瞄准场景中心；④每个零件网格挂 `creaseLineGeometry` 折边子节点（随件移动；16% 透明墙不画折边，45% 固定件仍画）。地面/边线颜色随底色换（`setEdgeInk`），不重建场景。验收：`accept-ui section` 新增四条（SSAO composer、地面+网格、折边数、key casts shadows）全 PASS。
 
+**回放版式的底线（2026-12-08，用户指出）**：数据/传输块原先没有高度上限，520×900 实测把 3D 视口压到 153px，手机上几乎只剩一条。`PlaybackFrame` 现在给视口 `minHeight:180`，把 `data` + transport 包进 `data-playback-panel`（`flex:0 1 45%` + `overflow-y:auto`）：视口先拿够面积，说明/时间轴/图表在小屏上滚动而不是反过来吃模型。实测 520×900 视口 202px、380×900 视口 180px；`accept-ui playback` 的视口下限断言从 80 提到 160，`playback`/`playback-380`/`playback-ann` 全 PASS。
+
 ### 6.9 面板：产物优先，不选模式（Client 右栏 Tab，v2.13）
 
 > **来源**：2026-09-28 实机反馈两轮。第一轮：「版本历史太占地方、放在最前面不合适」「预览空间太小，至少是一个正方形」。第二轮（更根本）：「模型、动作、流体居然需要由人来选择，难道不是浏览什么产物，就自动按它是什么来展示？先选是什么东西、再选产物，这个逻辑不对。」
