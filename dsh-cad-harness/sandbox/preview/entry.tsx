@@ -505,19 +505,19 @@ if (q.get('view')) {
   };
   setTimeout(tick, 2200);
 }
-// ?playbackpanel=1 — open the replay's data/transport drawer. The drawer is a
-// child of the viewport frame, so this also records the viewport height BEFORE
-// the click: the assertion proves opening it does not change the canvas size.
-if (q.get('playbackpanel') === '1') {
-  const openDrawer = () => {
-    const button = document.querySelector('[data-playback-panel-toggle]') as HTMLElement | null;
-    if (!button) return false;
+// ?playbackmore=1 — open the replay's 更多 disclosure. It records the viewport
+// height BEFORE the click so the assertion proves the fixed function bar scrolls
+// its own content instead of resizing the canvas.
+if (q.get('playbackmore') === '1') {
+  const openMore = () => {
+    const details = document.querySelector('[data-playback-more]') as HTMLDetailsElement | null;
+    if (!details) return false;
     (window as any).__playbackViewportBefore = document
       .querySelector('[data-playback-viewport]')?.getBoundingClientRect().height ?? 0;
-    button.click();
+    details.open = true;
     return true;
   };
-  const timer = setInterval(() => { if (openDrawer()) clearInterval(timer); }, 150);
+  const timer = setInterval(() => { if (openMore()) clearInterval(timer); }, 150);
   setTimeout(() => clearInterval(timer), 15000);
 }
 
@@ -1599,14 +1599,18 @@ if (q.get('assert') === 'playback') {
       `${pause ? 'PASS' : 'FAIL'}  the 'pause at keyframe' control is present`,
       `${chart || compact ? 'PASS' : 'FAIL'}  the time-series chart is rendered${compact ? ' (compact → report tab)' : ''}`,
       `${strip || compact ? 'PASS' : 'FAIL'}  the keyframe thumbnail strip is rendered${compact ? ' (compact → report tab)' : ''}`,
-      `${viewport && viewport.getBoundingClientRect().height >= 160 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥160, floor is 180)`,
+      `${viewport && viewport.getBoundingClientRect().height >= 160 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥160; target ~416)`,
     ];
-    if (q.get('playbackpanel') === '1') {
-      const panel = document.querySelector('[data-playback-panel]') as HTMLElement | null;
-      const open = panel?.getAttribute('data-playback-panel-collapsed') !== '1';
+    {
+      const bar = document.querySelector('[data-playback-bar]') as HTMLElement | null;
+      const barH = bar?.getBoundingClientRect().height ?? 0;
+      lines.push(`${bar && barH <= 140 ? 'PASS' : 'FAIL'}  the function bar is a fixed region (${Math.round(barH)}px)`);
+    }
+    if (q.get('playbackmore') === '1') {
+      const details = document.querySelector('[data-playback-more]') as HTMLDetailsElement | null;
       const before = Number((window as any).__playbackViewportBefore ?? 0);
       const after = viewport?.getBoundingClientRect().height ?? 0;
-      lines.push(`${open ? 'PASS' : 'FAIL'}  the data/transport drawer opens`);
+      lines.push(`${details?.open ? 'PASS' : 'FAIL'}  the 更多 disclosure opens`);
       lines.push(`${before > 0 && Math.abs(after - before) < 1 ? 'PASS' : 'FAIL'}  opening it does not resize the 3D viewport (${before.toFixed(1)} → ${after.toFixed(1)}px)`);
     }
     finish(lines);

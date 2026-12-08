@@ -410,9 +410,12 @@ const btn = (active = false, color = T.active): React.CSSProperties => ({
 
 const PlaybackFrame: React.FC<{
   mountRef: React.RefObject<HTMLDivElement>;
-  controls: React.ReactNode[];
   /** Key numbers + what they mean, above the transport row. */
   data?: React.ReactNode;
+  /** Transport/settings/timeline; export/analysis/legend are moved behind 更多. */
+  controls?: React.ReactNode[];
+  /** Keys of `controls` to move into the 更多 disclosure. */
+  moreKeys?: string[];
   /** Render this instead of the 3D viewport (e.g. no WebGL) but keep data/transport. */
   fallback?: React.ReactNode;
   /** Short dock: hide secondary rows so the 3D viewport keeps room. */
@@ -422,41 +425,32 @@ const PlaybackFrame: React.FC<{
   onReset?: () => void;
   /** Drawn above the canvas, inside the viewport box (annotation boxes, hints). */
   overlay?: React.ReactNode;
-}> = ({ mountRef, controls, data, fallback, compact, getScene, onReset, overlay }) => {
-  // The function area is a DRAWER, not a flex sibling: the 3D canvas keeps the
-  // whole stage at every dock size. Collapsed by default, it leaves only a small
-  // centered pill; expanding it overlays the bottom of the canvas without
-  // changing the canvas size (so the camera never re-fits). The body stays in
-  // the DOM while collapsed (height 0, clipped) so its measured widths and the
-  // DOM assertions survive the state change.
-  const [open, setOpen] = useState(false);
-  const panelStyle: React.CSSProperties = open
-    ? {
-        position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 8,
-        maxHeight: '55%', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0,
-        background: T.plate, borderTop: `1px solid ${T.border}`, boxShadow: T.shadowMd,
-      }
-    : {
-        position: 'absolute', left: '50%', bottom: 8, transform: 'translateX(-50%)',
-        zIndex: 8, maxWidth: 'calc(100% - 16px)',
-        display: 'flex', flexDirection: 'column', alignItems: 'center',
-        background: T.plate, border: `1px solid ${T.line}`, borderRadius: 999,
-        boxShadow: T.shadowSm,
-      };
+}> = ({ mountRef, data, controls, moreKeys, fallback, compact, getScene, onReset, overlay }) => {
+  // A FIXED function region below the canvas. Its height is bought once; the
+  // 3D canvas gets everything else and never re-fits when content changes.
+  // Export/settings that nobody needs on every frame live behind 更多 and
+  // scroll INSIDE this region instead of stealing viewport pixels.
+  const BAR_PX = 132;
+  const keyOf = (el: React.ReactNode): string => String((el as any)?.key ?? '').replace(/^\.\$/, '');
+  const more = new Set(moreKeys ?? []);
+  const items = React.Children.toArray(controls ?? []);
+  const barItems = items.filter((el) => {
+    const key = keyOf(el);
+    return !more.has(key) && !key.startsWith('sep-');
+  });
+  const moreItems = items.filter((el) => more.has(keyOf(el)));
   return React.createElement(
     'div',
     {
       'data-playback-frame': '1',
       'data-playback-compact': compact ? '1' : undefined,
-      style: { position: 'absolute', inset: 0, overflow: 'hidden' },
+      style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
     },
     React.createElement(
       'div',
       {
         'data-playback-viewport': '1',
-        // Full stage: the drawer floats above it, so the model never pays for
-        // the caption's height.
-        style: { position: 'absolute', inset: 0 },
+        style: { flex: '1 1 auto', position: 'relative', minHeight: 0 },
       },
       fallback ?? React.createElement('div', { ref: mountRef, style: { position: 'absolute', inset: 0 } }),
       overlay ?? null,
@@ -465,40 +459,25 @@ const PlaybackFrame: React.FC<{
     React.createElement(
       'div',
       {
-        'data-playback-panel': '1',
-        'data-playback-panel-collapsed': open ? undefined : '1',
-        style: panelStyle,
-      },
-      React.createElement('button', {
-        type: 'button',
-        'data-playback-panel-toggle': '',
-        'aria-expanded': open,
-        onClick: () => setOpen((v) => !v),
+        'data-playback-bar': '1',
         style: {
-          ...btn(open), fontSize: 11, padding: open ? '3px 10px' : '2px 12px',
-          borderRadius: open ? 0 : 999, border: 'none',
-          borderBottom: open ? `1px solid ${T.border}` : 'none',
-          width: open ? '100%' : 'auto', textAlign: 'center',
+          flex: `0 0 ${BAR_PX}px`, height: BAR_PX, minHeight: 0, overflowY: 'auto', overflowX: 'hidden',
+          display: 'flex', flexDirection: 'column', gap: 2,
+          paddingTop: 4, borderTop: `1px solid ${T.border}`,
         },
-      }, `${open ? tr('playback.panelCollapse') : tr('playback.panel')} ${open ? '▾' : '▴'}`),
-      React.createElement(
-        'div',
-        {
-          'data-playback-panel-body': '1',
-          style: {
-            display: 'flex', flexDirection: 'column', gap: 4, minHeight: 0,
-            overflowY: 'auto', overflowX: 'hidden',
-            flex: open ? '1 1 auto' : '0 0 0', maxHeight: open ? undefined : 0,
-            padding: open ? '2px 6px 6px' : 0,
-          },
-        },
-        data ?? null,
-        React.createElement(
-          'div',
-          { style: { display: 'flex', gap: 6, rowGap: 4, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 } },
-          ...controls,
-        ),
-      ),
+      },
+      data ?? null,
+      // Row wrapper: `groupEl` uses `flex: 1 1 260px`, which is a WIDTH basis.
+      // Left directly in the column it became a 260px-tall item and overflowed.
+      React.createElement('div', {
+        style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0, flex: 'none' },
+      }, ...barItems),
+      moreItems.length > 0
+        ? React.createElement('details', { 'data-playback-more': '1', style: { fontSize: 11, flex: 'none' } },
+            React.createElement('summary', { style: { cursor: 'pointer', color: T.muted, padding: '1px 0' } },
+              tr('playback.more')),
+            React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4 } }, ...moreItems))
+        : null,
     ),
   );
 };
@@ -638,7 +617,40 @@ function RunDataStrip(props: {
   facts: RunFacts;
   onSeek: (timeSec: number) => void;
   compact?: boolean;
+  /**
+   * One line for the fixed playback bar: headline + three facts + the one-line
+   * summary, with the summary ellipsised. The old two-row strip (facts, then a
+   * summary row) cost 16px that the bar could not spare at 380px.
+   */
+  dense?: boolean;
 }): React.ReactElement {
+  if (props.dense) {
+    return React.createElement(
+      'div',
+      {
+        'data-playback-data': '1',
+        style: {
+          display: 'flex', gap: 5, alignItems: 'center', minWidth: 0,
+          paddingTop: 4, borderTop: `1px solid ${T.border}`,
+        },
+      },
+      React.createElement('span', {
+        style: {
+          fontSize: 10, fontWeight: 700, color: toneColor(props.facts.tone), flex: 'none',
+          border: `1px solid ${toneColor(props.facts.tone)}`, borderRadius: 9, padding: '1px 7px',
+        },
+      }, props.facts.headline),
+      ...props.facts.facts.slice(0, 3).map((f, i) => factChip(f, i)),
+      React.createElement('span', {
+        'data-run-summary': '1',
+        title: props.facts.summary,
+        style: {
+          flex: '1 1 auto', minWidth: 0, fontSize: 11, color: T.soft, lineHeight: 1.3,
+          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+        },
+      }, props.facts.summary),
+    );
+  }
   return React.createElement(
     'div',
     { 'data-playback-data': '1', style: { display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 4, borderTop: `1px solid ${T.border}` } },
@@ -1275,6 +1287,7 @@ export function MotionPlaybackView(props: {
 
   return React.createElement(PlaybackFrame, {
     mountRef, compact,
+    moreKeys: ['export', 'analysis', 'legend'],
     overlay: React.createElement(React.Fragment, null,
       annotateLayer({
         on: annotOn,
@@ -1304,7 +1317,7 @@ export function MotionPlaybackView(props: {
       }),
       playbackTools,
     ),
-    data: facts ? React.createElement(RunDataStrip, { facts, onSeek: seekTime, compact }) : null,
+    data: facts ? React.createElement(RunDataStrip, { facts, onSeek: seekTime, compact, dense: true }) : null,
     fallback: err
       ? React.createElement('div', {
           style: {
@@ -1790,11 +1803,13 @@ export function FluidPlaybackView(props: {
 
   return React.createElement(PlaybackFrame, {
     mountRef,
+    moreKeys: ['data', 'legend', 'shot', 'save-shot'],
     overlay: verdictCard || advancedPanel
       ? React.createElement(React.Fragment, null, verdictCard, advancedPanel)
       : undefined,
     data: fluidFacts ? React.createElement(RunDataStrip, {
       facts: fluidFacts,
+      dense: true,
       onSeek: (timeSec: number) => {
         let best = 0;
         let bestDelta = Infinity;
@@ -2185,6 +2200,7 @@ export function PartsPreview(props: {
 
   return React.createElement(PlaybackFrame, {
     mountRef,
+    moreKeys: ['shot', 'save-shot'],
     overlay: legend,
     getScene: () => (sceneRef.current
       ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }

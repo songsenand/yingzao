@@ -4697,6 +4697,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // start below it, or the first two chips (截图 / 标注) are covered by it.
   const staleBanner = Boolean(version && latestVersionId && version.id !== latestVersionId);
   const toolStripStyle = staleBanner ? { ...S.viewTools, top: 32 } : S.viewTools;
+  /**
+   * A playback run owns a function bar below the 3D canvas. The bar is a real
+   * region inside the stage, so the stage must be tall enough to hold
+   * `viewport + bar`; otherwise the bar would shrink the viewport again. Taking
+   * the height from the details area (which scrolls) keeps the canvas at ~416px
+   * even at 380/320px, instead of the 109/85px the old caption produced.
+   */
+  const playbackRun = Boolean(run?.hasGeometry && ['motion', 'physics', 'fluid', 'assembly'].includes(run.kind));
+  const stageStyle = playbackRun ? { ...S.stage, minHeight: 'clamp(360px, 70vh, 550px)' } : S.stage;
 
   // Section controls used to be the last flex item of the 25px feedback row.
   // At 380 they were competing with 撤销/清除标注 and the hint, and the row
@@ -5953,7 +5962,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // ── the viewport: filled by what the product *is* ──
     React.createElement(
       'div',
-      { style: S.stage, 'data-stage': '1' },
+      { style: stageStyle, 'data-stage': '1' },
       // Stale-version banner (DESIGN §20): the user demanded it be obvious.
       !machineStage && kind === 'part' && version && latestVersionId && versionId !== latestVersionId &&
         React.createElement('div', {

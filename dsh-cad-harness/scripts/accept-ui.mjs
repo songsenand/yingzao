@@ -38,12 +38,12 @@ const SCENARIOS = [
   // The same comprehension surface at the narrow dock width: the data strip,
   // transport and timeline must not squeeze the 3D viewport out.
   { name: 'playback-380', query: 'w=380&h=900&assert=playback&debug=0', resolve: 'motion' },
-  // The phone-width dock: the 3D viewport must still get its 180px floor; the
-  // data/transport block scrolls instead of taking the model's pixels.
+  // The phone-width dock: the 3D viewport must keep its floor while the fixed
+  // function bar scrolls its own content instead of taking the model's pixels.
   { name: 'playback-320', query: 'w=320&h=900&assert=playback&debug=0', resolve: 'motion' },
-  // Opening the drawer must overlay the canvas, not resize it (the camera would
-  // re-fit and the model would jump if the flex sibling returned).
-  { name: 'playback-open', query: 'w=520&h=900&playbackpanel=1&assert=playback&debug=0', resolve: 'motion' },
+  // Opening 更多 must scroll inside the fixed function bar, not resize the
+  // canvas (the camera would re-fit and the model would jump).
+  { name: 'playback-open', query: 'w=520&h=900&playbackmore=1&assert=playback&debug=0', resolve: 'motion' },
   // The playback toolbar's 「▭ 标注」: a screen-space box that must survive a drag
   // (and must not steal the orbit controls while disarmed).
   { name: 'playback-ann', query: 'w=520&h=900&assert=playback-annotate&debug=0', resolve: 'motion' },

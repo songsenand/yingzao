@@ -654,11 +654,11 @@ profile 层（不属于任何项目）：
 
 **回放三视图共用同一套观看条件（2026-12-08，P1）**。`createScene()`（`src/client/playback.ts`）原先只挂三点光，运动/流体/装配回放因此没有遮蔽、没有地面、没有折边——「凹槽像凸起」会在回放页回来。现在四条与零件视口对齐：①`EffectComposer` + `SSAOPass`（4× MSAA target）；②世界水平 `ShadowMaterial` 地面 + `buildGroundGrid` 基准网格（地面在场景包围盒最低点，不随动画跳动）；③主光 `castShadow`，`configureShadowRig` 按场景半径建阴影相机，`aimShadowRig` 每帧瞄准场景中心；④每个零件网格挂 `creaseLineGeometry` 折边子节点（随件移动；16% 透明墙不画折边，45% 固定件仍画）。地面/边线颜色随底色换（`setEdgeInk`），不重建场景。验收：`accept-ui section` 新增四条（SSAO composer、地面+网格、折边数、key casts shadows）全 PASS。
 
-**回放版式的底线：功能区改成浮层抽屉（2026-12-08，用户两轮指出）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。第一版用 `minHeight:180` + 45% 滚动容器，用户仍认为"功能区在抢视口"，于是改成**独立抽屉**：
-- 3D canvas 始终 `position:absolute; inset:0` 占满 stage，**画布尺寸永不因功能区变化**（也就不会重新取景）；
-- `data` + transport 放进 `data-playback-panel`，默认收起为底部居中的「数据与播放 ▴」小胶囊；展开后从底部浮出，`maxHeight:55%`、内部滚动，覆盖在画布上而不是挤小画布；
-- 折叠/展开不卸载 DOM（`data-playback-panel-body` 高度 0 + 裁剪），所以 150px 的关键帧选择器等量具仍然可测；
-- 验收：`accept-ui playback` 视口断言从 80 提到 160（520×900 实测 367px），新增 `playback-open`（`?playbackpanel=1`）断言「展开抽屉前后视口高度 367.0 → 367.0px」；`playback`/`playback-380`/`playback-320`/`playback-open` 全 PASS。
+**回放版式的底线：独立功能区，不再和视口抢高度（2026-12-08，用户三轮指出）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。中间试过 `minHeight` + 滚动、浮层抽屉，用户仍认为"不顺手 / 功能区还是粗放"，最终定为**固定功能区 + 加高 stage**：
+- `PlaybackFrame` 变成两段：3D canvas `flex:1`，下面一条固定 **132px** 的 `data-playback-bar`（`flex:0 0 132px` + 内部滚动）。它不是浮层，不遮模型，也不随内容长高；
+- 播放 run 把 stage 的 `minHeight` 提到 `clamp(360px, 70vh, 550px)`（面板 `stageStyle`），多出的高度从下方详情区借（详情区本来就滚动）。所以 380/320 宽下视口实测 **416px**，而不是 109/85px；
+- 功能区自身压缩：`RunDataStrip` 增加 `dense` 单行（判定 + 3 个关键数 + 摘要省略号）；导出/分析/部件图例进入「更多」disclosure，展开只在 132px 内滚动；关键帧选择器/速度/停在关键帧/事件时间轴留在主行；
+- 验收：`accept-ui playback` 视口断言 80 → 160（380/320 实测 416px）、新增「功能区固定 132px」断言；`playback`/`playback-380`/`playback-320`/`playback-open`/`playback-ann` 全 PASS；`playback-open`（`?playbackmore=1`）断言「展开更多前后视口 416.0 → 416.0px」。
 
 ### 6.9 面板：产物优先，不选模式（Client 右栏 Tab，v2.13）
 
