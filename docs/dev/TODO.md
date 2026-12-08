@@ -164,10 +164,10 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 |---|---|---|---|---|---|
 | G0-1 | P0 | **已收口** | 单位层：lattice→SI | `physical` 块进 result/report/manifest；`U=Re·ν/L`、`dt=dx/(U/u_lat)`、`pv=p·ρ(U/u_lat)²`、`Q` 自洽；换流体预设格点场逐位不变；`accept:lbm-native` 37/37、`accept-fluid-lbm` 37/37 | — |
 | G0-2c | P0 | next | 任意开口（侧向/多出口） | 开口从 STL 自动识别或显式给面；侧向进口、多出口、T 型三通的流量分配；`accept-fluid-openings`。流向（G0-2b）与 Δp（G0-2a）已收口 | 4–6d |
-| G0-4b | P0 | next | 插值反弹（曲壁） | 曲壁阻力随网格收敛、不随台阶跳变；圆柱 Cd 在细网格上向文献靠拢；与 `regularized` 同用 | 5–8d |
+| G0-4b | P0 | **partial** | 插值反弹（曲壁） | **已实现**（`_stream_ibb`，`--ibb`，默认关）：φ 符号来自网格、模来自 trimesh，`q=0.5` 退化为普通反弹。**未采用**：直管上 Δp 被推高 ~5% 且收敛反而更慢（阶梯 0.7% vs IBB 5%），缺曲壁基准。出口：拿到圆柱/弯管基准后判定“更快收敛”，否则保持默认关 | 3–5d（剩余为基准） |
 | G0-5 | P1 | planned | 响应一致套件 | 参数扰动自动测：灵敏度非零/符号/连续/可比；进 `accept:preview` | 3–4d |
 | G0-6 | P1 | planned | 外流场景（G0b） | 远场 + 自由流 + Cd/Cl；NACA 0012 Cl–α 单调、±20%；Ahmed body Cd 同量级 | 6–8d |
-| G1-1 | P1 | planned | 旋转区域（通用） | 区域标记 + 角速度 + 参考系 + 界面；泵/螺旋桨同一套；不是单叶道特化 | 15–25d |
+| G1-1 | P1 | planned | 旋转区域（通用） | 区域标记 + 角速度 + 参考系 + 界面；泵/风机先做；出口只到可行性/量级，不做最优选型（[FLUID-ROADMAP §1](FLUID-ROADMAP-2026-12-08.md)）；螺旋桨 moving IBM 另计 25–50d | 15–25d |
 | G2-1 | P2 | planned | 自由液面 | fill-fraction 单相；水面船舶兴波阻力；不回 MPM | 20–30d |
 
 **外部对照（都不进产品）：** XLB=同方法回归（test-only）；OpenFOAM=异方法量级（离线跑一次，golden 冻结进仓库）；

@@ -243,6 +243,26 @@ x.export(${JSON.stringify(stl)})
           check(Math.abs(pipeZ.physical.flowRateLPerMin / pipe.physical.flowRateLPerMin - 1) <= 0.02,
             'rotation leaves the flow rate unchanged (≤2%)',
             `${pipeZ.physical.flowRateLPerMin} vs ${pipe.physical.flowRateLPerMin}`);
+          // G0-4b: interpolated bounce-back is EXPERIMENTAL and off by default.
+          // What is asserted here is that it runs and does not move the flow
+          // rate much; its accuracy benefit is NOT demonstrated (it shifts dP
+          // by ~5% with no convergence win yet), so the number is printed for
+          // the next person instead of being blessed.
+          const ibbRes = spawnSync(venvPython, [
+            module, '--json', '--stl', stlZ, '--dx', '1', '--u', '0.05', '--re', '100',
+            '--steps', '2000', '--axis', 'z', '--ibb',
+          ], { encoding: 'utf8', timeout: 180_000 });
+          let ibb = null;
+          try { ibb = JSON.parse((ibbRes.stdout ?? '').trim().split('\n').pop()); } catch { /* below */ }
+          check(Boolean(ibb), 'IBB run returns JSON', ibbRes.stderr?.slice(-120));
+          if (ibb) {
+            check(ibb.stable === true && ibb.interpolatedBoundary === true,
+              'IBB runs and reports an interpolated wall', `${ibb.stable}/${ibb.interpolatedBoundary}`);
+            check(Math.abs(ibb.physical.flowRateLPerMin / pipeZ.physical.flowRateLPerMin - 1) <= 0.10,
+              'IBB keeps the flow rate within 10% of staircase',
+              `${ibb.physical.flowRateLPerMin} vs ${pipeZ.physical.flowRateLPerMin}`);
+            console.log(`    IBB vs staircase dP: ${ibb.physical.pressureDropPa} vs ${pipeZ.physical.pressureDropPa} Pa (unvalidated)`);
+          }
           const span = (b) => [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
           const zs = span(pipeZ.boundsMm);
           check(Math.abs(zs[0] - 20) < 1 && Math.abs(zs[1] - 20) < 1 && Math.abs(zs[2] - 40) < 1,

@@ -3,6 +3,8 @@
 **状态：** 决策已定；Phase 1 + F4（native 通道/STL/worker/tool）+ F5（`--fluid` profile/同意/注册表）已完成（2026-12-07）。
 **来源：** 2026-12-06 会话讨论；DECISION-LOG 同日条目。
 **本轮总报告：** [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)（完成/缺口/证据/复现）。
+**路线（2026-12-08 定稿）：** [FLUID-ROADMAP-2026-12-08.md](FLUID-ROADMAP-2026-12-08.md)
+（托底/产品分割、G0a/G0b/G1/G2、M0–M4、判定与措辞）。
 **相关：** TODO §2.2（F6/F7/V2/V3）、[engines.md](../llm/engines.md)、
 `dsh-cad-harness/python/cad_worker/lbm_native.py`、`lbm_xlb.py`、
 `dsh-cad-harness/src/host/tools.ts` 的 `simulate_lbm` / `simulate_fluid`。
@@ -596,3 +598,25 @@ F = Π_xx(in) − Π_xx(out)          Π_xx = Σ f_i c_ix² = p + ρu²
 
 **顺带修的**：CLI `--json` 之前会输出裸 `NaN`（Python 默认），JS 的 `JSON.parse` 直接抛，
 发散运行看起来像工具崩溃。现在递归把 NaN/Inf 转成 `null`。
+
+### 12.12 G0-4b：插值反弹（已实现，**未采用**）
+
+Bouzidi 插值反弹写在 `_stream_ibb` 里：符号距离 `phi` 由网格给符号、trimesh 给模（避开
+ray-cast 的符号判定），`q = φ_fluid/(φ_fluid − φ_solid)`；`q=0.5` 时退化为普通反弹，
+所以同一个 kernel 覆盖直墙与曲壁。`--ibb` 开启，**默认关闭**。
+
+**为什么不采用**：在 Ø20/Ø12×40 直管上（L=20mm、Re=100、4000 步）测得
+
+| dx | 阶梯反弹 Δp | IBB Δp |
+|---:|---:|---:|
+| 1.0 | 0.048936 | 0.051576 |
+| 0.5 | 0.048239 | 0.049103 |
+
+IBB 把 Δp 推高约 5%，而且**没有显示出更快的收敛**：阶梯 dx 1→0.5 只动 0.7%，IBB 动了 5%。
+按“插值边界应当收敛更快”的常识，这更像是实现里还有系统偏差，而不是阶梯碰巧更准。
+
+**结论**：这个 BC 现在缺一个能判定对错的曲壁基准（圆柱绕流 Cd 需要外流场景，直管入口段
+又盖住了曲壁效应）。在拿到基准之前，**不允许默认开启**，验收只断言“能跑、流量不跑偏 >10%”，
+并把两个 Δp 打印出来留给下一个人。
+
+`accept:lbm-native` **60/60**。

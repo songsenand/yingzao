@@ -425,6 +425,58 @@ def _stream(f_post, f_new, solid, nx, ny, nz):
 
 
 @njit(cache=True)
+def _stream_ibb(f_post, f_new, solid, phi, nx, ny, nz):
+    """Streaming with Bouzidi interpolated bounce-back on curved walls.
+
+    `phi` is a signed distance to the surface at the interface band (positive
+    in fluid, zero elsewhere).  For a blocked link the wall sits at
+        q = phi_f / (phi_f - phi_solid_neighbour)      (0 < q <= 1)
+    and the reflected population is the two-point Bouzidi form.  q = 0.5 (any
+    link without a phi, e.g. a domain wall) reproduces plain bounce-back
+    exactly, so this single kernel covers both cases.
+    """
+    for i in range(19):
+        cx = C[i, 0]
+        cy = C[i, 1]
+        cz = C[i, 2]
+        o = OPP[i]
+        for x in range(nx):
+            for y in range(ny):
+                for z in range(nz):
+                    if solid[x, y, z]:
+                        f_new[i, x, y, z] = 0.0
+                        continue
+                    sx = x - cx
+                    sy = y - cy
+                    sz = z - cz
+                    if sx < 0 or sy < 0 or sz < 0 or sx >= nx or sy >= ny or sz >= nz or solid[sx, sy, sz]:
+                        f1 = f_post[o, x, y, z]
+                        q = 0.5
+                        if sx >= 0 and sy >= 0 and sz >= 0 and sx < nx and sy < ny and sz < nz:
+                            pf = phi[x, y, z]
+                            ps = phi[sx, sy, sz]
+                            if pf > 0.0 and ps <= 0.0 and (pf - ps) > 1e-12:
+                                q = pf / (pf - ps)
+                                if q < 0.01:
+                                    q = 0.01
+                                elif q > 1.0:
+                                    q = 1.0
+                        tx = x + cx
+                        ty = y + cy
+                        tz = z + cz
+                        if tx >= 0 and ty >= 0 and tz >= 0 and tx < nx and ty < ny and tz < nz and not solid[tx, ty, tz]:
+                            f2 = f_post[o, tx, ty, tz]
+                        else:
+                            f2 = f1
+                        if q < 0.5:
+                            f_new[i, x, y, z] = 2.0 * q * f1 + (1.0 - 2.0 * q) * f2
+                        else:
+                            f_new[i, x, y, z] = (1.0 / (2.0 * q)) * f1 + ((2.0 * q - 1.0) / (2.0 * q)) * f2
+                    else:
+                        f_new[i, x, y, z] = f_post[i, sx, sy, sz]
+
+
+@njit(cache=True)
 def _zouhe_inlet(f, solid, nx, ny, nz, u_in):
     """Zou-He velocity inlet for an x-normal face, u=(u_in,0,0).
 
@@ -695,6 +747,29 @@ def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True, flow_dir=None)
     fluid_cells = int((~solid).sum())
     if solid_cells == 0:
         raise ValueError("voxelization produced no solid cells; check dx and the mesh")
+    # Signed distance at the interface band, for interpolated bounce-back.
+    # The sign comes from the voxel mask (we already know which side each band
+    # cell is on) and the magnitude from the mesh, which avoids trimesh's slow
+    # ray-cast sign test.
+    phi = np.zeros((nx, ny, nz), dtype=np.float32)
+    band = np.zeros((nx, ny, nz), dtype=np.bool_)
+    band[:-1] |= solid[:-1] != solid[1:]
+    band[1:] |= solid[:-1] != solid[1:]
+    band[:, :-1] |= solid[:, :-1] != solid[:, 1:]
+    band[:, 1:] |= solid[:, :-1] != solid[:, 1:]
+    band[:, :, :-1] |= solid[:, :, :-1] != solid[:, :, 1:]
+    band[:, :, 1:] |= solid[:, :, :-1] != solid[:, :, 1:]
+    band_cells = np.argwhere(band)
+    if band_cells.size:
+        points = origin + (band_cells + 0.5) * dx
+        try:
+            query = trimesh.proximity.ProximityQuery(mesh)
+            _, distance, _ = query.on_surface(points)
+            sign = np.where(solid[band], -1.0, 1.0)
+            phi[band] = (np.asarray(distance, dtype=np.float64) * sign).astype(np.float32)
+        except Exception:
+            phi[:] = 0.0
+
     stats = {
         "stlPath": str(stl_path),
         "dxMm": dx,
@@ -704,8 +779,9 @@ def voxelize_stl(stl_path, dx_mm=1.0, pad=0.0, seal_outside=True, flow_dir=None)
         "fluidCells": fluid_cells,
         "sealedOutsideCells": sealed,
         "rotation": None if rotation is None else [[float(v) for v in row] for row in rotation],
+        "interfaceCells": int(band_cells.shape[0]),
     }
-    return solid, origin, cells, stats
+    return solid, origin, cells, stats, phi
 
 
 @njit(cache=True)
@@ -928,6 +1004,7 @@ def run_channel(
     drive="velocity",
     delta_p_pa=None,
     rotation=None,
+    phi=None,
     les=False,
     smagorinsky=0.16,
     regularized=False,
@@ -1011,6 +1088,13 @@ def run_channel(
         raise ValueError("smagorinsky must be in [0, 1)")
 
     use_regularized = bool(regularized)
+    use_ibb = phi is not None
+
+    def _step_stream(post, nxt):
+        if use_ibb:
+            _stream_ibb(post, nxt, solid, phi, nx, ny, nz)
+        else:
+            _stream(post, nxt, solid, nx, ny, nz)
 
     def _step_collide(field, post):
         if use_regularized:
@@ -1067,7 +1151,7 @@ def run_channel(
     t_compile0 = time.perf_counter()
     _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
     _step_collide(f, f_post)
-    _stream(f_post, f_new, solid, nx, ny, nz)
+    _step_stream(f_post, f_new)
     f, f_new = f_new, f
     if outlet == "donothing":
         f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
@@ -1122,7 +1206,7 @@ def run_channel(
             progress(step, steps)
         _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
         _step_collide(f, f_post)
-        _stream(f_post, f_new, solid, nx, ny, nz)
+        _step_stream(f_post, f_new)
         f, f_new = f_new, f
         if outlet == "donothing":
             f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
@@ -1265,6 +1349,7 @@ def run_channel(
         "les": use_les,
         "smagorinsky": float(smagorinsky) if use_les else None,
         "regularized": use_regularized,
+        "interpolatedBoundary": use_ibb,
         "wallForce": {
             "lattice": [round(fx_lat, 9), round(fy_lat, 9), round(fz_lat, 9)],
             "balanceLattice": round(f_balance, 9),
@@ -1320,6 +1405,7 @@ def run_stl(
     drive="velocity",
     delta_p_pa=None,
     flow_axis=None,
+    ibb=False,
     les=False,
     smagorinsky=0.16,
     regularized=False,
@@ -1335,9 +1421,11 @@ def run_stl(
     The STL is the SOLID (pipe wall/valve body); the void inside is fluid.  The
     mesh must be open along +x for the inlet/outlet faces to have fluid cells.
     """
-    solid, origin, cells, stats = voxelize_stl(
+    solid, origin, cells, stats, phi = voxelize_stl(
         stl_path, dx_mm=dx_mm, pad=pad, seal_outside=seal_outside, flow_dir=flow_axis
     )
+    if not ibb:
+        phi = None
     rotation = stats.get("rotation")
     rotation = None if rotation is None else np.asarray(rotation, dtype=np.float64)
     result = run_channel(
@@ -1361,6 +1449,7 @@ def run_stl(
         drive=drive,
         delta_p_pa=delta_p_pa,
         rotation=rotation,
+        phi=phi,
         les=les,
         smagorinsky=smagorinsky,
         regularized=regularized,
@@ -1407,6 +1496,7 @@ def main(argv=None):
     parser.add_argument("--les", action="store_true", help="Smagorinsky sub-grid model (high Re)")
     parser.add_argument("--cs", type=float, default=0.16, help="Smagorinsky constant (with --les)")
     parser.add_argument("--regularized", action="store_true", help="regularized BGK (stable as tau->0.5)")
+    parser.add_argument("--ibb", action="store_true", help="interpolated bounce-back on curved walls (EXPERIMENTAL: shifts dP ~5%%, convergence not yet demonstrated)")
     parser.add_argument("--field-dir", default=None, help="write slice CSV / VTK here")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -1419,7 +1509,7 @@ def main(argv=None):
         result = run_stl(args.stl, args.dx, args.u, args.re, args.steps, fluid=fluid, length_mm=args.length_mm,
                          drive=args.drive, delta_p_pa=args.dp, flow_axis=args.axis,
                          field_dir=args.field_dir, les=args.les, smagorinsky=args.cs,
-                         regularized=args.regularized)
+                         regularized=args.regularized, ibb=args.ibb)
     else:
         result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet,
                              sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm,
