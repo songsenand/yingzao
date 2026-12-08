@@ -42,6 +42,12 @@ export const CONTROLS_CSS = [
   '.cad-btn--ghost{background:transparent;border-color:transparent;color:var(--cad-soft)}',
   '.cad-btn--quiet{background:transparent;border-color:var(--cad-edge);color:var(--cad-soft)}',
   '.cad-btn--primary{background:var(--cad-accentSolid);border-color:var(--cad-accentSolid);color:var(--cad-white)}',
+  // A band link. `--btn-ink` lets a call site pick the tone (muted vs warning)
+  // without an inline colour, so hover still applies and the paint assertion
+  // stays clean.
+  '.cad-btn--link{height:auto;padding:0;border:0;background:none;font-size:11px;',
+  'line-height:16px;color:var(--btn-ink,var(--cad-muted));text-decoration:underline dotted;',
+  'text-underline-offset:2px;border-radius:0;box-shadow:none}',
   // A menu row: no plate of its own, so the popover shows one column of text
   // rather than a stack of boxes. Only hover/selection paint it.
   // Semantic actions. They exist so a red/blue button does not have to smuggle
@@ -58,6 +64,7 @@ export const CONTROLS_CSS = [
   // A muted row is history: dimmer ink until the pointer says otherwise. Declared
   // BEFORE the hover rule on purpose — equal specificity, order decides, so
   // hovering a muted row brings it back to ink.
+  '.cad-btn--link:hover{color:var(--cad-ink);text-decoration-style:solid;background:none}',
   '.cad-btn--menu[data-muted="1"]{color:var(--cad-muted)}',
   '.cad-btn--menu:hover{background:var(--cad-ground);border-color:transparent;color:var(--cad-ink)}',
   '.cad-btn--danger:hover{background:var(--cad-dangerSoft);border-color:var(--cad-dangerInk)}',
@@ -163,7 +170,14 @@ export type BtnVariant =
   /** A consequential action (approve a rollback): amber plate, danger ink. */
   | 'danger'
   /** An informational action (open the item behind a note): cyan plate. */
-  | 'info';
+  | 'info'
+  /**
+   * An inline LINK inside a fixed-height band (待阅 / 托盘 are footnotes there).
+   * It has no box at all: `btnClass` deliberately omits the size step, because
+   * every size sets a height, and a link that is 22px tall would grow the band
+   * and shrink the viewport by exactly that much.
+   */
+  | 'link';
 
 /** Height step. `sm` is the 25px viewport chip, `xs` the 22px corner pill. */
 export type BtnSize = 'xs' | 'sm' | 'md';
@@ -187,7 +201,10 @@ export interface BtnSpec {
  * whole state machine; nothing about an active button is decided in React.
  */
 export function btnClass(spec: BtnSpec = {}): string {
-  const classes = ['cad-btn', `cad-btn--${spec.variant ?? 'solid'}`, `cad-btn--${spec.size ?? 'sm'}`];
+  const classes = ['cad-btn', `cad-btn--${spec.variant ?? 'solid'}`];
+  // A link is text: the size steps only set height/padding, and both would push
+  // the fixed-height status band around.
+  if (spec.variant !== 'link') classes.push(`cad-btn--${spec.size ?? 'sm'}`);
   if (spec.strip) classes.push('cad-btn--strip');
   return classes.join(' ');
 }

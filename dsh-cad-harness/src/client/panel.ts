@@ -5617,7 +5617,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           React.createElement('button', {
             type: 'button', onClick: () => void sendShotDraft(),
             title: tr('ui.shot.sendTitle'),
-            ...btn({ size: 'xs' }, {  background: T.accentSolid, color: T.white, border: `1px solid ${T.accentSolid}`, fontWeight: 600 }),
+            // The dialog's ONE primary action: the `primary` variant owns the
+            // filled plate + white ink (and its brightness hover).
+            ...btn({ variant: 'primary', size: 'xs' }, { fontWeight: 600 }),
           }, tr('ui.shot.send')),
           React.createElement('button', {
             type: 'button', onClick: () => void parkShotDraft(),
@@ -6489,24 +6491,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       review.unread === 0 && review.items.length > 0 && React.createElement('button', {
         type: 'button',
         'data-review-badge': '',
+        'data-band-link': 'review',
         onClick: () => { setReviewOpen(true); void refreshReviewQueue(); },
         title: tr('ui.review.processedTitle', { count: review.items.length }),
-        style: {
-          flex: 'none', border: 'none', background: 'none', cursor: 'pointer', padding: 0,
-          fontSize: 11, lineHeight: '16px', color: T.muted, textDecoration: 'underline dotted',
-        },
+        // A band LINK: no box, so the band keeps its height (see `link` variant).
+        ...btn({ variant: 'link' }, { flex: 'none' }),
       }, tr('ui.review.processed', { count: review.items.length })),
       tray.length > 0 && React.createElement('button', {
         type: 'button',
+        'data-band-link': 'tray',
         onClick: () => setSheet('tray'),
         title: tr('ui.tray.buttonTitle'),
-        // Deliberately borderless and padding-less: it must occupy exactly the
-        // height of the text it replaced, or the band grows and the viewport
-        // shrinks by 2px the moment the first screenshot is taken.
-        style: {
-          flex: 'none', border: 'none', background: 'none', cursor: 'pointer', padding: 0,
-          fontSize: 11, lineHeight: '16px', color: T.warnInk, textDecoration: 'underline dotted',
-        },
+        // Deliberately boxless: it must occupy exactly the height of the text it
+        // replaced, or the band grows and the viewport shrinks by 2px the moment
+        // the first screenshot is taken. The tone rides `--btn-ink`, not `color`.
+        ...btn({ variant: 'link' }, { flex: 'none', '--btn-ink': T.warnInk } as React.CSSProperties),
       }, tr('ui.tray.buttonLabel', { count: tray.length })),
     ),
   );

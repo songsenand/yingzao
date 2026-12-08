@@ -1296,6 +1296,35 @@ if (q.get('assert') === 'layout') {
       show();   // incremental: a capture mid-run still shows the verdicts so far
     }
 
+    // 只存托盘 creates the tray footnote without sending anything to the model, so
+    // the band's second link exists to be measured (the 截图 step above cancelled).
+    clickByText('截图');
+    await new Promise((r) => setTimeout(r, 420));
+    // The dialog has exactly one primary action (发送), and it must be the
+    // `primary` variant — the filled plate used to be an inline override.
+    const sends = Array.from(document.querySelectorAll('#root button'))
+      .filter((b) => (b.textContent ?? '').includes('发送到会话'));
+    if (sends.length === 0) {
+      out.push('SKIP  the shot dialog never opened (no 发送 button)');
+    } else {
+      const primary = sends.every((b) => b.classList.contains('cad-btn--primary') && b.style.background === '');
+      out.push(`${primary ? 'PASS' : 'FAIL'}  the shot dialog's Send action is .cad-btn--primary and unpainted`);
+    }
+    clickByText('只存托盘');
+    await new Promise((r) => setTimeout(r, 220));
+
+    // The status band's footnotes (待阅 / 托盘) are LINKS, not plates: a link that
+    // grew the band would shrink the viewport instead (the band is a fixed-height
+    // region and `snap()` above already pins its height). What this adds is that
+    // they are the `link` variant and carry no inline paint — the shape they had
+    // before 2026-12-08 was inline border/background/color.
+    const bandLinks = Array.from(document.querySelectorAll('[data-band-link]')) as HTMLElement[];
+    const badLinks = bandLinks.filter((b) => !b.classList.contains('cad-btn--link')
+      || b.style.border !== '' || b.style.background !== '' || b.style.color !== '');
+    out.push(bandLinks.length === 0
+      ? 'SKIP  no band link appeared (the 截图 step should have created the tray one)'
+      : `${badLinks.length === 0 ? 'PASS' : 'FAIL'}  band links are .cad-btn--link and unpainted (${bandLinks.length})`);
+
     // The 截图 step opens the compose dialog. It takes no layout space (the
     // snapshot excludes fixed overlays), but its full-screen backdrop would
     // swallow the splitter drag and the mode clicks below — close it first.
