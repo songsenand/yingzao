@@ -64,15 +64,17 @@ what is missing — do not build another one.
 - **No fluid–structure coupling**: fluid does not push parts, and parts do not deform from fluid. Split into “rigid check + fluid check”, or state the limit.
 - **Not industrial CFD**: do not use it as acceptance data.
 
-## LBM (`cad_simulate` action `lbm`)
+## LBM (`cad_simulate` action `lbm` / `lbm-fluid`)
 
-- **Lattice units, not millimetres.** `latticeVelocity` and returned profiles are cell/step; converting to m/s requires a chosen length scale and viscosity, and must be **stated**. Keep `latticeVelocity ≤ 0.1` (weakly compressible scheme); compare `metrics.peakUx` with `1.5×latticeVelocity` (analytic channel peak).
-- **Development length grows with Re.** `overallStatus: developing` means the parabola is still forming: quote symmetry and shape trends only, not drag/shear numbers, until `developed`; increase `steps` with `reynolds`.
-- **Two engines: `backend: "native"` (default) or `"xlb"` (test-only).** Native is the bundled numba D3Q19 BGK (CPU, no JAX/Warp/torch) with a Zou-He inlet; XLB was moved out of the default lock and is available only in the test environment; both remain Stage-A channel templates and the tool surface exposes no STL/immersed solids.
-- **Stage A has no immersed solids.** Only box walls: no part in the flow, no heat, no free surface, no multiphase. “Flow around my part” is currently out of scope — say so, do not run a fake answer.
+- **Two entries with different reach.** `simulate_lbm` (action `lbm`) is the **channel template**: box walls only, no STL, metrics JSON only. `simulate_fluid_lbm` (action `lbm-fluid`) is the **part entry**: voxelises the STL solid and runs inside its void, writing a run/playback/verdict card. "Flow around my part" means the latter — never fake it with the former.
+- **Any flow direction.** `flowAxis: x|-x|y|-y|z|-z`. The geometry is rotated onto +x and every output (frames, bounds, feature centroids, slice CSV) is mapped back to part coordinates; the same pipe along x and along z gives bit-identical numbers, so do not doubt the solver because the axis changed.
+- **Two drives.** Velocity inlet (default) or `deltaPPa` (given pressure difference, flow rate is the output). In Δp mode `reynolds` is only the velocity-scale anchor — the achieved value is `physical.reynoldsActual`; a large Δp pushes `physical.maxLatticeVelocity` toward 0.1, and beyond that you must rescale.
+- **Multiple openings.** `openings: ["+x","+z"]` declares box faces as pressure outlets (tees, manifolds); the result carries per-face `openingFlux` and `openingBalanceRelative`. `-x` is the inlet and cannot be an opening. **Lateral inlets and holes on internal curved surfaces are not supported yet.**
+- **Units are derived, not measured.** The `physical` block (U, Q, Δp, D_h, dt, dragN) is converted from Re, dx and the fluid preset; call it "derived", never "measured". The lattice field itself is still `lattice`.
+- **Forces are end-state values.** `physical.dragN` uses the momentum-exchange method and reads the last frame only; oscillatory cases will be off. Use `les: true` above Re ~2000, but it adds eddy viscosity — **do not** use it to match a laminar profile.
+- **What you may and may not claim.** May: does it flow, where the dead zones/recirculation are, the order of magnitude and trend of Δp and Q, which way a dimension change moves the answer. May not: absolute accuracy, certification, free surface/multiphase/cavitation, compressibility, transient moving boundaries, external flow (the open boundary is not solved yet).
 - **`overallStatus: capability-missing` means "not installed / not wired / disabled by the fluid profile", not a failed run.** Read `metrics.requestedBackend / fluidProfile / kind / license / sizeMB / proposal / fallback`; do not install on your own and do not present a profile block as a physics failure — give the proposal and size to the user for approval.
-- **Two entries:** `simulate_lbm` (global quick channel, metrics JSON only) and `simulate_fluid_lbm` (`cad_simulate` action `lbm-fluid`, project-scoped, writes run/wall STL/8 frames/playback/verdict card). Use the latter when the user wants to see the flow or playback; use the former for numeric screening. `simulate_fluid_lbm` is still Stage-A straight +x, low Re — not industrial CFD; quote its `runId`/`playback`/`verdict`, do not invent a verdict. `report.fields` lists `slice_z.csv`/`slice_y.csv`/`volume.vtk`; `report.flowFeatures` gives dead/backflow/jet count/centroid/severity, and the 3D scene marks those centroids. Streamlines are massless tracers, not physical particles.
-- **`overallStatus: diverged` is divergence, not a partial answer.**
+- **`overallStatus: diverged` is divergence, not a partial answer.** Do not say "roughly fine".
 
 ## Stress (`cad_simulate` action `stress`)
 

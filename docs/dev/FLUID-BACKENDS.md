@@ -711,6 +711,23 @@ run_channel(..., openings=["+x", "+z"])      # 三通：主流 + 侧支
 同样条件下跑到 10000 步，两个流量与平衡**完全不变**（8.99229 / 0.708719 / 2.39%），是收敛值。
 `accept:lbm-native` **66/66**。
 
+### 12.16 G0-7：收口——对外表述跟上能力（2026-12-08 已落）
+
+能力长出来之后，对外表述还停在 Stage-A：工具描述写着「直通 +x、低 Re、格点单位」，
+`docs/llm/engines.md` 还写着「Stage A 没有嵌入固体、工具面没有 STL」——**后者是错的**，
+`simulate_fluid_lbm` 一直在体素化 STL。这一轮只做对齐，不加能力：
+
+| 位置 | 改了什么 |
+|---|---|
+| `simulate_fluid_lbm` 描述 | 列出 flowAxis / Δp / openings / LES / drag；边界改成「稳态不可压单相内流筛查」 |
+| `simulate_lbm` 描述 | 说明 native 还有 Δp、LES、SI 块；仍是通道模板（无嵌入固体） |
+| 裁决 reason | 追加开口分流与阻力；caveat 从「Stage-A 通道/直管」改成「内流筛查（不可压单相、稳态）」 |
+| manifest | 带 `openings` / `openingFlux` |
+| `docs/llm/engines.md`（+en） | 整节重写：两个入口的能力差异、流向、驱动、开口、单位是推导值、力是末态值、能说/不能说 |
+
+**为什么值得单独一轮**：文档说「没有 STL」，工具却收 `pipeScad`——这种矛盾会让 agent
+要么不敢用，要么用了却按旧边界解释结果。能力与表述不一致，本身就是缺陷。
+
 ### 12.15 G0-5：响应一致套件（2026-12-08 已落）
 
 `npm run accept:fluid-response`。它测的不是绝对精度，而是**通用工具真正能承诺的那件事**：

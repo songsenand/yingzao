@@ -60,15 +60,27 @@
 - **没有流固耦合**：流体不推动零件，零件也不因流体变形。需要两者时拆成“刚体检查 + 流体检查”，或明说限制。
 - **不是工业级 CFD**：不要拿它当验收数据。
 
-## LBM（`cad_simulate` action `lbm`）
+## LBM（`cad_simulate` action `lbm` / `lbm-fluid`）
 
-- **格点单位，不是毫米。** `latticeVelocity` 和返回的剖面都是 cell/step；换算成 m/s 需要你选长度尺度和粘度，并**写明**。保持 `latticeVelocity ≤ 0.1`（弱可压格式）；拿 `metrics.peakUx` 对 `1.5×latticeVelocity`（槽道解析峰值）。
-- **发展长度随 Re 增长。** `overallStatus: developing` 表示抛物线还在形成：只引对称性和形状趋势，不引阻力/剪切数，直到 `developed`；`steps` 要随 `reynolds` 一起加。
-- **两个 engine：`backend: "native"`（默认）或 `"xlb"`（test-only）。** native 是自带的 numba D3Q19 BGK（CPU，无 JAX/Warp/torch），Zou-He 入口；XLB 已移出默认锁，只在测试环境可用；两者都还是 Stage-A 通道模板，工具面没有 STL/嵌入固体。
-- **Stage A 没有嵌入固体。** 只有箱壁：没有零件在流里，没有热，没有自由表面，没有多相。“绕我的零件流动”目前超出范围——直接说，不要跑一个假答案。
-- **`overallStatus: capability-missing` 是“没装/没接/被 profile 禁用”，不是失败结果。** 读 `metrics.requestedBackend / fluidProfile / kind / license / sizeMB / proposal / fallback`；不要自行安装，也不要把“profile 禁用”当成物理不行；把 proposal 和大小交给用户确认。
-- **两条入口：**`simulate_lbm`（global 快速通道，只返回指标 JSON）与 `simulate_fluid_lbm`（`cad_simulate` action `lbm-fluid`，project-scoped，写 run/wall STL/8 帧/playback/裁决卡）。用户要看流动/要回放时用后者；只做数值筛查时用前者。`simulate_fluid_lbm` 仍是 Stage-A 直通 +x、低 Re，不是工业级 CFD；裁决卡读 `runId`/`playback`/`verdict`，不要自己编裁决。`report.fields` 给出 `slice_z.csv`/`slice_y.csv`/`volume.vtk` 路径；`report.flowFeatures` 给出 dead/backflow/jet 的 count/centroid/severity；面板「数据」开关展示同一份 report，3D 场景标记这些 centroid。流线是质量less示踪，不是物理粒子。
-- **`overallStatus: diverged` 是发散，不是部分答案。**
+- **两个入口，能力不同。** `simulate_lbm`（action `lbm`）是**通道模板**：只有箱壁、没有 STL、只返回指标 JSON。
+  `simulate_fluid_lbm`（action `lbm-fluid`）是**零件入口**：把 STL 体素化成固体、在它的空腔里跑，写 run/回放/裁决卡。
+  “绕我的零件流动”用后者，不要用前者假装。
+- **流向任意。** `flowAxis: x|-x|y|-y|z|-z`。几何被旋到 +x 再跑，帧/bounds/特征质心/切片坐标**已经映回零件坐标**；
+  同一根管子沿 x 和沿 z 的结果逐位相同，所以不要因为方向不同而怀疑数值。
+- **驱动两种。** 速度入口（默认）或 `deltaPPa`（给定压差，流量是输出）。Δp 模式下 `reynolds` 只是**速度尺度锚**，
+  实际 Re 看 `physical.reynoldsActual`；Δp 给大了 `physical.maxLatticeVelocity` 会顶到 0.1，超了要降尺度重跑。
+- **开口可以多个。** `openings: ["+x","+z"]` 把箱体面声明成压力出口（三通/歧管）；结果给每个面的
+  `openingFlux` 和 `openingBalanceRelative`。`-x` 是入口，不能声明成开口。**侧向进口、内部曲面上的孔还不支持。**
+- **单位是推导值，不是实测值。** `physical` 块（U、Q、Δp、D_h、dt、dragN）由 Re、dx 和流体预设换算而来；
+  引它的时候说“推导”，不要说“实测”。格点场本身仍是 `lattice`。
+- **力是末态值。** `physical.dragN` 用动量交换法算固体受力，只读最后一帧；振荡工况会失真。
+  高 Re 用 `les: true`（>Re 2000 建议开），但它会加涡黏，**不要**拿它去和层流剖面对齐。
+- **能说什么、不能说什么。** 能说：通不通、死区/回流在哪、Δp 和 Q 的量级与趋势、改一个尺寸往哪个方向变。
+  不能说：绝对精度、认证、自由液面/多相/空化、可压缩、瞬态运动边界、外流（开放边界尚未做对）。
+- **`overallStatus: capability-missing` 是“没装/没接/被 profile 禁用”，不是失败结果。** 读
+  `metrics.requestedBackend / fluidProfile / kind / license / sizeMB / proposal / fallback`；不要自行安装，
+  也不要把 profile 禁用当成物理不行；把 proposal 和大小交给用户确认。
+- **`overallStatus: diverged` 是发散，不是部分答案。** 不要说“大致上还行”。
 
 ## 应力（`cad_simulate` action `stress`）
 

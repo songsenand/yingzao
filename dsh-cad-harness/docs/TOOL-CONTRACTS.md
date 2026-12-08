@@ -955,7 +955,7 @@ returns: `runId`, `playback`, `overallStatus`, `metrics`, `frames`
 
 Model-facing call: `cad_simulate` action `lbm-fluid` (this section documents the internal op).
 
-Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the solid, runs the +x through-void, writes a run with wall STL, field frames and a verdict. This is the visual/project entry (playback + verdict card); use simulate_lbm for the global quick channel. Stage-A: straight +x through-void, low Re, lattice units; not industrial CFD, not a certification. The run has fluid-manifest.json; open playback from the returned runId.
+Project-scoped native numba LBM on a saved version/pipe STL: voxelises the solid, runs the flow through its void along any box axis, writes a run with wall STL, field frames and a verdict. Supports flowAxis (±x/±y/±z), velocity or Δp drive, multiple box-face outlets (openings), LES above Re~2000, and reports drag. This is the visual/project entry (playback + verdict card); use simulate_lbm for the global quick channel. Screening only: steady incompressible single-phase internal flow; no free surface/multiphase, no lateral inlet, no external flow, not a certification. The run has fluid-manifest.json; open playback from the returned runId.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
@@ -983,7 +983,7 @@ returns: `runId`, `playback`, `overallStatus`, `verdict`, `metrics`, `frames`, `
 
 Model-facing call: `cad_simulate` action `lbm` (this section documents the internal op).
 
-Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Stage-A template — the domain is a rectangular channel with box walls; no embedded solids, no heat, single phase. backend "native" (default) is the self-contained numba D3Q19 BGK engine (no JAX/Warp/torch); backend "xlb" is the optional/test XLB+JAX engine.
+Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Channel template — box walls only, no embedded solids, no heat, single phase. native also takes a Δp drive (deltaPPa), a Smagorinsky LES switch for high Re, and reports the derived SI block (U/Q/Δp). backend "native" (default) is the self-contained numba D3Q19 BGK engine (no JAX/Warp/torch); backend "xlb" is the optional/test XLB+JAX engine.
 
 | parameter | type | default | meaning |
 |---|---|---|---|

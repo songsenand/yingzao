@@ -4806,6 +4806,8 @@ export function registerCadTools(
       unitsNote: 'frames are lattice; multiply by velocityScaleMmPerSec for mm/s',
       velocityScaleMmPerSec: Number((result.physical as { velocityScaleMmPerSec?: number } | undefined)?.velocityScaleMmPerSec) || null,
       physical: result.physical ?? null,
+      openings: result.openings ?? null,
+      openingFlux: result.openingFlux ?? null,
       style: 'streamlines',
       source: result.source ?? 'stl',
       fluidProfile: profile.profile,
@@ -4826,6 +4828,15 @@ export function registerCadTools(
     const si = qLpm !== null && dpPa !== null
       ? `；Q ${qLpm.toPrecision(3)} L/min，Δp ${dpPa.toPrecision(3)} Pa（推导值，非实测）`
       : '';
+    const openingFlux = (result.openingFlux ?? null) as Record<string, number> | null;
+    const split = openingFlux
+      ? `；分流 ${Object.entries(openingFlux).map(([k, v]) => `${k} ${v.toPrecision(3)}`).join(' / ')}` +
+        (typeof result.openingBalanceRelative === 'number'
+          ? `（平衡 ${(Number(result.openingBalanceRelative) * 100).toFixed(2)}%）`
+          : '')
+      : '';
+    const dragN = typeof phys.dragN === 'number' ? phys.dragN : null;
+    const drag = dragN !== null && dragN > 0 ? `；阻力 ${dragN.toPrecision(3)} N` : '';
     const overallStatus = !stable ? 'diverged' : peakRatio >= 0.9 ? 'developed' : peakRatio >= 0.6 ? 'developing' : 'underdeveloped';
     const label = !stable ? '发散' : peak < 0.01 || outlet <= 0 ? '会堵' : balance > 0.05 ? '存疑' : '能流';
     const verdict = {
@@ -4837,8 +4848,8 @@ export function registerCadTools(
           ? '出口没有有效质量流出，可能堵塞或进出口面识别错误'
           : balance > 0.05
             ? `进出口通量不平衡 ${(balance * 100).toFixed(1)}%，结果只能当趋势`
-            : `稳定；通量不平衡 ${(balance * 100).toFixed(2)}%，峰值 ${peak.toFixed(4)}（格点单位）${si}`,
-      caveat: 'Stage-A 通道/直管筛查，不是工业级 CFD；不是认证',
+            : `稳定；通量不平衡 ${(balance * 100).toFixed(2)}%，峰值 ${peak.toFixed(4)}（格点单位）${si}${split}${drag}`,
+      caveat: '内流筛查（不可压单相、稳态），不是工业级 CFD；不是认证',
     };
     await run.json('report.json', {
       ...result,
@@ -4984,9 +4995,10 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_fluid_lbm',
     description:
-      'Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the solid, runs the +x through-void, writes a run with wall STL, field frames and a verdict. ' +
+      'Project-scoped native numba LBM on a saved version/pipe STL: voxelises the solid, runs the flow through its void along any box axis, writes a run with wall STL, field frames and a verdict. ' +
+      'Supports flowAxis (±x/±y/±z), velocity or Δp drive, multiple box-face outlets (openings), LES above Re~2000, and reports drag. ' +
       'This is the visual/project entry (playback + verdict card); use simulate_lbm for the global quick channel. ' +
-      'Stage-A: straight +x through-void, low Re, lattice units; not industrial CFD, not a certification. ' +
+      'Screening only: steady incompressible single-phase internal flow; no free surface/multiphase, no lateral inlet, no external flow, not a certification. ' +
       'The run has fluid-manifest.json; open playback from the returned runId.',
     parameters: {
       versionId: { type: 'string', description: 'Saved version id whose model.stl is the solid; the void is the fluid.' },
@@ -5092,7 +5104,8 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_lbm',
     description:
-      'Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Stage-A template — the domain is a rectangular channel with box walls; no embedded solids, no heat, single phase. ' +
+      'Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille parabola, mirror symmetry and stability at a chosen Reynolds number. Channel template — box walls only, no embedded solids, no heat, single phase. ' +
+      'native also takes a Δp drive (deltaPPa), a Smagorinsky LES switch for high Re, and reports the derived SI block (U/Q/Δp). ' +
       'backend "native" (default) is the self-contained numba D3Q19 BGK engine (no JAX/Warp/torch); backend "xlb" is the optional/test XLB+JAX engine.',
     parameters: {
       backend: {
