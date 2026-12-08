@@ -44,6 +44,10 @@ export const CONTROLS_CSS = [
   '.cad-btn--primary{background:var(--cad-accentSolid);border-color:var(--cad-accentSolid);color:var(--cad-white)}',
   // A menu row: no plate of its own, so the popover shows one column of text
   // rather than a stack of boxes. Only hover/selection paint it.
+  // Semantic actions. They exist so a red/blue button does not have to smuggle
+  // its colours through an inline style (which is how it loses hover).
+  '.cad-btn--danger{background:var(--cad-warnSoft);border-color:var(--cad-dangerInk);color:var(--cad-dangerInk)}',
+  '.cad-btn--info{background:var(--cad-infoSoft);border-color:var(--cad-info);color:var(--cad-infoInk)}',
   '.cad-btn--menu{justify-content:flex-start;text-align:left;background:transparent;',
   'border-color:transparent;color:var(--cad-ink);gap:6px;font-weight:400}',
 
@@ -52,6 +56,8 @@ export const CONTROLS_CSS = [
   '.cad-btn--solid:hover,.cad-btn--quiet:hover{background:var(--cad-ground);border-color:var(--cad-accentLine)}',
   '.cad-btn--ghost:hover{background:var(--cad-ground);color:var(--cad-ink)}',
   '.cad-btn--menu:hover{background:var(--cad-ground);border-color:transparent;color:var(--cad-ink)}',
+  '.cad-btn--danger:hover{background:var(--cad-dangerSoft);border-color:var(--cad-dangerInk)}',
+  '.cad-btn--info:hover{background:var(--cad-infoSoft);border-color:var(--cad-infoInk)}',
   '.cad-btn--primary:hover{filter:brightness(1.06)}',
   '.cad-btn:active{background:var(--cad-sunk)}',
   '.cad-btn--chip:active{background:var(--cad-chipMenu)}',
@@ -148,7 +154,12 @@ export function installControlStyles(): () => void {
  * until hovered or selected — the shape the background picker and the attention
  * strip used to hand-paint with inline styles (and therefore without hover).
  */
-export type BtnVariant = 'solid' | 'chip' | 'ghost' | 'quiet' | 'primary' | 'tab' | 'menu';
+export type BtnVariant =
+  | 'solid' | 'chip' | 'ghost' | 'quiet' | 'primary' | 'tab' | 'menu'
+  /** A consequential action (approve a rollback): amber plate, danger ink. */
+  | 'danger'
+  /** An informational action (open the item behind a note): cyan plate. */
+  | 'info';
 
 /** Height step. `sm` is the 25px viewport chip, `xs` the 22px corner pill. */
 export type BtnSize = 'xs' | 'sm' | 'md';

@@ -5459,7 +5459,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               setError(tr('ui.review.failed', { error: String(e?.message ?? e) }));
             }
           },
-          ...btn({ size: 'xs' }, { padding: '1px 7px', border: `1px solid ${T.dangerInk}`, color: T.dangerInk, background: T.warnSoft }),
+          // Semantics live in the variant, not in an inline override: an inline
+          // border/background would beat `.cad-btn--danger:hover`.
+          ...btn({ variant: 'danger', size: 'xs' }, { padding: '1px 7px' }),
         }, tr('ui.review.approve')),
         item.target && React.createElement('button', {
           type: 'button',
@@ -5471,7 +5473,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             void setReviewItemStatus(item.id, 'read');
             setReviewOpen(false);
           },
-          ...btn({ size: 'xs' }, { padding: '1px 7px', border: `1px solid ${T.info}`, background: T.infoSoft }),
+          ...btn({ variant: 'info', size: 'xs' }, { padding: '1px 7px' }),
         }, tr('ui.review.view')),
         React.createElement('button', {
           type: 'button', onClick: () => void setReviewItemStatus(item.id, item.status === 'unread' ? 'read' : 'unread'),

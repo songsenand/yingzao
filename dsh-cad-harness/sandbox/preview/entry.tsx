@@ -1437,6 +1437,12 @@ if (q.get('assert') === 'review') {
     const mid = crumb();
     lines.push(`${opened ? 'PASS' : 'FAIL'}  the badge opens a list with items (${rows})`);
     lines.push(`${mid === before ? 'PASS' : 'FAIL'}  opening the list did NOT move the viewport`);
+    // The row actions are the queue's HANDS. They must be primitives (class +
+    // data-on, so hover works), not inline-painted plates — the exact shape this
+    // queue had before 2026-12-08 (danger/info colours smuggled through style).
+    const rowButtons = Array.from(document.querySelectorAll('[data-review-row] button')) as HTMLElement[];
+    const painted = rowButtons.filter((b) => b.style.border !== '' || b.style.background !== '' || b.style.color !== '');
+    lines.push(`${rowButtons.length >= 4 && painted.length === 0 ? 'PASS' : 'FAIL'}  row actions are CSS-stated buttons (${rowButtons.length} buttons, ${painted.length} painted inline)`);
     (document.querySelector('[data-review-open="q001"]') as HTMLElement | null)?.click();
     const closed = await waitFor(() => rowsNow() === 0);
     const after = crumb();
