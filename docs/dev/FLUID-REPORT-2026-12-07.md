@@ -1,5 +1,10 @@
 # 流体后端与可视化工作报告（2026-12-07）
 
+> **2026-12-08 冻结（用户定）**：流体推进暂停，等方案想清楚再开。本文记录到冻结为止的
+> 完成项、缺口与证据；**不要把它读成“继续做下去就行”**——外流开放边界是设计问题，
+> 四种出口与 NEE 入口全部失败，机理已写在
+> [FLUID-OPEN-BOUNDARY-DESIGN.md](FLUID-OPEN-BOUNDARY-DESIGN.md)。
+
 **范围：** 从“XLB channel + MPM”推进到 **native 默认、XLB test-only、capability profile、solver manifest、project-scoped LBM 回放与裁决卡**。
 **结论：** 功能筛查链路已打通，native 通道/直管与 XLB 的 cross-engine 已对齐；**阀/泵几何、物理精度、真正的独立 solver 插件仍未完成**。V1 回放/裁决、V2 切片/场导出/高级面板、V3 流线/死区/射流、N15 LBM 进度/取消已落。
 **入口：** 设计见 [FLUID-BACKENDS.md](FLUID-BACKENDS.md)；决策见 [DECISION-LOG.md](../DECISION-LOG.md) 2026-12-06/07；本报告是完成/缺口的汇总。
