@@ -2449,7 +2449,38 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     /** Set when the capture came from a NON-latest version (DESIGN §20). */
     stale?: { version: string; latest: string };
   } | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
+  /**
+   * Mode instructions ("click a surface", "pick two faces") stay in the
+   * feedback row for as long as the mode is on; everything else is a transient
+   * result and belongs in a toast. One state for each, so the two cannot be
+   * confused by a call site that just wanted to say "done".
+   */
+  const [modeHint, setModeHint] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'warn' | 'error' } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flash = (text: string, tone: 'info' | 'warn' | 'error' = 'info', ttl = 2800) => {
+    setToast({ text, tone });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => { setToast(null); toastTimer.current = null; }, ttl);
+  };
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
+  /**
+   * Back-compat shim for the existing call sites: a non-null message is an
+   * operation result (toast), null clears the mode instruction. The two
+   * genuinely persistent instructions use `setModeHint` directly.
+   */
+  const setHint = (text: string | null, tone: 'info' | 'warn' | 'error' = 'info') => {
+    if (text) flash(text, tone);
+    else setModeHint(null);
+  };
+  // A mode instruction is only true while its mode is on. Leaving 测量 / 壁厚
+  // used to leave "pick a surface" behind, which reads as an instruction for
+  // the NEXT click even though the next click orbits.
+  useEffect(() => {
+    if (!measureMode && !thickMode) setModeHint(null);
+  }, [measureMode, thickMode]);
 
   // Switching the displayed model discards every view-bound markup: the
   // annotations and measurements describe the PREVIOUS part — keeping them
@@ -2723,7 +2754,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const raycaster = pickRay(e);
     if (!target || !raycaster) return;
     const hits = visibleHits(raycaster, target);
-    if (hits.length === 0) { setHint(tr('ui.hint.noSurface')); return; }
+    if (hits.length === 0) { setModeHint(tr('ui.hint.noSurface')); return; }
     completeMeasurePick(xyz(new THREE.Vector3(...refinePick(xyz(hits[0]!.point)))));
   };
 
@@ -2739,7 +2770,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     if (!target || !raycaster) return;
     const hits = visibleHits(raycaster, target);
     if (hits.length < 2) {
-      setHint(tr('ui.hint.oneFace'));
+      setModeHint(tr('ui.hint.oneFace'));
       return;
     }
     setThick({
@@ -3870,7 +3901,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   ));
 
   /** One line, whatever the state: the feedback block's height is fixed. */
-  const feedbackText = annotateMode ? tr('ui.feedback.annotate')
+  const feedbackText = section ? tr('ui.feedback.sectionHint')
+    : annotateMode ? tr('ui.feedback.annotate')
     : measureMode ? tr(
       measureFamily === 'distance' ? (measurePicks.length ? 'ui.feedback.measureSecond' : 'ui.feedback.measureFirst')
         : measureFamily === 'angle' ? 'ui.feedback.measureAngle'
@@ -3879,7 +3911,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       { done: measurePicks.length + (measure ? 1 : 0) },
     )
     : thickMode ? tr('ui.feedback.thickness')
-    : hint ?? (version
+    : modeHint ?? (version
       ? tr('ui.feedback.tools')
       : tr('ui.feedback.replay'));
 
@@ -4671,6 +4703,104 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // start below it, or the first two chips (截图 / 标注) are covered by it.
   const staleBanner = Boolean(version && latestVersionId && version.id !== latestVersionId);
   const toolStripStyle = staleBanner ? { ...S.viewTools, top: 32 } : S.viewTools;
+
+  // Section controls used to be the last flex item of the 25px feedback row.
+  // At 380 they were competing with 撤销/清除标注 and the hint, and the row
+  // clipped its own controls. They now live in a small panel inside the
+  // viewport, next to the 剖切 chip: the feedback row keeps the MODE
+  // instruction, the panel keeps the MODE CONTROLS, and neither can starve the
+  // other. Absolute, so opening the cut never changes the viewport's height
+  // (which would re-fit the camera and move the model — the old layout bug).
+  const sectionBar = !machineStage && version && section
+    ? React.createElement('div', {
+      'data-section-panel': '',
+      role: 'group',
+      'aria-label': tr('ui.tool.section'),
+      style: {
+        position: 'absolute', left: 78, top: staleBanner ? 34 : 6, zIndex: 9,
+        width: 'min(200px, calc(100% - 146px))',
+        display: 'flex', flexDirection: 'column', gap: 4, padding: '5px 6px',
+        background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
+        boxShadow: T.shadowSm, pointerEvents: 'auto', fontSize: 11,
+      },
+    },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 } },
+        React.createElement('button', {
+          type: 'button',
+          onClick: () => {
+            if (sectionMode === 'axis') {
+              setSectionMode('view');
+              setSectionKeepNegative(false);
+              const camera = cameraRef.current;
+              if (camera) setSectionViewNormal(viewNormalFromCamera(camera));
+            } else {
+              setSectionMode('axis');
+              setSectionKeepNegative(true);
+            }
+          },
+          'data-section-mode': sectionMode,
+          title: tr(sectionMode === 'axis' ? 'ui.section.modeAxisTitle' : 'ui.section.modeViewTitle'),
+          'aria-label': tr('ui.section.mode'),
+          ...btn({ size: 'xs' }, {
+            flex: 'none',
+            color: sectionMode === 'view' ? T.accentSolid : undefined,
+            borderColor: sectionMode === 'view' ? T.accentSolid : undefined,
+          }),
+        }, tr(sectionMode === 'axis' ? 'ui.section.modeAxis' : 'ui.section.modeView')),
+        sectionMode === 'axis'
+          ? React.createElement('select', {
+            value: sectionAxis,
+            onChange: (e: any) => setSectionAxis(e.target.value),
+            'aria-label': t('ui.section.axis'),
+            title: t('ui.section.axisTitle'),
+            style: { fontSize: 11, height: 20, flex: 'none', padding: '0 2px', border: `1px solid ${T.line}`, borderRadius: 4 },
+          }, ...(['x', 'y', 'z'] as const).map((a) => React.createElement('option', { key: a, value: a }, a)))
+          : React.createElement('button', {
+            type: 'button',
+            'data-section-realign': '1',
+            title: tr('ui.section.realignTitle'),
+            onClick: () => {
+              const camera = cameraRef.current;
+              if (camera) setSectionViewNormal(viewNormalFromCamera(camera));
+              setHint(tr('ui.section.realigned'));
+            },
+            ...btn({ size: 'xs' }, { flex: 'none', fontSize: 10 }),
+          }, tr('ui.section.realign')),
+        React.createElement('span', {
+          style: { fontSize: 11, color: T.clip, flex: 'none', marginLeft: 'auto' },
+        }, `${(sectionPos * 100).toFixed(0)}%`),
+      ),
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 } },
+        React.createElement('input', {
+          type: 'range', min: 0, max: 1, step: 0.01, value: sectionPos,
+          'data-section-depth': '',
+          'aria-label': t('ui.section.position'),
+          title: t('ui.section.positionTitle'),
+          onChange: (e: any) => setSectionPos(Number(e.target.value)),
+          style: { flex: '1 1 auto', minWidth: 0, height: 18 },
+        }),
+        React.createElement('button', {
+          type: 'button',
+          onClick: () => setSectionKeepNegative((value) => !value),
+          'data-section-flip': sectionKeepNegative ? 'keep' : 'cut',
+          title: tr('ui.section.flipTitle'),
+          'aria-label': tr('ui.section.flip'),
+          ...btn({ size: 'xs' }, { flex: 'none' }),
+        }, tr(sectionKeepNegative ? 'ui.section.flipKeep' : 'ui.section.flipCut')),
+      ),
+    )
+    : null;
+
+  // Transient results are a toast, not a fourth standing status surface: it
+  // floats (no layout height), auto-dismisses, and never edits the feedback
+  // row's mode instruction. `aria-live` is the only announcement a screen
+  // reader needs for "copied"/"re-run started".
+  const toastTone = toast?.tone === 'error'
+    ? { background: T.dangerSoft, borderColor: T.dangerLine, color: T.dangerText }
+    : toast?.tone === 'warn'
+      ? { background: T.warnSoft, borderColor: T.warnLine, color: T.warnInk }
+      : { background: T.plate, borderColor: T.line, color: T.ink };
+
   // Un-touched, the comparison follows the context: an old version opens WITH it
   // (that is why you opened an old version), the latest opens without it.
   const compareActive = compareOn ?? staleBanner;
@@ -6100,6 +6230,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         onClick: () => { void toggleHeat(); },
       }, t('ui.tool.heat')),
     ),
+    // Section controls: a viewport child, so they cost no layout height. They
+    // sit beside the 剖切 chip they belong to (see sectionBar above).
+    sectionBar,
 
     // ── the machine, IN this viewport (not a dialog) ──
     // The first cut opened a modal; the user's answer was "为啥不能直接在视口里
@@ -6158,14 +6291,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // shrink the viewport and make the model jump.
     React.createElement(
       'div',
-      { style: S.feedback },
-      measure && React.createElement('span', {
+      { style: S.feedback, 'data-feedback': '' },
+      !section && measure && React.createElement('span', {
         style: { fontSize: 12, fontWeight: 700, color: T.danger, flex: 'none', lineHeight: '18px' },
       }, measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : t('ui.feedback.selectedOne')),
-      measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
+      !section && measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
       ...measureFamilyChips,
-      ...measurementChips,
-      heat && heat.layers.length > 1 && React.createElement('select', {
+      !section && measureMode && measurementChips,
+      !section && heat && heat.layers.length > 1 && React.createElement('select', {
         value: heat.layerId,
         title: tr('ui.heat.layerTitle'),
         'aria-label': tr('ui.heat.layer'),
@@ -6178,102 +6311,28 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           border: `1px solid ${T.line}`, borderRadius: 4,
         },
       }, ...heat.layers.map((l) => React.createElement('option', { key: l.id, value: l.id }, l.label))),
-      heat && React.createElement('span', {
+      !section && heat && React.createElement('span', {
         style: { fontSize: 11, color: T.danger, flex: '1 1 auto', lineHeight: '16px' },
       }, heat.legend),
-      thick && React.createElement('span', {
+      !section && thick && React.createElement('span', {
         style: { fontSize: 12, fontWeight: 700, color: T.thick, flex: 'none', lineHeight: '18px' },
       }, tr('ui.thickness.label', { value: thick.dist.toFixed(2) })),
-      thick && React.createElement('button', { type: 'button', onClick: clearThick, ...btn({ size: 'xs' }) }, t('ui.feedback.clearThickness')),
-      annotations.length > 0 && React.createElement('button', {
+      !section && thick && React.createElement('button', { type: 'button', onClick: clearThick, ...btn({ size: 'xs' }) }, t('ui.feedback.clearThickness')),
+      // 撤销/清除标注 belong to 标注 mode. They used to appear whenever any box
+      // existed, which put two buttons into a row that was already carrying the
+      // section controls at 380 (the clipped row in the audit screenshot).
+      annotateMode && annotations.length > 0 && React.createElement('button', {
         type: 'button', onClick: () => setAnnotations((a) => a.slice(0, -1)), ...btn({ size: 'xs' }),
       }, t('ui.feedback.undoAnnot')),
-      annotations.length > 0 && React.createElement('button', {
+      annotateMode && annotations.length > 0 && React.createElement('button', {
         type: 'button', onClick: () => setAnnotations([]), ...btn({ size: 'xs' }),
       }, t('ui.feedback.clearAnnot')),
-      section && React.createElement(
-        'span',
-        {
-          style: { display: 'flex', alignItems: 'center', gap: 4, flex: '1 1 170px', minWidth: 80, height: 20 },
-        },
-        React.createElement('span', { style: { fontSize: 11, color: T.clip, flex: 'none' } }, tr('ui.toolStrip.section')),
-        // U20 (2026-11-27 revision): the cut is EITHER a principal axis OR the plane
-        // the user froze from the camera. The azimuth/elevation sliders are gone —
-        // aiming a plane by two angles produced cuts nobody could aim on purpose, and
-        // the cap picked up slivers where the plane grazed triangles.
-        React.createElement('button', {
-          type: 'button',
-          onClick: () => {
-            if (sectionMode === 'axis') {
-              // Switch to view mode AND aim at the camera in one gesture: a mode
-              // whose normal was never set would cut through the middle of nowhere.
-              setSectionMode('view');
-              setSectionKeepNegative(false);
-              const camera = cameraRef.current;
-              if (camera) setSectionViewNormal(viewNormalFromCamera(camera));
-            } else {
-              setSectionMode('axis');
-              // The axis cut's historical habit is "keep the low half".
-              setSectionKeepNegative(true);
-            }
-          },
-          'data-section-mode': sectionMode,
-          title: tr(sectionMode === 'axis' ? 'ui.section.modeAxisTitle' : 'ui.section.modeViewTitle'),
-          'aria-label': tr('ui.section.mode'),
-          ...btn({ size: 'xs' }, {
-             flex: 'none',
-            color: sectionMode === 'view' ? T.accentSolid : undefined,
-            borderColor: sectionMode === 'view' ? T.accentSolid : undefined,
-          }),
-        }, tr(sectionMode === 'axis' ? 'ui.section.modeAxis' : 'ui.section.modeView')),
-        sectionMode === 'axis'
-          ? React.createElement('select', {
-            value: sectionAxis,
-            onChange: (e: any) => setSectionAxis(e.target.value),
-            'aria-label': t('ui.section.axis'),
-            title: t('ui.section.axisTitle'),
-            style: { fontSize: 11, height: 20, flex: 'none', padding: '0 2px', border: `1px solid ${T.line}`, borderRadius: 4 },
-          }, ...(['x', 'y', 'z'] as const).map((a) => React.createElement('option', { key: a, value: a }, a)))
-          // Re-align to the CURRENT camera. Orbiting does not move the cut; pressing
-          // this does, which is what "cut parallel to what I see" has to mean.
-          : React.createElement('button', {
-            type: 'button',
-            'data-section-realign': '1',
-            title: tr('ui.section.realignTitle'),
-            onClick: () => {
-              const camera = cameraRef.current;
-              if (camera) setSectionViewNormal(viewNormalFromCamera(camera));
-              setHint(tr('ui.section.realigned'));
-            },
-            ...btn({ size: 'xs' }, {  flex: 'none', fontSize: 10 }),
-          }, tr('ui.section.realign')),
-        React.createElement('span', { style: { fontSize: 11, color: T.clip, flex: 'none' } },
-          `${(sectionPos * 100).toFixed(0)}%`),
-        React.createElement('input', {
-          type: 'range', min: 0, max: 1, step: 0.01, value: sectionPos,
-          'aria-label': t('ui.section.position'),
-          title: t('ui.section.positionTitle'),
-          onChange: (e: any) => setSectionPos(Number(e.target.value)),
-          style: { flex: '1 1 auto', minWidth: 40, height: 18 },
-        }),
-        // Keep/cut swap. In axis mode this is the historical "keep the low half";
-        // in plane mode it is the difference between looking into the part and
-        // looking at its back.
-        React.createElement('button', {
-          type: 'button',
-          onClick: () => setSectionKeepNegative((value) => !value),
-          'data-section-flip': sectionKeepNegative ? 'keep' : 'cut',
-          title: tr('ui.section.flipTitle'),
-          'aria-label': tr('ui.section.flip'),
-          ...btn({ size: 'xs' }, {  flex: 'none' }),
-        }, tr(sectionKeepNegative ? 'ui.section.flipKeep' : 'ui.section.flipCut')),
-      ),
       // THE QUEUE OWNS THIS LINE when something is waiting. It sits directly
       // under the viewport — the second thing the eye lands on after the model —
       // because a pending review that hides at the end of the status band is a
       // review nobody reads. An ACTIVE tool keeps its instruction instead: the
       // user is mid-gesture and swapping the line under them would be worse.
-      review.items.some((i) => i.status === 'unread') && !annotateMode && !measureMode && !thickMode
+      review.items.some((i) => i.status === 'unread') && !annotateMode && !measureMode && !thickMode && !section && !heat
         ? React.createElement('button', {
           type: 'button',
           'data-review-strip': '',
@@ -6304,7 +6363,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             fontSize: 11, flex: '1 1 auto', lineHeight: '17px', height: 17, minWidth: 0,
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             color: annotateMode ? T.warn : measureMode ? T.danger : thickMode ? T.thick
-              : (hint ? T.ok : T.muted),
+              : section ? T.clip : (modeHint ? T.ok : T.muted),
           },
           title: feedbackText,
         }, feedbackText),
@@ -6394,6 +6453,25 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         }, tr('ui.overlay.closeShort')),
       ),
       React.createElement('div', { style: S.sheetBody }, sectionBody(sheet)),
+    ),
+
+    // ── transient result: a floating toast, not a status row ──
+    toast && React.createElement(
+      'div',
+      {
+        'data-toast': '',
+        'data-toast-tone': toast.tone,
+        role: 'status',
+        'aria-live': 'polite',
+        style: {
+          position: 'absolute', left: '50%', bottom: 36, transform: 'translateX(-50%)',
+          zIndex: 45, maxWidth: 'calc(100% - 24px)', boxSizing: 'border-box',
+          padding: '5px 10px', borderRadius: 7, border: '1px solid',
+          ...toastTone, boxShadow: T.shadowMd, fontSize: 11.5, lineHeight: '16px',
+          textAlign: 'center', pointerEvents: 'none',
+        },
+      },
+      toast.text,
     ),
 
     // ── status band: pinned to the bottom, one muted line, never the star ──

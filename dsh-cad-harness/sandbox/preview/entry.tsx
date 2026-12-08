@@ -1086,7 +1086,9 @@ if (q.get('assert') === 'orbit') {
       resetBtn?.click();
       await pause(700);
       const dist = cam.position.distanceTo(startPos);
+      const resetToast = document.querySelector('[data-toast]') as HTMLElement | null;
       lines.push(`${resetBtn ? 'PASS' : 'FAIL'}  复原 control is present (view menu footer)`);
+      lines.push(`${resetToast ? 'PASS' : 'FAIL'}  复原 result is announced by a toast, not the feedback row`);
       lines.push(`${dist < radius * 0.02 ? 'PASS' : 'FAIL'}  复原 returns the camera (off by ${dist.toFixed(3)}mm, radius ${radius.toFixed(2)}mm)`);
       lines.push(`${det > 0.99 ? 'PASS' : 'FAIL'}  复原 keeps the basis right-handed`);
     }
@@ -1211,6 +1213,22 @@ if (q.get('assert') === 'layout') {
     }
     return '';
   };
+  // The feedback row has a FIXED 25px height and `overflow:hidden`. A layout
+  // assertion that only checks the row's own box passes while its children are
+  // clipped — which is exactly how the 380 section controls shipped broken.
+  // Measure the children against the row as well.
+  const feedbackOverflow = () => {
+    const fb = document.querySelector('#root [data-feedback]') as HTMLElement | null;
+    if (!fb) return 'no [data-feedback] row';
+    const r = fb.getBoundingClientRect();
+    const bad = Array.from(fb.children).filter((c) => {
+      const b = c.getBoundingClientRect();
+      return b.width > 0.5 && (b.right > r.right + 1 || b.left < r.left - 1);
+    });
+    return bad.length
+      ? `feedback overflow (${bad.length}): ${bad.map((c) => (c.textContent ?? '').trim().slice(0, 10)).join(' / ')}`
+      : '';
+  };
   const steps: [string, string][] = [
     ['测量', '测量'], ['壁厚', '壁厚'], ['剖切', '剖切'], ['参数', '参数'],
     ['⤢ 放大', '⤢'], ['⤡ 收回', '⤡'], ['截图', '截图'],
@@ -1255,7 +1273,10 @@ if (q.get('assert') === 'layout') {
       const cw = chipW();
       const cd = cw.length === baseChips.length && cw.every((x, i) => x === baseChips[i])
         ? '' : `chips ${baseChips.join('/')} -> ${cw.join('/')}`;
-      out.push(`${d || cd ? 'FAIL' : 'PASS'}  after ${label.padEnd(4)}  ${[d, cd].filter(Boolean).join(' | ') || 'every region + chip identical'}`);
+      const fd = feedbackOverflow();
+      const inFeedback = document.querySelector('#root [data-feedback] [data-section-mode]');
+      const sc = label === '剖切' && inFeedback ? 'section controls are still inside the feedback row' : '';
+      out.push(`${d || cd || fd || sc ? 'FAIL' : 'PASS'}  after ${label.padEnd(4)}  ${[d, cd, fd, sc].filter(Boolean).join(' | ') || 'every region + chip identical, feedback row fits'}`);
       show();   // incremental: a capture mid-run still shows the verdicts so far
     }
 
@@ -2077,6 +2098,10 @@ if (q.get('assert') === 'section-free') {
       return Boolean(cap && area(cap) > 0);
     }, 12000);
     const defaultMode = document.querySelector('[data-section-mode]')?.getAttribute('data-section-mode');
+    const sectionPanel = document.querySelector('[data-section-panel]');
+    const sectionInFeedback = document.querySelector('[data-feedback] [data-section-mode]');
+    lines.push(`${sectionPanel ? 'PASS' : 'FAIL'}  section controls live in their own viewport panel`);
+    lines.push(`${!sectionInFeedback ? 'PASS' : 'FAIL'}  the feedback row no longer carries section controls`);
     lines.push(`${defaultView && defaultMode === 'view' ? 'PASS' : 'FAIL'}  the default cut is "along view" (${defaultMode})`);
     lines.push(`${defaultView ? 'PASS' : 'FAIL'}  the default cut is filled with real geometry (${(capPositions() ? area(capPositions()!) : 0).toFixed(2)}mm²)`);
 
@@ -2842,6 +2867,13 @@ if (q.get('assert') === 'views') {
     (document.querySelector('[data-view-home]') as HTMLElement).click();
     const returned = await waitFor(() => JSON.stringify(host().__camera.position.toArray()) !== JSON.stringify(home), 4000);
     lines.push(`${returned ? 'PASS' : 'FAIL'}  复原 moved the camera back from the axis view`);
+    // 复原 is a transient result, so it must be announced by the toast — not by
+    // silently rewriting the feedback row, which belongs to the active mode.
+    const resetToast = document.querySelector('[data-toast]') as HTMLElement | null;
+    const toastText = (resetToast?.textContent ?? '').trim();
+    const feedbackText = (document.querySelector('[data-feedback]')?.textContent ?? '').trim();
+    lines.push(`${resetToast ? 'PASS' : 'FAIL'}  复原 result goes to the toast (${toastText.slice(0, 24) || 'none'})`);
+    lines.push(`${toastText && !feedbackText.includes(toastText) ? 'PASS' : 'FAIL'}  the feedback row does not duplicate the toast`);
     show();
   })();
 }

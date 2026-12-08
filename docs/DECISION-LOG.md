@@ -9210,3 +9210,42 @@ LBM 的真正优势是无网格——CAD 改一个参数重新体素化只要几
 **影响：** `src/host/tools.ts`（描述/metrics/finalizer）、`src/client/panel.ts`（按钮）、
 `package.json`（accept:preview）、`docs/llm/engines.md` + `docs/en/llm/engines.md`、
 `docs/TOOL-CONTRACTS.md`、FLUID-BACKENDS §12.7、DESIGN §29、TODO §0.1/§2.2.2。
+
+## 2026-12-08：面板状态面分层与剖切控件迁出反馈行（用户拍板 P0）
+
+**触发条件：** 第 1 条（用户明确点选 P0，并给出"持久信息→底部状态带；模式信息→反馈行；瞬时结果→toast；
+后台任务→进度胶囊"的归属）；第 4 条（改变面板信息架构、窄栏布局与验收断言）。
+
+**要解决的问题：** 2026-12-07 用户列的六条 UI 问题里，这是唯一完全没动的一条。面板同时用
+底部状态带、25px 反馈行、顶部 error/notice、注意力条、复核条、视口进度胶囊展示消息，没有"谁拥有
+哪种消息"的规则；剖切控件又挤在反馈行里，380 宽时与 `撤销/清除标注`、提示文字抢空间，行内被裁切，
+而 `accept-ui layout-380` 只断言"区域盒子不变"，所以一直是 PASS——**量具漏掉了真实缺陷**。
+
+**决策内容：**
+
+1. **四个归属**：持久身份/判定 → 底部状态带（不变）；当前模式 → 反馈行；瞬时结果 → 浮层 toast；
+   后台任务 → 视口进度胶囊（已有）。
+2. **反馈行只归当前模式**：`撤销/清除标注` 只在标注模式出现；测量值/家族 chips 只在测量模式；
+   壁厚只在壁厚模式；剖切控件不再进反馈行。热力图与剖切同时开启时，反馈行优先给剖切提示。
+3. **toast**：`data-toast` + `data-toast-tone`，`role=status`、`aria-live=polite`，2.8s 自动消失，
+   绝对定位、不占布局高度；截图/复制/重跑/热力图失败/复原等既有 `setHint` 结果全部改走 toast。
+   只有两条真正的模式指令（`noSurface` / `oneFace`）留在反馈行。
+4. **剖切控件**：迁到视口内独立面板 `data-section-panel`，紧挨「◐ 剖切」chip；两行布局
+   （模式/轴/重对齐/百分比 + 深度滑块/翻转），宽度 `min(200px, calc(100% - 146px))`，不压右侧视图菜单；
+   绝对定位，打开剖切不改变任何区域高度。
+5. **验收补强**：`layout-380/320` 增加"反馈行子元素不越界"与"剖切控件不在反馈行"断言；
+   `views` 增加"复原结果进 toast、反馈行不重复"断言。
+
+**理由：** 状态面不是"多放几个提示"，而是**每类消息只有一个 owner**：持久信息不闪烁、模式信息不消失、
+瞬时结果不占版式、任务进度不冒充结果。剖切控件属于"模式控件"而不是"状态文本"，放进反馈行既挤爆窄栏，
+又让反馈行同时承担两种职责；单独面板是唯一既不增加布局高度、又不丢控件的做法。
+
+**依据：** `accept-ui layout-380` PASS、`layout-320` PASS、`views` PASS；`tsc`、`build` 通过；
+实图 `ui-layout-380.png` / `ui-layout-320.png`（反馈行只剩一句剖切提示，控件在独立面板）；`views`
+截图里 `PASS 复原 result goes to the toast` 与 `PASS the feedback row does not duplicate the toast`。
+**未验证**：`section-free` 在这次运行里仍是 no-verdict（改动前就是红，属既存沙箱问题，不作为本条的通过证据）；
+真实宿主页面需重启 + 刷新后才看到新客户端 bundle。
+
+**影响：** `src/client/panel.ts`（modeHint/toast、反馈行归属、sectionBar、`data-feedback`）、
+`src/client/i18n.ts`（`ui.feedback.sectionHint`、`ui.section.realign` 改为「重对齐」）、
+`sandbox/preview/entry.tsx`（layout 溢出/面板位置、views toast 断言、section-free 面板断言）、`DESIGN.md` §6.9e。
