@@ -505,6 +505,22 @@ if (q.get('view')) {
   };
   setTimeout(tick, 2200);
 }
+// ?playbackpanel=1 — open the replay's data/transport drawer. The drawer is a
+// child of the viewport frame, so this also records the viewport height BEFORE
+// the click: the assertion proves opening it does not change the canvas size.
+if (q.get('playbackpanel') === '1') {
+  const openDrawer = () => {
+    const button = document.querySelector('[data-playback-panel-toggle]') as HTMLElement | null;
+    if (!button) return false;
+    (window as any).__playbackViewportBefore = document
+      .querySelector('[data-playback-viewport]')?.getBoundingClientRect().height ?? 0;
+    button.click();
+    return true;
+  };
+  const timer = setInterval(() => { if (openDrawer()) clearInterval(timer); }, 150);
+  setTimeout(() => clearInterval(timer), 15000);
+}
+
 // ?viewmenu=1 — open the 视图 popover as soon as its button exists. The button is
 // rendered only after a version mesh is selected, so a fixed-time click races the
 // load; this is the reproducible way to capture the menu for visual review.
@@ -1572,7 +1588,7 @@ if (q.get('assert') === 'playback') {
     const compact = Boolean(document.querySelector('[data-playback-compact]'));
     if (!data && performance.now() - started < 8000) return setTimeout(tick, 120);
     const text = (data?.textContent ?? '').replace(/\s+/g, ' ');
-    finish([
+    const lines = [
       `playback data/transport (dock ${w}×${h})`,
       `${data ? 'PASS' : 'FAIL'}  the run data strip is rendered`,
       `${summary && summary.textContent && summary.textContent.trim().length > 10 ? 'PASS' : 'FAIL'}  it carries a one-sentence reading`,
@@ -1584,7 +1600,16 @@ if (q.get('assert') === 'playback') {
       `${chart || compact ? 'PASS' : 'FAIL'}  the time-series chart is rendered${compact ? ' (compact → report tab)' : ''}`,
       `${strip || compact ? 'PASS' : 'FAIL'}  the keyframe thumbnail strip is rendered${compact ? ' (compact → report tab)' : ''}`,
       `${viewport && viewport.getBoundingClientRect().height >= 160 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥160, floor is 180)`,
-    ]);
+    ];
+    if (q.get('playbackpanel') === '1') {
+      const panel = document.querySelector('[data-playback-panel]') as HTMLElement | null;
+      const open = panel?.getAttribute('data-playback-panel-collapsed') !== '1';
+      const before = Number((window as any).__playbackViewportBefore ?? 0);
+      const after = viewport?.getBoundingClientRect().height ?? 0;
+      lines.push(`${open ? 'PASS' : 'FAIL'}  the data/transport drawer opens`);
+      lines.push(`${before > 0 && Math.abs(after - before) < 1 ? 'PASS' : 'FAIL'}  opening it does not resize the 3D viewport (${before.toFixed(1)} → ${after.toFixed(1)}px)`);
+    }
+    finish(lines);
   };
   setTimeout(tick, 1200);
 }

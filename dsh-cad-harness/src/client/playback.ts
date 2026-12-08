@@ -422,47 +422,86 @@ const PlaybackFrame: React.FC<{
   onReset?: () => void;
   /** Drawn above the canvas, inside the viewport box (annotation boxes, hints). */
   overlay?: React.ReactNode;
-}> = ({ mountRef, controls, data, fallback, compact, getScene, onReset, overlay }) =>
-  React.createElement(
+}> = ({ mountRef, controls, data, fallback, compact, getScene, onReset, overlay }) => {
+  // The function area is a DRAWER, not a flex sibling: the 3D canvas keeps the
+  // whole stage at every dock size. Collapsed by default, it leaves only a small
+  // centered pill; expanding it overlays the bottom of the canvas without
+  // changing the canvas size (so the camera never re-fits). The body stays in
+  // the DOM while collapsed (height 0, clipped) so its measured widths and the
+  // DOM assertions survive the state change.
+  const [open, setOpen] = useState(false);
+  const panelStyle: React.CSSProperties = open
+    ? {
+        position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 8,
+        maxHeight: '55%', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0,
+        background: T.plate, borderTop: `1px solid ${T.border}`, boxShadow: T.shadowMd,
+      }
+    : {
+        position: 'absolute', left: '50%', bottom: 8, transform: 'translateX(-50%)',
+        zIndex: 8, maxWidth: 'calc(100% - 16px)',
+        display: 'flex', flexDirection: 'column', alignItems: 'center',
+        background: T.plate, border: `1px solid ${T.line}`, borderRadius: 999,
+        boxShadow: T.shadowSm,
+      };
+  return React.createElement(
     'div',
     {
       'data-playback-frame': '1',
       'data-playback-compact': compact ? '1' : undefined,
-      style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' },
+      style: { position: 'absolute', inset: 0, overflow: 'hidden' },
     },
     React.createElement(
       'div',
       {
         'data-playback-viewport': '1',
-        // The 3D view is the product; the data/transport stack is the caption.
-        // A minimum height stops the caption from eating the product on a phone
-        // or a short dock. The panel below scrolls instead of stealing pixels.
-        style: { flex: '1 1 auto', position: 'relative', minHeight: 180 },
+        // Full stage: the drawer floats above it, so the model never pays for
+        // the caption's height.
+        style: { position: 'absolute', inset: 0 },
       },
       fallback ?? React.createElement('div', { ref: mountRef, style: { position: 'absolute', inset: 0 } }),
       overlay ?? null,
       !fallback && getScene && React.createElement(ViewportOverlay, { getScene, onReset }),
     ),
-    // One scrollable caption block. Before this, the data strip + transport +
-    // timeline were flex children with no cap: at 520×900 they left the viewport
-    // 153px (measured), and on a phone it was barely a strip.
     React.createElement(
       'div',
       {
         'data-playback-panel': '1',
-        style: {
-          flex: '0 1 45%', minHeight: 0, overflowY: 'auto', overflowX: 'hidden',
-          display: 'flex', flexDirection: 'column', gap: 4,
-        },
+        'data-playback-panel-collapsed': open ? undefined : '1',
+        style: panelStyle,
       },
-      data ?? null,
+      React.createElement('button', {
+        type: 'button',
+        'data-playback-panel-toggle': '',
+        'aria-expanded': open,
+        onClick: () => setOpen((v) => !v),
+        style: {
+          ...btn(open), fontSize: 11, padding: open ? '3px 10px' : '2px 12px',
+          borderRadius: open ? 0 : 999, border: 'none',
+          borderBottom: open ? `1px solid ${T.border}` : 'none',
+          width: open ? '100%' : 'auto', textAlign: 'center',
+        },
+      }, `${open ? tr('playback.panelCollapse') : tr('playback.panel')} ${open ? '▾' : '▴'}`),
       React.createElement(
         'div',
-        { style: { display: 'flex', gap: 6, rowGap: 4, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 } },
-        ...controls,
+        {
+          'data-playback-panel-body': '1',
+          style: {
+            display: 'flex', flexDirection: 'column', gap: 4, minHeight: 0,
+            overflowY: 'auto', overflowX: 'hidden',
+            flex: open ? '1 1 auto' : '0 0 0', maxHeight: open ? undefined : 0,
+            padding: open ? '2px 6px 6px' : 0,
+          },
+        },
+        data ?? null,
+        React.createElement(
+          'div',
+          { style: { display: 'flex', gap: 6, rowGap: 4, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 } },
+          ...controls,
+        ),
       ),
     ),
   );
+};
 
 // ---------------------------------------------------------------- motion playback
 

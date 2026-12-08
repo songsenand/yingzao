@@ -654,7 +654,11 @@ profile 层（不属于任何项目）：
 
 **回放三视图共用同一套观看条件（2026-12-08，P1）**。`createScene()`（`src/client/playback.ts`）原先只挂三点光，运动/流体/装配回放因此没有遮蔽、没有地面、没有折边——「凹槽像凸起」会在回放页回来。现在四条与零件视口对齐：①`EffectComposer` + `SSAOPass`（4× MSAA target）；②世界水平 `ShadowMaterial` 地面 + `buildGroundGrid` 基准网格（地面在场景包围盒最低点，不随动画跳动）；③主光 `castShadow`，`configureShadowRig` 按场景半径建阴影相机，`aimShadowRig` 每帧瞄准场景中心；④每个零件网格挂 `creaseLineGeometry` 折边子节点（随件移动；16% 透明墙不画折边，45% 固定件仍画）。地面/边线颜色随底色换（`setEdgeInk`），不重建场景。验收：`accept-ui section` 新增四条（SSAO composer、地面+网格、折边数、key casts shadows）全 PASS。
 
-**回放版式的底线（2026-12-08，用户指出）**：数据/传输块原先没有高度上限，520×900 实测把 3D 视口压到 153px，手机上几乎只剩一条。`PlaybackFrame` 现在给视口 `minHeight:180`，把 `data` + transport 包进 `data-playback-panel`（`flex:0 1 45%` + `overflow-y:auto`）：视口先拿够面积，说明/时间轴/图表在小屏上滚动而不是反过来吃模型。实测 520×900 视口 202px、380×900 视口 180px；`accept-ui playback` 的视口下限断言从 80 提到 160，`playback`/`playback-380`/`playback-ann` 全 PASS。
+**回放版式的底线：功能区改成浮层抽屉（2026-12-08，用户两轮指出）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。第一版用 `minHeight:180` + 45% 滚动容器，用户仍认为"功能区在抢视口"，于是改成**独立抽屉**：
+- 3D canvas 始终 `position:absolute; inset:0` 占满 stage，**画布尺寸永不因功能区变化**（也就不会重新取景）；
+- `data` + transport 放进 `data-playback-panel`，默认收起为底部居中的「数据与播放 ▴」小胶囊；展开后从底部浮出，`maxHeight:55%`、内部滚动，覆盖在画布上而不是挤小画布；
+- 折叠/展开不卸载 DOM（`data-playback-panel-body` 高度 0 + 裁剪），所以 150px 的关键帧选择器等量具仍然可测；
+- 验收：`accept-ui playback` 视口断言从 80 提到 160（520×900 实测 367px），新增 `playback-open`（`?playbackpanel=1`）断言「展开抽屉前后视口高度 367.0 → 367.0px」；`playback`/`playback-380`/`playback-320`/`playback-open` 全 PASS。
 
 ### 6.9 面板：产物优先，不选模式（Client 右栏 Tab，v2.13）
 
@@ -3699,8 +3703,8 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 **决策链**：SU2 预编译捆绑（同日晨）→ 实跑 probe 暴露"配置面考古成本 + v7 文档 vs v8
 二进制漂移"，与"LLM 能力"维度冲突 → 用户审阅后改道**双轨 LBM**（DECISION-LOG
 2026-10-15 两条：改道条目 + shim 定稿补记）。Lethe（无预编译发行，deal.II 源码 4-6h）
-出局；Code_Saturne（无任何预编译渠道）与 OpenFOAM（GPL-3 + Arch 无包）降为
-"系统自装 + 子进程"将来分支；FluidX3D（MIT，自由液面/多相）留作阶段 B。
+出局；Code_Saturne（无任何预编译渠道）与 OpenFOAM（GPL-3；Arch 只有 AUR 源码包；重在一次计算的网格与时间）降为
+"系统自装 + 子进程"将来分支；FluidX3D（非 MIT：免费仅限非商业，商用需授权；自由液面/多相）留作阶段 B。
 
 **XLB lane（2026-12-07 起 test-only；以下为原始 2026-10-15 记录）**：
 - 依赖：`xlb==0.3.1`（Apache-2.0，纯 py）+ `warp-lang==1.12.1`（**钉版**——1.18 移除
@@ -3749,7 +3753,7 @@ Poiseuille 发展带（基线 0.753，阈值 [0.60,0.95]）、镜像对称 0.00%
 **边界与后续**：阶段 A 只做盒子/直管（无阀体/泵体/热/多相）；**V1 可视化+裁决 + V2 切片/场导出/高级面板 + V3 流线/特征**已落（`simulate_fluid_lbm`）
 （run + wall STL + 8 帧流线 + playback + 裁决卡 + slice CSV/VTK + 数据开关 + flowFeatures 3D 标记）；
 **阶段 B（FluidX3D，自由液面/
-多相）冻结——仅在必要场景出现时解冻**（2026-10-15 用户拍板）；SU2 留作高 Re RANS/
+多相；非 MIT，免费仅限非商业、商用需授权）冻结——仅在必要场景出现时解冻**（2026-10-15 用户拍板）；SU2 留作高 Re RANS/
 可压缩将来分支（probe 产物存 `experiments/artifacts/20261015_cfd_probe/`）。上游追踪：
 xlb 发版（携 ZouHe 修复与 PR #168 warp 升级）→ 升级撤双 shim（验收探测器自动提醒）。
 
