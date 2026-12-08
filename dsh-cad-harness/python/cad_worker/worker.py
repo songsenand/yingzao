@@ -9543,6 +9543,14 @@ def op_retention(params: dict) -> dict:
         part_dirs.append(dirs)
 
     def blocked_at(index, present, direction):
+        # The removal sequence removes one part at a time and re-tests what is
+        # left. When it gets down to the LAST part (every other part already
+        # removed, no `ground` declared), `present` is empty and there is nothing
+        # left to hit -- the part is free. Without this guard the sequence crashed
+        # with IndexError on `present[0]` (found by the insert-path probe,
+        # 2026-12-08: base + separate bracket + shaft, no ground).
+        if not present:
+            return None
         moving = solids[index]
         union = solids[present[0]]
         for j in present[1:]:
