@@ -41,6 +41,9 @@ const SCENARIOS = [
   { name: 'compare', query: 'w=380&h=900&recent=p005&navpick=v030&assert=ghost&debug=0' },
   { name: 'machine', query: 'w=380&h=900&assert=machine&expect=显微镜&debug=0' },
   { name: 'deeplink', query: 'w=380&h=900&t=v030&assert=deeplink&expect=v030&debug=0' },
+  // The navigator's row list: `menu` rows with CSS state, and history rows still
+  // dimmed. No WebGL needed, so it also covers bare headless runs.
+  { name: 'navrows', query: 'w=380&h=900&recent=p005&assert=navrows&debug=0' },
   { name: 'recent', query: 'w=380&h=900&recent=p005&assert=recent&expect=调焦滑座&debug=0' },
   { name: 'review', query: 'w=380&h=900&queue=1&recent=p005&assert=review&debug=0&slow=8000' },
   // `t` is filled in after the server is up: the newest contract run of whichever

@@ -55,6 +55,10 @@ export const CONTROLS_CSS = [
   '.cad-btn--chip:hover{background:var(--cad-chipStrong);border-color:var(--cad-accentLine)}',
   '.cad-btn--solid:hover,.cad-btn--quiet:hover{background:var(--cad-ground);border-color:var(--cad-accentLine)}',
   '.cad-btn--ghost:hover{background:var(--cad-ground);color:var(--cad-ink)}',
+  // A muted row is history: dimmer ink until the pointer says otherwise. Declared
+  // BEFORE the hover rule on purpose — equal specificity, order decides, so
+  // hovering a muted row brings it back to ink.
+  '.cad-btn--menu[data-muted="1"]{color:var(--cad-muted)}',
   '.cad-btn--menu:hover{background:var(--cad-ground);border-color:transparent;color:var(--cad-ink)}',
   '.cad-btn--danger:hover{background:var(--cad-dangerSoft);border-color:var(--cad-dangerInk)}',
   '.cad-btn--info:hover{background:var(--cad-infoSoft);border-color:var(--cad-infoInk)}',

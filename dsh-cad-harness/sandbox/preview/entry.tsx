@@ -1765,6 +1765,38 @@ if (q.get('assert') === 'deeplink') {
   }, 2600);
 }
 
+// ?assert=navrows — the navigator's rows are the panel's densest list, and they
+// used to be hand-painted buttons (no hover, no focus ring). Structural, so it
+// runs without WebGL: open the breadcrumb overlay and measure the rows.
+if (q.get('assert') === 'navrows') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`navigator rows (dock ${w}×${h})`];
+    const open = await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')));
+    lines.push(`${open ? 'PASS' : 'FAIL'}  the breadcrumb navigator is present`);
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    const listed = await waitFor(() => document.querySelectorAll('[data-nav-id]').length >= 3);
+    const rows = Array.from(document.querySelectorAll('[data-nav-id]')) as HTMLElement[];
+    lines.push(`${listed ? 'PASS' : 'FAIL'}  opening it lists rows (${rows.length})`);
+    const notMenu = rows.filter((b) => !b.classList.contains('cad-btn--menu'));
+    lines.push(`${notMenu.length === 0 ? 'PASS' : 'FAIL'}  every row is a .cad-btn--menu (${notMenu.length} raw)`);
+    const painted = rows.filter((b) => b.style.border !== '' || b.style.background !== '' || b.style.color !== '');
+    lines.push(`${painted.length === 0 ? 'PASS' : 'FAIL'}  no row is painted inline, so hover works (${painted.length})`);
+    const muted = rows.filter((b) => b.getAttribute('data-muted') === '1');
+    const mutedDimmed = muted.every((b) => getComputedStyle(b).color !== getComputedStyle(rows[0]!).color);
+    lines.push(`${muted.length === 0 || mutedDimmed ? 'PASS' : 'FAIL'}  history rows stay dimmed via data-muted (${muted.length} muted)`);
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  })();
+}
+
 // ?assert=ghost — the comparison control must name the version it overlays and
 // actually toggle. (Whether the two meshes DIFFER is a property of the corpus:
 // the server logs each STL id it served, so `stl v030` + `stl v066` is the

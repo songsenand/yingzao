@@ -5213,14 +5213,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       key, type: 'button', onClick,
       // The sandbox (and any future deep link) addresses a row by its product id.
       'data-nav-id': key.includes(':') ? key.slice(key.indexOf(':') + 1) : key,
-      style: {
-        display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left',
-        padding: '4px 6px', border: 'none', borderRadius: 5, cursor: 'pointer',
-        background: active ? T.accentSoft : 'transparent',
-        // Muted = "this is history": still one click away, but it must not look
-        // like the default surface. The cost is visual weight, not a wall.
-        color: muted ? T.muted : T.ink, fontSize: 12,
-      },
+      // Muted = "this is history": still one click away, but it must not look
+      // like the default surface. It is an ATTRIBUTE, not an inline colour, so
+      // the row keeps its hover (`--menu[data-muted]` sits before the hover rule
+      // and the same-specificity hover wins).
+      ...(muted ? { 'data-muted': '1' } : {}),
+      // The row is the `menu` variant: geometry here, state in CSS.
+      ...btn({ variant: 'menu', size: 'xs', on: active }, {
+        width: '100%', padding: '2px 6px', fontSize: 12,
+      }),
     },
       React.createElement('span', {
         style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
