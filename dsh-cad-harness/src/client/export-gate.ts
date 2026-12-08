@@ -6,6 +6,7 @@
 
 import { t } from './i18n.ts';
 import { T } from './tokens.ts';
+import { btnClass, installControlStyles } from './controls.ts';
 
 export interface ExportGatePayload {
   kind?: string;
@@ -129,15 +130,21 @@ function dialog(payload: ExportGatePayload): Promise<string | null> {
 
     const actions = document.createElement('div');
     actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+    // This dialog builds raw DOM, so it takes the primitive by CLASS (the same
+    // stylesheet the React panel uses). An inline-painted button here would have
+    // no hover and no focus ring — the export gate is the last place a person
+    // wants to guess whether the button is live.
+    const releaseStyles = installControlStyles();
     const cancel = document.createElement('button');
     cancel.type = 'button';
     cancel.textContent = t('export.cancel');
-    cancel.style.cssText = `padding:7px 14px;border:1px solid ${T.line};background:${T.plate};color:${T.ink};border-radius:6px;cursor:pointer;font:inherit`;
+    cancel.className = btnClass({ variant: 'solid', size: 'md' });
     const confirm = document.createElement('button');
     confirm.type = 'button';
     confirm.textContent = t('export.confirm');
     confirm.disabled = true;
-    confirm.style.cssText = `padding:7px 14px;border:1px solid ${T.danger};background:${T.danger};color:${T.white};border-radius:6px;cursor:pointer;font:inherit;opacity:.45`;
+    // Danger variant; the disabled look is `.cad-btn[disabled]` in the stylesheet.
+    confirm.className = btnClass({ variant: 'danger', size: 'md' });
     actions.append(cancel, confirm);
     panel.appendChild(actions);
     overlay.appendChild(panel);
@@ -147,6 +154,7 @@ function dialog(payload: ExportGatePayload): Promise<string | null> {
     const close = (value: string | null) => {
       overlay.remove();
       document.removeEventListener('keydown', onKey);
+      releaseStyles();
       resolve(value);
     };
     const onKey = (event: KeyboardEvent) => {
@@ -157,7 +165,6 @@ function dialog(payload: ExportGatePayload): Promise<string | null> {
     overlay.addEventListener('click', (event) => { if (event.target === overlay) close(null); });
     ack.addEventListener('change', () => {
       confirm.disabled = !ack.checked;
-      confirm.style.opacity = ack.checked ? '1' : '.45';
     });
     confirm.addEventListener('click', () => {
       if (ack.checked) close(reason.value.trim() || t('ui.export.defaultReason'));

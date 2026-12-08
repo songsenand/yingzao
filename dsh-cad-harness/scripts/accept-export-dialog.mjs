@@ -31,9 +31,14 @@ class FakeElement {
 }
 
 const body = new FakeElement('body');
+const head = new FakeElement('head');
 const created = [];
+// The button primitive installs its stylesheet into <head>; the fake DOM needs
+// just enough of that to exist (getElementById + head.appendChild).
 globalThis.document = {
   body,
+  head,
+  getElementById: () => null,
   createElement: (tag) => { const el = new FakeElement(tag); created.push(el); return el; },
   addEventListener() {},
   removeEventListener() {},
@@ -84,6 +89,16 @@ const buttons = walk(body, (e) => e.tagName === 'BUTTON');
 const confirm = buttons.find((b) => b.textContent.includes('仍要导出'));
 check('dialog has a checkbox', Boolean(checkbox));
 check('dialog has a confirm button', Boolean(confirm));
+// Both actions take the primitive by CLASS. An inline-painted button cannot
+// show `:hover`/`:focus-visible` — the export gate is a decision point, so a
+// control that looks dead is a real defect, not a cosmetic one.
+const painted = buttons.filter((b) => String(b.className ?? '') === '' || b.style.border !== undefined
+  || b.style.background !== undefined || b.style.color !== undefined);
+check('dialog buttons are .cad-btn primitives with no inline paint',
+  buttons.length >= 2 && painted.length === 0,
+  buttons.map((b) => `${b.textContent}=${b.className}`).join(' | '));
+const styleInstalled = created.some((el) => el.tagName === 'STYLE');
+check('the dialog installs the button stylesheet', styleInstalled, `head=${head.children.length}`);
 check('confirm starts disabled', confirm?.disabled === true);
 
 if (checkbox) {
@@ -94,6 +109,10 @@ check('confirm enables after acknowledgement', confirm?.disabled === false);
 confirm?.click();
 
 await pending;
+// The disposer must run when the dialog closes: a leaked stylesheet would keep
+// the reference count above zero and survive the panel's own unmount.
+check('the dialog leaves no stylesheet behind', head.children.every((el) => el.tagName !== 'STYLE'),
+  `head=${head.children.map((el) => el.tagName).join(',')}`);
 check('second request carries confirm + reason', calls[1]?.includes('confirm=1') && calls[1]?.includes('reason='), calls[1] ?? '');
 const anchor = created.find((e) => e.tagName === 'A');
 check('download uses the server filename', anchor?.download === 'part_v1_UNVERIFIED.stl', anchor?.download ?? 'none');
