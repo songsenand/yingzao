@@ -114,6 +114,40 @@ check(phys.flowRateLPerMin > 0, 'flow rate is positive', `${phys.flowRateLPerMin
 check(phys.characteristicLengthBasis === 'transverse cells (ny-1)',
   'characteristic-length basis is reported', String(phys.characteristicLengthBasis));
 
+// --- multiple openings (G0-2c) -------------------------------------------
+// A duct with a side branch: the flow must split between +x and +z, and the
+// two outflows must add up to the inflow.  The mask is built in the runtime
+// (there is no STL for it), so the case runs through the module directly.
+{
+  const py = spawnSync(venvPython, ['-c', `
+import importlib.util, sys, json, numpy as np
+spec = importlib.util.spec_from_file_location('lbm_native', ${JSON.stringify(module)})
+m = importlib.util.module_from_spec(spec); sys.modules['lbm_native'] = m; spec.loader.exec_module(m)
+nx, ny, nz = 40, 16, 16
+solid = np.zeros((nx, ny, nz), dtype=np.bool_)
+solid[:, 0, :] = True; solid[:, ny-1, :] = True; solid[:, :, 0] = True
+solid[:, :, nz-1] = True
+solid[24:32, 5:11, nz-1] = False
+r = m.run_channel([nx, ny, nz], 0.05, 100.0, 8000, solid_mask=solid, openings=['+x', '+z'])
+print(json.dumps({k: r[k] for k in ('stable','openings','openingFlux','openingBalanceRelative','massError','peakUx')}))
+`], { encoding: 'utf8', timeout: 300_000 });
+  let split = null;
+  try { split = JSON.parse((py.stdout ?? '').trim().split('\n').pop()); } catch { /* below */ }
+  check(Boolean(split), 'side-branch run returns JSON', (py.stderr ?? '').slice(-160));
+  if (split) {
+    check(split.stable === true, 'side-branch run is stable', String(split.stable));
+    check(JSON.stringify(split.openings) === JSON.stringify(['+x', '+z']),
+      'both openings are reported', JSON.stringify(split.openings));
+    const fx = split.openingFlux?.['+x'] ?? 0;
+    const fz = split.openingFlux?.['+z'] ?? 0;
+    check(fx > 0 && fz > 0, 'flow leaves through both openings', `+x=${fx} +z=${fz}`);
+    check(fz / (fx + fz) > 0.02 && fz / (fx + fz) < 0.35,
+      'the branch takes a plausible share (2-35%)', `${(100 * fz / (fx + fz)).toFixed(1)}%`);
+    check(split.openingBalanceRelative <= 0.05,
+      'opening fluxes balance the inflow (≤5%)', `${((split.openingBalanceRelative ?? 1) * 100).toFixed(2)}%`);
+  }
+}
+
 // --- collision options (G0-4) --------------------------------------------
 // On the laminar reference case both options must reproduce BGK (they change
 // the MODEL, not the answer, when the flow is resolved).

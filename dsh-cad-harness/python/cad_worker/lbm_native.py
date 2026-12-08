@@ -74,6 +74,28 @@ def resolve_fluid(fluid=None):
     }
 
 
+_OPENING_NAMES = ["+x", "-x", "+y", "-y", "+z", "-z"]
+
+
+def _parse_openings(openings):
+    """['+x','+z'] -> face codes [0, 4].  Also accepts ints 0..5."""
+    codes = []
+    if isinstance(openings, (str, int)):
+        openings = [openings]
+    for item in openings:
+        if isinstance(item, int):
+            code = int(item)
+        else:
+            key = str(item).strip().lower()
+            if key not in _OPENING_NAMES:
+                raise ValueError(f"opening must be one of {_OPENING_NAMES}, got {item!r}")
+            code = _OPENING_NAMES.index(key)
+        if not 0 <= code < 6:
+            raise ValueError(f"opening code out of range: {code}")
+        codes.append(code)
+    return codes
+
+
 def _hydraulic_diameter_mm(solid, nx, ny, nz, dx_mm):
     """4A/P of the widest x-normal fluid plane, in mm.
 
@@ -569,6 +591,146 @@ def _apply_inlet(f, solid, nx, ny, nz, u_in, use_zouhe):
 
 
 @njit(cache=True)
+def _outlet_cell(f, x, y, z, axis, side, rho_out):
+    """Zou-He pressure on one face cell; replaces the INCOMING directions only.
+
+    axis/side select the face (axis=0,side=+1 -> x=nx-1).  The outgoing
+    populations are left alone: rewriting all 19 from an equilibrium pins
+    momentum and mass, which is fine in a developed duct and wrong on an
+    opening.
+    """
+    known_sum = 0.0
+    positive_sum = 0.0
+    for i in range(19):
+        cn = C[i, 0] if axis == 0 else (C[i, 1] if axis == 1 else C[i, 2])
+        if cn * side < 0:
+            continue
+        fi = f[i, x, y, z]
+        known_sum += fi
+        if cn * side > 0:
+            positive_sum += fi
+    u_n = (known_sum + positive_sum) / rho_out - 1.0
+    if u_n > 0.35:
+        u_n = 0.35
+    elif u_n < -0.35:
+        u_n = -0.35
+    ux = u_n * side if axis == 0 else 0.0
+    uy = u_n * side if axis == 1 else 0.0
+    uz = u_n * side if axis == 2 else 0.0
+    for i in range(19):
+        cn = C[i, 0] if axis == 0 else (C[i, 1] if axis == 1 else C[i, 2])
+        if cn * side >= 0:
+            continue
+        j = OPP[i]
+        f[i, x, y, z] = _feq(i, rho_out, ux, uy, uz) + (
+            f[j, x, y, z] - _feq(j, rho_out, ux, uy, uz)
+        )
+
+
+@njit(cache=True)
+def _on_other_face(faces, face, x, y, z, nx, ny, nz):
+    """True when the cell also sits on another active face (an edge).
+
+    Applying two Zou-He outlets to one cell sets some incoming directions
+    twice with different equilibria, which is inconsistent and unstable; the
+    edge is left to plain bounce-back instead.
+    """
+    for d in range(faces.shape[0]):
+        g = faces[d]
+        if g == face:
+            continue
+        ga = g // 2
+        gs = 1 if g % 2 == 0 else -1
+        if ga == 0:
+            gi = nx - 1 if gs > 0 else 0
+            if x == gi:
+                return True
+        elif ga == 1:
+            gi = ny - 1 if gs > 0 else 0
+            if y == gi:
+                return True
+        else:
+            gi = nz - 1 if gs > 0 else 0
+            if z == gi:
+                return True
+    return False
+
+
+@njit(cache=True)
+def _apply_openings(f, solid, nx, ny, nz, faces, rho_out):
+    """Apply a Zou-He pressure outlet to every declared face (face code list).
+
+    0..5 = +x,-x,+y,-y,+z,-z.  A cell on two faces (an edge) takes the first
+    matching face; edges carry a negligible share of the flow.
+    """
+    for c in range(faces.shape[0]):
+        face = faces[c]
+        axis = face // 2
+        side = 1 if face % 2 == 0 else -1
+        if axis == 0:
+            x = nx - 1 if side > 0 else 0
+            for y in range(ny):
+                for z in range(nz):
+                    if solid[x, y, z]:
+                        continue
+                    if _on_other_face(faces, face, x, y, z, nx, ny, nz):
+                        continue
+                    _outlet_cell(f, x, y, z, 0, side, rho_out)
+        elif axis == 1:
+            y = ny - 1 if side > 0 else 0
+            for x in range(nx):
+                for z in range(nz):
+                    if solid[x, y, z]:
+                        continue
+                    if _on_other_face(faces, face, x, y, z, nx, ny, nz):
+                        continue
+                    _outlet_cell(f, x, y, z, 1, side, rho_out)
+        else:
+            z = nz - 1 if side > 0 else 0
+            for x in range(nx):
+                for y in range(ny):
+                    if solid[x, y, z]:
+                        continue
+                    if _on_other_face(faces, face, x, y, z, nx, ny, nz):
+                        continue
+                    _outlet_cell(f, x, y, z, 2, side, rho_out)
+
+
+@njit(cache=True)
+def _face_flux_axis(f, solid, nx, ny, nz, axis, side):
+    """Outflow (positive = leaving) through one face, lattice units."""
+    # Measure ONE CELL INSIDE the face: a Zou-He/CB boundary rewrites the
+    # incoming populations, so the flux computed on the boundary plane is not
+    # the physical one (it read 20% low even on a straight channel).
+    total = 0.0
+    if axis == 0:
+        x = max(0, nx - 2) if side > 0 else min(nx - 1, 1)
+        for y in range(ny):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    continue
+                for i in range(19):
+                    total += f[i, x, y, z] * C[i, 0] * side
+    elif axis == 1:
+        y = max(0, ny - 2) if side > 0 else min(ny - 1, 1)
+        for x in range(nx):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    continue
+                for i in range(19):
+                    total += f[i, x, y, z] * C[i, 1] * side
+    else:
+        z = max(0, nz - 2) if side > 0 else min(nz - 1, 1)
+        for x in range(nx):
+            for y in range(ny):
+                if solid[x, y, z]:
+                    continue
+                for i in range(19):
+                    total += f[i, x, y, z] * C[i, 2] * side
+    return total
+
+
+@njit(cache=True)
 def _apply_outlet_pressure(f, solid, u, nx, ny, nz):
     # Pressure outlet: rho=1 and zero-gradient velocity from the last fluid cell.
     for y in range(ny):
@@ -1005,6 +1167,7 @@ def run_channel(
     delta_p_pa=None,
     rotation=None,
     phi=None,
+    openings=None,
     les=False,
     smagorinsky=0.16,
     regularized=False,
@@ -1054,6 +1217,16 @@ def run_channel(
         raise ValueError("inlet must be 'zouhe' or 'equilibrium'")
     if outlet not in ("pressure", "donothing"):
         raise ValueError("outlet must be 'pressure' or 'donothing'")
+    # G0-2c: explicit openings.  Each entry is a pressure outlet on a bounding
+    # face ("+x", "-y", "+z", ...); the -x face stays the velocity inlet.
+    opening_codes = None
+    if openings is not None:
+        faces = _parse_openings(openings)
+        if 1 in faces:
+            raise ValueError("'-x' is the velocity inlet; it cannot also be an opening")
+        opening_codes = np.array(sorted(set(faces)), dtype=np.int64)
+        if opening_codes.size == 0:
+            opening_codes = None
     use_zouhe = inlet == "zouhe"
     # Characteristic length: (ny-1) cells is the XLB-template convention kept
     # for backward compatibility; pass length_mm to override it (the
@@ -1089,6 +1262,16 @@ def run_channel(
 
     use_regularized = bool(regularized)
     use_ibb = phi is not None
+
+    def _apply_opening_set(field, solid_, u_, nx_, ny_, nz_, codes):
+        # The axial face keeps the proven full-equilibrium outlet; lateral
+        # faces get the incoming-only Zou-He (the all-19 form would pin them).
+        rest = codes
+        if 0 in codes:
+            _apply_outlet_pressure(field, solid_, u_, nx_, ny_, nz_)
+            rest = codes[codes != 0]
+        if rest.size:
+            _apply_openings(field, solid_, nx_, ny_, nz_, rest, 1.0)
 
     def _step_stream(post, nxt):
         if use_ibb:
@@ -1153,7 +1336,9 @@ def run_channel(
     _step_collide(f, f_post)
     _step_stream(f_post, f_new)
     f, f_new = f_new, f
-    if outlet == "donothing":
+    if opening_codes is not None:
+        _apply_opening_set(f, solid, u, nx, ny, nz, opening_codes)
+    elif outlet == "donothing":
         f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
     else:
         _apply_outlet_pressure(f, solid, u, nx, ny, nz)
@@ -1208,7 +1393,9 @@ def run_channel(
         _step_collide(f, f_post)
         _step_stream(f_post, f_new)
         f, f_new = f_new, f
-        if outlet == "donothing":
+        if opening_codes is not None:
+            _apply_opening_set(f, solid, u, nx, ny, nz, opening_codes)
+        elif outlet == "donothing":
             f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
         else:
             _apply_outlet_pressure(f, solid, u, nx, ny, nz)
@@ -1249,6 +1436,22 @@ def run_channel(
     mass1 = _total_mass(f, solid, nx, ny, nz)
     mass_balance_residual = (mass1 - mass0) - (inlet_mass - outlet_mass)
     mass_balance_relative = abs(mass_balance_residual) / max(abs(inlet_mass), 1e-12)
+    opening_flux = {}
+    opening_balance_relative = None
+    if opening_codes is not None:
+        for code in opening_codes:
+            code = int(code)
+            ax = code // 2
+            sd = 1 if code % 2 == 0 else -1
+            opening_flux[_OPENING_NAMES[code]] = round(
+                float(_face_flux_axis(f, solid, nx, ny, nz, ax, sd)), 6
+            )
+        # Positive = leaving the domain, so the inlet's flux is negative;
+        # in = out means (sum of openings) + (inlet flux) == 0.
+        open_sum = sum(opening_flux.values())
+        inlet_flux = float(_face_flux_axis(f, solid, nx, ny, nz, 0, -1))
+        opening_balance_relative = abs(open_sum + inlet_flux) / max(abs(inlet_flux), 1e-12)
+
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     max_rss_mb = rss / (1024 * 1024) if sys.platform == "darwin" else rss / 1024
 
@@ -1350,6 +1553,9 @@ def run_channel(
         "smagorinsky": float(smagorinsky) if use_les else None,
         "regularized": use_regularized,
         "interpolatedBoundary": use_ibb,
+        "openings": None if opening_codes is None else [_OPENING_NAMES[int(c)] for c in opening_codes],
+        "openingFlux": opening_flux or None,
+        "openingBalanceRelative": None if opening_balance_relative is None else round(opening_balance_relative, 6),
         "wallForce": {
             "lattice": [round(fx_lat, 9), round(fy_lat, 9), round(fz_lat, 9)],
             "balanceLattice": round(f_balance, 9),
@@ -1405,6 +1611,7 @@ def run_stl(
     drive="velocity",
     delta_p_pa=None,
     flow_axis=None,
+    openings=None,
     ibb=False,
     les=False,
     smagorinsky=0.16,
@@ -1450,6 +1657,7 @@ def run_stl(
         delta_p_pa=delta_p_pa,
         rotation=rotation,
         phi=phi,
+        openings=openings,
         les=les,
         smagorinsky=smagorinsky,
         regularized=regularized,
@@ -1496,6 +1704,7 @@ def main(argv=None):
     parser.add_argument("--les", action="store_true", help="Smagorinsky sub-grid model (high Re)")
     parser.add_argument("--cs", type=float, default=0.16, help="Smagorinsky constant (with --les)")
     parser.add_argument("--regularized", action="store_true", help="regularized BGK (stable as tau->0.5)")
+    parser.add_argument("--openings", default=None, help="comma-separated pressure outlets on box faces, e.g. +x,+z (default: +x only)")
     parser.add_argument("--ibb", action="store_true", help="interpolated bounce-back on curved walls (EXPERIMENTAL: shifts dP ~5%%, convergence not yet demonstrated)")
     parser.add_argument("--field-dir", default=None, help="write slice CSV / VTK here")
     parser.add_argument("--json", action="store_true")
@@ -1509,9 +1718,11 @@ def main(argv=None):
         result = run_stl(args.stl, args.dx, args.u, args.re, args.steps, fluid=fluid, length_mm=args.length_mm,
                          drive=args.drive, delta_p_pa=args.dp, flow_axis=args.axis,
                          field_dir=args.field_dir, les=args.les, smagorinsky=args.cs,
-                         regularized=args.regularized, ibb=args.ibb)
+                         regularized=args.regularized, ibb=args.ibb,
+                         openings=None if not args.openings else [v for v in args.openings.split(",") if v])
     else:
         result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet,
+                             openings=None if not args.openings else [v for v in args.openings.split(",") if v],
                              sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm,
                              drive=args.drive, delta_p_pa=args.dp,
                              les=args.les, smagorinsky=args.cs, regularized=args.regularized)

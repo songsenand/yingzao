@@ -4723,6 +4723,7 @@ export function registerCadTools(
     lengthMm?: number;
     deltaPPa?: number;
     flowAxis?: string;
+    openings?: string[];
     les?: boolean;
   }
 
@@ -4785,6 +4786,7 @@ export function registerCadTools(
       lengthMm: a.lengthMm,
       ...(a.deltaPPa !== undefined ? { deltaPPa: a.deltaPPa } : {}),
       ...(a.flowAxis ? { flowAxis: a.flowAxis } : {}),
+      ...(a.openings && a.openings.length ? { openings: a.openings } : {}),
       ...(a.les ? { les: true } : {}),
     }, onProgress ? { onProgress } : undefined);
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
@@ -5009,6 +5011,11 @@ export function registerCadTools(
       les: {
         type: 'boolean',
         description: 'Smagorinsky sub-grid model (Cs=0.16). Use it above Re ~2000: at 32^3 plain BGK diverges by Re 8000 (tau 0.5006) while this stays bounded. It adds eddy viscosity, so do not switch it on for a laminar case you intend to compare with the laminar profile.',
+      },
+      openings: {
+        type: 'array',
+        items: { type: 'string', enum: ['+x', '-y', '+y', '-z', '+z'] },
+        description: 'Pressure outlets on the box faces, e.g. ["+x","+z"] for a side branch or a manifold. Default: the +x face alone. "-x" is the velocity inlet and is not allowed. The run reports per-face flux and the inflow/outflow balance.',
       },
       flowAxis: {
         type: 'string',

@@ -8256,6 +8256,7 @@ def op_lbm_native_channel(params: dict) -> dict:
             drive="delta_p" if params.get("deltaPPa") else "velocity",
             delta_p_pa=params.get("deltaPPa"),
             flow_axis=params.get("flowAxis"),
+            openings=params.get("openings"),
         )
     return mod.run_channel(
         grid_shape=[int(v) for v in (params.get("gridShape") or [48, 24, 24])],
@@ -8268,6 +8269,7 @@ def op_lbm_native_channel(params: dict) -> dict:
         les=bool(params.get("les")),
         drive="delta_p" if params.get("deltaPPa") else "velocity",
         delta_p_pa=params.get("deltaPPa"),
+        openings=params.get("openings"),
     )
 
 
@@ -8290,6 +8292,7 @@ def op_lbm_native_fluid(params: dict) -> dict:
         drive="delta_p" if params.get("deltaPPa") else "velocity",
         delta_p_pa=params.get("deltaPPa"),
         flow_axis=params.get("flowAxis"),
+        openings=params.get("openings"),
         progress=lambda done, total: _progress(done, total),
     )
 

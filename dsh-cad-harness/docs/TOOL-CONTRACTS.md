@@ -969,6 +969,7 @@ Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the 
 | `lengthMm` | number | — | Characteristic length in mm for the Reynolds number and the SI conversion. Default: (ny-1) voxels, the channel convention — set it for a pipe diameter or a general geometry. |
 | `deltaPPa` | number | — | Drive with a pressure difference (Pa) instead of an inlet velocity: the inlet density is raised so p_in−p_out = deltaPPa, and the flow rate becomes an output. Needs the pressure outlet (default). Keep the resulting lattice velocity ≤0.1 — the run reports it. |
 | `les` | boolean | — | Smagorinsky sub-grid model (Cs=0.16). Use it above Re ~2000: at 32^3 plain BGK diverges by Re 8000 (tau 0.5006) while this stays bounded. It adds eddy viscosity, so do not switch it on for a laminar case you intend to compare with the laminar profile. |
+| `openings` | array | — | Pressure outlets on the box faces, e.g. ["+x","+z"] for a side branch or a manifold. Default: the +x face alone. "-x" is the velocity inlet and is not allowed. The run reports per-face flux and the inflow/outflow balance. |
 | `flowAxis` | string (x \| -x \| y \| -y \| z \| -z) | — | Which way the flow runs through the part. Default "x". The geometry is rotated onto the solver axis and every output (frames, bounds, feature centroids, slice CSV) is mapped back to the part frame; the results are identical to the same part laid along x. |
 
 ```js
