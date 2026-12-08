@@ -95,6 +95,7 @@ export const CONTROLS_CSS = [
   '}',
 
   // ── sizes ─────────────────────────────────────────────────────────────────
+  '.cad-btn--xxs{height:18px;padding:0 5px;font-size:10px}',
   '.cad-btn--xs{height:22px;padding:0 7px;font-size:11px}',
   '.cad-btn--sm{height:25px;padding:0 5px}',
   '.cad-btn--md{height:30px;padding:0 11px;font-size:12px;line-height:18px}',
@@ -179,8 +180,13 @@ export type BtnVariant =
    */
   | 'link';
 
-/** Height step. `sm` is the 25px viewport chip, `xs` the 22px corner pill. */
-export type BtnSize = 'xs' | 'sm' | 'md';
+/**
+ * Height step. `sm` is the 25px viewport chip, `xs` the 22px corner pill, `md`
+ * the 30px dialog action. `xxs` is the 18px in-strip button (the attention
+ * bar): it exists so a strip that is a fixed row of a fixed-height panel does
+ * not grow by 4px the moment an agent asks for attention.
+ */
+export type BtnSize = 'xxs' | 'xs' | 'sm' | 'md';
 
 /** What one button needs to know about itself. */
 export interface BtnSpec {

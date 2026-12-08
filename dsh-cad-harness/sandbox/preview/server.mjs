@@ -107,6 +107,36 @@ async function api(req, url) {
   }
   const v = url.searchParams.get('v');
 
+  // --- attention pins: a HOST endpoint, served here as a fixture ------------
+  // The panel polls `/api/cad/attention-pins`; the sandbox has no host, so with
+  // CAD_SANDBOX_ATTENTION=1 the strip gets ONE pin derived from the corpus (the
+  // head version of the first active part). Derived, not hard-coded: a pin whose
+  // id is not the head is dead by `liveAttentionPins` and would render nothing —
+  // a fixture that silently tests the empty state.
+  if (p === '/api/cad/attention-pins') {
+    if (process.env.CAD_SANDBOX_ATTENTION !== '1') return json({ pins: [], spent: [] });
+    const { storeAt } = await import('../../src/host/store.ts');
+    const { wire } = await storeAt(DATA).snapshot();
+    const part = (wire.parts ?? []).find((x) => !x.retiredAt && x.versions?.length);
+    if (!part) return json({ pins: [], spent: [] });
+    return json({
+      pins: [{
+        key: part.versions[0].id,
+        partId: part.id,
+        // The panel compares this against ITS view project, and the sandbox
+        // always stands `?project=<corpus dir>` in front of the panel (accept-ui
+        // appends it to every scenario). The store has no project of its own, so
+        // echoing `wire.project` left the pin dead and the strip empty.
+        project: DATA,
+        kind: 'version',
+        id: part.versions[0].id,
+        at: new Date().toISOString(),
+        note: 'sandbox fixture: 看这版的圆角',
+      }],
+      spent: [],
+    });
+  }
+
   // --- products: the same tree the host builds, from the same stores --------
   // The host's builder is imported (not re-implemented) so the sandbox cannot
   // drift from what the real route serves.

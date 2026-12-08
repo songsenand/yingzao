@@ -648,10 +648,6 @@ const S: Record<string, React.CSSProperties> = {
     border: `1px solid ${T.line}`, borderRadius: 6, background: T.plate,
   },
   attentionRow: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: T.ink, minWidth: 0 },
-  attentionBtn: {
-    fontSize: 10, padding: '1px 6px', borderRadius: 4, flex: 'none',
-    border: `1px solid ${T.line}`, background: T.plate, color: T.ink, cursor: 'pointer',
-  },
   // Same slot as `error` but amber: a standing condition, not a failure.
   notice: {
     position: 'absolute', top: 4, left: 8, right: 8, zIndex: 30,
@@ -5785,12 +5781,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // current, so nothing here is cleaned up by hand.
     !attentionDismissed && (attentionLive.length > 0 || attentionBack) && React.createElement(
       'div',
-      { style: S.attention },
+      { 'data-attention-strip': '', style: S.attention },
       attentionLive.length > 0 && React.createElement('span', { style: { fontWeight: 600, flex: 'none' } },
         `${t('ui.attention.title')} ${attentionLive.length}`),
       attentionLive.length > 0 && React.createElement('button', {
         type: 'button',
-        style: S.attentionBtn,
+        ...btn({ size: 'xxs' }, { flex: 'none' }),
         title: t('ui.attention.title'),
         onClick: () => setAttentionOpen((open) => !open),
       }, attentionOpen ? '▾' : '▸'),
@@ -5812,7 +5808,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`)),
       ),
       attentionBack && React.createElement('button', {
-        type: 'button', style: S.attentionBtn, onClick: backFromAttention,
+        type: 'button', ...btn({ size: 'xxs' }, { flex: 'none' }), onClick: backFromAttention,
       }, t('ui.attention.back')),
       // The sentence yields to manual navigation (the select already names the
       // record); the ACTIONS never do — hiding 打开/知道了 behind the same mute
@@ -5830,14 +5826,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         + (attentionLive[0].note ? ` — ${attentionLive[0].note}` : '')),
       attentionLive[0] && React.createElement(React.Fragment, null,
         React.createElement('button', {
-          type: 'button', style: S.attentionBtn, onClick: () => goToAttention(attentionLive[0]),
+          type: 'button', ...btn({ size: 'xxs' }), onClick: () => goToAttention(attentionLive[0]),
         }, t('ui.attention.open')),
         React.createElement('button', {
-          type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(attentionLive[0].key); },
+          type: 'button', ...btn({ size: 'xxs' }), onClick: () => { void spendAttentionNow(attentionLive[0].key); },
         }, t('ui.attention.ack'))),
       React.createElement('button', {
         type: 'button',
-        style: S.attentionBtn,
+        ...btn({ size: 'xxs' }, { flex: 'none' }),
         title: t('ui.attention.close'),
         'aria-label': t('ui.attention.close'),
         onClick: () => {
@@ -5849,7 +5845,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
     !attentionDismissed && attentionOpen && attentionLive.length > 0 && React.createElement(
       'div',
-      { style: S.attentionInbox },
+      { 'data-attention-inbox': '', style: S.attentionInbox },
       attentionLive.map((pin) => React.createElement(
         'div',
         { key: pin.key, style: S.attentionRow },
@@ -5857,10 +5853,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
         }, `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`),
         React.createElement('button', {
-          type: 'button', style: S.attentionBtn, onClick: () => goToAttention(pin),
+          type: 'button', ...btn({ size: 'xxs' }), onClick: () => goToAttention(pin),
         }, t('ui.attention.open')),
         React.createElement('button', {
-          type: 'button', style: S.attentionBtn, onClick: () => { void spendAttentionNow(pin.key); },
+          type: 'button', ...btn({ size: 'xxs' }), onClick: () => { void spendAttentionNow(pin.key); },
         }, t('ui.attention.ack')),
       )),
     ),

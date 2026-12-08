@@ -1794,6 +1794,57 @@ if (q.get('assert') === 'deeplink') {
   }, 2600);
 }
 
+// ?assert=attention — the agent-attention strip. It only exists when a pin is
+// live, and the sandbox has no host: with CAD_SANDBOX_ATTENTION=1 the sandbox
+// server serves one pin derived from the corpus (see server.mjs). Without it the
+// strip is absent and this SKIPs — a green run must never be an empty assertion.
+if (q.get('assert') === 'attention') {
+  // 6 s, not 12: the pin arrives on the store's first 3 s poll, and a missing pin
+  // must SKIP inside the capture window (the runner gives 9 s here). A longer
+  // wait turned "absent fixture" into "no verdict" — the one outcome that reads
+  // as a broken assertion.
+  const waitFor = (fn: () => boolean, ms = 6000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`attention strip (dock ${w}×${h})`];
+    const ok = await waitFor(() => Boolean(document.querySelector('[data-attention-strip]')));
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    if (!ok) {
+      lines.push('SKIP  no live attention pin (run with CAD_SANDBOX_ATTENTION=1)');
+      show();
+      return;
+    }
+    const strip = document.querySelector('[data-attention-strip]') as HTMLElement;
+    const buttons = () => Array.from(strip.querySelectorAll('button')) as HTMLElement[];
+    lines.push(`${buttons().length >= 3 ? 'PASS' : 'FAIL'}  the strip carries its actions (${buttons().length})`);
+    const notPrimitive = buttons().filter((b) => !b.classList.contains('cad-btn'));
+    lines.push(`${notPrimitive.length === 0 ? 'PASS' : 'FAIL'}  every strip button is a .cad-btn (${notPrimitive.length} raw)`);
+    const sized = buttons().filter((b) => !b.classList.contains('cad-btn--xxs'));
+    lines.push(`${sized.length === 0 ? 'PASS' : 'FAIL'}  the in-strip size is xxs, not a full pill (${sized.length} wrong)`);
+    const painted = buttons().filter((b) => b.style.border !== '' || b.style.background !== '' || b.style.color !== '');
+    lines.push(`${painted.length === 0 ? 'PASS' : 'FAIL'}  no strip button is painted inline (${painted.length} painted)`);
+    // The inbox rows are the same primitive: opening the list must not swap in
+    // a second, hand-painted button shape.
+    const inbox = () => document.querySelector('[data-attention-inbox]');
+    buttons()[0]?.click();
+    const opened = await waitFor(() => Boolean(inbox()), 4000);
+    lines.push(`${opened ? 'PASS' : 'FAIL'}  the caret opens the inbox rows`);
+    const rowBtns = Array.from(inbox()?.querySelectorAll('button') ?? []) as HTMLElement[];
+    const rawRows = rowBtns.filter((b) => !b.classList.contains('cad-btn') || b.style.border !== '' || b.style.color !== '');
+    lines.push(`${rowBtns.length > 0 && rawRows.length === 0 ? 'PASS' : 'FAIL'}  inbox row actions are primitives too (${rowBtns.length} buttons, ${rawRows.length} raw)`);
+    show();
+  })();
+}
+
 // ?assert=navrows — the navigator's rows are the panel's densest list, and they
 // used to be hand-painted buttons (no hover, no focus ring). Structural, so it
 // runs without WebGL: open the breadcrumb overlay and measure the rows.

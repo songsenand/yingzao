@@ -15,7 +15,11 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 4183;
+// The sandbox port is overridable because a leftover server from a crashed run
+// keeps LISTENING: the spawn below then fails silently (stdio ignored) and every
+// scenario talks to the OLD process — fresh bundle, stale `/api/cad/*` routes.
+// That is a "green on the wrong server" trap, so the port is checked below.
+const PORT = Number(process.env.CAD_UI_PORT ?? 4183);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const DATA = join(ROOT, '..', 'examples', 'microscope5', 'cad-data');
 
@@ -41,6 +45,13 @@ const SCENARIOS = [
   { name: 'compare', query: 'w=380&h=900&recent=p005&navpick=v030&assert=ghost&debug=0' },
   { name: 'machine', query: 'w=380&h=900&assert=machine&expect=显微镜&debug=0' },
   { name: 'deeplink', query: 'w=380&h=900&t=v030&assert=deeplink&expect=v030&debug=0' },
+  // The agent-attention strip. Needs a live pin, which the sandbox has no host
+  // for: run this one with CAD_SANDBOX_ATTENTION=1 (the server then serves one
+  // pin derived from the corpus). Without it the scenario SKIPs, so a full-suite
+  // run stays honest instead of failing on an absent control.
+  // slow=9000: the pin arrives on the store's 3 s poll, so the verdict lands
+  // later than the other scenarios' window (a lost verdict is not a UI failure).
+  { name: 'attention', query: 'w=380&h=900&recent=p005&assert=attention&debug=0&slow=9000' },
   // The navigator's row list: `menu` rows with CSS state, and history rows still
   // dimmed. No WebGL needed, so it also covers bare headless runs.
   { name: 'navrows', query: 'w=380&h=900&recent=p005&assert=navrows&debug=0' },
@@ -152,6 +163,17 @@ async function waitForServer(ms = 15000) {
   return false;
 }
 
+// Fail loud if something already answers on this port: the symptoms of talking
+// to a stale sandbox are bizarre (the page serves new code but old API shapes),
+// and they cost an hour to diagnose once.
+const squatter = await fetch(`http://127.0.0.1:${PORT}/`).then(() => true).catch(() => false);
+if (squatter) {
+  console.error(`port ${PORT} already has a listener — a leftover sandbox server would make\n`
+    + 'every scenario run against STALE /api/cad/* routes. Kill it, or pick another port:\n'
+    + `  CAD_UI_PORT=4191 node scripts/accept-ui.mjs`);
+  process.exit(1);
+}
+
 const server = spawn(process.execPath, [join(ROOT, 'sandbox', 'preview', 'server.mjs'), String(PORT)], {
   cwd: ROOT,
   env: { ...process.env, CAD_SANDBOX_DATA: DATA },
@@ -159,6 +181,7 @@ const server = spawn(process.execPath, [join(ROOT, 'sandbox', 'preview', 'server
 });
 
 let failures = 0;
+let skips = 0;
 try {
   if (!await waitForServer()) {
     console.error(`sandbox server did not come up on ${BASE} (port ${PORT} busy?)`);
@@ -214,10 +237,16 @@ try {
     }
 
     const ok = !shotFail && verdict?.ok === true;
+    // A SKIP is not a pass. The page reports `ok` for "no FAIL line", so a
+    // scenario that could not run (no WebGL, no fixture) used to print PASS —
+    // a green run that measured nothing. Count it separately and say so.
+    const skipped = ok && /(^|\n)\s*SKIP/.test(String(verdict?.text ?? ''));
     if (!ok) failures++;
+    else if (skipped) skips++;
     const firstFail = String(verdict?.text ?? '').split('\n').find((l) => l.startsWith('FAIL') && l.trim());
-    console.log(`${ok ? 'PASS' : 'FAIL'}  ${s.name.padEnd(11)} ${verdict?.ok === null || verdict?.ok === undefined
-      ? '(no verdict reported: the assertion did not run)' : (firstFail ?? '')}`);
+    console.log(`${ok ? (skipped ? 'SKIP' : 'PASS') : 'FAIL'}  ${s.name.padEnd(11)} ${verdict?.ok === null || verdict?.ok === undefined
+      ? '(no verdict reported: the assertion did not run)'
+      : (firstFail ?? (skipped ? 'assertion reported SKIP (nothing measured)' : ''))}`);
   }
 } finally {
   server.kill('SIGTERM');
@@ -225,5 +254,8 @@ try {
   if (server.exitCode === null) server.kill('SIGKILL');
 }
 
-console.log(failures ? `\nFAILED (${failures}/${chosen.length})` : `\nOK (${chosen.length}/${chosen.length})`);
+const summary = failures
+  ? `FAILED (${failures}/${chosen.length})`
+  : `OK (${chosen.length - skips}/${chosen.length})`;
+console.log(`\n${summary}${skips ? `  — ${skips} skipped (nothing measured)` : ''}`);
 process.exit(failures ? 1 : 0);
