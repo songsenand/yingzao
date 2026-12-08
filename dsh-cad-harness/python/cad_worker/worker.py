@@ -8252,6 +8252,7 @@ def op_lbm_native_channel(params: dict) -> dict:
             inlet=str(params.get("inlet") or "zouhe"),
             fluid=params.get("fluid"),
             length_mm=params.get("lengthMm"),
+            les=bool(params.get("les")),
             drive="delta_p" if params.get("deltaPPa") else "velocity",
             delta_p_pa=params.get("deltaPPa"),
             flow_axis=params.get("flowAxis"),
@@ -8264,6 +8265,7 @@ def op_lbm_native_channel(params: dict) -> dict:
         inlet=str(params.get("inlet") or "zouhe"),
         fluid=params.get("fluid"),
         length_mm=params.get("lengthMm"),
+        les=bool(params.get("les")),
         drive="delta_p" if params.get("deltaPPa") else "velocity",
         delta_p_pa=params.get("deltaPPa"),
     )

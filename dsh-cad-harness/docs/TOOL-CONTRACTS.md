@@ -968,6 +968,7 @@ Project-scoped native numba LBM through a saved version/pipe STL: voxelizes the 
 | `fluid` | string (water \| air) | — | Fluid preset used only for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run. |
 | `lengthMm` | number | — | Characteristic length in mm for the Reynolds number and the SI conversion. Default: (ny-1) voxels, the channel convention — set it for a pipe diameter or a general geometry. |
 | `deltaPPa` | number | — | Drive with a pressure difference (Pa) instead of an inlet velocity: the inlet density is raised so p_in−p_out = deltaPPa, and the flow rate becomes an output. Needs the pressure outlet (default). Keep the resulting lattice velocity ≤0.1 — the run reports it. |
+| `les` | boolean | — | Smagorinsky sub-grid model (Cs=0.16). Use it above Re ~2000: at 32^3 plain BGK diverges by Re 8000 (tau 0.5006) while this stays bounded. It adds eddy viscosity, so do not switch it on for a laminar case you intend to compare with the laminar profile. |
 | `flowAxis` | string (x \| -x \| y \| -y \| z \| -z) | — | Which way the flow runs through the part. Default "x". The geometry is rotated onto the solver axis and every output (frames, bounds, feature centroids, slice CSV) is mapped back to the part frame; the results are identical to the same part laid along x. |
 
 ```js
@@ -993,6 +994,7 @@ Lattice-Boltzmann channel flow: developed velocity profile vs the Poiseuille par
 | `fluid` | string (water \| air) | — | Fluid preset for the lattice→SI labels (density/viscosity). Default water@20C. Does not change the lattice run. |
 | `lengthMm` | number | — | Characteristic length in mm for Re and the SI conversion. Default: (ny-1) cells. |
 | `deltaPPa` | number | — | Drive with a pressure difference (Pa) instead of an inlet velocity; the flow rate becomes an output. native only. |
+| `les` | boolean | — | Smagorinsky sub-grid model (Cs=0.16). Use it above Re ~2000; native only. |
 
 ```js
 cad_simulate({ action: "lbm", args: { backend: "native" } })

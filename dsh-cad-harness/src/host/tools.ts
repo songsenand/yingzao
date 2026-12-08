@@ -4723,6 +4723,7 @@ export function registerCadTools(
     lengthMm?: number;
     deltaPPa?: number;
     flowAxis?: string;
+    les?: boolean;
   }
 
   /** Fluid preset (+ optional explicit overrides) as the worker expects it. */
@@ -4784,6 +4785,7 @@ export function registerCadTools(
       lengthMm: a.lengthMm,
       ...(a.deltaPPa !== undefined ? { deltaPPa: a.deltaPPa } : {}),
       ...(a.flowAxis ? { flowAxis: a.flowAxis } : {}),
+      ...(a.les ? { les: true } : {}),
     }, onProgress ? { onProgress } : undefined);
     const snapshots = Array.isArray(result.snapshots) ? result.snapshots as { step: number; timeSec: number; points: number; file: string }[] : [];
     if (snapshots.length === 0) throw new Error('LBM run produced no field snapshots');
@@ -5004,6 +5006,10 @@ export function registerCadTools(
         type: 'number',
         description: 'Drive with a pressure difference (Pa) instead of an inlet velocity: the inlet density is raised so p_in−p_out = deltaPPa, and the flow rate becomes an output. Needs the pressure outlet (default). Keep the resulting lattice velocity ≤0.1 — the run reports it.',
       },
+      les: {
+        type: 'boolean',
+        description: 'Smagorinsky sub-grid model (Cs=0.16). Use it above Re ~2000: at 32^3 plain BGK diverges by Re 8000 (tau 0.5006) while this stays bounded. It adds eddy viscosity, so do not switch it on for a laminar case you intend to compare with the laminar profile.',
+      },
       flowAxis: {
         type: 'string',
         enum: ['x', '-x', 'y', '-y', 'z', '-z'],
@@ -5117,6 +5123,10 @@ export function registerCadTools(
         type: 'number',
         description: 'Drive with a pressure difference (Pa) instead of an inlet velocity; the flow rate becomes an output. native only.',
       },
+      les: {
+        type: 'boolean',
+        description: 'Smagorinsky sub-grid model (Cs=0.16). Use it above Re ~2000; native only.',
+      },
     },
     output: {
       schema: {
@@ -5131,7 +5141,7 @@ export function registerCadTools(
     },
     timeoutMs: 300_000,
     async execute(args: unknown) {
-      const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number; fluid?: string; lengthMm?: number; deltaPPa?: number };
+      const a = args as { backend?: string; cells?: number[]; reynolds?: number; latticeVelocity?: number; steps?: number; fluid?: string; lengthMm?: number; deltaPPa?: number; les?: boolean };
       const backend = a.backend ?? 'native';
       const worker = await ensurePythonWorker();
       const profile = readFluidProfile();
@@ -5186,6 +5196,7 @@ export function registerCadTools(
               fluid: a.fluid ?? 'water',
               ...(a.lengthMm !== undefined ? { lengthMm: a.lengthMm } : {}),
               ...(a.deltaPPa !== undefined ? { deltaPPa: a.deltaPPa } : {}),
+              ...(a.les ? { les: true } : {}),
             }
           : {}),
       });

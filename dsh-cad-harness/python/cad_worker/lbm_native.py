@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import resource
 import sys
 import time
@@ -247,6 +248,156 @@ def _collide(f, f_post, solid, tau, nx, ny, nz):
                 ux = mx / r
                 uy = my / r
                 uz = mz / r
+                for i in range(19):
+                    fi = f[i, x, y, z]
+                    f_post[i, x, y, z] = fi - inv_tau * (fi - _feq(i, r, ux, uy, uz))
+
+
+@njit(cache=True)
+def _collide_regularized(f, f_post, solid, tau, cs, use_les, nx, ny, nz):
+    """Regularized BGK (+ optional Smagorinsky), stable as tau -> 0.5.
+
+    Plain BGK multiplies the raw non-equilibrium part, which carries the
+    grid-scale modes that blow up near tau=0.5.  Here f^neq is projected onto
+    its second-order Hermite content (the momentum-flux tensor) and rebuilt:
+
+        f_i^neq = 4.5 w_i [ Qxx(cx^2-1/3) + ... + 2 Qxy cx cy + ... ]
+        f_post  = feq + (1 - 1/tau_eff) f^neq
+
+    The projection drops exactly the modes that are not resolved, which is why
+    this runs at tau 0.5002 where BGK diverges.
+    """
+    cs2 = cs * cs
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    for i in range(19):
+                        f_post[i, x, y, z] = 0.0
+                    continue
+                r = 0.0
+                ux = 0.0
+                uy = 0.0
+                uz = 0.0
+                mxx = 0.0
+                myy = 0.0
+                mzz = 0.0
+                mxy = 0.0
+                mxz = 0.0
+                myz = 0.0
+                for i in range(19):
+                    fi = f[i, x, y, z]
+                    r += fi
+                    cx = C[i, 0]
+                    cy = C[i, 1]
+                    cz = C[i, 2]
+                    ux += fi * cx
+                    uy += fi * cy
+                    uz += fi * cz
+                    mxx += fi * cx * cx
+                    myy += fi * cy * cy
+                    mzz += fi * cz * cz
+                    mxy += fi * cx * cy
+                    mxz += fi * cx * cz
+                    myz += fi * cy * cz
+                if r <= 1e-12:
+                    r = 1e-12
+                ux = ux / r
+                uy = uy / r
+                uz = uz / r
+                qxx = mxx - r / 3.0 - r * ux * ux
+                qyy = myy - r / 3.0 - r * uy * uy
+                qzz = mzz - r / 3.0 - r * uz * uz
+                qxy = mxy - r * ux * uy
+                qxz = mxz - r * ux * uz
+                qyz = myz - r * uy * uz
+                tau_eff = tau
+                if use_les:
+                    qnorm = np.sqrt(2.0 * (qxx * qxx + qyy * qyy + qzz * qzz
+                                           + 2.0 * (qxy * qxy + qxz * qxz + qyz * qyz)))
+                    strain = 3.0 * qnorm / (2.0 * r * tau)
+                    tau_eff = tau + 3.0 * cs2 * strain
+                    if tau_eff > 3.0:
+                        tau_eff = 3.0
+                relax = 1.0 - 1.0 / tau_eff
+                for i in range(19):
+                    cx = C[i, 0]
+                    cy = C[i, 1]
+                    cz = C[i, 2]
+                    fneq = 4.5 * W[i] * (
+                        qxx * (cx * cx - 1.0 / 3.0)
+                        + qyy * (cy * cy - 1.0 / 3.0)
+                        + qzz * (cz * cz - 1.0 / 3.0)
+                        + 2.0 * qxy * cx * cy
+                        + 2.0 * qxz * cx * cz
+                        + 2.0 * qyz * cy * cz
+                    )
+                    f_post[i, x, y, z] = _feq(i, r, ux, uy, uz) + relax * fneq
+
+
+@njit(cache=True)
+def _collide_les(f, f_post, solid, tau, cs, nx, ny, nz):
+    """BGK with a Smagorinsky sub-grid eddy viscosity.
+
+    The non-equilibrium momentum flux gives the strain rate:
+        Q_ab = M_ab - (rho/3) delta_ab - rho u_a u_b
+        |S|  = 3 * |Q| / (2 rho tau),  nu_t = (Cs)^2 |S|,  tau_eff = tau + 3 nu_t
+    This is what keeps tau away from 0.5 in a shear layer: it is a stability
+    device first and a turbulence model second, which is why it stays opt-in
+    (at laminar Re it would add viscosity that is not there).
+    """
+    cs2 = cs * cs
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    for i in range(19):
+                        f_post[i, x, y, z] = 0.0
+                    continue
+                r = 0.0
+                ux = 0.0
+                uy = 0.0
+                uz = 0.0
+                mxx = 0.0
+                myy = 0.0
+                mzz = 0.0
+                mxy = 0.0
+                mxz = 0.0
+                myz = 0.0
+                for i in range(19):
+                    fi = f[i, x, y, z]
+                    r += fi
+                    cx = C[i, 0]
+                    cy = C[i, 1]
+                    cz = C[i, 2]
+                    ux += fi * cx
+                    uy += fi * cy
+                    uz += fi * cz
+                    mxx += fi * cx * cx
+                    myy += fi * cy * cy
+                    mzz += fi * cz * cz
+                    mxy += fi * cx * cy
+                    mxz += fi * cx * cz
+                    myz += fi * cy * cz
+                if r <= 1e-12:
+                    r = 1e-12
+                ux = ux / r
+                uy = uy / r
+                uz = uz / r
+                qxx = mxx - r / 3.0 - r * ux * ux
+                qyy = myy - r / 3.0 - r * uy * uy
+                qzz = mzz - r / 3.0 - r * uz * uz
+                qxy = mxy - r * ux * uy
+                qxz = mxz - r * ux * uz
+                qyz = myz - r * uy * uz
+                qnorm = np.sqrt(2.0 * (qxx * qxx + qyy * qyy + qzz * qzz
+                                       + 2.0 * (qxy * qxy + qxz * qxz + qyz * qyz)))
+                strain = 3.0 * qnorm / (2.0 * r * tau)
+                nu_t = cs2 * strain
+                tau_eff = tau + 3.0 * nu_t
+                if tau_eff > 3.0:
+                    tau_eff = 3.0
+                inv_tau = 1.0 / tau_eff
                 for i in range(19):
                     fi = f[i, x, y, z]
                     f_post[i, x, y, z] = fi - inv_tau * (fi - _feq(i, r, ux, uy, uz))
@@ -777,6 +928,9 @@ def run_channel(
     drive="velocity",
     delta_p_pa=None,
     rotation=None,
+    les=False,
+    smagorinsky=0.16,
+    regularized=False,
     sample_x=None,
     snapshot_dir=None,
     snapshot_count=8,
@@ -852,6 +1006,20 @@ def run_channel(
     # prescribes rho at the inlet so that p_in - p_out = delta_p_pa and the flow
     # rate is an OUTPUT.  Both share the same (nu, c_ref): the pressure is
     # converted with p_scale, so the pair still means the same physical fluid.
+    use_les = bool(les)
+    if use_les and not (0.0 <= float(smagorinsky) < 1.0):
+        raise ValueError("smagorinsky must be in [0, 1)")
+
+    use_regularized = bool(regularized)
+
+    def _step_collide(field, post):
+        if use_regularized:
+            _collide_regularized(field, post, solid, tau, float(smagorinsky), use_les, nx, ny, nz)
+        elif use_les:
+            _collide_les(field, post, solid, tau, float(smagorinsky), nx, ny, nz)
+        else:
+            _collide(field, post, solid, tau, nx, ny, nz)
+
     if drive not in ("velocity", "delta_p"):
         raise ValueError("drive must be 'velocity' or 'delta_p'")
     pressure_driven = drive == "delta_p"
@@ -898,7 +1066,7 @@ def run_channel(
     # separately, then time the remaining steps.
     t_compile0 = time.perf_counter()
     _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
-    _collide(f, f_post, solid, tau, nx, ny, nz)
+    _step_collide(f, f_post)
     _stream(f_post, f_new, solid, nx, ny, nz)
     f, f_new = f_new, f
     if outlet == "donothing":
@@ -953,7 +1121,7 @@ def run_channel(
         if progress is not None and step % progress_every == 0:
             progress(step, steps)
         _macroscopic(f, rho, u[0], u[1], u[2], solid, nx, ny, nz)
-        _collide(f, f_post, solid, tau, nx, ny, nz)
+        _step_collide(f, f_post)
         _stream(f_post, f_new, solid, nx, ny, nz)
         f, f_new = f_new, f
         if outlet == "donothing":
@@ -1024,7 +1192,7 @@ def run_channel(
     # --- momentum-exchange force on the solids (G0-3) ---------------------
     # Measured on one more post-collision state, then checked against the
     # control-volume balance F = dp*A + flux_in - flux_out (no external data).
-    _collide(f, f_post, solid, tau, nx, ny, nz)
+    _step_collide(f, f_post)
     fx_lat, fy_lat, fz_lat = _wall_force(f_post, solid, nx, ny, nz)
     flux_in = _momentum_flux_x(f, solid, nx, ny, nz, 0)
     flux_out = _momentum_flux_x(f, solid, nx, ny, nz, nx - 1)
@@ -1094,6 +1262,9 @@ def run_channel(
         "latticeVelocity": u_in,
         "drive": drive,
         "deltaPPa": None if delta_p_pa is None else float(delta_p_pa),
+        "les": use_les,
+        "smagorinsky": float(smagorinsky) if use_les else None,
+        "regularized": use_regularized,
         "wallForce": {
             "lattice": [round(fx_lat, 9), round(fy_lat, 9), round(fz_lat, 9)],
             "balanceLattice": round(f_balance, 9),
@@ -1149,6 +1320,9 @@ def run_stl(
     drive="velocity",
     delta_p_pa=None,
     flow_axis=None,
+    les=False,
+    smagorinsky=0.16,
+    regularized=False,
     snapshot_dir=None,
     snapshot_count=8,
     field_dir=None,
@@ -1187,11 +1361,30 @@ def run_stl(
         drive=drive,
         delta_p_pa=delta_p_pa,
         rotation=rotation,
+        les=les,
+        smagorinsky=smagorinsky,
+        regularized=regularized,
     )
     result.update(stats)
     result["flowAxis"] = str(flow_axis or "x")
     result["solidFraction"] = round(stats["solidCells"] / max(1, stats["solidCells"] + stats["fluidCells"]), 4)
     return result
+
+
+def _json_safe(value):
+    """NaN/Inf -> None, recursively.
+
+    Python's json.dumps writes bare `NaN`, which is not valid JSON and makes
+    any JS consumer's JSON.parse throw — a diverged run then looks like a
+    crashed tool instead of a diverged run.
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
 
 
 def main(argv=None):
@@ -1211,6 +1404,9 @@ def main(argv=None):
     parser.add_argument("--drive", choices=["velocity", "delta_p"], default="velocity", help="velocity inlet or prescribed delta_p")
     parser.add_argument("--dp", type=float, default=None, help="pressure drop in Pa (with --drive delta_p)")
     parser.add_argument("--axis", default=None, help="flow direction in the part: x|-x|y|-y|z|-z (default +x)")
+    parser.add_argument("--les", action="store_true", help="Smagorinsky sub-grid model (high Re)")
+    parser.add_argument("--cs", type=float, default=0.16, help="Smagorinsky constant (with --les)")
+    parser.add_argument("--regularized", action="store_true", help="regularized BGK (stable as tau->0.5)")
     parser.add_argument("--field-dir", default=None, help="write slice CSV / VTK here")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -1222,13 +1418,15 @@ def main(argv=None):
     if args.stl:
         result = run_stl(args.stl, args.dx, args.u, args.re, args.steps, fluid=fluid, length_mm=args.length_mm,
                          drive=args.drive, delta_p_pa=args.dp, flow_axis=args.axis,
-                         field_dir=args.field_dir)
+                         field_dir=args.field_dir, les=args.les, smagorinsky=args.cs,
+                         regularized=args.regularized)
     else:
         result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet,
                              sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm,
-                             drive=args.drive, delta_p_pa=args.dp)
+                             drive=args.drive, delta_p_pa=args.dp,
+                             les=args.les, smagorinsky=args.cs, regularized=args.regularized)
     if args.json:
-        print(json.dumps(result, ensure_ascii=False))
+        print(json.dumps(_json_safe(result), ensure_ascii=False))
     else:
         print(f"native LBM {args.grid} Re={args.re} u={args.u} steps={args.steps}")
         print(f"stable={result['stable']} peak={result['peakUx']:.4f} "

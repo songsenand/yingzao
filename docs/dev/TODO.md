@@ -134,13 +134,13 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 > 一个可选 CFD venv；安装/按需安装都要用户同意；缺能力显式报 `capability-missing`。
 >
 > **本轮完成/缺口/证据：** [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)。
-> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15/G0-0/G0-0b/G0-1/G0-2a/G0-2b/G0-3（已从下表删除）；下表只剩未完成项（F6/F7/V4/G0-2c/G0-4…）。
+> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15/G0-0/G0-0b/G0-1/G0-2a/G0-2b/G0-3/G0-4a（已从下表删除）；下表只剩未完成项（F6/F7/V4/G0-2c/G0-4b…）。
 > **顺序（2026-12-07 用户拍板）：** G0 → G1；F6/F7（solver 插件打包）等抽出手再做。
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
 | F6 | P1 | planned | lettuce **DSH 独立仿真插件**（可选） | 不是本插件内部 adapter：独立包/manifest/版本/依赖/测试；核心只保留 contract；Poiseuille/通道与 native 同指标；总体积约 250MB；用户可见大小/许可证 | 5–8d |
-| F7 | P2 | planned | XLB **DSH 独立仿真插件** + 3D 扩展 | 先作为 **test-only 独立插件**（默认锁不含 xlb/jax/warp）；3D STL/IBM/压力 BC；与 native 同 BC 的 cross-engine；不默认安装 | 10–15d |
+| F7 | P2 | planned | XLB **DSH 独立仿真插件** + 3D 扩展 | 先作为 **test-only 独立插件**（默认锁不含 xlb/jax/warp）；3D STL/IBM/压力 BC；与 native 同 BC 的 cross-engine；不默认安装 | 10–15d（通道/STL MVP 口径；完整 v1 见 [XLB-PLUGIN-ASSESSMENT.md](XLB-PLUGIN-ASSESSMENT.md)，30–40d） |
 | V4 | P2 | **partial** | 真实浏览器 UI 走查 | 1000×1000 Firefox 截图已看到 `r001` 的裁决卡（能流/置信度 low/理由/caveat）与「数据」按钮；**发现裁决卡右侧被裁切**，已用 `box-sizing`/`max-width`/`overflow-wrap` 修；**3D 视口空白未定位**；修后重建被无关 `overlay.ts: lineRefs is not defined` 页面错误挡住，待并发改动修好后复拍 | 1d |
 
 ### 2.2.1 设计约束：solver pack 是 DSH 独立插件（2026-12-06 用户指定）
@@ -164,7 +164,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 |---|---|---|---|---|---|
 | G0-1 | P0 | **已收口** | 单位层：lattice→SI | `physical` 块进 result/report/manifest；`U=Re·ν/L`、`dt=dx/(U/u_lat)`、`pv=p·ρ(U/u_lat)²`、`Q` 自洽；换流体预设格点场逐位不变；`accept:lbm-native` 37/37、`accept-fluid-lbm` 37/37 | — |
 | G0-2c | P0 | next | 任意开口（侧向/多出口） | 开口从 STL 自动识别或显式给面；侧向进口、多出口、T 型三通的流量分配；`accept-fluid-openings`。流向（G0-2b）与 Δp（G0-2a）已收口 | 4–6d |
-| G0-4 | P0 | planned | 稳定碰撞 + LES + 插值反弹 | Re 1e4–1e6 稳定不炸；曲壁（圆柱）阻力不随网格台阶跳变；τ→0.5 区间可跑 | 8–12d |
+| G0-4b | P0 | next | 插值反弹（曲壁） | 曲壁阻力随网格收敛、不随台阶跳变；圆柱 Cd 在细网格上向文献靠拢；与 `regularized` 同用 | 5–8d |
 | G0-5 | P1 | planned | 响应一致套件 | 参数扰动自动测：灵敏度非零/符号/连续/可比；进 `accept:preview` | 3–4d |
 | G0-6 | P1 | planned | 外流场景（G0b） | 远场 + 自由流 + Cd/Cl；NACA 0012 Cl–α 单调、±20%；Ahmed body Cd 同量级 | 6–8d |
 | G1-1 | P1 | planned | 旋转区域（通用） | 区域标记 + 角速度 + 参考系 + 界面；泵/螺旋桨同一套；不是单叶道特化 | 15–25d |

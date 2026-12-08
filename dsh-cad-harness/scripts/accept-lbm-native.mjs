@@ -114,6 +114,33 @@ check(phys.flowRateLPerMin > 0, 'flow rate is positive', `${phys.flowRateLPerMin
 check(phys.characteristicLengthBasis === 'transverse cells (ny-1)',
   'characteristic-length basis is reported', String(phys.characteristicLengthBasis));
 
+// --- collision options (G0-4) --------------------------------------------
+// On the laminar reference case both options must reproduce BGK (they change
+// the MODEL, not the answer, when the flow is resolved).
+{
+  for (const [flag, label] of [['--les', 'LES'], ['--regularized', 'regularized BGK']]) {
+    const variant = run([flag]);
+    const r = variant.peakUx / (1.5 * variant.latticeVelocity);
+    check(variant.stable === true, `${label} is stable on the laminar case`, String(variant.peakUx));
+    check(Math.abs(r - ratio) <= 0.08, `${label} reproduces the BGK profile (≤8%)`,
+      `${r.toFixed(3)} vs ${ratio.toFixed(3)}`);
+  }
+  // The envelope this change is about: same grid, same u, only Re changes.
+  // BGK cannot hold Re 8000 at tau 0.5006; LES can. If the BGK arm ever stops
+  // diverging, the envelope moved — re-measure instead of trusting this line.
+  const raw = (extra) => JSON.parse(
+    spawnSync(venvPython, [module, '--json', '--grid', '32', '32', '32', '--u', '0.05',
+      '--re', '8000', '--steps', '3000', ...extra],
+    { encoding: 'utf8', timeout: 300_000 }).stdout.trim().split('\n').pop());
+  const hiB = raw([]);
+  const hiL = raw(['--les']);
+  check(hiB.stable === false,
+    'BGK diverges at Re 8000 / tau 0.5006 (re-measure if this changes)',
+    `tau=${hiB.tau} stable=${hiB.stable}`);
+  check(hiL.stable === true && Number.isFinite(hiL.physical?.maxLatticeVelocity),
+    'LES holds Re 8000 / tau 0.5006', `umax=${hiL.physical?.maxLatticeVelocity}`);
+}
+
 // --- MEM wall force (G0-3) -----------------------------------------------
 // No external data needed: for a straight duct the momentum-exchange force
 // must equal the control-volume balance (Pi_xx in - Pi_xx out).  A sign or
