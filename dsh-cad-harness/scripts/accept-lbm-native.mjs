@@ -114,6 +114,27 @@ check(phys.flowRateLPerMin > 0, 'flow rate is positive', `${phys.flowRateLPerMin
 check(phys.characteristicLengthBasis === 'transverse cells (ny-1)',
   'characteristic-length basis is reported', String(phys.characteristicLengthBasis));
 
+// --- NEE outlet (G0-6a step 1) -------------------------------------------
+// Non-equilibrium extrapolation must reproduce the existing pressure outlet on
+// the developed channel, and it must not be WORSE on the flux balance.  This is
+// the regression gate for the open-boundary work: it may not disturb the
+// internal lane it is meant to leave alone.
+{
+  const nee = run(['--outlet', 'nee']);
+  const rNee = nee.peakUx / (1.5 * nee.latticeVelocity);
+  const rOld = first.peakUx / (1.5 * first.latticeVelocity);
+  const dpOld = first.physical.pressureDropPa;
+  const dpNee = nee.physical.pressureDropPa;
+  check(nee.stable === true, 'NEE outlet is stable on the channel', String(nee.stable));
+  check(Math.abs(rNee / rOld - 1) <= 0.02, 'NEE reproduces the profile (≤2%)',
+    `${rNee.toFixed(4)} vs ${rOld.toFixed(4)}`);
+  check(Math.abs(dpNee / dpOld - 1) <= 0.02, 'NEE reproduces the pressure drop (≤2%)',
+    `${dpNee.toFixed(6)} vs ${dpOld.toFixed(6)} Pa`);
+  check(nee.massBalanceRelative <= first.massBalanceRelative,
+    'NEE is not worse on the flux balance',
+    `${(nee.massBalanceRelative * 100).toFixed(4)}% vs ${(first.massBalanceRelative * 100).toFixed(4)}%`);
+}
+
 // --- multiple openings (G0-2c) -------------------------------------------
 // A duct with a side branch: the flow must split between +x and +z, and the
 // two outflows must add up to the inflow.  The mask is built in the runtime

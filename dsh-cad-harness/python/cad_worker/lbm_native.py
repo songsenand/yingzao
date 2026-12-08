@@ -731,6 +731,36 @@ def _face_flux_axis(f, solid, nx, ny, nz, axis, side):
 
 
 @njit(cache=True)
+def _outlet_nee(f, solid, rho, u, nx, ny, nz, rho_out):
+    """Non-equilibrium extrapolation (NEE) outlet at x=nx-1.
+
+    For the incoming directions only:
+
+        f_i(b) = feq_i(rho_target, u_neighbour) + [f_i(n) - feq_i(rho_n, u_neighbour)]
+
+    The second bracket is the non-equilibrium part taken from the interior, so
+    the boundary adds no constraint of its own — that is exactly what the
+    all-19 equilibrium outlet gets wrong on an open boundary (19 constraints
+    where the physics allows about four).
+    """
+    xn = nx - 2
+    for y in range(ny):
+        for z in range(nz):
+            if solid[nx - 1, y, z]:
+                continue
+            rn = rho[xn, y, z]
+            ux = u[0, xn, y, z]
+            uy = u[1, xn, y, z]
+            uz = u[2, xn, y, z]
+            for i in range(19):
+                if C[i, 0] >= 0:
+                    continue
+                f[i, nx - 1, y, z] = _feq(i, rho_out, ux, uy, uz) + (
+                    f[i, xn, y, z] - _feq(i, rn, ux, uy, uz)
+                )
+
+
+@njit(cache=True)
 def _apply_outlet_pressure(f, solid, u, nx, ny, nz):
     # Pressure outlet: rho=1 and zero-gradient velocity from the last fluid cell.
     for y in range(ny):
@@ -1215,8 +1245,8 @@ def run_channel(
     re = float(reynolds)
     if inlet not in ("zouhe", "equilibrium"):
         raise ValueError("inlet must be 'zouhe' or 'equilibrium'")
-    if outlet not in ("pressure", "donothing"):
-        raise ValueError("outlet must be 'pressure' or 'donothing'")
+    if outlet not in ("pressure", "donothing", "nee"):
+        raise ValueError("outlet must be 'pressure', 'donothing' or 'nee'")
     # G0-2c: explicit openings.  Each entry is a pressure outlet on a bounding
     # face ("+x", "-y", "+z", ...); the -x face stays the velocity inlet.
     opening_codes = None
@@ -1340,6 +1370,8 @@ def run_channel(
         _apply_opening_set(f, solid, u, nx, ny, nz, opening_codes)
     elif outlet == "donothing":
         f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
+    elif outlet == "nee":
+        _outlet_nee(f, solid, rho, u, nx, ny, nz, 1.0)
     else:
         _apply_outlet_pressure(f, solid, u, nx, ny, nz)
     if pressure_driven:
@@ -1397,6 +1429,8 @@ def run_channel(
             _apply_opening_set(f, solid, u, nx, ny, nz, opening_codes)
         elif outlet == "donothing":
             f[:, nx - 1, :, :] = f_post[:, nx - 1, :, :]
+        elif outlet == "nee":
+            _outlet_nee(f, solid, rho, u, nx, ny, nz, 1.0)
         else:
             _apply_outlet_pressure(f, solid, u, nx, ny, nz)
         if pressure_driven:
@@ -1692,7 +1726,8 @@ def main(argv=None):
     parser.add_argument("--steps", type=int, default=20000)
     parser.add_argument("--stl", default=None, help="solid STL to voxelize; flow through its void (+x)")
     parser.add_argument("--dx", type=float, default=1.0, help="STL voxel size in mm (with --stl)")
-    parser.add_argument("--outlet", choices=["pressure", "donothing"], default="pressure")
+    parser.add_argument("--outlet", choices=["pressure", "donothing", "nee"], default="pressure",
+                        help="outlet BC; 'nee' = non-equilibrium extrapolation (G0-6a step 1)")
     parser.add_argument("--sample-x", type=int, default=None)
     parser.add_argument("--fluid", default="water", help="fluid preset: water | air")
     parser.add_argument("--rho", type=float, default=None, help="density kg/m3 (overrides the preset)")
