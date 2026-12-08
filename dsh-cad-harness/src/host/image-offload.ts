@@ -199,13 +199,19 @@ export function offloadMessageImages(message: any, indexes: readonly number[]): 
  */
 export const imageOffloadProjection = {
   type: 'image/offload',
-  project(event: { data: unknown }, context: { nodes: Set<number>; events: any[]; baseSeq: number; messages: Map<number, any> }) {
+  project(event: { data: unknown }, context: { nodes: readonly number[]; events: any[]; baseSeq: number; messages: Map<number, any> }) {
     const data = event.data as any;
     if (!isRecord(data) || Object.keys(data).length !== 1 || !Array.isArray(data['targets']) || data['targets'].length === 0) {
       throw new Error('image/offload: data must contain a nonempty targets array');
     }
     const messages = new Map<number, any>();
-    const nodes = context.nodes;
+    // `SessionMessageProjectionContext.nodes` is `readonly SessionSeq[]` — an
+    // ARRAY, not a Set (dsh-session/lib/types/surface.d.ts). Removing this
+    // `new Set(...)` was the bug behind `nodes.has is not a function`: the
+    // projection threw on the FIRST offload attempt, so `session.append()`
+    // never recorded a decision and every over-budget request kept failing.
+    // The stock executor wraps it for exactly this reason; keep the wrap.
+    const nodes = new Set(context.nodes);
     for (const target of data['targets']) {
       if (!isRecord(target) || Object.keys(target).length !== 2 || !isIndex(target['seq']) || !Array.isArray(target['imageIndexes']) || target['imageIndexes'].length === 0) {
         throw new Error('image/offload: each target must contain a seq and nonempty imageIndexes');

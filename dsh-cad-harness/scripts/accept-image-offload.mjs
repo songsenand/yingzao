@@ -19,7 +19,7 @@
 //   node scripts/accept-image-offload.mjs
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -106,11 +106,15 @@ const fixture = [
 }
 
 // ── 3. projection validation and application ────────────────────────────────
+// `nodes` is an ARRAY, not a Set: `SessionMessageProjectionContext.nodes` is
+// `readonly SessionSeq[]` (dsh-session/lib/types/surface.d.ts). Feeding a Set
+// here would hide exactly the `nodes.has is not a function` bug — the fixture
+// must have the real shape.
 {
   const message = (content) => ({ role: 'user', content: structuredClone(content) });
   const messages = new Map(fixture.map((f) => [f.seq, message(f.content)]));
   const ctx = {
-    nodes: new Set(fixture.map((f) => f.seq)),
+    nodes: fixture.map((f) => f.seq),
     events: fixture.map((f) => ({ type: f.type, data: f.content })),
     baseSeq: 1,
     messages,
@@ -137,7 +141,7 @@ const fixture = [
   // presets must replay stock decisions verbatim (protection lives in the
   // selector, dispatched by preset, not in the projection).
   const userCtx = {
-    nodes: new Set([1]),
+    nodes: [1],
     events: [{ type: 'user/message', data: fixture[0].content }],
     baseSeq: 1,
     messages: new Map([[1, message(fixture[0].content)]]),
@@ -148,6 +152,47 @@ const fixture = [
     check(images[0].offloaded === true,
       'a user-image decision still APPLIES (stock parity for non-cad presets)');
   }
+}
+
+// ── 3c. the projection-context contract (the `nodes.has` bug) ───────────────
+// The plugin registers its projection through `ctx.reflect.get('sessions')`,
+// which is untyped — so `tsc` could NOT catch a projection that assumes the
+// wrong `context.nodes` shape. It shipped with `const nodes = context.nodes`
+// and called `nodes.has(seq)`; the FIRST offload attempt threw
+// `nodes.has is not a function`, `append()` rolled back, no `image/offload`
+// decision was ever recorded, and every over-budget request died instead of
+// retrying. Two guards now: (a) the fixtures above use the documented ARRAY
+// shape, (b) the shape is pinned against the installed dsh type so an upgrade
+// that changes it fails HERE instead of in the user's turn.
+{
+  const candidates = [
+    join(homedir(), '.dsh', 'profiles', 'node_modules', '@deepseek-ai', 'dsh-session', 'lib', 'types', 'surface.d.ts'),
+    join(homedir(), '.dsh', 'profiles', 'web', 'node_modules', '@deepseek-ai', 'dsh-session', 'lib', 'types', 'surface.d.ts'),
+    join(homedir(), '.local', 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-session', 'lib', 'types', 'surface.d.ts'),
+  ];
+  const found = candidates.find((p) => existsSync(p));
+  if (!found) {
+    check(undefined, 'the installed SessionMessageProjectionContext type is readable', candidates.join(' | '));
+  } else {
+    const src = readFileSync(found, 'utf8');
+    const at = src.indexOf('interface SessionMessageProjectionContext');
+    const decl = at < 0 ? '' : src.slice(at, src.indexOf('}', at) + 1);
+    check(/nodes:\s*readonly SessionSeq\[\]/.test(decl),
+      'dsh still declares context.nodes as readonly SessionSeq[] (array, not Set)', found);
+  }
+  let threw = '';
+  try {
+    imageOffloadProjection.project(
+      { data: { targets: [{ seq: 2, imageIndexes: [0] }] } },
+      {
+        nodes: [1, 2],
+        events: fixture.map((f) => ({ type: f.type, data: f.content })),
+        baseSeq: 1,
+        messages: new Map(fixture.map((f) => [f.seq, { role: 'user', content: structuredClone(f.content) }])),
+      },
+    );
+  } catch (e) { threw = e.message; }
+  check(threw === '', 'an array-shaped projection context applies (no `nodes.has is not a function`)', threw);
 }
 
 // ── 3b. error-waterfall dispatch by preset ──────────────────────────────────
