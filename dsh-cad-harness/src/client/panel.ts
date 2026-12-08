@@ -4906,13 +4906,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           return React.createElement('button', {
             key: mode, type: 'button', 'data-projection': mode, 'aria-pressed': active,
             onClick: () => setProjection(mode),
-            ...btn({ size: 'xs' }, {
-               padding: '4px 6px', textAlign: 'center',
-              // Constant border width: the active state is colour + fill (§6.9e).
-              fontWeight: active ? 600 : 400,
-              border: `1px solid ${active ? T.accent : T.line}`,
-              background: active ? T.accentSoft : T.plate,
-              color: active ? T.accentInk : T.ink,
+            // State lives in `data-on` + `--btn-accent`, never inline: an inline
+            // border/background outranks `.cad-btn:hover`, which is how these
+            // two lost their pointer feedback while looking "themed".
+            ...btn({ size: 'xs', on: active, accent: T.accent }, {
+              padding: '4px 6px', textAlign: 'center',
+              ...(active ? { fontWeight: 600 } : {}),
             }),
           }, tr(label));
         }),
@@ -4932,13 +4931,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               setGroundMode(m);
               try { localStorage.setItem('cad.viewportGround', m); } catch { /* private mode */ }
             },
-            ...btn({ size: 'xs' }, {
-               padding: '4px 6px', textAlign: 'center',
-              // Constant border width, colour carries the state (the panel's rule).
-              fontWeight: active ? 600 : 400,
-              border: `1px solid ${active ? T.accent : T.line}`,
-              background: active ? T.accentSoft : T.plate,
-              color: active ? T.accentInk : T.ink,
+            // Same rule as 投影: `data-on` + accent var, so hover survives.
+            ...btn({ size: 'xs', on: active, accent: T.accent }, {
+              padding: '4px 6px', textAlign: 'center',
+              ...(active ? { fontWeight: 600 } : {}),
             }),
           }, tr(label));
         }),
@@ -4951,11 +4947,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               return !v;
             });
           },
-          ...btn({ size: 'xs' }, {
-             padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2',
-            border: `1px solid ${groundGridOn ? T.accent : T.line}`,
-            background: groundGridOn ? T.accentSoft : T.plate,
-            color: groundGridOn ? T.accentInk : T.ink,
+          // `on` + accent var, not inline paint: the checkbox glyph stays as the
+          // non-colour cue, the accent adds the colour one (WCAG 1.4.1).
+          ...btn({ size: 'xs', on: groundGridOn, accent: T.accent }, {
+            padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2',
           }),
         }, `${groundGridOn ? '☑' : '☐'} ${tr('ui.view.grid')}`),
         React.createElement('button', {
@@ -4967,12 +4962,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               return !v;
             });
           },
-          style: {
-            ...btn({ size: 'xs' }, { padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2' }),
-            border: `1px solid ${edgesOn ? T.accent : T.line}`,
-            background: edgesOn ? T.accentSoft : T.plate,
-            color: edgesOn ? T.accentInk : T.ink,
-          },
+          ...btn({ size: 'xs', on: edgesOn, accent: T.accent }, {
+            padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2',
+          }),
         }, `${edgesOn ? '☑' : '☐'} ${tr('ui.view.edges')}`),
       ),
       React.createElement('div', { style: { height: 1, background: T.border, margin: '2px 0 0' } }),

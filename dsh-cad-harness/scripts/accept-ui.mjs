@@ -19,6 +19,20 @@ const PORT = 4183;
 const BASE = `http://127.0.0.1:${PORT}/`;
 const DATA = join(ROOT, '..', 'examples', 'microscope5', 'cad-data');
 
+// The page loads `sandbox/preview/dist/bundle.js`, NOT the source. A stale
+// bundle makes every scenario below pass against OLD code — measured
+// 2026-12-08: the view menu had already been migrated while the served bundle
+// was four hours old, so the run was green and meaningless. Rebuild first.
+if (!process.env.CAD_UI_NO_BUILD) {
+  const built = spawnSync(process.execPath, [join(ROOT, 'sandbox', 'preview', 'build.mjs')], {
+    cwd: ROOT, encoding: 'utf8',
+  });
+  if (built.status !== 0) {
+    console.error(built.stderr || built.stdout || 'sandbox preview build failed');
+    process.exit(1);
+  }
+}
+
 const SCENARIOS = [
   { name: 'layout-380', query: 'w=380&h=900&recent=p005&assert=layout' },
   { name: 'layout-320', query: 'w=320&h=900&recent=p005&assert=layout' },

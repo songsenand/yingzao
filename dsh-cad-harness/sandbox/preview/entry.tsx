@@ -2883,6 +2883,19 @@ if (q.get('assert') === 'views') {
     lines.push(`${homeInMenu ? 'PASS' : 'FAIL'}  复原 lives in the menu footer`);
     lines.push(`${projKeys.join(',') === 'persp,ortho' ? 'PASS' : 'FAIL'}  投影 is an explicit persp|ortho pair (${projKeys.join(',')})`);
 
+    // HOVER IS A CONTRACT. A button whose state is painted with an inline
+    // `border`/`background`/`color` can never show `:hover` — the inline style
+    // outranks `.cad-btn:hover`. This asserted zero in 2026-12-08 after 投影/
+    // 地面/网格/折边 moved to `data-on` + `--btn-accent`; it caught nothing
+    // before because nobody measured it (the menu was hand-painted inline).
+    const inlinePainted = (sel: string) => (Array.from(document.querySelectorAll(sel)) as HTMLElement[])
+      .filter((b) => b.style.border !== '' || b.style.background !== '' || b.style.color !== '');
+    const painted = [
+      ...inlinePainted('[data-projection]'), ...inlinePainted('[data-ground-mode]'),
+      ...inlinePainted('[data-ground-grid]'), ...inlinePainted('[data-edges-toggle]'),
+    ];
+    lines.push(`${painted.length === 0 ? 'PASS' : 'FAIL'}  the menu's state buttons carry no inline paint, so hover works (${painted.length} painted)`);
+
     const isoOk = await clickAndWait('[data-view="iso"]', () => isDir([0.57735, 0.57735, 0.57735]));
     lines.push(`${isoOk ? 'PASS' : 'FAIL'}  等轴 puts the camera on the (1,1,1) diagonal ${JSON.stringify(dirOf())}`);
     lines.push(`${document.querySelector('[data-view-panel]') ? 'FAIL' : 'PASS'}  choosing a direction closes the menu`);
