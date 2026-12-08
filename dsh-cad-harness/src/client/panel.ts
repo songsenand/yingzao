@@ -4068,11 +4068,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         + (r.staleVersionIds?.length ? tr('ui.run.old', { versions: r.staleVersionIds.join(', ') }) : '')
         + (r.supersededBy ? tr('ui.run.superseded', { id: r.supersededBy }) : ''),
       onClick: () => { muteAttention(); setKind(browseKindOf(r)); setRecordId(r.id); },
-      style: {
-        display: 'flex', flexDirection: 'column', gap: 2, width: '100%', textAlign: 'left',
-        padding: '5px 6px', border: 'none', borderBottom: `1px solid ${T.divider}`,
-        background: r.id === recordId ? T.accentSoft : 'transparent', cursor: 'pointer',
-      },
+      // A list ROW (two lines + divider): the variant owns the plate, the divide
+      // and the selected tint; only the flow direction is geometry and stays here.
+      ...btn({ variant: 'row', on: r.id === recordId }, { flexDirection: 'column' }),
     },
       React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 } },
         statusGlyph(r.status),
@@ -4108,12 +4106,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           type: 'button',
           'data-evidence-chip': g.id,
           onClick: () => setEvidenceFilter(g.id),
-          style: {
-            fontSize: 11, padding: '1px 6px', borderRadius: 10, cursor: 'pointer',
-            border: `1px solid ${evidenceFilter === g.id ? T.active : T.line}`,
-            background: evidenceFilter === g.id ? T.accentSoft : T.plate,
-            color: evidenceFilter === g.id ? T.accent : T.soft,
-          },
+          // Filter chips: the `chip` variant + `data-on`, pill radius is shape only.
+          ...btn({ variant: 'chip', size: 'xxs', on: evidenceFilter === g.id, accent: T.accent }, { borderRadius: 10 }),
         }, `${g.label} ${all.filter(g.test).length}`)),
       ),
       list.length === 0

@@ -54,6 +54,9 @@ export const CONTROLS_CSS = [
   // its colours through an inline style (which is how it loses hover).
   '.cad-btn--danger{background:var(--cad-warnSoft);border-color:var(--cad-dangerInk);color:var(--cad-dangerInk)}',
   '.cad-btn--info{background:var(--cad-infoSoft);border-color:var(--cad-info);color:var(--cad-infoInk)}',
+  '.cad-btn--row{width:100%;height:auto;justify-content:flex-start;text-align:left;',
+  'border:0;border-bottom:1px solid var(--cad-divider);border-radius:0;background:transparent;',
+  'padding:5px 6px;gap:2px;font-weight:400;color:var(--cad-ink)}',
   '.cad-btn--menu{justify-content:flex-start;text-align:left;background:transparent;',
   'border-color:transparent;color:var(--cad-ink);gap:6px;font-weight:400}',
 
@@ -67,6 +70,7 @@ export const CONTROLS_CSS = [
   '.cad-btn--link:hover{color:var(--cad-ink);text-decoration-style:solid;background:none}',
   '.cad-btn--menu[data-muted="1"]{color:var(--cad-muted)}',
   '.cad-btn--menu:hover{background:var(--cad-ground);border-color:transparent;color:var(--cad-ink)}',
+  '.cad-btn--row:hover{background:var(--cad-ground);border-color:transparent}',
   '.cad-btn--danger:hover{background:var(--cad-dangerSoft);border-color:var(--cad-dangerInk)}',
   '.cad-btn--info:hover{background:var(--cad-infoSoft);border-color:var(--cad-infoInk)}',
   '.cad-btn--primary:hover{filter:brightness(1.06)}',
@@ -106,6 +110,12 @@ export const CONTROLS_CSS = [
   // chips stay clickable (that asymmetry is why this is a class, not inline).
   '.cad-btn--strip{width:66px;padding:0 4px;overflow:hidden;pointer-events:auto}',
   '.cad-btn--quiet+.cad-btn--quiet{border-left-color:transparent}',
+
+  // A selected ROW is a tint, never an outline: the generic `[data-on]` rule
+  // draws an accent border, which on a full-width row looks like a broken cell.
+  // Same specificity as that rule, declared later on purpose.
+  '.cad-btn.cad-btn--row[data-on="1"]{background:var(--cad-activeSoft);border-color:transparent;color:var(--cad-ink)}',
+  '.cad-btn.cad-btn--row[data-on="1"]:hover{background:var(--cad-activeSoft)}',
 
   // ── the section tab strip ─────────────────────────────────────────────────
   // Declared AFTER the sizes on purpose: a tab is 24px, one less than `sm`, and
@@ -173,6 +183,12 @@ export type BtnVariant =
   /** An informational action (open the item behind a note): cyan plate. */
   | 'info'
   /**
+   * A full-width list ROW (the evidence table): two lines, a divider under it,
+   * no plate of its own. Its selection is a tint, not an outline — an accent
+   * border on a full-width row reads as a table cell being wrong.
+   */
+  | 'row'
+  /**
    * An inline LINK inside a fixed-height band (待阅 / 托盘 are footnotes there).
    * It has no box at all: `btnClass` deliberately omits the size step, because
    * every size sets a height, and a link that is 22px tall would grow the band
@@ -208,9 +224,10 @@ export interface BtnSpec {
  */
 export function btnClass(spec: BtnSpec = {}): string {
   const classes = ['cad-btn', `cad-btn--${spec.variant ?? 'solid'}`];
-  // A link is text: the size steps only set height/padding, and both would push
-  // the fixed-height status band around.
-  if (spec.variant !== 'link') classes.push(`cad-btn--${spec.size ?? 'sm'}`);
+  // A link is text and a row owns its own height: the size steps only set
+  // height/padding, and both would push the fixed-height band (or the row's
+  // second line) around.
+  if (spec.variant !== 'link' && spec.variant !== 'row') classes.push(`cad-btn--${spec.size ?? 'sm'}`);
   if (spec.strip) classes.push('cad-btn--strip');
   return classes.join(' ');
 }

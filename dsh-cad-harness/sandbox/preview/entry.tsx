@@ -2054,6 +2054,18 @@ if (q.get('assert') === 'evidence') {
 
     const rows = Array.from(document.querySelectorAll('[data-evidence-row]')) as HTMLElement[];
     out.push(`${rows.length ? 'PASS' : 'FAIL'}  rows exist: ${rows.length}`);
+    // The table's rows and filter chips are primitives: a list whose rows are
+    // hand-painted cannot show hover, and 15 near-identical rows are exactly
+    // where the pointer needs to say which one it is on.
+    const chips = Array.from(document.querySelectorAll('[data-evidence-chip]')) as HTMLElement[];
+    const rawBtn = (b: HTMLElement) => !b.classList.contains('cad-btn')
+      || b.style.border !== '' || b.style.background !== '' || b.style.color !== '';
+    const rawRows = rows.filter(rawBtn).length;
+    const rawChips = chips.filter(rawBtn).length;
+    out.push(`${rows.length > 0 && chips.length > 0 && rawRows === 0 && rawChips === 0 ? 'PASS' : 'FAIL'}`
+      + `  rows and chips are CSS-stated primitives (${rows.length} rows / ${chips.length} chips, ${rawRows + rawChips} raw)`);
+    const selected = rows.filter((b) => b.getAttribute('data-on') === '1').length;
+    out.push(`${selected <= 1 ? 'PASS' : 'FAIL'}  at most one row is the open one (${selected})`);
     const parsed = rows.map((el) => ({
       id: el.getAttribute('data-evidence-id') ?? '',
       title: (el.querySelector('[data-evidence-title]')?.textContent ?? '').trim(),
