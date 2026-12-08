@@ -4369,11 +4369,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         disabled: !known,
         title: known ? tr('ui.node.open', { part: n.part, version: n.version ?? '' }) : tr('ui.node.missing'),
         onClick: () => { if (partId && n.version) navPickVersion(partId, n.version); },
-        style: {
-          display: 'flex', gap: 6, width: '100%', textAlign: 'left', padding: '3px 6px',
-          border: 'none', borderBottom: `1px solid ${T.divider}`, background: 'transparent',
-          cursor: known ? 'pointer' : 'default', fontSize: 12, color: known ? T.ink : T.muted,
-        },
+        // A list ROW; "this part is missing" is an attribute (`data-muted` + the
+        // disabled state), not an inline colour — inline paint kills hover.
+        ...(known ? {} : { 'data-muted': '1' }),
+        ...btn({ variant: 'row' }, { padding: '3px 6px', fontSize: 12 }),
       },
         React.createElement('span', {
           style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -4584,12 +4583,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       'data-replay-run': r.id,
       title: r.summary,
       onClick: () => navPickRun(r),
-      style: {
-        display: 'flex', gap: 6, alignItems: 'baseline', width: '100%', textAlign: 'left',
-        padding: '4px 6px', border: `1px solid ${T.border}`, borderRadius: 6, cursor: 'pointer',
-        background: recordId === r.id ? T.accentSoft : 'transparent',
-        color: T.ink, fontSize: 12,
-      },
+      // A bordered card row: `solid` keeps the box, `data-on` marks the open one.
+      ...btn({ variant: 'solid', on: recordId === r.id }, {
+        width: '100%', justifyContent: 'flex-start', alignItems: 'baseline', gap: 6, fontSize: 12,
+      }),
     },
       React.createElement('span', { style: { flex: 'none' } }, '▶'),
       statusGlyph(r.status),

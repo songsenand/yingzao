@@ -1766,6 +1766,16 @@ if (q.get('assert') === 'section') {
       `${creases > 0 ? 'PASS' : 'FAIL'}  the replay parts carry crease overlays (${creases})`,
       `${key?.castShadow ? 'PASS' : 'FAIL'}  the replay key light casts shadows`,
       `${cubeTop && Math.abs(topDot - 1) < 1e-3 ? 'PASS' : 'FAIL'}  a cube face click snaps to that view (top dot ${topDot.toFixed(4)})`,
+      // The corner 复原 chip is the overlay's only clickable element. It must be a
+      // primitive: the overlay sits on top of a 3D canvas, so a control with no
+      // hover/focus reads as part of the picture.
+      (() => {
+        const chip = Array.from(document.querySelectorAll('#root button'))
+          .find((b) => (b.textContent ?? '').includes('复原') && !b.closest('[data-view-panel]')) as HTMLElement | undefined;
+        const ok = Boolean(chip) && chip!.classList.contains('cad-btn--chip')
+          && chip!.style.border === '' && chip!.style.background === '';
+        return `${ok ? 'PASS' : 'FAIL'}  the corner 复原 chip is a .cad-btn--chip, unpainted`;
+      })(),
     ]);
   };
   setTimeout(tick, 3000);

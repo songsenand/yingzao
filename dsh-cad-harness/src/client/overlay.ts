@@ -11,6 +11,7 @@
 import React, { useEffect, useRef } from 'react';
 import { t as tr } from './i18n.ts';
 import { SCENE, T } from './tokens.ts';
+import { btn } from './controls.ts';
 import { CUBE_FACES, projectCube, type CubeFaceKey } from './view-cube';
 import type { AxisSnap, StandardView } from './view-orientation';
 import * as THREE from 'three';
@@ -312,12 +313,9 @@ export function ViewportOverlay(props: {
         type: 'button',
         title: tr('ui.view.restoreTitle'),
         onClick: () => resetRef.current?.(),
-        style: {
-          position: 'absolute', right: 8, top: 8, pointerEvents: 'auto',
-          cursor: 'pointer', borderRadius: 6, padding: '2px 7px',
-          fontSize: 11, lineHeight: '16px',
-          border: `1px solid ${T.line}`, background: T.chip, color: T.ink,
-        },
+        // A chip, by class: the corner overlay's only clickable element over a 3D
+        // canvas used to be hand-painted (no hover, no focus ring).
+        ...btn({ variant: 'chip', size: 'xs' }, { position: 'absolute', right: 8, top: 8, pointerEvents: 'auto' }),
       }, tr('ui.view.restore'))
       : null,
 

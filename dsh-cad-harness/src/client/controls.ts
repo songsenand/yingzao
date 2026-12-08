@@ -69,6 +69,7 @@ export const CONTROLS_CSS = [
   // hovering a muted row brings it back to ink.
   '.cad-btn--link:hover{color:var(--cad-ink);text-decoration-style:solid;background:none}',
   '.cad-btn--menu[data-muted="1"]{color:var(--cad-muted)}',
+  '.cad-btn--row[data-muted="1"]{color:var(--cad-muted)}',
   '.cad-btn--menu:hover{background:var(--cad-ground);border-color:transparent;color:var(--cad-ink)}',
   '.cad-btn--row:hover{background:var(--cad-ground);border-color:transparent}',
   '.cad-btn--danger:hover{background:var(--cad-dangerSoft);border-color:var(--cad-dangerInk)}',
