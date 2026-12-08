@@ -1618,6 +1618,56 @@ if (q.get('assert') === 'playback') {
   setTimeout(tick, 1200);
 }
 
+// ?assert=bgpicker — the 背景 popover's rows are REAL buttons, not hand-painted
+// rectangles. Three things are measured because each one regressed before:
+// (1) the rows exist and each is a `.cad-btn--menu` (2) none carries an inline
+// border/background/color — that is what silently kills `:hover` (3) exactly one
+// row is selected, and picking another closes the popover and reaches the pill.
+if (q.get('assert') === 'bgpicker') {
+  const show = (lines: string[]) => {
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  };
+  const waitFor = (fn: () => boolean, ms = 6000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`background picker (dock ${w}×${h})`];
+    const rows = () => Array.from(document.querySelectorAll('[data-bg-picker] [data-bg-row]')) as HTMLElement[];
+    if (!(await waitFor(() => rows().length > 0, 8000))) {
+      const body = (document.body.textContent ?? '').replace(/\s+/g, ' ');
+      lines.push(/无法创建 WebGL 上下文|几何预览不可用/.test(body)
+        ? 'SKIP  no WebGL context: the 背景 picker is intentionally absent.'
+        : 'FAIL  the background picker never opened (5 rows expected)');
+      show(lines);
+      return;
+    }
+    const list = rows();
+    lines.push(`${list.length === 5 ? 'PASS' : 'FAIL'}  five rows: 自动 + four grounds (${list.length})`);
+    const notMenu = list.filter((b) => !b.classList.contains('cad-btn--menu'));
+    lines.push(`${notMenu.length === 0 ? 'PASS' : 'FAIL'}  every row is a .cad-btn--menu (${notMenu.length} raw)`);
+    const painted = list.filter((b) => b.style.border !== '' || b.style.background !== '' || b.style.color !== '');
+    lines.push(`${painted.length === 0 ? 'PASS' : 'FAIL'}  no row is painted inline, so hover works (${painted.length} painted)`);
+    const on = list.filter((b) => b.getAttribute('data-on') === '1');
+    lines.push(`${on.length === 1 ? 'PASS' : 'FAIL'}  exactly one row is selected (${on.length})`);
+    const picked = list[list.length - 1]!;
+    const wantLabel = (picked.textContent ?? '').trim();
+    const wantId = picked.getAttribute('data-bg-row');
+    picked.click();
+    const closed = await waitFor(() => rows().length === 0, 4000);
+    lines.push(`${closed ? 'PASS' : 'FAIL'}  picking a ground closes the popover`);
+    const pill = document.querySelector('[data-bg-picker] button') as HTMLElement | null;
+    const title = pill?.getAttribute('title') ?? '';
+    lines.push(`${title.includes(wantLabel) || !wantLabel ? 'PASS' : 'FAIL'}  the pill now names the picked ground (${wantId} → "${title}")`);
+    show(lines);
+  })();
+}
+
 // ?assert=section — the playback's section control is a 3D feature: under Xvfb it
 // must open the plane controls and keep a canvas. Bare headless gets SKIP.
 if (q.get('assert') === 'section') {

@@ -5050,15 +5050,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         React.createElement('button', {
           key: 'auto',
           type: 'button',
+          'data-bg-row': 'auto',
           title: tr('ui.bg.autoTitle'),
           onClick: () => { setBgChoice(null); clearBackgroundId(); setBgPickerOpen(false); },
-          style: {
-            display: 'flex', alignItems: 'center', gap: 6, width: 92,
-            padding: '2px 5px', cursor: 'pointer', fontSize: 11, lineHeight: '16px',
-            borderRadius: 5, background: 'transparent', textAlign: 'left',
-            border: bgChoice === null ? `1px solid ${T.accent}` : '1px solid transparent',
-            color: T.ink,
-          },
+          // A menu ROW: the plate is the `menu` variant's job, the state is
+          // `data-on`, so hover and selection both come from CSS.
+          ...btn({ variant: 'menu', size: 'xs', on: bgChoice === null, accent: T.accent }, {
+            width: 96, padding: '0 6px', fontSize: 11,
+          }),
         },
           React.createElement('span', {
             style: {
@@ -5072,15 +5071,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         VIEWPORT_BACKGROUNDS.map((option) => React.createElement('button', {
           key: option.id,
           type: 'button',
+          'data-bg-row': option.id,
           title: tr('ui.bg.option', { label: option.label }),
           onClick: () => { setBgChoice(option.id); saveBackgroundId(option.id); setBgPickerOpen(false); },
-          style: {
-            display: 'flex', alignItems: 'center', gap: 6, width: 92,
-            padding: '2px 5px', cursor: 'pointer', fontSize: 11, lineHeight: '16px',
-            borderRadius: 5, background: 'transparent', textAlign: 'left',
-            border: option.id === bg.id ? `1px solid ${T.accent}` : '1px solid transparent',
-            color: T.ink,
-          },
+          // `bgChoice`, not `bg`: `bg` falls back to the theme default, so keying
+          // the row off it lit 自动 AND 纸白 at the same time (two "selected" rows).
+          ...btn({ variant: 'menu', size: 'xs', on: bgChoice !== null && option.id === bgChoice, accent: T.accent }, {
+            width: 96, padding: '0 6px', fontSize: 11,
+          }),
         },
           React.createElement('span', {
             style: { width: 14, height: 14, borderRadius: 4, background: option.hex, border: `1px solid ${T.line}`, flex: 'none' },

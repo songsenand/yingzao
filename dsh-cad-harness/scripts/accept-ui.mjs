@@ -70,6 +70,10 @@ const SCENARIOS = [
   { name: 'theme-dark-playback', query: 'w=520&h=1200&dark=1&assert=theme&debug=0', resolve: 'motion' },
   // A 3D-only control, exercised under Xvfb; SKIP when this box cannot give GL.
   { name: 'section', query: 'w=520&h=1200&open=剖切&assert=section&debug=0', resolve: 'motion' },
+  // The 背景 popover: five menu ROWS (自动 + four grounds). Its rows used to be
+  // hand-painted inline, which is exactly how a control loses hover; this
+  // scenario measures the class, the inline-paint absence and the selection.
+  { name: 'bgpicker', query: 'w=520&h=900&recent=p005&bgpicker=1&assert=bgpicker&debug=0' },
   // U21: a 6.5 MB STL throttled to ~800 KB/s — the byte-progress pill must move
   // and clear, and the mesh must be drawn when it is done.
   // A 130 KB mesh at 20 KB/s ≈ 7 s of download: the pill is observable instead of

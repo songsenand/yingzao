@@ -42,11 +42,16 @@ export const CONTROLS_CSS = [
   '.cad-btn--ghost{background:transparent;border-color:transparent;color:var(--cad-soft)}',
   '.cad-btn--quiet{background:transparent;border-color:var(--cad-edge);color:var(--cad-soft)}',
   '.cad-btn--primary{background:var(--cad-accentSolid);border-color:var(--cad-accentSolid);color:var(--cad-white)}',
+  // A menu row: no plate of its own, so the popover shows one column of text
+  // rather than a stack of boxes. Only hover/selection paint it.
+  '.cad-btn--menu{justify-content:flex-start;text-align:left;background:transparent;',
+  'border-color:transparent;color:var(--cad-ink);gap:6px;font-weight:400}',
 
   // ── pointer states ────────────────────────────────────────────────────────
   '.cad-btn--chip:hover{background:var(--cad-chipStrong);border-color:var(--cad-accentLine)}',
   '.cad-btn--solid:hover,.cad-btn--quiet:hover{background:var(--cad-ground);border-color:var(--cad-accentLine)}',
   '.cad-btn--ghost:hover{background:var(--cad-ground);color:var(--cad-ink)}',
+  '.cad-btn--menu:hover{background:var(--cad-ground);border-color:transparent;color:var(--cad-ink)}',
   '.cad-btn--primary:hover{filter:brightness(1.06)}',
   '.cad-btn:active{background:var(--cad-sunk)}',
   '.cad-btn--chip:active{background:var(--cad-chipMenu)}',
@@ -137,8 +142,13 @@ export function installControlStyles(): () => void {
   };
 }
 
-/** Which shape a button takes. `solid` is the panel's default plate. */
-export type BtnVariant = 'solid' | 'chip' | 'ghost' | 'quiet' | 'primary' | 'tab';
+/**
+ * Which shape a button takes. `solid` is the panel's default plate; `menu` is a
+ * full-width ROW inside a popover (swatch + label), left aligned, transparent
+ * until hovered or selected — the shape the background picker and the attention
+ * strip used to hand-paint with inline styles (and therefore without hover).
+ */
+export type BtnVariant = 'solid' | 'chip' | 'ghost' | 'quiet' | 'primary' | 'tab' | 'menu';
 
 /** Height step. `sm` is the 25px viewport chip, `xs` the 22px corner pill. */
 export type BtnSize = 'xs' | 'sm' | 'md';
