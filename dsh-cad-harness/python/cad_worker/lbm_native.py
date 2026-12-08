@@ -425,6 +425,59 @@ def _collide_les(f, f_post, solid, tau, cs, nx, ny, nz):
                     f_post[i, x, y, z] = fi - inv_tau * (fi - _feq(i, r, ux, uy, uz))
 
 
+def _mirror_table(axis):
+    out = np.zeros(19, dtype=np.int32)
+    for i in range(19):
+        target = C[i].copy()
+        target[axis] = -target[axis]
+        for j in range(19):
+            if C[j, 0] == target[0] and C[j, 1] == target[1] and C[j, 2] == target[2]:
+                out[i] = j
+                break
+    return out
+
+
+MIRROR_Y = _mirror_table(1)
+MIRROR_Z = _mirror_table(2)
+
+
+@njit(cache=True)
+def _stream_slip(f_post, f_new, solid, nx, ny, nz):
+    """Streaming with specular (free-slip) lateral faces.
+
+    An external box must not put no-slip walls beside the body: they grow
+    boundary layers the body never sees and would carry streamwise drag.
+    Specular reflection keeps the tangential component, so the lateral faces
+    transfer no streamwise momentum and MEM stays "force on the body".
+    """
+    for i in range(19):
+        cx = C[i, 0]
+        cy = C[i, 1]
+        cz = C[i, 2]
+        o = OPP[i]
+        my = MIRROR_Y[i]
+        mz = MIRROR_Z[i]
+        for x in range(nx):
+            for y in range(ny):
+                for z in range(nz):
+                    if solid[x, y, z]:
+                        f_new[i, x, y, z] = 0.0
+                        continue
+                    sx = x - cx
+                    sy = y - cy
+                    sz = z - cz
+                    if sx < 0 or sx >= nx:
+                        f_new[i, x, y, z] = f_post[o, x, y, z]
+                    elif sy < 0 or sy >= ny:
+                        f_new[i, x, y, z] = f_post[my, x, y, z]
+                    elif sz < 0 or sz >= nz:
+                        f_new[i, x, y, z] = f_post[mz, x, y, z]
+                    elif solid[sx, sy, sz]:
+                        f_new[i, x, y, z] = f_post[o, x, y, z]
+                    else:
+                        f_new[i, x, y, z] = f_post[i, sx, sy, sz]
+
+
 @njit(cache=True)
 def _stream(f_post, f_new, solid, nx, ny, nz):
     for i in range(19):
@@ -775,7 +828,7 @@ def _apply_outlet_pressure(f, solid, u, nx, ny, nz):
 
 
 @njit(cache=True)
-def _wall_force(f_post, solid, nx, ny, nz):
+def _wall_force(f_post, solid, nx, ny, nz, slip_lateral):
     """Momentum-exchange force on the solids, lattice units.
 
     Every bounce-back link carries 2*c_i*f_i into the wall.  Links that leave
@@ -799,7 +852,10 @@ def _wall_force(f_post, solid, nx, ny, nz):
                     sz = z + cz
                     if sx < 0 or sx >= nx:
                         continue
-                    if sy < 0 or sz < 0 or sy >= ny or sz >= nz or solid[sx, sy, sz]:
+                    lateral_blocked = sy < 0 or sz < 0 or sy >= ny or sz >= nz
+                    if lateral_blocked and slip_lateral:
+                        continue
+                    if lateral_blocked or solid[sx, sy, sz]:
                         m = 2.0 * f_post[i, x, y, z]
                         fx += m * cx
                         fy += m * cy
@@ -1198,6 +1254,7 @@ def run_channel(
     rotation=None,
     phi=None,
     openings=None,
+    slip_lateral=False,
     les=False,
     smagorinsky=0.16,
     regularized=False,
@@ -1306,6 +1363,8 @@ def run_channel(
     def _step_stream(post, nxt):
         if use_ibb:
             _stream_ibb(post, nxt, solid, phi, nx, ny, nz)
+        elif slip_lateral:
+            _stream_slip(post, nxt, solid, nx, ny, nz)
         else:
             _stream(post, nxt, solid, nx, ny, nz)
 
@@ -1514,7 +1573,7 @@ def run_channel(
     # Measured on one more post-collision state, then checked against the
     # control-volume balance F = dp*A + flux_in - flux_out (no external data).
     _step_collide(f, f_post)
-    fx_lat, fy_lat, fz_lat = _wall_force(f_post, solid, nx, ny, nz)
+    fx_lat, fy_lat, fz_lat = _wall_force(f_post, solid, nx, ny, nz, bool(slip_lateral))
     flux_in = _momentum_flux_x(f, solid, nx, ny, nz, 0)
     flux_out = _momentum_flux_x(f, solid, nx, ny, nz, nx - 1)
     in_face = ~solid[0]
@@ -1528,6 +1587,11 @@ def run_channel(
     # 2.2x, before this was fixed).
     f_balance = flux_in - flux_out
     force_scale = float(fluid_props["density"]) * dx_m ** 4 / (dt_s ** 2)
+    frontal_cells = int(solid.any(axis=0).sum())
+    frontal_m2 = frontal_cells * (dx_m * dx_m)
+    dyn_pressure = 0.5 * float(fluid_props["density"]) * u_phys * u_phys
+    drag_coefficient = (fx_lat * force_scale) / (dyn_pressure * frontal_m2) if frontal_m2 > 0 and dyn_pressure > 0 else None
+    lift_coefficient = (fy_lat * force_scale) / (dyn_pressure * frontal_m2) if frontal_m2 > 0 and dyn_pressure > 0 else None
 
     box = np.array([
         [float(origin_mm[0]) + a * nx * float(dx_mm),
@@ -1564,6 +1628,9 @@ def run_channel(
         "dragN": round(fx_lat * force_scale, 12),
         "forceYN": round(fy_lat * force_scale, 12),
         "forceZN": round(fz_lat * force_scale, 12),
+        "frontalAreaMm2": round(frontal_m2 * 1e6, 6),
+        "dragCoefficient": None if drag_coefficient is None else round(drag_coefficient, 6),
+        "liftCoefficient": None if lift_coefficient is None else round(lift_coefficient, 6),
         "note": "incompressible LBM; SI is derived from Re, dx and the fluid preset, not measured",
     }
     return {
@@ -1587,6 +1654,7 @@ def run_channel(
         "smagorinsky": float(smagorinsky) if use_les else None,
         "regularized": use_regularized,
         "interpolatedBoundary": use_ibb,
+        "slipLateral": bool(slip_lateral),
         "openings": None if opening_codes is None else [_OPENING_NAMES[int(c)] for c in opening_codes],
         "openingFlux": opening_flux or None,
         "openingBalanceRelative": None if opening_balance_relative is None else round(opening_balance_relative, 6),
@@ -1646,6 +1714,8 @@ def run_stl(
     delta_p_pa=None,
     flow_axis=None,
     openings=None,
+    external=False,
+    outlet=None,
     ibb=False,
     les=False,
     smagorinsky=0.16,
@@ -1662,6 +1732,12 @@ def run_stl(
     The STL is the SOLID (pipe wall/valve body); the void inside is fluid.  The
     mesh must be open along +x for the inlet/outlet faces to have fluid cells.
     """
+    if external:
+        # External box: freestream around the body.  The corners must stay fluid
+        # and the lateral faces must not be no-slip walls.
+        seal_outside = False
+    if outlet is None:
+        outlet = "nee" if external else "pressure"
     solid, origin, cells, stats, phi = voxelize_stl(
         stl_path, dx_mm=dx_mm, pad=pad, seal_outside=seal_outside, flow_dir=flow_axis
     )
@@ -1692,6 +1768,8 @@ def run_stl(
         rotation=rotation,
         phi=phi,
         openings=openings,
+        slip_lateral=external,
+        outlet=outlet,
         les=les,
         smagorinsky=smagorinsky,
         regularized=regularized,
@@ -1726,7 +1804,9 @@ def main(argv=None):
     parser.add_argument("--steps", type=int, default=20000)
     parser.add_argument("--stl", default=None, help="solid STL to voxelize; flow through its void (+x)")
     parser.add_argument("--dx", type=float, default=1.0, help="STL voxel size in mm (with --stl)")
-    parser.add_argument("--outlet", choices=["pressure", "donothing", "nee"], default="pressure",
+    parser.add_argument("--external", action="store_true", help="external flow: pad the box, free-slip lateral faces, report Cd/Cl")
+    parser.add_argument("--pad", type=float, default=0.0, help="padding around the body, in voxels (with --external)")
+    parser.add_argument("--outlet", choices=["pressure", "donothing", "nee"], default=None,
                         help="outlet BC; 'nee' = non-equilibrium extrapolation (G0-6a step 1)")
     parser.add_argument("--sample-x", type=int, default=None)
     parser.add_argument("--fluid", default="water", help="fluid preset: water | air")
@@ -1754,9 +1834,10 @@ def main(argv=None):
                          drive=args.drive, delta_p_pa=args.dp, flow_axis=args.axis,
                          field_dir=args.field_dir, les=args.les, smagorinsky=args.cs,
                          regularized=args.regularized, ibb=args.ibb,
+                         external=args.external, pad=args.pad, outlet=args.outlet,
                          openings=None if not args.openings else [v for v in args.openings.split(",") if v])
     else:
-        result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet,
+        result = run_channel(args.grid, args.u, args.re, args.steps, outlet=args.outlet or "pressure",
                              openings=None if not args.openings else [v for v in args.openings.split(",") if v],
                              sample_x=args.sample_x, fluid=fluid, length_mm=args.length_mm,
                              drive=args.drive, delta_p_pa=args.dp,
