@@ -34,6 +34,9 @@
 - **收口**：Q3（2026-12-02，前向兼容契约 + `accept:compat`）
 - **已实现 · 待签收**：Q4（安装/升级 E2E + 余项）、Q5（文档覆盖 + 截图走查）
 - **未开工**：Q6（发布工程）
+- **下一版 release notes 必须写（G0-0）**：`simulate_fluid`（MPM，action `fluid`）**已弃用**，
+  替代为 `simulate_fluid_lbm`（action `lbm-fluid`）；仍可调用一个 minor，最早 **0.3.0** 删除
+  （删除需 `audit-tool-surface --write --force` + 明确命名已弃用的发行版）。
 
 **0.2.0 范围（2026-11-30 用户定）：取消 `0.2.0-preview.1`，直接准备 17 项门禁的 0.2.0**。
 13 项功能门禁 = Q2、Q1、U20、U21、U12、U11、U19、U15、F1、F2、N15、U14、U22；
@@ -131,7 +134,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 > 一个可选 CFD venv；安装/按需安装都要用户同意；缺能力显式报 `capability-missing`。
 >
 > **本轮完成/缺口/证据：** [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md)。
-> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15/G0-1（已从下表删除）；下表只剩未完成项（F6/F7/V4）。
+> 已完成 F3/F4/F5.0/F5/V1/V2/V3/N15/G0-0/G0-1（已从下表删除）；下表只剩未完成项（F6/F7/V4）。
 > **顺序（2026-12-07 用户拍板）：** G0 → G1；F6/F7（solver 插件打包）等抽出手再做。
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
@@ -159,7 +162,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 
 | ID | P | 状态 | 事项 | 出口（可证伪） | 估时 |
 |---|---|---|---|---|---|
-| G0-0 | P0 | planned | MPM 冻结（撤默认工具面） | `simulate_fluid` 移出默认工具面与默认 CI；面板去 MPM 按钮；`/api/cad/fluid/run` 转 internal；12 个 MPM 脚本出 `accept:preview`；`TOOL-SURFACE-V1.json`/`TOOL-CONTRACTS.md` 重生；`playback` 不受影响（已确认无耦合） | 1–2d |
+| G0-0b | P0 | planned | 面板去掉 MPM 按钮 | 只剩 `LBM ·` 一个流体入口；`data-fluid-run` 消失。**阻塞**：`panel.ts` 有并行未提交的 `modeHint/toast` 重构，需等那笔先提交，否则会把别人的 WIP 混进来 | 0.2d |
 | G0-1 | P0 | **已收口** | 单位层：lattice→SI | `physical` 块进 result/report/manifest；`U=Re·ν/L`、`dt=dx/(U/u_lat)`、`pv=p·ρ(U/u_lat)²`、`Q` 自洽；换流体预设格点场逐位不变；`accept:lbm-native` 37/37、`accept-fluid-lbm` 37/37 | — |
 | G0-2 | P0 | next | 任意方向 / 任意开口 + Δp 驱动 | 90° 弯头、T 型三通可跑；开口从 STL 自动识别或显式给面；Δp 驱动与速度入口同案对照；`accept-fluid-openings` | 5–7d |
 | G0-3 | P0 | planned | 力/通量积分（MEM） | 圆柱绕流 Cd 对文献 ≤10%（Re 100/1000）；阻力/升力/扭矩进 `physical` | 4–6d |

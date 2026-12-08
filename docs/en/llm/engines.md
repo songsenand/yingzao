@@ -57,8 +57,9 @@ what is missing — do not build another one.
 - **No force/torque output.** A motor is an INPUT, not a measurement: the report does not tell you the torque, power or efficiency that went through it.
 - **The same geometry sanity check runs here.** Gap to nearest ÷ diagonal > 5 → `outlier`; ≤ 24 faces → `simple box`; non-empty `geometrySuspects` means “steady penetration 0” may only mean it fell in an empty field. Does not change pass/fail.
 
-## Fluid (`cad_simulate` action `fluid`)
+## Fluid (`cad_simulate` action `fluid`) — **DEPRECATED (G0-0, 2026-12-08)**
 
+- **Frozen**: MPM has no place in internal flow (no free surface, noisy pressure, and its only real case r023 was unusable). Use `simulate_fluid_lbm` (action `lbm-fluid`) for every new question; this entry is kept callable for one minor and returns `metrics.deprecated` — do not present its numbers as the current fluid capability.
 - **Fixed-boundary MPM**: fluid flows inside part boundaries; answers flow direction, dead zones and pressure-drop trends.
 - **No fluid–structure coupling**: fluid does not push parts, and parts do not deform from fluid. Split into “rigid check + fluid check”, or state the limit.
 - **Not industrial CFD**: do not use it as acceptance data.

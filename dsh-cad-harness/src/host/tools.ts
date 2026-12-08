@@ -4862,7 +4862,9 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_fluid',
     description:
-      'MPM (CPU) flow through a pipe or part cavity: arrival, section velocities, conservation, snapshots. The solid boundary stays fixed for the whole run. ' +
+      'DEPRECATED (0.2.x, G0-0): MPM is frozen for internal flow — use simulate_fluid_lbm (action "lbm-fluid") for any new fluid question. ' +
+      'This stays callable for one minor (COMPATIBILITY §3) and its results carry metrics.deprecated; do not present them as the current fluid capability. ' +
+      'Lattice-free particle flow through a pipe or part cavity: arrival, section velocities, conservation, snapshots. The solid boundary stays fixed for the whole run. ' +
       'Seeds are restricted to the bore (a bbox-corner seed box is rejected, and the count is reported), and `metrics.outsideSnapshotMax` reports captured fluid that is outside the bore. ' +
       'A wall thinner than ~2 cells leaks by resolution — the run says so instead of hiding it. ' +
       'Pass pipeScad for inline geometry or versionId for a saved version; versionId records provenance and wins when both are given.',
@@ -4914,6 +4916,13 @@ export function registerCadTools(
           { received: { versionId: a?.versionId, pipeScad: a?.pipeScad } });
       }
       const result = await runFluidJob(a, await allStores(exec));
+      // G0-0: frozen for internal flow. The call still works (compat), but the
+      // answer says so — a legacy MPM run must not read as the current capability.
+      const legacyMetrics = result.metrics as unknown as Record<string, unknown>;
+      legacyMetrics.deprecated = true;
+      legacyMetrics.replacement = 'simulate_fluid_lbm';
+      legacyMetrics.deprecationNote =
+        'MPM frozen 2026-12-08 for internal flow; use simulate_fluid_lbm (lbm-fluid). These numbers are legacy.';
       fluidRefsForFinalize = fluidRefsForFinalize ?? { refs: [] };
       await pinRunAttention(exec, a.versionId ? [a.versionId] : [], result.runId, '流体回放');
       return {
@@ -4942,6 +4951,9 @@ export function registerCadTools(
       const num = (k: string): string =>
         typeof m[k] === 'number' ? (m[k] as number).toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : '—';
       const lines = [
+        ...(m.deprecated === true
+          ? ['DEPRECATED: MPM is frozen for internal flow (G0-0). Use simulate_fluid_lbm (lbm-fluid); these numbers are legacy and must not be presented as the current capability.']
+          : []),
         `Fluid ${value.overallStatus}${m.diverged === true ? ' (DIVERGED)' : ''} (run ${value.runId}). ` +
           `Ran ${num('stepsRun')} steps; snapshots kept: ${(value.frames ?? []).length}.`,
         `Outlet arrival ratio ${num('outletArrivalRatio')} · penetration ${num('penetrationCount')} · ` +

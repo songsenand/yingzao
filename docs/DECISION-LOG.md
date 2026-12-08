@@ -9174,3 +9174,39 @@ LBM 的真正优势是无网格——CAD 改一个参数重新体素化只要几
 **影响：** `lbm_native.py`（`FLUID_PRESETS`/`resolve_fluid`/`physical` 块/`length_mm`/CLI）、
 `worker.py`（fluid/lengthMm 透传）、`tools.ts`（`simulate_lbm`/`simulate_fluid_lbm` 参数与报告）、
 `accept-lbm-native.mjs`、`accept-fluid-lbm.mjs`、FLUID-BACKENDS §12、TODO §2.2.2、DESIGN §29。
+
+## 2026-12-08：MPM 弃用（G0-0）——只标弃用不删除，删除留到 0.3.0
+
+**触发条件：** 第 1 条（用户拍板“先把 G0-0 收掉”）、第 4 条（影响工具面、面板、CI 与文档）。
+
+**要解决的问题：** 2026-12-07 已决定冻结 MPM，但 `COMPATIBILITY.md` §2.1 规定 surface/action
+**只增不删**：直接撤掉 `simulate_fluid` 会让 `accept-tool-surface` 的
+“no frozen action was removed” 与 `accept:compat` 变红，属于 breaking。
+
+**决策内容（走 §3 弃用流程，第 2 步）：**
+
+1. `simulate_fluid` 描述前缀 `DEPRECATED`，写明替代 `simulate_fluid_lbm`（action `lbm-fluid`）；
+   **仍可调用**（契约要求），但返回 `metrics.deprecated/replacement/deprecationNote`，
+   finalizer 首行提示——旧结果不得被当成当前流体能力。
+2. 面板去掉 MPM 按钮（UI 不受工具面契约约束）——**本轮未落，转 G0-0b**：`panel.ts` 里有
+   并行的 `modeHint/toast` 未提交重构，硬改该文件会把别人的 WIP 混进本次提交；
+   等那笔落地后再删按钮，只留 `LBM ·`。
+3. MPM-only 的 4 个验收（`fluid-axis`/`fluid-wall-policy`/`fluid-convergence`/`fluid-constraint`）
+   移出 `accept:preview`，脚本保留可手动跑；`fluid-jobs` 与 LBM 共用进度/取消通道，保留。
+4. `docs/llm/engines.md`（+en）标弃用；`TOOL-CONTRACTS.md` 由工具描述重新生成；
+   下一版 release notes 必写（已记入 TODO §0.1）。
+5. 删除（`--write --force` + changelog 命名已弃用的发行版）**留到 0.3.0**。
+
+**理由：** 冻结的目的是“别再有人把它当泵仿真”，不是“删代码”。弃用 + 返回标记 + 去掉入口，
+在 0.2.x 契约内就能达到这个目的；硬删会把兼容性门禁打红，且违反已承诺的只增不删。
+
+**依据：** `accept-tool-surface` PASS（frozen pair 仍在，未删）；`accept-tool-contracts` OK
+（sheet 重新生成，含 DEPRECATED 文案）；`accept-compat` OK（冻结集仍是实时集的子集，
+0.1.2 项目可开、新 schema 被拒）；`typecheck`/`build` 通过。
+**未做**：真实浏览器 UI 走查（面板按钮移除只做了构建级验证）。
+**既有红（与本次无关）**：`accept-tool-groups` 报 `rename_part` / `revert_part_version` /
+`check_retention` 未入组，来自并行进行的零件命名/保持性工作。
+
+**影响：** `src/host/tools.ts`（描述/metrics/finalizer）、`src/client/panel.ts`（按钮）、
+`package.json`（accept:preview）、`docs/llm/engines.md` + `docs/en/llm/engines.md`、
+`docs/TOOL-CONTRACTS.md`、FLUID-BACKENDS §12.7、DESIGN §29、TODO §0.1/§2.2.2。

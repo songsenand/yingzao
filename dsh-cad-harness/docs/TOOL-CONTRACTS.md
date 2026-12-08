@@ -931,7 +931,7 @@ returns: `root`, `key`, `previous`, `kernel`, `note`
 
 Model-facing call: `cad_simulate` action `fluid` (this section documents the internal op).
 
-MPM (CPU) flow through a pipe or part cavity: arrival, section velocities, conservation, snapshots. The solid boundary stays fixed for the whole run. Seeds are restricted to the bore (a bbox-corner seed box is rejected, and the count is reported), and `metrics.outsideSnapshotMax` reports captured fluid that is outside the bore. A wall thinner than ~2 cells leaks by resolution — the run says so instead of hiding it. Pass pipeScad for inline geometry or versionId for a saved version; versionId records provenance and wins when both are given.
+DEPRECATED (0.2.x, G0-0): MPM is frozen for internal flow — use simulate_fluid_lbm (action "lbm-fluid") for any new fluid question. This stays callable for one minor (COMPATIBILITY §3) and its results carry metrics.deprecated; do not present them as the current fluid capability. Lattice-free particle flow through a pipe or part cavity: arrival, section velocities, conservation, snapshots. The solid boundary stays fixed for the whole run. Seeds are restricted to the bore (a bbox-corner seed box is rejected, and the count is reported), and `metrics.outsideSnapshotMax` reports captured fluid that is outside the bore. A wall thinner than ~2 cells leaks by resolution — the run says so instead of hiding it. Pass pipeScad for inline geometry or versionId for a saved version; versionId records provenance and wins when both are given.
 
 | parameter | type | default | meaning |
 |---|---|---|---|

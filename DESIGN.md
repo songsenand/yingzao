@@ -3673,7 +3673,10 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
   不是灵敏度比；泵专用件（欧拉扬程、滑移因子、单叶道、解析蜗壳）只进测试标尺。
 - **单位层已落（G0-1）**：`physical` 块把 lattice 结果换算成 SI（`U=Re·ν/L`、`dt`、`p`、`Q`、`D_h`），
   流体预设不进入求解器（换预设格点场逐位相同）。
-- **MPM 冻结（决定，G0-0 待落）**：`simulate_fluid` 移出默认工具面；`playback.ts` 不绑定 MPM。
+- **MPM 弃用（G0-0 已落，2026-12-08）**：`simulate_fluid` 标 `DEPRECATED` 并返回
+  `metrics.deprecated`，仍可调用（COMPATIBILITY §2.1 只增不删，删除最早 0.3.0）；
+  MPM-only 验收移出 `accept:preview`；`playback.ts` 不绑定 MPM。面板按钮移除转 G0-0b
+  （被并行的 `panel.ts` 重构阻塞）。
 - 对照分工：XLB 同方法回归（test-only）、OpenFOAM 异方法量级（离线 golden，冻结进仓库）、实验为唯一真值。
 - 细节见 `docs/dev/FLUID-BACKENDS.md` §12。
 

@@ -466,3 +466,16 @@ Q   = Σ ux · dx² · (U/u_lat)
 
 MPM 保持冻结：自由液面（储箱晃动/飞溅润滑）与泵内单相满水都不是它的场景；
 船的自由液面将来走 fill-fraction LBM，不回 MPM。
+
+**G0-0 执行（2026-12-08）：只做“弃用”，不做删除。** `COMPATIBILITY.md` §2.1 规定
+surface/action 只增不删，删除最早要等一个 minor（0.2.x 标弃用 → 0.3.0 才可删）。所以本轮：
+
+- `simulate_fluid` 描述前缀 `DEPRECATED`，指向 `simulate_fluid_lbm`；仍可调用；
+- 返回的 `metrics` 带 `deprecated: true` / `replacement` / `deprecationNote`，finalizer 首行提示；
+- 面板去掉 MPM 按钮（UI 不受工具面契约约束），只留 `LBM ·`——**转 G0-0b**（`panel.ts`
+  有并行未提交的 `modeHint/toast` 重构，等那笔落地再改）；
+- MPM-only 的 4 个验收（fluid-axis / wall-policy / convergence / constraint）移出 `accept:preview`，
+  脚本保留可手动跑；`fluid-jobs` 因与 LBM 共用进度/取消通道而保留；
+- `docs/llm/engines.md`（+en）标弃用；`TOOL-CONTRACTS.md` 由工具描述重新生成。
+
+**删除（`--force` + changelog 命名已弃用的发行版）留到 0.3.0。**
