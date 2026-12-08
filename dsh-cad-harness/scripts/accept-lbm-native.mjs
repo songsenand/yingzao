@@ -114,6 +114,23 @@ check(phys.flowRateLPerMin > 0, 'flow rate is positive', `${phys.flowRateLPerMin
 check(phys.characteristicLengthBasis === 'transverse cells (ny-1)',
   'characteristic-length basis is reported', String(phys.characteristicLengthBasis));
 
+// --- MEM wall force (G0-3) -----------------------------------------------
+// No external data needed: for a straight duct the momentum-exchange force
+// must equal the control-volume balance (Pi_xx in - Pi_xx out).  A sign or
+// factor error shows up here immediately.
+{
+  const wf = first.wallForce ?? {};
+  check(Array.isArray(wf.lattice) && wf.lattice[0] > 0,
+    'MEM wall force is positive along the flow', JSON.stringify(wf.lattice));
+  check(typeof wf.balanceError === 'number' && wf.balanceError <= 0.08,
+    'MEM force matches the control-volume balance (≤8%)',
+    `${((wf.balanceError ?? 1) * 100).toFixed(2)}% (F ${wf.lattice?.[0]} vs ${wf.balanceLattice})`);
+  check(Math.abs(wf.lattice?.[1] ?? 1) < 1e-6 && Math.abs(wf.lattice?.[2] ?? 1) < 1e-6,
+    'lateral force is zero by symmetry', JSON.stringify(wf.lattice));
+  check(typeof phys.dragN === 'number' && phys.dragN > 0,
+    'drag is reported in newtons', String(phys.dragN));
+}
+
 // --- delta_p drive (G0-2a) ------------------------------------------------
 // Round trip: the velocity run's pressure drop, scaled from the probe span to
 // the full channel, must reproduce the same flow rate when imposed as a
@@ -171,6 +188,9 @@ x.export(${JSON.stringify(stl)})
         check(pipe.massError <= 0.03, 'pipe domain mass drift ≤ 3%', `${(pipe.massError * 100).toFixed(2)}%`);
         check(pipe.massBalanceRelative <= 0.03, 'pipe flux balance residual ≤ 3% of inlet',
           `${(pipe.massBalanceRelative * 100).toFixed(2)}%`);
+        check(pipe.wallForce?.lattice?.[0] > 0 && pipe.wallForce?.balanceError <= 0.08,
+          'pipe MEM force matches its control-volume balance (≤8%)',
+          `${((pipe.wallForce?.balanceError ?? 1) * 100).toFixed(2)}%`);
 
         // --- flow axis (G0-2b) -------------------------------------------
         // The SAME pipe, once along +x and once along +z.  The physics must be

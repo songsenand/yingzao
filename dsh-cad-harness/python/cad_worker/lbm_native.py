@@ -380,6 +380,52 @@ def _apply_outlet_pressure(f, solid, u, nx, ny, nz):
 
 
 @njit(cache=True)
+def _wall_force(f_post, solid, nx, ny, nz):
+    """Momentum-exchange force on the solids, lattice units.
+
+    Every bounce-back link carries 2*c_i*f_i into the wall.  Links that leave
+    the domain through an x-normal face are the inlet/outlet BCs, not walls, so
+    they are excluded; lateral faces and internal solids are counted.
+    """
+    fx = 0.0
+    fy = 0.0
+    fz = 0.0
+    for x in range(nx):
+        for y in range(ny):
+            for z in range(nz):
+                if solid[x, y, z]:
+                    continue
+                for i in range(19):
+                    cx = C[i, 0]
+                    cy = C[i, 1]
+                    cz = C[i, 2]
+                    sx = x + cx
+                    sy = y + cy
+                    sz = z + cz
+                    if sx < 0 or sx >= nx:
+                        continue
+                    if sy < 0 or sz < 0 or sy >= ny or sz >= nz or solid[sx, sy, sz]:
+                        m = 2.0 * f_post[i, x, y, z]
+                        fx += m * cx
+                        fy += m * cy
+                        fz += m * cz
+    return fx, fy, fz
+
+
+@njit(cache=True)
+def _momentum_flux_x(f, solid, nx, ny, nz, xface):
+    """Sum of the xx momentum-flux component through an x-normal face."""
+    total = 0.0
+    for y in range(ny):
+        for z in range(nz):
+            if solid[xface, y, z]:
+                continue
+            for i in range(19):
+                total += f[i, xface, y, z] * C[i, 0] * C[i, 0]
+    return total
+
+
+@njit(cache=True)
 def _total_mass(f, solid, nx, ny, nz):
     total = 0.0
     for x in range(nx):
@@ -975,6 +1021,25 @@ def run_channel(
     re_actual = u_mean_lat * (length_m / dx_m) / nu if nu > 0 else 0.0
     u_lat_max = float(np.sqrt(ux * ux + u[1] * u[1] + u[2] * u[2]).max())
     hydraulic_mm = _hydraulic_diameter_mm(solid, nx, ny, nz, dx_mm)
+    # --- momentum-exchange force on the solids (G0-3) ---------------------
+    # Measured on one more post-collision state, then checked against the
+    # control-volume balance F = dp*A + flux_in - flux_out (no external data).
+    _collide(f, f_post, solid, tau, nx, ny, nz)
+    fx_lat, fy_lat, fz_lat = _wall_force(f_post, solid, nx, ny, nz)
+    flux_in = _momentum_flux_x(f, solid, nx, ny, nz, 0)
+    flux_out = _momentum_flux_x(f, solid, nx, ny, nz, nx - 1)
+    in_face = ~solid[0]
+    out_face = ~solid[nx - 1]
+    p_in_face = float(rho[0][in_face].mean()) if in_face.any() else 1.0
+    p_out_face = float(rho[nx - 1][out_face].mean()) if out_face.any() else 1.0
+    area_lat = float(in_face.sum())
+    dp_face_lat = (p_in_face - p_out_face) / 3.0
+    # Pi_xx already carries the static pressure (p = rho/3), so the balance is
+    # just the flux difference; adding dp*A again double-counts it (it did, by
+    # 2.2x, before this was fixed).
+    f_balance = flux_in - flux_out
+    force_scale = float(fluid_props["density"]) * dx_m ** 4 / (dt_s ** 2)
+
     box = np.array([
         [float(origin_mm[0]) + a * nx * float(dx_mm),
          float(origin_mm[1]) + b * ny * float(dx_mm),
@@ -1007,6 +1072,9 @@ def run_channel(
         "meanVelocityMmPerSec": round(u_mean_lat * c_ref * 1000.0, 9),
         "reynoldsActual": round(re_actual, 6),
         "maxLatticeVelocity": round(u_lat_max, 6),
+        "dragN": round(fx_lat * force_scale, 12),
+        "forceYN": round(fy_lat * force_scale, 12),
+        "forceZN": round(fz_lat * force_scale, 12),
         "note": "incompressible LBM; SI is derived from Re, dx and the fluid preset, not measured",
     }
     return {
@@ -1026,6 +1094,16 @@ def run_channel(
         "latticeVelocity": u_in,
         "drive": drive,
         "deltaPPa": None if delta_p_pa is None else float(delta_p_pa),
+        "wallForce": {
+            "lattice": [round(fx_lat, 9), round(fy_lat, 9), round(fz_lat, 9)],
+            "balanceLattice": round(f_balance, 9),
+            "balanceError": round(abs(fx_lat - f_balance) / max(abs(f_balance), 1e-12), 6),
+            "dpLattice": round(dp_face_lat, 9),
+            "areaLattice": round(area_lat, 6),
+            "fluxIn": round(flux_in, 9),
+            "fluxOut": round(flux_out, 9),
+            "method": "momentum-exchange over bounce-back links; x-normal open faces excluded",
+        },
         "frame": {
             "flowAxis": "custom" if rotation is not None else "x",
             "rotated": rotation is not None,
