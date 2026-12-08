@@ -5906,14 +5906,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         onClick: () => { setNavQuery(''); setNavOpen(true); },
         title: t('ui.project.navTitle'),
         'aria-label': t('ui.project.navLabel'),
-        style: {
-          // `1 1 0`, not `1 1 auto`: in a WRAPPING flex row the wrap decision uses
-          // the flex base size, so an auto basis (the breadcrumb's text width) makes
-          // the row wrap at 320 instead of letting the text ellipsize.
-          flex: '1 1 0', minWidth: 0, height: 26, display: 'flex', alignItems: 'center', gap: 6,
-          padding: '0 8px', border: `1px solid ${T.line}`, borderRadius: 6, background: T.plate,
-          cursor: 'pointer', fontSize: 12, color: T.ink, textAlign: 'left',
-        },
+        // The breadcrumb IS the navigator's door: a plate, by class. Only its
+        // flex basis is geometry, and it must stay `1 1 0` — in a WRAPPING flex
+        // row the wrap decision uses the flex base size, so an auto basis (the
+        // breadcrumb's text width) makes the row wrap at 320 instead of
+        // ellipsizing (the bug this comment has guarded since §20).
+        ...btn({ variant: 'solid' }, {
+          flex: '1 1 0', minWidth: 0, height: 26, gap: 6,
+          padding: '0 8px', justifyContent: 'flex-start', fontSize: 12,
+        }),
       },
         React.createElement('span', { style: { color: T.muted, flex: 'none', fontSize: 11 } }, '🔍'),
         React.createElement('span', {

@@ -1793,6 +1793,12 @@ if (q.get('assert') === 'deeplink') {
       `deep link (?t=${q.get('t') ?? ''}) (dock ${w}×${h})`,
       `${expect && crumb.includes(expect) ? 'PASS' : 'FAIL'}  breadcrumb contains "${expect}": ${crumb}`,
     ];
+    // The breadcrumb is the navigator's door: a plate by class, so it can show
+    // hover/focus (it used to be inline-painted).
+    const opener = document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null;
+    const openerOk = Boolean(opener) && opener!.classList.contains('cad-btn')
+      && opener!.style.border === '' && opener!.style.background === '';
+    lines.push(`${openerOk ? 'PASS' : 'FAIL'}  the breadcrumb opener is a .cad-btn, unpainted`);
     if (q.get('t') && /^v\d{3,}$/.test(q.get('t') ?? '')) {
       lines.push(`${banner ? 'PASS' : 'FAIL'}  an old version opens in the history state (banner present)`);
     }
