@@ -9188,9 +9188,9 @@ LBM 的真正优势是无网格——CAD 改一个参数重新体素化只要几
 1. `simulate_fluid` 描述前缀 `DEPRECATED`，写明替代 `simulate_fluid_lbm`（action `lbm-fluid`）；
    **仍可调用**（契约要求），但返回 `metrics.deprecated/replacement/deprecationNote`，
    finalizer 首行提示——旧结果不得被当成当前流体能力。
-2. 面板去掉 MPM 按钮（UI 不受工具面契约约束）——**本轮未落，转 G0-0b**：`panel.ts` 里有
-   并行的 `modeHint/toast` 未提交重构，硬改该文件会把别人的 WIP 混进本次提交；
-   等那笔落地后再删按钮，只留 `LBM ·`。
+2. 面板去掉 MPM 按钮（UI 不受工具面契约约束），只留 `LBM ·`。**执行拆成 G0-0b**：
+   当时 `panel.ts` 有并行的 `modeHint/toast` 未提交重构，先跳过；那笔提交后（`65c0827`）
+   于同日补落，`data-fluid-run` 已消失。
 3. MPM-only 的 4 个验收（`fluid-axis`/`fluid-wall-policy`/`fluid-convergence`/`fluid-constraint`）
    移出 `accept:preview`，脚本保留可手动跑；`fluid-jobs` 与 LBM 共用进度/取消通道，保留。
 4. `docs/llm/engines.md`（+en）标弃用；`TOOL-CONTRACTS.md` 由工具描述重新生成；

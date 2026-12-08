@@ -4126,16 +4126,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       scope === 'part' && version && React.createElement(
         'div',
         { style: { borderTop: `1px solid ${T.border}`, paddingTop: 6, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-        React.createElement('button', {
-          type: 'button',
-          'data-fluid-run': '1',
-          onClick: () => void runFluid(),
-          disabled: fluidBusy,
-          ...btn({ size: 'xs' }, {  border: `1px solid ${T.info}`, background: T.infoSoft, opacity: fluidBusy ? 0.55 : 1 }),
-        }, fluidBusy ? tr('ui.fluid.busy')
-          : version.id !== latestVersionId
-            ? tr('ui.fluid.old', { version: version.id })
-            : tr('ui.fluid.run', { version: version.id })),
+        // G0-0b: the MPM button is gone — MPM is deprecated for internal flow
+        // (the tool stays callable one minor for compatibility; the button is
+        // not part of that contract). LBM is the only fluid entry the panel
+        // offers.
         React.createElement('button', {
           type: 'button',
           'data-fluid-lbm-run': '1',

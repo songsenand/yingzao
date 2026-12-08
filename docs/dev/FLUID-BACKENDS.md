@@ -472,8 +472,7 @@ surface/action 只增不删，删除最早要等一个 minor（0.2.x 标弃用 �
 
 - `simulate_fluid` 描述前缀 `DEPRECATED`，指向 `simulate_fluid_lbm`；仍可调用；
 - 返回的 `metrics` 带 `deprecated: true` / `replacement` / `deprecationNote`，finalizer 首行提示；
-- 面板去掉 MPM 按钮（UI 不受工具面契约约束），只留 `LBM ·`——**转 G0-0b**（`panel.ts`
-  有并行未提交的 `modeHint/toast` 重构，等那笔落地再改）；
+- 面板去掉 MPM 按钮（UI 不受工具面契约约束），只留 `LBM ·`（G0-0b 已于 2026-12-08 落）；
 - MPM-only 的 4 个验收（fluid-axis / wall-policy / convergence / constraint）移出 `accept:preview`，
   脚本保留可手动跑；`fluid-jobs` 因与 LBM 共用进度/取消通道而保留；
 - `docs/llm/engines.md`（+en）标弃用；`TOOL-CONTRACTS.md` 由工具描述重新生成。
