@@ -3992,6 +3992,19 @@ export function registerCadTools(
         const impactSpeed = Math.sqrt(2 * g * fallMm);
         timestepSec = Math.min(1 / 240, Math.max(1 / 4000, 0.001 / impactSpeed));
       }
+      // A DROP DOES NOT JUDGE A CONNECTION. Landing (time, speed, bounce) and
+      // stability (centre of mass over its support) are impact questions; "does
+      // this connection open" is a quasi-static one, and asking it with an impact
+      // mixes two verdicts into one run that neither answers cleanly. Declaring
+      // both is refused rather than silently ignored: a drop's separation numbers
+      // would otherwise be read as "it survived the shock", which this tool does
+      // not test.
+      if (a.ground && svgConnections(resolvedJoints as { type?: string }[])) {
+        throw argError('simulate_physics', 'joints',
+          'a drop does not judge a connection',
+          'ground + a `contact` joint in one run asks two different questions; the drop answers landing and centre-of-mass stability, the connection is answered by fitSweep (six quasi-static directions, cheap). Run them separately.',
+          { received: { ground: true, contactJoints: (resolvedJoints as { type?: string }[]).filter((j) => j.type === 'contact').length } });
+      }
       const baseScenario = {
         parts,
         joints: resolvedJoints as never,
@@ -4077,6 +4090,7 @@ export function registerCadTools(
       const fellNames = Object.entries(svg.fellOver).filter(([, v]) => v === true).map(([n]) => n);
       const maxJointGap = Math.max(0, ...(svg.initialJointGaps ?? []).map((g) => g.gapMm));
       const gapWarn = maxJointGap > 0.5;
+      // Only the sweep may fail a run on a connection: a drop has no opinion.
       const fitFailures = (fitSweep?.failing ?? []);
       const overall: RunStatus = sank || fellNames.length > 0 || svg.jointViolations.length > 0 || suspectWarnPhys || gapWarn || fitFailures.length > 0 ? 'check' : 'pass';
       const summaryText = `稳态穿透 ${svg.settledPenetrationMm.toFixed(2)}mm` +
@@ -4088,7 +4102,7 @@ export function registerCadTools(
             ? ` · ⚠ 装配会散：${[...new Set(fitFailures.map((f) => f.joint))].join(',')} 需胶水或改设计`
             : '') +
           (openedConnections.length
-            ? ` · 脱开 ${openedConnections.map((c) => `${c.joint}@${(c.openedAtSec ?? 0).toFixed(2)}s`).join(',')}`
+            ? ` · 脱开 ${openedConnections.map((c) => `${c.joint}@${(c.openedAtSec ?? 0).toFixed(2)}s`).join(',')}（准静态，非冲击）`
             : '') +
           (svg.drop
             ? (svg.drop.landed
@@ -4147,7 +4161,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_physics',
     description:
-      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. The release height is CAPPED at min(assembly height, 200mm) and an over-height drop is refused: this test is about the landing (centre of mass, joints opening), not a fall from orbit, and the step budget follows the question. With `ground` the report also answers the STABILITY question: the mass-weighted centre of mass against the convex hull of the actual contact points (`supportMarginAtImpactMm`, `worstSupportMarginMm`, `comOutsideSupportAtImpact`; positive = over what is under it, negative = it cannot stay upright). Out of scope on purpose: part fracture and fastener failure — the bodies are rigid, and joints are IDEAL constraints, so this tool can report that a joint held (anchor drift) but not that it opened; a loose joint is asked with a `contact` joint instead — no constraint at all, the bodies held only by their own geometry and friction (a Ø8 pin in a Ø8.2 blind socket), which reports maxSeparationMm / openedAtSec / finalSeparationMm. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
+      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. The release height is CAPPED at min(assembly height, 200mm) and an over-height drop is refused: this test is about the landing (centre of mass, joints opening), not a fall from orbit, and the step budget follows the question. With `ground` the report also answers the STABILITY question: the mass-weighted centre of mass against the convex hull of the actual contact points (`supportMarginAtImpactMm`, `worstSupportMarginMm`, `comOutsideSupportAtImpact`; positive = over what is under it, negative = it cannot stay upright). Out of scope on purpose: part fracture and fastener failure — the bodies are rigid, and joints are IDEAL constraints, so this tool can report that a joint held (anchor drift) but not that it opened; a loose joint is asked with a `contact` joint instead — no constraint at all, the bodies held only by their own geometry and friction (a Ø8 pin in a Ø8.2 blind socket), which reports maxSeparationMm / openedAtSec / finalSeparationMm. A DROP deliberately does not judge a connection (declaring ground + a contact joint is refused): landing and stability are impact questions, "does it come apart" is answered by `fitSweep`, which is quasi-static and costs an order of magnitude less. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
     parameters: {
       parts: {
         type: 'array',

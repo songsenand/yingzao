@@ -87,6 +87,22 @@ if (d) {
   check('1g the declared floor is echoed', d.groundZ === 0, String(d.groundZ));
 }
 
+// ---------- 1h. a drop does NOT judge a connection ----------
+// Landing and stability are impact questions; "does this come apart" is not, and
+// mixing them lets a drop's numbers be read as "it survived the shock". The
+// combination is refused, and the refusal names the tool that does answer it.
+const mixed = await failure(call('simulate_physics', {
+  gravity: [0, 0, -G], ground: { z: 0 },
+  parts: [
+    { name: 'cube', bodyType: 'dynamic', position: [0, 0, 20], scadCode: `cube([${SIDE},${SIDE},${SIDE}], center=true);` },
+    { name: 'post', bodyType: 'fixed', position: [40, 0, 0], scadCode: 'cube([10,10,40], center=true);' },
+  ],
+  joints: [{ type: 'contact', bodyA: 'cube', bodyB: 'post', anchorWorld: [0, 0, 0], seatMm: 1 }],
+}));
+check('1h ground + a contact joint is REFUSED', /does not judge a connection/.test(mixed),
+  mixed.split('\n')[0] ?? '');
+check('1i …and the refusal points at fitSweep', /fitSweep/.test(mixed), mixed.split('\n').slice(-2, -1)[0] ?? '');
+
 // ---------- 2. the height cap ----------
 // Releasing 90mm above the ground on a 20mm cube is REFUSED: a drop may be at most
 // the assembly's own height, and never more than 200mm. Both bounds keep the step
