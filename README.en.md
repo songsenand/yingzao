@@ -337,22 +337,13 @@ by CI.
 - Capabilities already in preview.2 (four measurement families, viewport navigation, audit view, fluid progress/cancel, re-runnable checks, BOM CSV, part retirement and per-part rollback, standard-parts catalogue, kickoff gate) are in the [release notes](docs/user/preview.md).
 - Full details, evidence and known issues: [0.2.1-preview.3 release notes](docs/dev/RELEASE-NOTES-0.2.1-preview.3.md).
 
-## Fluid simulation: preview
-
-> **Not acceptance data in this build.** Internal flow (any geometry/direction, Δp drive, multiple
-> outlets, forces) works; **external flow, rotating machinery and free surface do not**, and there is
-> no external ground truth — quote trends, not absolute values.
-
-What works, what is missing, why it is frozen and the order to resume:
-[Fluid simulation summary](docs/dev/FLUID-SUMMARY-2026-12-09.md) (Chinese).
-
 ## Known limits
 
 - **Not native CAD**: no feature tree, sketch constraints or drag editing; the source of geometry is code, and STEP can come in and be exported per part (round-trip and full audit are still pending).
 - **Started as a personal tool**: documentation and acceptance were added after the results exceeded expectations; the early commit history is messy.
 - **No formal benchmark baseline**: `examples/bench` has only one N=1 exploratory run; none of the 6 tasks passed the machine checks, and 03 was left unfinished because of the server-side quota (429). It is not a comparable benchmark.
 - **Uneven tool maturity**: printability and assembly checks are relatively mature; CNC, EDM, sheet metal, turning and die casting remain `partial`; dynamic simulation is limited by the solver.
-- **Fluid simulation is in preview**: external flow, rotating machinery and free surface are out, and absolute values must not be quoted — see the section above and the [summary](docs/dev/FLUID-SUMMARY-2026-12-09.md).
+- **Fluid simulation is in preview**: internal flow (any geometry/direction, Δp drive, multiple outlets, forces) works; **external flow, rotating machinery and free surface do not**, and there is no external ground truth — quote trends, not absolute values. What works, what is missing, why it is frozen and the order to resume: [fluid summary](docs/dev/FLUID-SUMMARY-2026-12-09.md) (Chinese).
 - **Not every example is one-command rerunnable**: `examples/*/cad-data/` is gitignored; historical examples keep only documentation, source and renders.
 - **Current examples follow "new in, old out"**: when new examples enter the current table, an equal number of older ones move to the history table; directories, corpora and evidence are never deleted, only no longer shown as current.
 - **Long tasks**: background jobs still cover OpenSCAD compilation only; rendering and simulation remain synchronous (unchanged in 0.2.x).
