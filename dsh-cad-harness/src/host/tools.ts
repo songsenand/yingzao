@@ -3904,6 +3904,41 @@ export function registerCadTools(
         }
         return out;
       });
+      // ── how high a drop may be ────────────────────────────────────────────
+      // A drop test is about the LANDING (does the centre of mass stay over its
+      // support, does a joint open), not about a fall from orbit. Two limits,
+      // both measured from the assembled geometry, so the cost is bounded by the
+      // question: (1) never higher than the assembly itself, (2) never above
+      // 200mm (a tall assembly would otherwise cost tens of thousands of steps
+      // for a landing nobody asked about).
+      const MAX_DROP_MM = 200;
+      if (a.ground) {
+        const groundZ = (a.ground as { z?: number }).z ?? 0;
+        // The FALLING assembly is the dynamic bodies; a fixed fixture standing on
+        // the ground is the environment, not something being dropped. Measuring the
+        // release height over every solid made a fixture make the drop invalid
+        // ("lowest surface 0mm"), which is not what the caller asked.
+        const dynamicNames = new Set(parts.filter((p) => p.bodyType !== 'fixed').map((p) => p.name));
+        const falling = sceneSolids.filter((solid) => dynamicNames.has(solid.name));
+        const considered = falling.length > 0 ? falling : sceneSolids;
+        const lowest = Math.min(...considered.map((solid) => solid.min[2]));
+        const highest = Math.max(...considered.map((solid) => solid.max[2]));
+        const releaseHeight = lowest - groundZ;
+        const cap = Math.min(highest - lowest, MAX_DROP_MM);
+        if (!(releaseHeight > 0)) {
+          throw argError('simulate_physics', 'ground',
+            'ground is at or above the assembly\'s lowest point',
+            `the lowest surface is at ${lowest.toFixed(2)}mm and the ground at ${groundZ.toFixed(2)}mm — nothing would fall`,
+            { received: { groundZ, lowestSurfaceMm: lowest } });
+        }
+        if (releaseHeight > cap + 1e-6) {
+          throw argError('simulate_physics', 'ground',
+            `release height ${releaseHeight.toFixed(1)}mm exceeds the cap ${cap.toFixed(1)}mm`,
+            `a drop may be at most the assembly's own height (${(highest - lowest).toFixed(1)}mm) and never more than ${MAX_DROP_MM}mm: this test is about the landing, not the fall. Raise the ground to ${(lowest - cap).toFixed(1)}mm, or lower the parts, so the release height is <= ${cap.toFixed(1)}mm.`,
+            { received: { releaseHeightMm: +releaseHeight.toFixed(2), capMm: +cap.toFixed(2) } });
+        }
+      }
+
       // A DROP NEEDS A FINE STEP. The default 1/60 is fine for a hinge but not for
       // an impact: a body arriving at sqrt(2gh) advances v·dt per step, and at
       // 1.3 m/s that is 22mm per step — the solver then resolves the landing as
@@ -3911,6 +3946,18 @@ export function registerCadTools(
       // measured zero (2026-12-09, measured at 0 bounce @1/60 vs 7mm @1/500).
       // So `ground` implies "keep the arrival under 1mm per step" unless the
       // caller chose a timestep themselves.
+      let concernDropDuration: number | undefined;
+      if (a.ground) {
+        const groundZ = (a.ground as { z?: number }).z ?? 0;
+        const g = Math.abs(gravity?.[2] ?? 9810) || 9810;
+        const dynamicNames = new Set(parts.filter((p) => p.bodyType !== 'fixed').map((p) => p.name));
+        const falling = sceneSolids.filter((solid) => dynamicNames.has(solid.name));
+        const lowest = Math.min(...(falling.length > 0 ? falling : sceneSolids).map((solid) => solid.min[2]));
+        const fallMm = Math.max(1, lowest - groundZ);
+        const fallSec = Math.sqrt((2 * fallMm) / g);
+        // Land, bounce, settle: three fall times, plus a margin, capped at 2s.
+        concernDropDuration = Math.min(2, Math.max(0.5, (3 * fallSec) + 0.35));
+      }
       let timestepSec = a.timestepSec as number | undefined;
       if (timestepSec === undefined && a.ground) {
         const groundZ = (a.ground as { z?: number }).z ?? 0;
@@ -3923,7 +3970,7 @@ export function registerCadTools(
       const report = await runPhysics({
         parts,
         joints: resolvedJoints as never,
-        durationSec: a.durationSec,
+        durationSec: a.durationSec ?? concernDropDuration,
         timestepSec,
         gravity,
         ground: a.ground,
@@ -4019,7 +4066,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_physics',
     description:
-      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
+      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. The release height is CAPPED at min(assembly height, 200mm) and an over-height drop is refused: this test is about the landing (centre of mass, joints opening), not a fall from orbit, and the step budget follows the question. Out of scope on purpose: part fracture and fastener failure — the bodies are rigid and a joint is an ideal constraint. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
     parameters: {
       parts: {
         type: 'array',
@@ -4095,7 +4142,7 @@ export function registerCadTools(
       gravity: { type: 'array', description: 'mm/s². Default [0,0,-9810] (z-up).' },
       ground: {
         type: 'object',
-        description: 'A ground plane at z (mm, default 0) to drop onto. With it the report carries metrics.drop: dropHeightMm, impactTimeSec, impactSpeedMmPerSec, bounceCount, maxBounceHeightMm, restTimeSec. Without it there is no floor — free bodies fall forever, and "how long until it lands" has no answer.',
+        description: 'A ground plane at z (mm, default 0) to drop onto. The release height (lowest DYNAMIC surface above z) must be <= min(assembly height, 200mm) or the call is refused. With it the report carries metrics.drop: dropHeightMm, impactTimeSec, impactSpeedMmPerSec, bounceCount, maxBounceHeightMm, restTimeSec. Without it there is no floor — free bodies fall forever, and "how long until it lands" has no answer.',
         properties: {
           z: { type: 'number', description: 'Plane height, mm. Default 0.' },
           friction: { type: 'number', description: 'Coulomb friction of the ground. Default rapier\'s 0.5.' },

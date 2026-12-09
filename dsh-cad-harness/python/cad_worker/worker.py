@@ -7846,10 +7846,12 @@ def op_simulate_physics(params: dict) -> dict:
     # answered from data instead of guessed from one frame.
     drop_low: list = []
     drop_speed: list = []
+    drop_up: list = []
 
     def track_drop() -> None:
         low = float("inf")
         speed = 0.0
+        up = 0.0
         for name, handle in colliders.items():
             if part_types.get(name) != "dynamic":
                 continue
@@ -7857,9 +7859,14 @@ def op_simulate_physics(params: dict) -> dict:
             low = min(low, float(aabb.mins[2]))
             velocity = float(world.rigid_bodies[bodies[name]].linvel[2])
             speed = max(speed, abs(min(0.0, velocity)))
+            up = max(up, max(0.0, velocity))
         if low < float("inf"):
             drop_low.append(low)
             drop_speed.append(speed)
+            # Upward speed is what separates a BOUNCE from the solver pushing a
+            # penetrated body back out: restitution 0 still lifts the surface by
+            # ~1.5mm, but never with upward velocity.
+            drop_up.append(up)
 
     max_pen_step = -1
     topple_noted = set()
@@ -8262,14 +8269,18 @@ def op_simulate_physics(params: dict) -> dict:
             bounces = 0
             max_rise = 0.0
             airborne = False
-            for value in drop_low[impact:]:
-                if value > ground_z + 2.0:
-                    if not airborne:
-                        airborne = True
-                        bounces += 1
-                    max_rise = max(max_rise, value - ground_z)
-                else:
+            for index in range(impact, len(drop_low)):
+                # A takeoff needs BOTH an upward speed and clearance: a body that
+                # is still sitting in its own penetration socket has neither lifted
+                # nor left, and counting it produced "1 bounce, 0.00mm" (measured).
+                lifting = drop_up[index] > 50.0 and drop_low[index] > ground_z + 0.5
+                if lifting and not airborne:
+                    airborne = True
+                    bounces += 1
+                elif not lifting and drop_low[index] <= ground_z + 0.5:
                     airborne = False
+                if airborne:
+                    max_rise = max(max_rise, drop_low[index] - ground_z)
             rest = None
             for index in range(impact, max(impact, len(drop_speed) - 10)):
                 window = drop_speed[index:index + 10]
