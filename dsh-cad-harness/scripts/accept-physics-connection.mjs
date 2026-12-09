@@ -97,6 +97,33 @@ check('2b …with a separation beyond the seat depth',
 check('2c …leaving early (4.2mm seat, no glue, gravity)',
   (oc?.openedAtSec ?? 9) < 0.1, `${oc?.openedAtSec}s`);
 
+// ---------- 2b. TURN IT OVER instead of dropping it ----------
+// Six short runs with gravity along ±X/±Y/±Z: the hand test. Much cheaper than a
+// drop (no ground, no impact, coarse step) and each direction is its own claim.
+const swept = await call('simulate_physics', {
+  durationSec: 0.6,
+  gravity: [0, 0, -G],
+  fitSweep: true,
+  fitSweepSec: 0.4,
+  parts: [
+    { name: 'pin', bodyType: 'fixed', position: [0, 0, 20.8], scadCode: 'cylinder(d=8, h=30, center=true);' },
+    {
+      name: 'block', bodyType: 'dynamic', position: [0, 0, 0],
+      scadCode: 'difference() { cube([20,20,20], center=true); translate([0,0,5.9]) cylinder(d=8.2, h=4.2, center=true); }',
+    },
+  ],
+  joints: [{ type: 'contact', bodyA: 'block', bodyB: 'pin', anchorWorld: [0, 0, 5.8], seatMm: 0.3 }],
+});
+const fs = swept?.fitSweep;
+check('2b the sweep covered all six directions', fs?.directions?.length === 6, String(fs?.directions?.length));
+check('2c gravity +Z is one of them (turning it over is the point)',
+  Boolean(fs?.directions?.some((d) => d.gravity[2] > 0)), JSON.stringify(fs?.directions?.map((d) => d.gravity)));
+check('2d the socket comes apart when turned over', (fs?.failing ?? []).some((f) => /block~pin/.test(f.joint)),
+  JSON.stringify(fs?.failing ?? null));
+check('2e …and the run says so in its verdict',
+  swept?.overallStatus === 'check' && /需胶水或改设计|装配会散/.test(String(swept?.summary ?? '')),
+  `${swept?.overallStatus} · ${swept?.summary ?? ''}`);
+
 // ---------- 3. no `contact` joint ⇒ no connections block ----------
 const quiet = await call('simulate_physics', {
   durationSec: 0.4, gravity: [0, 0, -G],

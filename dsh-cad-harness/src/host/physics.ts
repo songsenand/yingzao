@@ -237,10 +237,19 @@ export interface PhysicsConnectionReport {
   openedAtSec?: number;
 }
 
+export interface PhysicsFitSweep {
+  sec: number;
+  directions: { gravity: [number, number, number]; opened: { joint: string; openedAtSec: number; maxSeparationMm: number }[] }[];
+  /** The union: a connection that opened in ANY direction. Non-empty ⇒ it comes apart. */
+  failing: { joint: string; gravity: [number, number, number]; openedAtSec: number }[];
+}
+
 export interface PhysicsReport {
   metrics: {
     /** Present only when the scenario declared a `contact` connection. */
     connections?: PhysicsConnectionReport[];
+    /** Present only when `fitSweep` was requested. */
+    fitSweep?: PhysicsFitSweep;
     /** Present only when the scenario declared `ground`. */
     drop?: PhysicsDropReport;
     maxPenetrationMm: number;

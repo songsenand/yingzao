@@ -169,6 +169,16 @@ interface PhysicsToolArgs {
    * bounces and when it comes to rest.
    */
   ground?: { z?: number; friction?: number; restitution?: number };
+  /**
+   * Turn the assembly over instead of dropping it: six short runs with gravity
+   * along ±X/±Y/±Z, reporting which declared `contact` connection opens in which
+   * direction. The hand test, at a fraction of a drop's cost (no ground, no
+   * impact, coarse step). Only meaningful with `contact` joints — an ideal joint
+   * cannot open.
+   */
+  fitSweep?: boolean;
+  /** Seconds per direction for `fitSweep`. Default 0.4. */
+  fitSweepSec?: number;
   tiltAboutAxis?: number[];
   /** Default false: jointed parts do not collide (bearing clearance is design intent). */
   jointContacts?: boolean;
@@ -3870,6 +3880,7 @@ export function registerCadTools(
           R[0]![2]! * w[0] + R[1]![2]! * w[1] + R[2]![2]! * w[2],
         ];
       };
+      const svgConnections = (joints: { type?: string }[]): boolean => joints.some((j) => j.type === 'contact');
       const resolvedJoints = (a.joints ?? []).map((j) => {
         // A gear coupling has no anchors to resolve; it only names two shafts.
         if (j.type === 'gear') return j as never;
@@ -3981,7 +3992,7 @@ export function registerCadTools(
         const impactSpeed = Math.sqrt(2 * g * fallMm);
         timestepSec = Math.min(1 / 240, Math.max(1 / 4000, 0.001 / impactSpeed));
       }
-      const report = await runPhysics({
+      const baseScenario = {
         parts,
         joints: resolvedJoints as never,
         durationSec: a.durationSec ?? concernDropDuration,
@@ -3992,7 +4003,46 @@ export function registerCadTools(
         jointContacts: a.jointContacts === true,
         solverIterations: a.solverIterations,
         ccdSubsteps: a.ccdSubsteps,
-      });
+      };
+      const report = await runPhysics(baseScenario);
+
+      // ── the FIT SWEEP: turn the assembly over instead of dropping it ────────
+      // "Will this come apart?" does not need a fall. Six short runs — gravity
+      // along ±X, ±Y, ±Z — is the hand test (turn it over, does anything fall
+      // off) and it costs a fraction of a drop: no ground, no restitution, no
+      // height cap, no impact, so the step can stay coarse. Each direction is its
+      // own reproducible observation, which a single tumble is not.
+      let fitSweep: {
+        sec: number;
+        directions: { gravity: [number, number, number]; opened: { joint: string; openedAtSec: number; maxSeparationMm: number }[] }[];
+        failing: { joint: string; gravity: [number, number, number]; openedAtSec: number }[];
+      } | null = null;
+      if (a.fitSweep && (svgConnections(resolvedJoints))) {
+        const sec = Math.max(0.1, Math.min(2, Number(a.fitSweepSec ?? 0.4)));
+        const g0 = Math.abs(gravity?.[2] ?? 9810) || 9810;
+        const dirs: [number, number, number][] = [[0, 0, -1], [0, 0, 1], [0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0]];
+        fitSweep = { sec, directions: [], failing: [] };
+        for (const dir of dirs) {
+          const g: [number, number, number] = [dir[0] * g0, dir[1] * g0, dir[2] * g0];
+          let swept;
+          try {
+            swept = await runPhysics({
+              ...baseScenario,
+              gravity: g,
+              ground: undefined,
+              durationSec: sec,
+              timestepSec: Math.max(1 / 480, Math.min(1 / 120, timestepSec ?? 1 / 120)),
+              keyframeCount: 2,
+            });
+          } catch { continue; }
+          const opened = (swept.metrics.connections ?? [])
+            .filter((c) => c.openedAtSec !== undefined)
+            .map((c) => ({ joint: c.joint, openedAtSec: c.openedAtSec!, maxSeparationMm: c.maxSeparationMm }));
+          fitSweep.directions.push({ gravity: g, opened });
+          for (const hit of opened) fitSweep.failing.push({ joint: hit.joint, gravity: g, openedAtSec: hit.openedAtSec });
+        }
+      }
+      if (fitSweep) report.metrics.fitSweep = fitSweep;
       // Render keyframes and persist the newest 4 as model-visible attachments.
       const { frames, warnings: renderWarnings } = await renderKeyframes(report, stlFiles, join(run.dir, 'frames'));
       if (renderWarnings.length > 0) {
@@ -4027,20 +4077,16 @@ export function registerCadTools(
       const fellNames = Object.entries(svg.fellOver).filter(([, v]) => v === true).map(([n]) => n);
       const maxJointGap = Math.max(0, ...(svg.initialJointGaps ?? []).map((g) => g.gapMm));
       const gapWarn = maxJointGap > 0.5;
-      const overall: RunStatus = sank || fellNames.length > 0 || svg.jointViolations.length > 0 || suspectWarnPhys || gapWarn ? 'check' : 'pass';
-      await run.commit({
-        title: runSubject('physics', geometries.map((g) => g.name), sourceVersionIds)
-          ?? `刚体物理 · ${provenanceLabel(sourceVersionIds)}`,
-        sourceVersionIds,
-        status: overall,
-        // Physics has no "excluded" case (a topple is not a contract violation),
-        // but nothing here is a clean bill either: every warning is `difficult`.
-        judgement: overall === 'check' ? 'difficult' : 'not-excluded',
-        summary: `稳态穿透 ${svg.settledPenetrationMm.toFixed(2)}mm` +
+      const fitFailures = (fitSweep?.failing ?? []);
+      const overall: RunStatus = sank || fellNames.length > 0 || svg.jointViolations.length > 0 || suspectWarnPhys || gapWarn || fitFailures.length > 0 ? 'check' : 'pass';
+      const summaryText = `稳态穿透 ${svg.settledPenetrationMm.toFixed(2)}mm` +
           (maxJointGap > 0.1 ? ` · 初始失配 ${maxJointGap.toFixed(2)}mm` : '') +
           (fellNames.length ? ` · 倒下 ${fellNames.join(',')}` : '') +
           (svg.jointViolations.length ? ` · 约束异常 ${svg.jointViolations.length}` : '') +
           (suspectWarnPhys ? ` · ⚠ 几何疑点 ${warnCountPhys}` : '') +
+          (fitFailures.length
+            ? ` · ⚠ 装配会散：${[...new Set(fitFailures.map((f) => f.joint))].join(',')} 需胶水或改设计`
+            : '') +
           (openedConnections.length
             ? ` · 脱开 ${openedConnections.map((c) => `${c.joint}@${(c.openedAtSec ?? 0).toFixed(2)}s`).join(',')}`
             : '') +
@@ -4054,7 +4100,16 @@ export function registerCadTools(
               : (svg.drop.supportMarginAtImpactMm !== undefined
                 ? ` · 重心余量 ${svg.drop.supportMarginAtImpactMm.toFixed(1)}mm`
                 : ''))
-            : ''),
+            : '');
+      await run.commit({
+        title: runSubject('physics', geometries.map((g) => g.name), sourceVersionIds)
+          ?? `刚体物理 · ${provenanceLabel(sourceVersionIds)}`,
+        sourceVersionIds,
+        status: overall,
+        // Physics has no "excluded" case (a topple is not a contract violation),
+        // but nothing here is a clean bill either: every warning is `difficult`.
+        judgement: overall === 'check' ? 'difficult' : 'not-excluded',
+        summary: summaryText,
       });
 
       const result = {
@@ -4075,9 +4130,11 @@ export function registerCadTools(
         ...(svg.gears ? { gears: svg.gears } : {}),
         ...(svg.drop ? { drop: svg.drop } : {}),
         ...(svg.connections ? { connections: svg.connections } : {}),
+        ...(svg.fitSweep ? { fitSweep: svg.fitSweep } : {}),
         notes: svg.notes,
         geometrySuspects: suspectLines,
         geometrySuspectRule: SUSPECT_RULE,
+        summary: summaryText,
         keyframes: keep.map((f) => f.view),
         runId: run.id,
         playback: PLAYBACK_HINT(run.id),
@@ -4165,6 +4222,11 @@ export function registerCadTools(
         description: 'Integration step, s. Default 1/60 — which is WRONG for fast contact: a surface moving v mm/s advances v·dt per step, and when that is comparable to the clearance the solver resolves the teeth as interpenetration (a worm at 2 rad/s on a 4mm pitch radius advances 0.133mm/step against a 0.03–0.15mm backlash). Rule of thumb: v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft. Cost is linear in steps.',
       },
       gravity: { type: 'array', description: 'mm/s². Default [0,0,-9810] (z-up).' },
+      fitSweep: {
+        type: 'boolean',
+        description: 'Turn the assembly over instead of dropping it: six short runs with gravity along ±X/±Y/±Z, driven by the declared `contact` joints. Reports `fitSweep.failing` — connections that open in at least one direction, i.e. "it comes apart when handled"; a non-empty list makes the run `check` and the summary says 需胶水或改设计. No ground, no impact, coarse step: much cheaper than a drop. Only meaningful with `contact` joints (an ideal joint cannot open).',
+      },
+      fitSweepSec: { type: 'number', description: 'Seconds per direction for fitSweep. Default 0.4.' },
       ground: {
         type: 'object',
         description: 'A ground plane at z (mm, default 0) to drop onto. The release height (lowest DYNAMIC surface above z) must be <= min(assembly height, 200mm) or the call is refused. With it the report carries metrics.drop: dropHeightMm, impactTimeSec, impactSpeedMmPerSec, bounceCount, maxBounceHeightMm, restTimeSec. Without it there is no floor — free bodies fall forever, and "how long until it lands" has no answer.',
@@ -4205,6 +4267,7 @@ export function registerCadTools(
             description: 'Parts far from everything BY THEIR OWN SIZE (gap ÷ bbox diagonal > 5) or simple box geometry (<= 24 triangles). A fact, not a verdict: status is unchanged. Empty is the normal case.',
           },
           geometrySuspectRule: { type: 'string', required: true, description: 'The rule applied to produce geometrySuspects, in words.' },
+          summary: { type: 'string', required: true, description: 'The one-line verdict, same text the run commits: penetration, topple, drop landing, stability margin, and any connection that comes apart.' },
           connections: {
             type: 'array',
             description: 'One entry per `contact` joint: did the declared connection HOLD? maxSeparationMm is the largest anchor separation during the run, openedAtSec is the first moment it exceeded the tolerance (absent = it held).',
@@ -4216,6 +4279,45 @@ export function registerCadTools(
                 finalSeparationMm: { type: 'number', required: true },
                 toleranceMm: { type: 'number', required: true },
                 openedAtSec: { type: 'number' },
+              },
+            },
+          },
+          fitSweep: {
+            type: 'object',
+            description: 'Present when `fitSweep` was requested: gravity along ±X/±Y/±Z, short runs, per-direction list of which declared connection opened. `failing` is the union — non-empty means the assembly comes apart when turned over.',
+            additionalProperties: false,
+            properties: {
+              sec: { type: 'number', required: true },
+              directions: {
+                type: 'array', required: true,
+                items: {
+                  type: 'object', additionalProperties: false,
+                  properties: {
+                    gravity: { type: 'array', required: true, items: { type: 'number' } },
+                    opened: {
+                      type: 'array', required: true,
+                      items: {
+                        type: 'object', additionalProperties: false,
+                        properties: {
+                          joint: { type: 'string', required: true },
+                          openedAtSec: { type: 'number', required: true },
+                          maxSeparationMm: { type: 'number', required: true },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              failing: {
+                type: 'array', required: true,
+                items: {
+                  type: 'object', additionalProperties: false,
+                  properties: {
+                    joint: { type: 'string', required: true },
+                    gravity: { type: 'array', required: true, items: { type: 'number' } },
+                    openedAtSec: { type: 'number', required: true },
+                  },
+                },
               },
             },
           },
