@@ -65,6 +65,14 @@ denial. Export uses the same `auditExport` verdict. A single-version export also
 requires the version to be in the current assembly; a draft/old version is treated
 as blocked (confirm is required and the file is marked unverified).
 
+**Invite (attention, not evidence)**: `cad_deliver` (`invite`) takes `{versionId, note}`
+(`note` ≤ 200 chars) and pins **one version** into this conversation's attention list. A fresh
+invitation opens/points the CAD panel at that version only when the panel is closed or on
+another record; it **never overwrites a view the human chose by hand**. Duplicates collapse,
+and the entry stops being relevant once that version is no longer the newest, the part is
+retired, delivery is accepted, or the human acknowledges it. It is **not** review or delivery
+evidence, and it never means the human has looked.
+
 **Panel**: `/api/cad/deliver/state` returns the live state, warnings, and the
 revision-scoped receipt / defer / reminder; the delivery overlay shows delivered
 (with warning count), ready-not-delivered, blocked, deferred or escalated. There

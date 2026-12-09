@@ -80,7 +80,7 @@
 | ID | 事项 | 为什么是门禁 | 估时 |
 |---|---|---|---|
 | Q2 | 工具面 v1 冻结 + 验收修复 | “工具编组稳定”不是口号：现有名字/action 要冻结（改/删走弃用，新增允许），冻结计数要改成元数据推导。<br>**已收口 2026-11-26；2026-11-29 增 `cad_part retire`，2026-11-30 增 surface-only `cad_deliver present`，同日晚增 `cad_deliver defer`**：ledger `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`（9 面 × 48 action）+ 迁移表/弃用策略 `TOOL-SURFACE-MAP.md`；`accept-cad-all-surfaces` 由 7 项红转全 PASS；`accept-tool-surface` 加 ledger 同步门禁并进 `accept:preview` | 2–3d |
-| Q1 | 上下文 / 工具面 token 预算（节约 token） | 用户明确要求；9 面 + surface-only `present` 的固定前缀为 5,889 chars（对照 46 个 legacy 工具 110,484 chars，降 94.7%；预算线 6 KB 已达标），剩下的是 3 任务 A/B，否则“降了”没有不回归的保证 | 3–5d |
+| Q1 | 上下文 / 工具面 token 预算（节约 token） | 用户明确要求；9 面 + surface-only `present` 的固定前缀基线为 **5,930** chars（`docs/TOKEN-BASELINE.json`，录制 2026-11-26；2026-12-09 实测 6,017，仍在 6144 预算内），对照 **104,675** chars / 45 个 legacy 工具（降 94.3%），剩下的是 3 任务 A/B，否则“降了”没有不回归的保证 | 3–5d |
 
 ### B. 视口与装配（“看得好”）
 

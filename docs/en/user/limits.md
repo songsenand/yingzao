@@ -63,7 +63,7 @@ These are **known limits**, not bug reports waiting to be fixed. Knowing them is
 
 - **A session must explicitly select a project** (the agent selects or creates one) and stays there; `cd` does not switch it. Start a new session to change projects.
 - **No multi-user, permissions, cloud or mobile.** Local single-user tool.
-- **Very image-heavy sessions may be rejected upstream.** The default window keeps 24 images; headless sessions can lower it.
+- **Very image-heavy sessions may be rejected upstream.** Cad-preset sessions keep a 24-image window; sessions without a preset name (e.g. headless) need `DSH_CAD_IMAGE_WINDOW=1` to apply the same window.
 
 ## What to do at a limit
 

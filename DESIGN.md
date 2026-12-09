@@ -8,7 +8,7 @@
 > 是按发生时的事实留档的，其中出现的 `DESGIGN.md` 一律指本文件，**不回改**。
 > 活文档与代码里的引用已全部更新。
 
-**版本**：v2.35（2026-12-02；回填至 §41 与 12-02 的 brief/外观改动，逐版变更看 git log）
+**版本**：v2.36（2026-12-09；文档一致性回填：MPM 弃用、回滚/审批状态、计数与环境变量；逐版变更看 git log）
 > **版本记录 = git log（用户拍板 2026-10-23）。** §11 的逐版清单冻结于 v2.15：它写多读少，且
 > 每轮都滞后。此后"这一版改了什么"看 `git log --oneline -- DESIGN.md`，取舍看 `DECISION-LOG.md`。
 **目标读者**：编码 Agent
@@ -42,7 +42,7 @@
 **验证层**（视觉循环之外，按需触发）：
 - 装配间隙验证（几何布尔）
 - 轻量刚体物理（rapier）
-- MPM 流体仿真（CPU 离线内核已交付；M4R 起场景代码归 LLM，结果可视化为一等公民）
+- MPM 流体仿真（CPU 离线内核已于 M4 交付；**2026-12-08 起弃用**，见 §29；M4R 起场景代码归 LLM，结果可视化为一等公民）
 - MPM 分析（v2.4 重定义：插件供数据与渲染，解读归 LLM）
 
 ---
@@ -59,7 +59,7 @@
 | 多模态 LLM 视觉评审循环 | 完整实现 |
 | 装配间隙数值验证 | 完整实现 |
 | 轻量刚体物理仿真（rapier） | 完整实现 |
-| MPM 流体仿真 | CPU 离线内核已交付（M4）；M4R：库化开放给 LLM（自有 shell + 真实模块，无专用场景 API） |
+| MPM 流体仿真 | ~~CPU 离线内核已交付（M4）~~ **2026-12-08 起弃用**（G0-0，§29）：`simulate_fluid` 仅作兼容保留一个 minor，新流体问题走 LBM（`simulate_fluid_lbm`）。历史：M4R 库化开放给 LLM |
 | LBM 通用 CFD（native 默认，XLB test-only） | 2026-12-07：native numba D3Q19 BGK 默认；XLB/JAX/Warp 出默认锁（−746 MB）；`simulate_lbm`（global 快速）+ `simulate_fluid_lbm`（project 可视/裁决，V1+V2+V3+N15 已落）双入口；solver 插件独立（§29） |
 | MPM 结果可视化 | M4R 主线：面板粒子回放 + 渲染参数化进库 + 帧数据落盘（可视化一等公民） |
 | MPM 结果 → 修改建议 | ~~规则引擎~~ 取消（v2.4）：插件供数据与渲染，解读归 LLM |
@@ -106,20 +106,20 @@
 │  │                                                   │  │
 │  │  ┌─── Host 半 (Node.js) ──────────────────────┐  │  │
 │  │  │  generate_part 工具                        │  │  │
-│  │  │    ├─ SCAD 生成（调 LLM）                  │  │  │
-│  │  │    ├─ OpenSCAD CLI 编译 (Manifold)         │  │  │
+│  │  │    ├─ CAD 生成（会话 Agent 写代码）        │  │  │
+│  │  │    ├─ OpenSCAD CLI / CadQuery 编译          │  │  │
 │  │  │    └─ 版本写入                              │  │  │
-│  │  │  validate_assembly 工具                    │  │  │
-│  │  │    └─ 布尔交集 + 最小距离                   │  │  │
+│  │  │  多视角渲染 / 视觉评审 / 测量              │  │  │
+│  │  │  validate_assembly / motion / physics /    │  │  │
+│  │  │  fluid：全部 headless（§4.2）               │  │  │
 │  │  │  export / project/export 路由               │  │  │
 │  │  │    └─ 交付审计 → 409 / _UNVERIFIED / 审计  │  │  │
 │  │  └────────────────────────────────────────────┘  │  │
 │  │                                                   │  │
 │  │  ┌─── Client 半 (浏览器) ─────────────────────┐  │  │
 │  │  │  3D 预览面板 (Three.js)                    │  │  │
-│  │  │  多视角渲染 + 拼图截图                      │  │  │
-│  │  │  刚体物理面板 (rapier)                     │  │  │
-│  │  │  MPM 仿真面板 (WebGPU)                     │  │  │
+│  │  │  交互预览 + 剖切 / 爆炸 / 测量 / 标注      │  │  │
+│  │  │  运行回放（motion / physics / fluid）      │  │  │
 │  │  │  产物浏览器（版本 + 运行）                    │  │  │
 │  │  └────────────────────────────────────────────┘  │  │
 │  └──────────────────────────────────────────────────┘  │
@@ -202,7 +202,7 @@ node scripts/audit-tool-contracts.mjs      # 当前工具表（含参数与返�
 | `dsh.client.platform` | `'web'` | 静态客户端插件 |
 | `dsh.client.external` | `['@deepseek-ai/dsh-api-session-controller/client']` | 会话控制器基座由宿主提供；React 走 ModuleLoader 平台表，不必声明 |
 | `files` | 见 `package.json`（`lib/`、`python/`、`skills/`、`presets/`、`schemas/`、`library/`、`mirror/`、`docs/` 等） | 发布白名单；`src/` 不进包（宿主只加载 `lib/`） |
-| `scripts.build` | `npm run typecheck && node esbuild.mjs` | **类型检查是构建的前置**：esbuild 不做类型检查（2026-10-23 审计 A2） |
+| `scripts.build` | `npm run typecheck && node esbuild.mjs && npm run build:types && node scripts/ship-docs.mjs` | **类型检查是构建的前置**：esbuild 不做类型检查（2026-10-23 审计 A2）；声明与随包文档也由这条链产出 |
 | `scripts.typecheck` | `tsc --noEmit` | 同上 |
 | `scripts.accept` | 串起全部离线验收（数量见 `package.json`） | 结构、词表、索引、契约、面板 |
 
@@ -211,7 +211,7 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
 
 ### 5.3 Host/Client 接线（当前实作）
 
-- **工具**：47 个内部 op，经 9 个 surface 暴露为模型可见工具。名册与参数见
+- **工具**：54 个内部 op（其中 51 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
   `docs/TOOL-CONTRACTS.md`（由 `scripts/audit-tool-contracts.mjs --write` 生成，`--check` 比对全文）。
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
@@ -423,6 +423,11 @@ interface PhysicsResult {
 
 > **v2.10 回填**：原文的「WebGPU 跑 MLS-MPM、Three.js 粒子渲染、实时 >30FPS」为 M1 期规划。实作改为 **Host 侧 CPU MLS-MPM**（纯 TS typed arrays，离线跑几十万粒子），WebGPU 移交后续交互面板；分析解读按 v2.4 交还 LLM（§6.7）。
 
+> **2026-12-08 弃用（G0-0，§29）**：`simulate_fluid`（MPM）已标 `DEPRECATED` 并返回
+> `metrics.deprecated`，仅为兼容保留一个 minor；新的流体问题走 `simulate_fluid_lbm`
+> （`cad_simulate` action `lbm-fluid`）。本节保留 MPM 的实现记录，**不再是当前流体路线**；
+> 现状、缺口与冻结原因见 `docs/dev/FLUID-SUMMARY-2026-12-09.md`。
+
 **粒子级约束（F1b，2026-11-27）**：每步投影后，离开流体连通域或深于 `max(0.3mm, 0.75×dx)` 在壁内
 的粒子被**放回上次合法位置**并把带它出去的速度分量清零——是**墙不是删除**，因此
 `escaped + active = count0` 仍然精确。按**粒子**（不是按步）计数 `absorbedInWall`/`leakedOutside`：
@@ -591,13 +596,16 @@ profile 层（不属于任何项目）：
 ```
 
 **实现要点**：
-- 版本号 `vNNN` 自增；`parentVersion` 串迭代链；`status` 字段目前恒为 `'draft'`（**审批/回滚尚未实现**，见下）
+- 版本号 `vNNN` 自增；`parentVersion` 串迭代链；`status` 字段目前恒为 `'draft'`（**版本签核/审批流转尚未实现**，见下；单零件回退已实现）
 - 版本**不可变**：重复迭代产生新目录，不覆写历史
 - `saveVersion` 接收编译产物（STL/渲染图/datum 全集），失败轮次也入库（保留错误现场）
 - 面板：版本下拉（v2.13，取代 chips 网格）+ 多格式导出（STL/3MF/OFF/OBJ/WRL，转换一次缓存）+ 参数滑块防抖预览；布局见 §6.9
 
 **验收**：每轮自动创建新版本；manifest 与实际文件一致；导出格式可用；任意历史版本可加载预览。
-**未实现（诚实标注）**：❌ 回滚到历史版本的一键操作；❌ 版本审批流转（`approved/rejected` 仅存在于类型定义，无路由/无 UI）。二者随人审通道（§4 权威编辑）一并待办。
+**未实现（诚实标注）**：❌ 版本 manifest 的 `approved/rejected` 签核流转（仅存在于类型定义，面板没有“签核”动作）。
+**已实现（2026-12-03）**：单零件回退 `cad_part` (`revert`)——旧几何的新版本 + 同一调用内改指契约，
+批准走面板的 review 队列（`/api/cad/review/*`），历史与旧证据都不复用（`docs/dev/REVERT-PLAN.md`）。
+整机/契约级回退仍不在范围内。
 
 ---
 
@@ -1269,7 +1277,7 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 
 > **当前实作（仓库 0.2.1-preview.3 已发布；npm latest 即本版）**：npm 包 `dsh-cad-harness` 已发布，`dsh plugin add dsh-cad-harness` 是推荐路径；同时保留 GitHub Release tarball（离线/内网）与本地源码 `-w` 链接（虚拟 DSH 沙箱即此法）。定位见 HARNESS.md §1/§10。
 
-### 7.1 安装方式（0.2.1-preview.1）
+### 7.1 安装方式
 
 **npm（推荐）**：
 
@@ -1304,9 +1312,10 @@ node scripts/setup.mjs --openscad=auto
 其中 `customSkillDirs` 是**安装机绝对路径**。`sync-cad-preset.mjs` 仍保留为手动/旧流程入口，
 用户路径统一走 `setup.mjs`；`--check` 在路径过期或缺 skill 时退出 1。
 
-### 7.2 版本约定（0.2.0）
+### 7.2 版本约定（0.2.1 线）
 
-- `package.json` version 为 `0.2.0`（仓库待发布版本；npm 最新已发布为 `0.1.2-preview.1`）；npm 公开发布，tarball 作为离线/内网备选。
+- `package.json` version 为 `0.2.1-preview.3`（2026-12-06 已发布，npm `latest` 即本版）；仓库根 `package.json` 的 version 由 `sync-root-version.mjs` 跟随。npm 公开发布，tarball 作为离线/内网备选。
+- **0.2.0 不单独发布**；0.2.1 线沿用 0.2.0 的 17 项门禁作为预发布门禁（`docs/dev/RELEASE-0.2.0.md`）。
 - 发布 tag 与 npm 版本一致；`0.1.0-preview.1` 起的发布记录见 git tag 与 npm registry time。
 - 版本可追溯性靠 git 提交（DCO）+ 插件自身版本库（`versions/vNNN` + manifest）+ 验收脚本。
 - 本地提交使用 `git commit -s`；发布前检查 `accept:preview` / `rehearse:preview`。
@@ -1629,6 +1638,9 @@ node scripts/setup.mjs --openscad=auto
 
 ## 12. TODO 清单（v2.12 重排：已完成 / 当前主线 / 待办 / 长期）
 
+> **2026-12-09 现状**：本节是 2026-09-28 的快照，只留作历史脉络；**当前顺序与状态以
+> [docs/dev/TODO.md](docs/dev/TODO.md) 为准**。下面已按最新事实校正若干处（剖切、skill 化、worker、MPM 弃用）。
+
 ### 12.1 已完成（保留脉络，不再排优先级）
 
 | 项 | 结果 |
@@ -1636,12 +1648,12 @@ node scripts/setup.mjs --openscad=auto
 | measure_distance 两点测量 | ✅ 2026-09-25（datum 锚点免吸附 / 表面吸附 / 跨零件；accept-measure） |
 | measure_closest 最近点对求解器 | ✅ 2026-09-25（零坐标；球探针解析分支 + 标注渲染） |
 | M3.6 机构运动仿真 | ✅ 2026-09-25（纯约束 + Manifold 干涉时间线；四冲程 17/17） |
-| M4 MPM 流体 | ✅ 2026-09-25（SDF/粒子/守恒/点云渲染；accept-m4 24/24） |
+| M4 MPM 流体 | ✅ 2026-09-25（SDF/粒子/守恒/点云渲染；accept-m4 24/24）；**2026-12-08 弃用，见 §29** |
 | M4R 支柱 B 可视化一等公民 | ✅ 2026-09-26（帧 `.bin` + 6 条路由 + 面板三 Tab 回放，v2.5） |
 | 装配清单 v1（BOM + 可执行 ICD） | ✅ 2026-09-28（datum 四类 / assembly.json / L0 算子 / 邻接发现；accept-assembly 14/14，v2.7） |
 | 外部几何导入（`import_part`） | ✅ 2026-10-01（STL 二进制/ASCII → 一等版本；非实体默认拒收；导入件可作接口端点；accept-import 35/35，v2.15） |
 
-### 12.2 当前主线（A0' 装配表示 + 装配视觉表达，DESIGN.md §31.2）
+### 12.2 当时主线（A0' 装配表示 + 装配视觉表达，DESIGN.md §31.2）
 
 | 项 | 说明 | 状态 |
 |---|---|---|
@@ -1650,7 +1662,7 @@ node scripts/setup.mjs --openscad=auto
 | 装配清单 v2：介入分级 | `review: auto\|human` 字段（零件内变更自动、接口/端口变更必审），接版本 manifest status | 待办 |
 | 装配级版本图 | 装配 = 零件版本引用图（A@v3 + B@v7 → 装配 v12）；当前版本库仍是零件级。**拼接（按版本号布尔合成新件）依赖它** | 待办 |
 | 邻接/空间查询面 | 「谁碰到这个面」类查询 + 未声明接口发现已有雏形（`validate_assembly` 对账），需可查询化 | 部分 |
-| 装配视觉表达 | 部件显隐/高亮、剖切、爆炸视图、接口（datum）可视化标记；渲染图在复杂装配下判读退化，这是 LLM 与人共同的眼睛 | 部分完成：爆炸视图（视口一步入口，§40）、逐件显隐/隔离/高亮已落；datum 标记、任意剖切待办 |
+| 装配视觉表达 | 部件显隐/高亮、剖切、爆炸视图、接口（datum）可视化标记；渲染图在复杂装配下判读退化，这是 LLM 与人共同的眼睛 | 部分完成：爆炸视图（视口一步入口，§40）、逐件显隐/隔离/高亮、任意剖切 + 封盖（2026-11-27，U20）已落；datum 标记待办 |
 
 ### 12.3 待办（非主线）
 
@@ -1659,11 +1671,11 @@ node scripts/setup.mjs --openscad=auto
 | M4R 支柱 A：库化拆分 + `examples/` | `fluid.ts` 场景语义拆库级原语（种子/驱动/度量分离）+ `examples/` 场景脚本（`simulate_fluid` 等价回归基准）；支柱 B 已交付 | 待办 |
 | 人审反馈 A 路径（composer 草稿 chip） | 修复草稿 chip 不渲染（服务层已通）；修好后 tray「图+文」两步合并为「一键发送」。**当前替代**：剪贴板粘贴 + 标注链路可用 | 待办 |
 | 图片修剪扩展 | 多轮历史图片累积；**已实现（v2.13p，§13.10）**：DeepSeek 走 `maxImagesPerRequest=24`+`imageOffloadCountQuantum=8`（cordis.patch.yml），pi-ai 走 `maxRequestImages=24` + `maxRequestImageBytes=2.5MiB`（v2.16 补计数预算，§14；image-budget.ts 启动时写入 settings）。旧轮图片由适配器换成带路径的文本占位，`read_image` 可随时取回；实测语料 88 图峰值 → 24，图片 token 36.0M → 18.6M | ✅ 完成 |
-| 版本审批与回滚 | §6.8 标注的未实现项：`approved/rejected` 仅存在于类型定义，无路由无 UI；回滚无一键操作 | 待办 |
+| 版本审批与回滚 | **回滚已实现（2026-12-03）**：`cad_part` (`revert`) 造旧几何的新版本 + 同一调用改指契约 + review 队列批准（§6.8）。**仍待办**：版本 manifest 的 `approved/rejected` 签核流转（`version.ts` 恒写 `draft`）与整机/契约级回退 | 部分完成 |
 | 权威编辑通道 | 约束保持的精确编辑 + 可追溯（DESIGN.md §30 生产力缺口；Customizer 只改顶层标量） | 待办 |
-| skill 化 | 三层判据选型、参数甜点、陷阱清单写成 skill（HARNESS.md §6；判据：删掉 skill 读源码仍可达成 = 合格导览） | 待办 |
+| skill 化 | 三层判据选型、参数甜点、陷阱清单写成 skill（HARNESS.md §6；判据：删掉 skill 读源码仍可达成 = 合格导览） | ✅ 已完成（5 个 skill：cad-toolbox / cad-assembly / cad-manufacturing / cad-modeling-measure / cad-simulation） |
 | python-engine 集成 | ~~试探已完成并确认可用~~ **已取消（v2.13）**：架构 A 不用 OpenSCAD 内嵌 Python（ABI 绑死 3.10 + 无 pip 生态）；试探结论存档 DECISION-LOG 2026-09-28（补记） | ❌ 取消 |
-| **Python 领域运行时落地** | **供给 v1 已交付（v2.30，2026-10-08，§26）**：插件自带独立 CPython（python-build-standalone，pin 3.13.16）+ 锁定 venv + `run_python` / `python_runtime`；时机是运行期（首次调用/`eager` 预热），不是 postinstall（pnpm 11 拦脚本）。**待做**：§12.3 的常驻 worker + JSON-lines 协议，第一步接 M4R 支柱 A 的 `examples/` 场景脚本。规范见 DESIGN.md §31.3 | 🚧 v1 完成 / worker 待办 |
+| **Python 领域运行时落地** | **供给 v1 已交付（v2.30，2026-10-08，§26）**：插件自带独立 CPython（python-build-standalone，pin 3.13.16）+ 锁定 venv + `run_python` / `python_runtime`；时机是运行期（首次调用/`eager` 预热），不是 postinstall（pnpm 11 拦脚本）。常驻 worker + JSON-lines 协议已于 2026-10-08 落地（batch 0，§26.4）。规范见 DESIGN.md §31.3 | ✅ v1 + worker 完成 |
 | 草稿 chip 渲染调查 | 与 A 路径同源 | 与 A 合并 |
 
 ### 12.4 长期与中期储备
@@ -3330,7 +3342,9 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > `cad_simulate hotspots`、`cad_deliver affected/retire`）；2026-11-29 再增 `cad_part retire`（零件注销）；
 > 2026-11-30 再增 surface-only `cad_deliver present` / `defer`（交付门控）；2026-12-01 再增
 > `cad_inspect versions`（项目索引）；2026-12-02 再增 `cad_part library`（标准件目录 `list`/`get`/`import`），2026-12-03 再增 `cad_part revert`（单零件回退：旧几何的新版本 + 同一调用内改指契约，见 `docs/dev/REVERT-PLAN.md`），
-> 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范）；
+> 2026-12-04 再增 surface-only `cad_deliver invite`（注意力钉：把一条记录钉到某个版本），
+> 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范），2026-12-08 再增
+> `cad_check retention`（装配可装入性：按声明序列判零件能否取出）；
 > 当前是 **9 个 surface / 54 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
@@ -4016,10 +4030,10 @@ PARAMS/Customizer 只改顶层标量，够不上。**待建**。
    （datum 三类扩展 / `assembly.json` / L0 算子 distance + diameter-match / hard-intent
    双通道 / 邻接发现 / `check_assembly` 工具+路由 / `accept-assembly` 14/14；schema 见
    `docs/archive/ASSEMBLY-SCHEMA-PROPOSAL.md`）；**待续**：层级递归（v2）、L1 运动接口（v2）、
-   spring/流道（v3）。视觉面：部件显隐/高亮、剖切、爆炸视图、接口（datum）可视化标记、装配
-   回放（motion playback 已有底子）——**未开工**。依据：复杂装配下渲染图判读会退化
+   spring/流道（v3）。视觉面：部件显隐/高亮、任意剖切 + 封盖、爆炸视图、逐件隔离已落
+   （2026-11/12）；接口（datum）可视化标记与装配回放仍待办。依据：复杂装配下渲染图判读会退化
    （遮挡/细节小），"视觉管像不像、数值管对不对、**装配关系管接没接对**"。
-3. **skill 化**——把三层判据选型、参数甜点、陷阱清单写成 skill（HARNESS §6）。
+3. **skill 化**——已交付 5 个 skill（`cad-toolbox` / `cad-assembly` / `cad-manufacturing` / `cad-modeling-measure` / `cad-simulation`，2026-11）；判据仍是“删掉 skill 读源码仍可达成”。
 4. **权威编辑通道**——约束保持的精确编辑 + 可追溯（§30.16）。
 5. ~~python-engine 集成~~ **取消（2026-09-28）**——架构 A 不用 OpenSCAD 内嵌 Python。
 6. **Replicad/STEP 桥**（后置；内核可插拔是防御性储备，不是当前目标）。
@@ -4077,8 +4091,9 @@ sampling），另由 `accept-check-sweep` / `accept-motion-fit-tool` 覆盖早�
 | 变量 | 作用 | 默认 |
 |---|---|---|
 | `DSH_CAD_PYTHON` | `auto` / `eager` / `off` / `system` | `auto`（启动只健康检查，首次调用才阻塞供给） |
-| `DSH_CAD_PYTHON_BIN` | `system` 模式下的解释器绝对路径 | PATH 上的 `python3`。**注意**：代码检查 CPython ≥3.10，但依赖锁按 pin 的 3.13.16 生成、编译类包只列 cp313 wheel ⇒ **实际可行的是 3.13**（待实测确认后收敛） |
-| `DSH_CAD_PYTHON_MIRROR` | 解释器归档的下载根 | **GitHub 优先，npmmirror 兜底**（`python-lock.ts` 的 `baseUrl` + `mirrors`；`python-runtime.ts` 依次尝试）。原文档写反了（2026-10-23 核对） |
+| `DSH_CAD_PYTHON_BIN` | `system` 模式下的解释器绝对路径 | PATH 上的 `python3`。**只接受 CPython 3.13**（锁只列 cp313 wheel；3.10–3.12 / 3.14 一律拒绝并给 fix） |
+| `DSH_CAD_PYTHON_ARCHIVE` | 本地 PBS 归档，等同 `--from-python`；按锁 sha256 校验，完全不走网络 | — |
+| `DSH_CAD_PYTHON_MIRROR` | 解释器归档的下载根（覆盖默认顺序） | **npmmirror 优先，GitHub 兜底**（`python-runtime.ts` 按 `mirrors` → `baseUrl` 顺序尝试；2026-11-30 起） |
 | `DSH_CAD_PYTHON_INDEX_URL` | pip 索引单源覆盖 | `PIP_INDEXES`：阿里云优先，`pypi.org` 兜底 |
 | `DSH_CAD_PYTHON_ROOT` | 运行时落点覆盖（测试 / 多实例） | `$DSH_HOME/cad/runtime` |
 | `DSH_CAD_PIP_CACHE_DIR` | pip wheel 缓存目录 | `<runtime root>/cache/pip` |
@@ -4111,6 +4126,10 @@ sampling），另由 `accept-check-sweep` / `accept-motion-fit-tool` 覆盖早�
 | `CAD_MPM_JITTER_AMP` | 覆盖 MPM 初始抖动幅度（量结果对输入扰动的敏感度） |
 | `CAD_MPM_ENGINE=numba\|numpy` | 强制 MPM 内核；不可用即**响亮失败**，不静默回落 |
 | `CAD_LBM_ENGINE=off` | 关闭 LBM 车道（`off` 响亮拒绝，无回退引擎） |
+| `DSH_CAD_KERNEL` / `DSH_CAD_COMPILE_BACKEND` | 覆盖 `$DSH_HOME/cad/backend.json` 的项目内核 / OpenSCAD 编译后端（`backend.ts`；优先级：环境变量 > backend.json > 默认）。正常用 `dsh-cad-backend`，只在定位时用环境变量 |
+| `DSH_CAD_DELIVERY_PUSH=off` | 关闭交付门的主动提醒 / 核查回合（默认开）。**只用于救火**，不是绕过交付门的通道 |
+| `DSH_CAD_BRIEF_GATE=off` | 紧急关闭开工 brief 的硬前置（默认开；见 `docs/llm/assembly.md`） |
+| `DSH_CAD_OVERRIDE_SITE` | 覆盖用户 overlay 的落点（测试 / 多实例） |
 
 ### 32.5 平台裁剪与"就绪"的判据
 
@@ -4150,7 +4169,7 @@ GLB viewer，只需加 client GLTFLoader + 路由 + 版本元数据，不必恢�
 ### 33.3 验收
 
 ```bash
-node scripts/accept-skill-tools.mjs   # 五个 skill；工具数为 43
+node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 54 个 op
 npm run typecheck
 ```
 

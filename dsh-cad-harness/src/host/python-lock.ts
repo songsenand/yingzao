@@ -18,7 +18,7 @@ export interface PythonBuildTarget {
 export interface PythonBuildLock {
   pythonVersion: string;
   buildTag: string;
-  /** Canonical download root; mirrors are tried after it. */
+  /** Canonical download root. NOTE: `python-runtime.ts` tries `mirrors` FIRST (2026-11-30), then this. */
   baseUrl: string;
   mirrors: readonly string[];
   /** Directory the archive is rooted at, stripped during extraction. */

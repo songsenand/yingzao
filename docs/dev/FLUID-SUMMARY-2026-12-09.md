@@ -2,7 +2,7 @@
 
 > **状态：冻结。** 用户决定暂停推进，等两件事想清楚再开（见 §4）。
 > 本文是冻结时的完整状态：能做什么、缺什么、踩过哪些坑、重新开工该按什么顺序。
-> 对外口径看 [README](../../README.md#流体仿真测试阶段)；设计细节看
+> 对外口径看 [README](../../README.md#已知边界)；设计细节看
 > [FLUID-OPEN-BOUNDARY-DESIGN.md](FLUID-OPEN-BOUNDARY-DESIGN.md)。
 
 ---
@@ -101,7 +101,7 @@
 
 | 想知道 | 去哪 |
 |---|---|
-| 对外口径（能/不能） | [README](../../README.md#流体仿真测试阶段) |
+| 对外口径（能/不能） | [README](../../README.md#已知边界) |
 | 外流设计与闸门 | [FLUID-OPEN-BOUNDARY-DESIGN.md](FLUID-OPEN-BOUNDARY-DESIGN.md) |
 | 全过程记录与证据 | [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md) |
 | 后端分层与各步实测 | [FLUID-BACKENDS.md](FLUID-BACKENDS.md) |

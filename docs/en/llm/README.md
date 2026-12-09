@@ -30,7 +30,7 @@ Six actions added on 2026-11-25: `cad_session kernel` (switch the project author
 
 1. **`skills/cad-toolbox`** — read the router first: which question belongs to which tool, and what each output family may claim.
 2. **`docs/en/llm/` (this directory)** — read deeper when needed: engine boundaries, traps, delivery discipline, coordinate/manifest conventions.
-3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** — the authority for each internal op's parameters and fields (generated; do not hand-edit; call names are the table above).
+3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** — the authority for each internal op's parameters and fields (generated; do not hand-edit; call names are the table above; surface-only `present` / `defer` / `invite` are in `delivery.md`).
 4. **`HARNESS.en.md` / `DESIGN.md`** — only when the question is “why was it designed this way?”.
 
 ## In this directory
@@ -38,6 +38,7 @@ Six actions added on 2026-11-25: `cad_session kernel` (switch the project author
 | File | Content | Status |
 |---|---|---|
 | `engines.md` | Boundaries of motion/physics/fluid/LBM/stress, and what they cannot answer | present |
+| `cadquery.md` | CadQuery authoring contract, `result`/`show_object`, datum order and error codes | present |
 | `assembly.md` | Manifest shape, operators, pose, thresholds, imported parts/stock | present |
 | `manufacturing.md` | Printability checklist, process profiles, trust ladder, calibration, sealed cavities/tool reach | present |
 | `processes.md` | Process catalogue: `allowed` decision space vs `support` evaluator; planned/partial tiers and handoff | present |

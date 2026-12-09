@@ -30,7 +30,7 @@
 
 1. **`skills/cad-toolbox`** —— 先读路由：哪个问题找哪个工具、三组输出各允许说什么。
 2. **`docs/llm/`（本目录）** —— 需要深度时读：引擎边界、陷阱、交付纪律、坐标/清单约定。
-3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** —— 每个内部 op 的参数与字段权威（生成物，不手改；调用名以上表为准）。
+3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** —— 每个内部 op 的参数与字段权威（生成物，不手改；调用名以上表为准；surface-only `present` / `defer` / `invite` 见 `delivery.md`）。
 4. **`HARNESS.md` / `DESIGN.md`** —— 只在问“为什么这样设计”时读。
 
 ## 本目录
@@ -38,6 +38,7 @@
 | 文件 | 内容 | 状态 |
 |---|---|---|
 | `engines.md` | 运动/物理/流体/LBM/应力的模型边界，以及它们不能回答什么 | 已有 |
+| `cadquery.md` | CadQuery 作者契约、`result`/`show_object`、datum 顺序与错误码 | 已有 |
 | `assembly.md` | 装配清单形状、七个 operator、pose、阈值、导入件/stock | 已有 |
 | `manufacturing.md` | 可打印性清单、工艺档案、信任阶梯、校准、封闭腔/刀具可达 | 已有 |
 | `processes.md` | 工艺目录：`allowed` 决策空间 vs `support` 评估器；planned/partial 的分级与 handoff | 已有 |

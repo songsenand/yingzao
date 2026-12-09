@@ -366,7 +366,7 @@ curl -fsSL https://raw.githubusercontent.com/getkern/kern/main/install.sh | sh
 | [docs/dev/](docs/dev/) | 维护者入口：架构、设计、决策、计划、审计 |
 | [examples/README.md](examples/README.md) | 样例索引：当前 / 历史 / 夹具 / 题库 / 沙箱 |
 | [HARNESS.md](HARNESS.md) | 它是什么、不是什么、边界与取舍原则 |
-| [DESIGN.md](DESIGN.md) | 当前设计：架构、模块、接口、环境变量全集 |
+| [DESIGN.md](DESIGN.md) | 当前设计：架构、模块、接口、环境变量与诊断开关（主要项见 §32，其余散见各节） |
 | [docs/README.md](docs/README.md) | 文档地图与“同一事实一个权威”的规则 |
 
 ## 参与贡献

@@ -19,7 +19,7 @@
 | 项 | 状态 | 证据（可复跑） |
 |---|---|---|
 | **Q2** 工具面 v1 冻结 | ✅ 收口 | `TOOL-SURFACE-V1.json`（9 面 × 48 action；2026-11-29 增 `cad_part retire`，2026-11-30 增 surface-only `cad_deliver present` / `defer`）+ `accept-tool-surface` + `accept-cad-all-surfaces`（元数据派生，非字面量） |
-| **Q1** token 预算 | ⬜ 已实现·未签收 | `accept-token-budget`（固定前缀 5,889 chars ≈ 1,472 tok；46 个 legacy 工具 110,484 chars，降 94.7%）+ `experiments/20261127_0.2.0_token.md`；**缺 3 任务 A/B**（需真会话） |
+| **Q1** token 预算 | ⬜ 已实现·未签收 | `accept-token-budget`（基线固定前缀 5,930 chars / 45 个 legacy 工具 104,675 chars，降 94.3%；`docs/TOKEN-BASELINE.json`；2026-12-09 实测 6,017）+ `experiments/20261127_0.2.0_token.md`；**缺 3 任务 A/B**（需真会话） |
 | **U20** 剖切（沿视角 + 深度）+ 封盖 | ✅ 收口 | 模式＝轴切 / **沿视角**（点「剖切」时按当前屏幕取面，剖切中旋转切面固定，关掉再开按新视角重取；默认切掉近侧一半，剖面正对用户；角度滑块已删）；`accept:section-cap-area`（独立面积判据 + 立方体自测 + **质心**）对探针 2 件 + 语料 4 件 × 4 法向 × 9 深度**全 0.00%**；封盖平移缺陷已修（镜筒 33mm 偏移，新增质心/包围盒判据）；`accept-ui section-free`（24 项）；维护者 2026-11-27 目视确认 |
 | **U21** 大网格进度 + WebGL 恢复 | ⬜ 已实现·未签收 | `accept-stream-progress`（17 项）+ `accept-ui webgl-recover` + **百万面实测**：999,698 tri / 47.7 MB，传输 188 ms、解析 82 ms、首帧 74 ms、稳态 63.9 ms/帧（`accept-ui big-mesh`）；**缺真机切标签页** |
 | **U12** 装配逐件显隐/隔离/高亮 | ✅ 收口 | `accept-ui assembly-hide`（11 项） |
@@ -112,8 +112,8 @@
 2. **Python 引擎已在可写 runtime 下验证**（py 0.3989 vs ts 0.3852、`accept-release` PASS）。受限环境
    （`~/.dsh` 只读）可用 `DSH_CAD_PYTHON_ROOT=<工作区内一个指向真实 runtime 的 symlink 目录>`
    让 scratch 可写；不设时相关脚本会 SKIP 并打印原因，不会假绿。
-3. **Q1 的 3 任务 A/B 未做**：固定前缀 5,889 chars（≈1,472 tok）已比 46 个 legacy 工具的
-   110,484 chars 降 94.7%，但"端到端 token 降 20%"还缺实测。
+3. **Q1 的 3 任务 A/B 未做**：基线固定前缀 5,930 chars 已比 45 个 legacy 工具的
+   104,675 chars 降 94.3%（录制口径见 `docs/TOKEN-BASELINE.json`；门禁允许 +10%），但"端到端 token 降 20%"还缺实测。
 4. **U21 需要真机签收**：切标签页（WebGL 真实丢失）。U20 的目视签收已于 2026-11-27 完成。
 5. **契约清理的边界**：`write_assembly remove` 目前只清根的直接子节点；注销件在子装配里会明确
    报错并要求先手工清（当前示例都没有子装配）。
