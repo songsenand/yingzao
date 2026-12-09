@@ -54,8 +54,13 @@ export const CONTROLS_CSS = [
   // its colours through an inline style (which is how it loses hover).
   '.cad-btn--danger{background:var(--cad-warnSoft);border-color:var(--cad-dangerInk);color:var(--cad-dangerInk)}',
   '.cad-btn--info{background:var(--cad-infoSoft);border-color:var(--cad-info);color:var(--cad-infoInk)}',
+  // `align-items:stretch` is load-bearing: the base `.cad-btn` centres its
+  // children, and a COLUMN row (the evidence table: two lines) centres them on the
+  // CROSS axis too — `justify-content` only moves the main axis, so every title
+  // came out visually centred in a full-width row (2026-12-09, user screenshot).
   '.cad-btn--row{width:100%;height:auto;justify-content:flex-start;text-align:left;',
-  'border:0;border-bottom:1px solid var(--cad-divider);border-radius:0;background:transparent;',
+  'align-items:stretch;border:0;border-bottom:1px solid var(--cad-divider);',
+  'border-radius:0;background:transparent;',
   'padding:5px 6px;gap:2px;font-weight:400;color:var(--cad-ink)}',
   '.cad-btn--menu{justify-content:flex-start;text-align:left;background:transparent;',
   'border-color:transparent;color:var(--cad-ink);gap:6px;font-weight:400}',

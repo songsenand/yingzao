@@ -2137,6 +2137,22 @@ if (q.get('assert') === 'evidence') {
       + `  rows and chips are CSS-stated primitives (${rows.length} rows / ${chips.length} chips, ${rawRows + rawChips} raw)`);
     const selected = rows.filter((b) => b.getAttribute('data-on') === '1').length;
     out.push(`${selected <= 1 ? 'PASS' : 'FAIL'}  at most one row is the open one (${selected})`);
+    // Row text must START at the row's edge. `.cad-btn` centres its children and a
+    // COLUMN row turns that into horizontal centring — the 2026-12-09 report
+    // ("为什么居中？丑爆了"). `justify-content` cannot fix it: it moves the MAIN axis.
+    {
+      // Measure the row's FIRST line container, not the title: the title sits after
+      // the status glyph and the run id, so `title.left - row.left` is always ~50px
+      // even when the line itself is flush left (that mistake made this assertion
+      // fail on a correct layout).
+      const worst = rows.map((row) => {
+        const line = row.firstElementChild as HTMLElement | null;
+        if (!line) return 0;
+        return Math.round(line.getBoundingClientRect().left - row.getBoundingClientRect().left);
+      });
+      const off = worst.filter((d) => d > 8);
+      out.push(`${rows.length > 0 && off.length === 0 ? 'PASS' : 'FAIL'}  row text starts at the row edge (${off.length} indented; max ${Math.max(0, ...worst)}px)`);
+    }
     const parsed = rows.map((el) => ({
       id: el.getAttribute('data-evidence-id') ?? '',
       title: (el.querySelector('[data-evidence-title]')?.textContent ?? '').trim(),
