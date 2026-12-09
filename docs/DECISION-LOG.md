@@ -9385,3 +9385,46 @@ BEM 列为产品侧 handoff，不进插件。
 `src/host/physics.ts`（类型）、`docs/TOOL-CONTRACTS.md`（重新生成）、播放器地面改用 run 自己
 声明的 `groundZ`。若将来要回答"冲击下会不会失效"，那是**新的一次决策**——需要材料强度模型
 或瞬态 FEM，不能靠放宽本条的边界来实现。
+
+## 2026-12-10：装配路径进契约——part-local 直插、三态判定、复用 assembly-check
+
+**触发条件：** 第 1 条（用户在施工图上拍板 D1–D4）、第 3 条（契约数据模型与门禁语义，回退
+代价高）、第 4 条（影响 schema、装配检查、文档，后续爆炸视图要读同一方向）。
+
+**要解决的问题：** 装配检查只能证明"装好后的位姿不干涉"，不能证明"件装得进去"：v029 底座档条
+横在轴孔正上方，轴的下压路径被堵死，45 对干涉全绿；万向节的闭合耳孔 + 独立销同理，只验了装好
+后的状态。这类问题只能靠沿一条路径的扫掠发现。而"不能装配 → 改设计"意味着这个结论必须是契约里
+的前提，不能是一次调用的产物。
+
+**决策内容：**
+
+1. **契约形状**：part 节点新增可选 `insertions: [{ along, travelMm, from? }]`。`along` 只引用
+   **本件** datum（`axis` / `cylinder`），方向随节点变换转到世界系；`travelMm` 必填，且不得短于
+   该件沿轴投影长度 + 0.5mm；`from` 可选（缺省两侧都测，"至少一侧可进"）。`ground` 不进契约
+   （判据按"所有件都可动"算顺序，夹具语义留给 `check_retention` 的 `ground`）。
+2. **判定三态**：`free` / `blocked-until`（装配位姿下不通，但拆卸序列的某一步沿**同一轴**可通，
+   报告见证顺序，**不算缺陷**）/ `blocked`（任何一步都不通 → hard violation → `overallStatus=fail`
+   → run `fail` → 交付被 `latest-*-failing` 挡住）/ `skipped`（datum 缺失、件无版本、pose 件、
+   travel 太短；不算通过）。
+3. **落点**：进 `cad_assembly check` 的同一个 report 与 run，接法照 `node.features`；不新增 verify
+   维度、不新增 run kind、不改 `delivery_audit`。
+4. **承诺边界**：只在 manifest 记录的装配位姿下、只测直插；不承诺 twist / 多段 / 顺序最优 /
+   公差 / 柔性 / 过盈力学。
+5. **不强制未声明**：v1 只检查声明过的件，触发条件写进 `cad-assembly` skill（闭合孔 + 独立销、
+   进入方向不在包围盒主轴等）。
+
+**理由：** 方向来自件自己的 datum，校验最省（无跨节点解析）、随节点变换正确旋转；三态避免把
+"顺序可解"误判成缺陷（探针 C 配置）；复用 `assembly-check` 让"变红 → 交付阻塞"零新增门禁，
+这是不新增 verify 维度/run kind 的关键。
+
+**依据：** 2026-12-08 探针——万向节四销沿各自轴 free、反侧 0.5mm 被十字轴挡（盲孔底）；
+A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）free；C（横档独立）blocked-until，
+`shaft.removableAtStep=1`、序列 `bar → shaft`；十字轴转 45°（非法位姿）全部 retained，失败是
+响亮的。`accept-retention` 27/27；空 `present` 崩溃已修（`c44eb37`）。施工图与复现方式见
+`docs/dev/INSERT-PATH-SPEC.md`。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`、
+`src/host/insertions.ts`（新）、`src/host/tools.ts`（check 集成与 summary/judgement）、
+`src/host/assembly-check.ts`（report 类型）、`scripts/accept-insert-path.mjs`（新）、
+`docs/llm/assembly.md` 与 `docs/en/llm/assembly.md`、`skills/cad-assembly/SKILL.md`、`DESIGN.md`、
+`docs/dev/TODO.md` P2-10；U26 ①（爆炸方向）将来读同一组方向。
