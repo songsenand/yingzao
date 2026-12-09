@@ -1811,6 +1811,32 @@ if (q.get('assert') === 'section') {
         viewLine = `${Math.abs(dot - 1) < 1e-3 ? 'PASS' : 'FAIL'}  the 视图 menu snaps this replay's camera (top dot ${dot.toFixed(4)})`;
       }
     }
+    // The floor is the run's floor, so the LAST frame matters as much as the
+    // first: a gravity run arrives there. Drag the bar to the end and re-measure.
+    let lastFrameLine = 'SKIP  no scene hook on the replay';
+    {
+      const scene = (host as any)?.__scene as any;
+      const gz = (host as any)?.__groundZ as number | undefined;
+      const bar = document.querySelector('[data-run-timeline]') as HTMLElement | null;
+      if (scene && typeof gz === 'number' && bar) {
+        const r = bar.getBoundingClientRect();
+        const at = (x: number, type: string) => bar.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, clientX: r.left + x, clientY: r.top + 8, pointerId: 1, button: 0,
+        }));
+        at(2, 'pointerdown');
+        at(r.width * 0.99, 'pointerup');
+        await new Promise((res) => setTimeout(res, 260));
+        const box = new THREE.Box3();
+        let found = false;
+        scene.traverse((o: any) => {
+          if (!o?.isMesh || o.name === 'playback-ground' || !o.visible) return;
+          box.expandByObject(o);
+          found = true;
+        });
+        const z = found ? box.min.z : Number.NaN;
+        lastFrameLine = `${z >= gz - 0.05 ? 'PASS' : 'FAIL'}  no part is below the floor at the LAST frame (deepest ${z.toFixed(2)} vs floor ${gz.toFixed(2)})`;
+      }
+    }
     let bgLine = 'SKIP  no 背景 chip on this replay';
     const bgChip = document.querySelector('[data-playback-bg-menu]') as HTMLElement | null;
     if (bgChip) {
@@ -1844,8 +1870,29 @@ if (q.get('assert') === 'section') {
         const mz = (host as any)?.__boundsMinZ;
         if (typeof gz !== 'number' || typeof mz !== 'number') return 'SKIP  no floor/bounds hook on the replay';
         const gap = Math.abs(mz - gz);
-        return `${gap <= 0.6 ? 'PASS' : 'FAIL'}  the floor sits at the pose's lowest point (gap ${gap.toFixed(3)}mm)`;
+        return `${gap <= 0.6 ? 'PASS' : 'FAIL'}  the floor sits at the run's lowest point (gap ${gap.toFixed(3)}mm)`;
       })(),
+      // NOTHING MAY BE BELOW THE FLOOR. A gravity run drops the assembly onto it;
+      // if the floor were measured from one frame, later poses would sink through.
+      // Walk the live meshes at the CURRENT frame and again at the last one.
+      (() => {
+        const scene = (host as any)?.__scene as any;
+        const gz = (host as any)?.__groundZ as number | undefined;
+        if (!scene || typeof gz !== 'number') return 'SKIP  no scene hook on the replay';
+        const deepest = () => {
+          const box = new THREE.Box3();
+          let found = false;
+          scene.traverse((o: any) => {
+            if (!o?.isMesh || o.name === 'playback-ground' || !o.visible) return;
+            box.expandByObject(o);
+            found = true;
+          });
+          return found ? box.min.z : Number.NaN;
+        };
+        const now = deepest();
+        return `${now >= gz - 0.05 ? 'PASS' : 'FAIL'}  no part is below the floor at this frame (deepest ${now.toFixed(2)} vs floor ${gz.toFixed(2)})`;
+      })(),
+      lastFrameLine,
       `${creases > 0 ? 'PASS' : 'FAIL'}  the replay parts carry crease overlays (${creases})`,
       `${key?.castShadow ? 'PASS' : 'FAIL'}  the replay key light casts shadows`,
       `${cubeTop && Math.abs(topDot - 1) < 1e-3 ? 'PASS' : 'FAIL'}  a cube face click snaps to that view (top dot ${topDot.toFixed(4)})`,

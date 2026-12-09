@@ -276,6 +276,8 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     // Test hooks: the sandbox asserts that the floor really is the assembly's
     // lowest point (a floor measured before the pose floated the model, 2026-12-09).
     (mount as unknown as { __groundZ?: number }).__groundZ = ground.position.z;
+    // The acceptance walks the scene to prove nothing renders below the floor.
+    (mount as unknown as { __scene?: THREE.Scene }).__scene = scene;
     (mount as unknown as { __boundsMinZ?: number }).__boundsMinZ = box.min.z;
 
     if (groundGrid) {
@@ -1051,7 +1053,6 @@ export function MotionPlaybackView(props: {
       handle.scene.add(group);
       const meshes: { name: string; mesh: THREE.Mesh }[] = [];
       const center = new THREE.Vector3();
-      let maxR = 0;
       for (let i = 0; i < traj.trajectory.parts.length; i++) {
         const part = traj.trajectory.parts[i]!;
         try {
@@ -1080,17 +1081,34 @@ export function MotionPlaybackView(props: {
       if (dead) return;
       meshesRef.current = meshes;
       if (meshes.length > 0) {
-        center.divideScalar(meshes.length);
+        // THE FLOOR IS THE WHOLE RUN, NOT ONE FRAME.
+        //
+        // A replay can fall: gravity runs drop the assembly until it lands. The
+        // floor has to be the LOWEST POINT THE RUN EVER REACHES, or the parts sink
+        // through it mid-run (2026-12-09, user: "地面应该接住这个装配体"). Frame 0
+        // alone was wrong twice over — it floated the model (the parts were still
+        // stacked at the origin) and it cannot contain any later pose.
+        //
+        // The union is computed from each part's GEOMETRY box transformed by each
+        // frame's pose: cheap (parts × frames = a few hundred boxes, once per load)
+        // and it does not need the scene to be posed frame by frame.
+        const union = new THREE.Box3();
+        const pose = new THREE.Matrix4();
+        const quat = new THREE.Quaternion();
+        const scaleOne = new THREE.Vector3(1, 1, 1);
         for (const { mesh, name } of meshes) {
+          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+          const local = mesh.geometry.boundingBox;
           const part = traj.trajectory.parts.find((p) => p.name === name);
-          const f = part?.frames[0]!;
-          const d = new THREE.Vector3(f![0]!, f![1]!, f![2]!).distanceTo(center);
-          maxR = Math.max(maxR, d + (mesh.geometry.boundingSphere?.radius ?? 5));
+          if (!local || !part) continue;
+          for (const f of part.frames) {
+            pose.compose(new THREE.Vector3(f[0]!, f[1]!, f[2]!),
+              quat.set(f[3]!, f[4]!, f[5]!, f[6]!), scaleOne);
+            union.union(local.clone().applyMatrix4(pose));
+          }
         }
-        // POSE FRAME 0 BEFORE MEASURING. The parts are created at the origin and
-        // only the per-frame effect moves them; measuring the group here boxed the
-        // STACK, so the floor landed below the assembled pose and the whole
-        // assembly floated above it (2026-12-09: "为什么组装件离基面那么远").
+        // Frame 0 still has to be POSED for the first paint: the per-frame effect
+        // owns that afterwards, but it runs a tick later than this measurement.
         for (const { mesh, name } of meshes) {
           const part = traj.trajectory.parts.find((p) => p.name === name);
           const f = part?.frames[0];
@@ -1099,8 +1117,11 @@ export function MotionPlaybackView(props: {
           mesh.quaternion.set(f[3]!, f[4]!, f[5]!, f[6]!);
         }
         group.updateMatrixWorld(true);
-        handle.fit(center, maxR);
-        handle.setBounds(new THREE.Box3().setFromObject(group));
+        const bounds = union.isEmpty() ? new THREE.Box3().setFromObject(group) : union;
+        const fitCenter = bounds.getCenter(new THREE.Vector3());
+        const fitRadius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 1);
+        handle.fit(fitCenter, fitRadius);
+        handle.setBounds(bounds);
       }
       setMeshesVersion((v) => v + 1);
     })();
