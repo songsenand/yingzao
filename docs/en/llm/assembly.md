@@ -150,6 +150,51 @@ be waived.
 structured exemptions (`verifyExcluded` / `verifyMust`) are not implemented yet — today the audit
 checks declared kinds only, and prints `verify-waived` when a kinematic interface has no `motion`.
 
+## Insertion paths: `insertions` (2026-12-10)
+
+An assembly check proves "the assembled pose does not interfere", not "the part goes in".
+In v029 a bracket sat right above the shaft bore and blocked the shaft's downward path while
+45 interface pairs were green; the universal joint's closed ear hole plus separate pin had only
+ever been judged in its assembled state. `insertions` writes "how this part goes in" into the
+contract, and the same `cad_assembly` (`action: "check"`) sweeps it.
+
+**Shape.** Put it on the **part node** that moves; the direction only references that part's own datum:
+
+```json
+{ "id": "pin_py", "kind": "part", "version": "v012",
+  "insertions": [{ "along": "销轴", "travelMm": 13 }] }
+```
+
+`along` must be an `axis` / `cylinder` in that version's `datums.json` (a name of THIS part, not
+`part.datum`); `travelMm` is the distance from outside to the assembled pose and must exceed the
+part's own extent along the axis (a shorter value is refused — otherwise the sweep stops halfway
+and reads free); `from` is optional (`+` / `-` relative to the datum's dir); when absent both sides
+are tested and at least one must be clear.
+
+**Four verdicts.**
+
+| Verdict | Meaning | Effect |
+|---|---|---|
+| `free` | the declared side is clear all the way at the assembled pose | pass |
+| `blocked-until` | not clear at the pose, but a later removal step clears the SAME axis | reports the witness order; **not a defect** |
+| `blocked` | no step clears that axis | hard failure: the run goes red and delivery is blocked by `latest-assembly-check-failing` |
+| `skipped` | no version / pose part / missing datum / travel too short | not a pass |
+
+`blocked-until` matters: with the bracket as a separate part the pose is still blocked, yet
+"shaft first, bracket last" is a valid order; reporting it as a failure would reject a correct
+design. **Only `blocked` demands a redesign**, and it reports the closest blocker and distance on
+each blocked side.
+
+**What it promises.** Only "a straight segment along that axis, at the pose recorded in the
+manifest". Twist, multi-segment paths, order optimality, tolerances, flex, gravity and press-fit
+mechanics are not tested; `free` is not "it assembles", only "this path has no geometric obstacle".
+The report carries that sentence as `insertionScope`.
+
+**When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
+path another part could cover. The check only sees what is declared; no declaration means no check.
+Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s
+`ground`, not to the contract.
+
 ## Where this sits in the delivery discipline (updated 2026-10-20)
 
 `cad_assembly` (`action: "check"`) is a **delivery tool**: `cad_assembly` (`action: "validate"`) measures, this one judges against

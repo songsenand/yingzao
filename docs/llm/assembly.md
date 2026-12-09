@@ -115,6 +115,43 @@ from the inline list alone. When an endpoint resolves only against the version, 
 
 **现状（2026-12-04）**：规则已写进 `skills/cad-assembly/SKILL.md`；`verify-unexplained` 与结构化豁免（`verifyExcluded` / `verifyMust`）尚未实现，今天审计仍只校验已声明的项，并对“有运动副却没写 `motion`”打印 `verify-waived`。
 
+## 插入路径：`insertions`（2026-12-10）
+
+装配检查证明的是"装好后的位姿不干涉"，不是"件装得进去"：v029 的底座档条横在轴孔正上方，轴的
+下压路径被堵死，45 对干涉全绿；万向节的闭合耳孔 + 独立销也只验了装好后的状态。`insertions` 把
+"这件怎么进去"写成契约里的一条声明，由同一个 `cad_assembly`（`action: "check"`）扫掠。
+
+**写法。** 挂在要移动的 **part 节点**上，方向只引用本件自己的 datum：
+
+```json
+{ "id": "pin_py", "kind": "part", "version": "v012",
+  "insertions": [{ "along": "销轴", "travelMm": 13 }] }
+```
+
+`along` 必须是该版本 `datums.json` 里的 `axis` / `cylinder`（写本件的 datum 名，不写 `件.datum`）；
+`travelMm` 是"从外面到装配位"的距离，必须超过该件沿轴的投影长度（短了会被拒绝——否则扫掠只走
+一半就报 free）；`from` 可选（`+` / `-`，相对 datum 的 dir），缺省两侧都测、至少一侧可进。
+
+**四种结论。**
+
+| 结论 | 含义 | 后果 |
+|---|---|---|
+| `free` | 装配位姿下，声明轴的那一侧全程无阻挡 | 通过 |
+| `blocked-until` | 位姿下不通，但拆卸序列的某一步沿**同一轴**可通 | 报告见证顺序；**不是缺陷** |
+| `blocked` | 任何一步都不通 | 硬失败：run 变红，交付被 `latest-assembly-check-failing` 挡住 |
+| `skipped` | 无版本 / pose 件 / datum 缺失 / travel 太短 | 不算通过 |
+
+`blocked-until` 是必要的：横档是独立件时，装配位姿下同样插不进，但"先轴、后横档"是合法顺序；
+把它报成失败会否掉正确设计。**只有 `blocked` 需要改设计**，报告会给出每个受阻侧最近的阻挡件与距离。
+
+**它承诺什么。** 只承诺"在 manifest 记录的装配位姿下、沿该轴的直线段"。转体、多段、顺序最优、
+公差、柔性、重力、压配力学都不测；`free` 不是"一定能装"，只是这条路径上没有几何障碍。报告里的
+`insertionScope` 原样带着这句话。
+
+**什么时候必须声明。** 件要进闭合孔（销进耳孔）、进轴承座、或路径可能被别的件盖住时。检查只
+看得见声明过的东西；不声明 = 不检查。夹具压住基座这类语义用 `cad_check`（`action: "retention"`）
+的 `ground`，不写进契约。
+
 ## Where this sits in the delivery discipline (updated 2026-10-20)
 
 `cad_assembly` (`action: "check"`) is a **delivery tool**: `cad_assembly` (`action: "validate"`) measures, this one judges against
