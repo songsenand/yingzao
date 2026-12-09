@@ -21,6 +21,7 @@
 | [PLAN-2026-11-26.md](../PLAN-2026-11-26.md) | 2026-11-26 新提三项（流体管外/视口/大项目规划）的证据、已修项与出口 | 做 F1/F2/U10/U11/G1/G2 前 |
 | [FLUID-OPEN-BOUNDARY-DESIGN.md](FLUID-OPEN-BOUNDARY-DESIGN.md) | **开放边界设计稿（G0-6a）**：四次试错的失败模式分解、NEE+质量修正的推荐组合、六步实现顺序与闸门判据 | 做外流 / 判 IBB 前 |
 | [FLUID-BACKENDS.md](FLUID-BACKENDS.md) | **流体后端分层**（2026-12-06 用户拍板）：默认 native、可选 lettuce/XLB、一个可选 CFD venv、安装同意、能力矩阵与 native LBM 验收 | 做 F3–F7 / 改流体工具面前 |
+| [FLUID-SUMMARY-2026-12-09.md](FLUID-SUMMARY-2026-12-09.md) | **流体仿真总结（冻结）**：能力/缺口/踩过的坑/重新开工顺序，一份看完 | 接手流体前先读这份 |
 | [FLUID-REPORT-2026-12-07.md](FLUID-REPORT-2026-12-07.md) | **流体后端/可视化工作总报告**：native 默认、XLB test-only、cross-engine 0.980/0.980、F5 profile/manifest、V1 playback/裁决卡 + V2 切片/VTK/数据面板；已完成/缺口/证据/复现 | 查本轮完成度、排 V2/V3 前 |
 | [XLB-PLUGIN-ASSESSMENT.md](XLB-PLUGIN-ASSESSMENT.md) | **XLB 独立插件评估（2026-12-08）**：0.3.2 能力盘点（IBM/Hybrid/LES/Neon）、与 native 分工、管道/旋转/船舶/飞机能力矩阵、v1 30–40 人日分解与验收判据 | 排 F7/v1 范围、回答“XLB 能到什么程度”前 |
 | [FLUID-ROADMAP-2026-12-08.md](FLUID-ROADMAP-2026-12-08.md) | **流体仿真路线报告（2026-12-08 定稿）**：托底 vs 产品的分割、判定/措辞、G0a/G0b/G1/G2 分层、native/XLB/OpenFOAM/BEM 分工、M0–M4 里程碑与验收 | 做 F6/F7/G1、写流体工具/报告前 |

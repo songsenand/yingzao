@@ -337,46 +337,14 @@ by CI.
 - Capabilities already in preview.2 (four measurement families, viewport navigation, audit view, fluid progress/cancel, re-runnable checks, BOM CSV, part retirement and per-part rollback, standard-parts catalogue, kickoff gate) are in the [release notes](docs/user/preview.md).
 - Full details, evidence and known issues: [0.2.1-preview.3 release notes](docs/dev/RELEASE-NOTES-0.2.1-preview.3.md).
 
-## Fluid simulation: preview (the gaps are real)
+## Fluid simulation: preview
 
-**Fluid simulation in this build is still in preview and must not be used as acceptance data.** What it
-answers is "does this passage flow, roughly what order of magnitude, which way does a dimension change
-move the answer" — not "what head, what efficiency, will it pass certification".
+> **Not acceptance data in this build.** Internal flow (any geometry/direction, Δp drive, multiple
+> outlets, forces) works; **external flow, rotating machinery and free surface do not**, and there is
+> no external ground truth — quote trends, not absolute values.
 
-**What works today** (all backed by measurements):
-
-- **Internal flow**: any STL geometry, any flow direction (±x/±y/±z), velocity or pressure-difference
-  drive, several box-face outlets (tee/manifold split), wall force and drag, SI unit derivation;
-- channel/straight pipe matches the analytic profile (peak ratio 1.03); a side branch takes 7.3% with a
-  2.4% inflow/outflow balance;
-- long runs have progress and cancel; results carry a verdict (flows / doubtful / may clog / diverged)
-  labelled "screening, not certification".
-
-**The real gaps**, by impact:
-
-1. **External flow does not work.** The open boundary is unsolved: four outlet schemes and one inlet
-   scheme all failed; a sphere gives Cd 2.0–6.8 against a literature value of 1.09. Hulls, wings,
-   bodies and submerged vehicles are out.
-2. **Rotating machinery does not work.** Pumps, fans, propellers and mixers need a rotating frame or
-   moving boundaries; not implemented.
-3. **Free surface / multiphase / cavitation do not work.** Wave-making resistance, self-priming and
-   cavitation are out; the old MPM path is retired.
-4. **Curved-wall accuracy is unverified.** Interpolated bounce-back exists but is off by default (it
-   shifts the pressure drop by ~5% and did not converge faster); resistance of blades, seats and
-   fillets is a trend only.
-5. **Openings exist only on the six box faces.** Lateral inlets and oblique holes in a body wall are
-   not supported.
-6. **There is no external ground truth.** Every acceptance is self-consistency (mass balance,
-   control-volume momentum balance, response consistency); no vendor curve, public benchmark or bench
-   test. **Trends may be quoted; absolute values may not.**
-7. **Forces are end-state values**, so oscillatory cases are off; there is no torque output.
-8. **Resolution limits**: walls thinner than 2 cells leak; a 0.4 mm clearance or a 3 mm blade cannot be
-   resolved on a 1 mm grid.
-9. **CPU only**: about 1M cells costs 5–6 minutes per run; full pumps and long wakes are out of reach.
-
-**How to read a result**: the `physical` block (flow rate, pressure drop, drag) is **derived** from Re,
-the grid and the fluid properties — not measured. The "screening, not certification" label is not
-boilerplate.
+What works, what is missing, why it is frozen and the order to resume:
+[Fluid simulation summary](docs/dev/FLUID-SUMMARY-2026-12-09.md) (Chinese).
 
 ## Known limits
 
@@ -384,7 +352,7 @@ boilerplate.
 - **Started as a personal tool**: documentation and acceptance were added after the results exceeded expectations; the early commit history is messy.
 - **No formal benchmark baseline**: `examples/bench` has only one N=1 exploratory run; none of the 6 tasks passed the machine checks, and 03 was left unfinished because of the server-side quota (429). It is not a comparable benchmark.
 - **Uneven tool maturity**: printability and assembly checks are relatively mature; CNC, EDM, sheet metal, turning and die casting remain `partial`; dynamic simulation is limited by the solver.
-- **Fluid simulation is in preview**: external flow, rotating machinery and free surface are out, and absolute values must not be quoted — see "Fluid simulation: preview" above.
+- **Fluid simulation is in preview**: external flow, rotating machinery and free surface are out, and absolute values must not be quoted — see the section above and the [summary](docs/dev/FLUID-SUMMARY-2026-12-09.md).
 - **Not every example is one-command rerunnable**: `examples/*/cad-data/` is gitignored; historical examples keep only documentation, source and renders.
 - **Current examples follow "new in, old out"**: when new examples enter the current table, an equal number of older ones move to the history table; directories, corpora and evidence are never deleted, only no longer shown as current.
 - **Long tasks**: background jobs still cover OpenSCAD compilation only; rendering and simulation remain synchronous (unchanged in 0.2.x).
