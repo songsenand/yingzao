@@ -44,6 +44,8 @@ verification/tmp/
 # 插件内的临时运行时（venv 符号链接 + state.json 副本，供验收脚本在没有可写
 # $DSH_HOME 时使用）；只在本机有意义，绝不入库
 dsh-cad-harness/.tmp-*/
+# 同目录下的 .tmp/（无连字符，是验收脚本的 scratch 落点；`/.tmp-*/` 那条通配符不含它）
+dsh-cad-harness/.tmp/
 
 # ---- 验证截图（根 verification 与插件内 verification）----
 verification/shots/
