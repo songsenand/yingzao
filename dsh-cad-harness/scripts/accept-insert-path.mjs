@@ -1,0 +1,233 @@
+// Acceptance for declared insertion paths (cad_assembly check).
+//
+// The contract side: an optional `node.insertions` entry says "this part comes in
+// along its own datum, this far". The check slides it in from outside at the
+// assembled pose and answers free / blocked-until / blocked / skipped.
+//
+// Fixtures:
+//   1. the REAL universal joint (examples/universal-joint), copied into a temp
+//      project with its seal dropped and the four pins declaring 销轴: each must
+//      come back free from its own outward side, with the opposite side blocked
+//      0.5mm away by the cross (the blind hole bottom);
+//   2. a bracket welded over a pocket (the v029 shape, generated here): blocked
+//      at +Z 1.5mm by the base, and blocked at -Z 0.5mm by the pocket floor;
+//   3. the same base without the bracket: free (negative control);
+//   4. the bracket as a SEPARATE part: blocked-until step 1 — an order exists
+//      (bracket first), so this must NOT read as a defect;
+//   5. skipped cases: unknown datum, travel shorter than the part, a pose part,
+//      a BOM-only part;
+//   6. the tool path: cad_assembly check returns report.insertions for the
+//      universal joint (wiring), and applyInsertionResults turns `blocked` into
+//      overallStatus=fail while `blocked-until` does not.
+//
+//   node --experimental-strip-types scripts/accept-insert-path.mjs
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { resolveRuntimeDir, venvPython } from './lib/runtime-dir.mjs';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const localRuntime = resolveRuntimeDir(REPO);
+if (!process.env.DSH_CAD_PYTHON_ROOT?.trim() && existsSync(join(localRuntime, 'venv'))) {
+  process.env.DSH_CAD_PYTHON_ROOT = localRuntime;
+}
+
+let failures = 0;
+const check = (ok, label, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
+};
+
+const root = mkdtempSync(join(tmpdir(), 'insert-path-'));
+const storeRoot = join(root, 'cad-data');
+const versionsDir = join(storeRoot, 'versions');
+mkdirSync(versionsDir, { recursive: true });
+mkdirSync(join(root, 'assembly'), { recursive: true });
+
+const brief = {
+  processes: ['FDM'],
+  verify: ['assembly'],
+  buyVsMake: [],
+  limits: { source: 'none', note: 'acceptance fixture', by: 'user' },
+};
+const manifest = (name, children) => ({
+  schemaVersion: 1, name, unit: 'mm', up: 'z',
+  root: { id: 'machine', kind: 'assembly', brief, children },
+});
+const writeManifest = (file, doc) => {
+  writeFileSync(join(root, 'assembly', file), JSON.stringify(doc, null, 2), 'utf8');
+  return join(root, 'assembly', file);
+};
+
+// ── generated fixtures (2–4): manifold3d from the pinned runtime ────────────
+const py = venvPython(localRuntime);
+check(existsSync(py), 'the pinned Python runtime is present', py);
+if (!existsSync(py)) {
+  console.log('\nSKIP: cannot generate the bracket fixtures without the runtime');
+  process.exit(2);
+}
+
+const GENERATOR = String.raw`
+import sys, numpy as np
+from manifold3d import Manifold
+out = sys.argv[1]
+def stl(path, m):
+    mesh = m.to_mesh()
+    V = np.asarray(mesh.vert_properties, dtype=np.float64)
+    if V.shape[1] > 3: V = V[:, :3]
+    F = np.asarray(mesh.tri_verts, dtype=np.uint32)
+    n = len(F); buf = bytearray(84 + 50 * n)
+    hdr = b'insert-path-fixture'; buf[0:len(hdr)] = hdr
+    buf[80:84] = n.to_bytes(4, 'little'); o = 84
+    for tri in F:
+        a, b, c = V[tri[0]], V[tri[1]], V[tri[2]]
+        nn = np.cross(b - a, c - a); L = np.linalg.norm(nn)
+        nn = nn / L if L > 0 else np.zeros(3)
+        for val in (*nn, *a, *b, *c):
+            buf[o:o+4] = np.float32(val).tobytes(); o += 4
+        o += 2
+    open(path, 'wb').write(bytes(buf))
+
+plate = Manifold.cube([60, 40, 12], center=True).translate([0, 0, 6])       # z 0..12
+pocket = Manifold.cylinder(10, 8, 8, 64).translate([0, 0, 2])              # z 2..12, r8
+base_no_bar = plate - pocket
+bar = Manifold.cube([24, 10, 4], center=True).translate([0, 0, 15])        # z 13..17
+base_with_bar = base_no_bar + bar
+shaft = Manifold.cylinder(10, 7.8, 7.8, 64).translate([0, 0, 2])           # 0.2mm clearance
+for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), ('bar', bar), ('shaft', shaft)]:
+    stl(out + '/' + name + '.stl', m)
+`;
+const generated = join(root, 'generated');
+mkdirSync(generated, { recursive: true });
+execFileSync(py, ['-c', GENERATOR, generated], { stdio: 'inherit' });
+
+const putVersion = (id, stlPath, datums) => {
+  const dir = join(versionsDir, id);
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(stlPath, join(dir, 'model.stl'));
+  writeFileSync(join(dir, 'datums.json'), JSON.stringify(datums), 'utf8');
+};
+const zAxis = (name) => ({
+  points: [], planes: [], cylinders: [],
+  axes: [{ name, point: [0, 0, 2], dir: [0, 0, 1] }],
+});
+putVersion('v001', join(generated, 'base_with_bar.stl'), zAxis('孔轴'));
+putVersion('v002', join(generated, 'shaft.stl'), zAxis('轴'));
+putVersion('v003', join(generated, 'base_no_bar.stl'), zAxis('孔轴'));
+putVersion('v004', join(generated, 'bar.stl'), zAxis('横档轴'));
+
+// ── universal joint (1): real versions + real transforms ───────────────────
+const UJ = join(REPO, 'examples', 'universal-joint');
+const ujManifest = JSON.parse(readFileSync(join(UJ, 'assembly', 'assembly.json'), 'utf8'));
+for (const child of ujManifest.root.children ?? []) {
+  const dir = join(UJ, 'cad-data', 'versions', child.version);
+  const target = join(versionsDir, child.version);
+  mkdirSync(target, { recursive: true });
+  copyFileSync(join(dir, 'model.stl'), join(target, 'model.stl'));
+  copyFileSync(join(dir, 'datums.json'), join(target, 'datums.json'));
+  if (child.id.startsWith('pin')) child.insertions = [{ along: '销轴', travelMm: 13 }];
+}
+ujManifest.root.brief = brief;
+const ujPath = writeManifest('u.json', ujManifest);
+
+// ── manifests for 2–4 ──────────────────────────────────────────────────────
+const shaft = (extra = {}) => ({
+  id: 'shaft', kind: 'part', version: 'v002',
+  insertions: [{ along: '轴', travelMm: 13 }], ...extra,
+});
+const aPath = writeManifest('a.json', manifest('welded-bracket', [
+  { id: 'base_with_bar', kind: 'part', version: 'v001' }, shaft(),
+]));
+const bPath = writeManifest('b.json', manifest('no-bracket', [
+  { id: 'base_no_bar', kind: 'part', version: 'v003' }, shaft(),
+]));
+const cPath = writeManifest('c.json', manifest('separate-bracket', [
+  { id: 'base_no_bar', kind: 'part', version: 'v003' },
+  { id: 'bar', kind: 'part', version: 'v004' }, shaft(),
+]));
+
+const store = { root: storeRoot };
+const { checkManifestInsertions, applyInsertionResults, INSERTION_SCOPE } =
+  await import('../src/host/insertions.ts');
+const verdicts = (rs) => rs.map((r) => `${r.part}:${r.verdict}`).join(', ');
+
+// ── 1. the real corpus ─────────────────────────────────────────────────────
+const uj = await checkManifestInsertions(store, ujPath);
+check(uj.length === 4, 'four pin declarations produce four results', String(uj.length));
+check(uj.every((r) => r.verdict === 'free'), 'every pin can go in from its own side', verdicts(uj));
+check(uj.every((r) => r.entrySides.join() === '+'), 'the entry side is the pin head side', JSON.stringify(uj.map((r) => r.entrySides)));
+const axisOf = (id) => uj.find((r) => r.part === id)?.axisWorld ?? [];
+check(axisOf('pin_py')[1] > 0.99 && axisOf('pin_ny')[1] < -0.99, 'pin axes follow each node rotate (±Y)', JSON.stringify([axisOf('pin_py'), axisOf('pin_ny')]));
+check(axisOf('pin_pz')[2] > 0.99 && axisOf('pin_nz')[2] < -0.99, 'and ±Z for the other yoke', JSON.stringify([axisOf('pin_pz'), axisOf('pin_nz')]));
+check(/twist/.test(INSERTION_SCOPE) && /free is not/.test(INSERTION_SCOPE), 'the scope sentence is carried, not optional');
+
+// ── 2. welded bracket: a real block ────────────────────────────────────────
+const a = await checkManifestInsertions(store, aPath);
+const aShaft = a[0] ?? {};
+check(aShaft.verdict === 'blocked', 'a bracket welded over the pocket blocks the shaft', aShaft.verdict);
+const block = (side) => (aShaft.blocking ?? []).find((b) => b.side === side) ?? {};
+check(Math.abs(block('+').atMm - 1.5) < 1e-6 && block('+').by === 'base_with_bar', '+Z is blocked 1.5mm out by the base', JSON.stringify(block('+')));
+check(Math.abs(block('-').atMm - 0.5) < 1e-6, '-Z is blocked 0.5mm out by the pocket floor (both sides reported)', JSON.stringify(block('-')));
+
+// ── 3. negative control ────────────────────────────────────────────────────
+const b = await checkManifestInsertions(store, bPath);
+check(b[0]?.verdict === 'free' && b[0]?.entrySides.join() === '+', 'without the bracket the same shaft goes in from +Z', JSON.stringify(b[0]));
+
+// ── 4. separate bracket: an order exists, so not a defect ──────────────────
+const c = await checkManifestInsertions(store, cPath);
+const cShaft = c[0] ?? {};
+check(cShaft.verdict === 'blocked-until', 'a separate bracket leaves the pose blocked but an order exists', cShaft.verdict);
+check(cShaft.order?.step === 1, 'the witness step is 1 (the bracket comes off first)', JSON.stringify(cShaft.order));
+check((cShaft.order?.removedBefore ?? []).includes('bar'), 'and the witness names the bracket among the parts that leave first', JSON.stringify(cShaft.order?.removedBefore));
+
+// ── 5. skipped is never a pass ─────────────────────────────────────────────
+const skipManifest = (insertions, extra = {}) => writeManifest(`skip-${Math.random().toString(36).slice(2)}.json`,
+  manifest('skip', [{ id: 'shaft', kind: 'part', version: 'v002', insertions, ...extra },
+    { id: 'base_no_bar', kind: 'part', version: 'v003' }]));
+const badDatum = await checkManifestInsertions(store, skipManifest([{ along: '不存在', travelMm: 13 }]));
+check(badDatum[0]?.verdict === 'skipped' && /not found/.test(badDatum[0]?.reason ?? ''), 'an unknown datum is skipped, not passed', badDatum[0]?.reason);
+const short = await checkManifestInsertions(store, skipManifest([{ along: '轴', travelMm: 3 }]));
+check(short[0]?.verdict === 'skipped' && /shorter/.test(short[0]?.reason ?? ''), 'a travel shorter than the part is refused', short[0]?.reason);
+const posed = await checkManifestInsertions(store, skipManifest([{ along: '轴', travelMm: 13 }], { transform: { pose: { datum: '轴', angleDeg: 45 } } }));
+check(posed[0]?.verdict === 'skipped' && /pose/.test(posed[0]?.reason ?? ''), 'a posed part is skipped (the sweep cannot place it)', posed[0]?.reason);
+
+// ── 6. the status rules and the tool wiring ────────────────────────────────
+const fake = () => ({ overallStatus: 'pass', summary: {} });
+const withA = fake();
+applyInsertionResults(withA, a);
+check(withA.overallStatus === 'fail', 'blocked turns overallStatus fail', withA.overallStatus);
+check(withA.summary.insertions?.blocked === 1, 'and the summary counts it', JSON.stringify(withA.summary.insertions));
+const withC = fake();
+applyInsertionResults(withC, c);
+check(withC.overallStatus === 'pass', 'blocked-until does NOT fail the check', withC.overallStatus);
+check(withC.summary.insertions?.blockedUntil === 1, 'it is counted separately', JSON.stringify(withC.summary.insertions));
+const withSkip = fake();
+applyInsertionResults(withSkip, short);
+check(withSkip.overallStatus === 'check', 'skipped degrades a pass to check, never to pass', withSkip.overallStatus);
+
+// The tool path: cad_assembly check must carry report.insertions for the manifest.
+const { registerCadTools } = await import('../src/host/tools.ts');
+const tools = new Map();
+const ctx = {
+  tools: { register: (def) => { tools.set(def.name, def); } },
+  attachments: { saveImages: async (items) => items.map((it) => ({ kind: 'stub', name: it.name })) },
+  reflect: { get: () => undefined }, on: () => {},
+};
+registerCadTools(ctx);
+const exec = { agent: { session: { header: { id: `insert-${process.pid}-${Date.now()}`, cwd: root } } } };
+const call = async (name, args) => tools.get(name).execute(args, exec);
+await call('init_project', { dir: root });
+const toolReport = await call('check_assembly', { manifestPath: 'assembly/u.json' });
+check(toolReport?.insertions?.length === 4, 'check_assembly carries report.insertions', String(toolReport?.insertions?.length));
+check(toolReport.insertions.every((r) => r.verdict === 'free'), 'and the tool path agrees with the function path', verdicts(toolReport.insertions));
+const toolsSource = readFileSync(join(REPO, 'dsh-cad-harness', 'src', 'host', 'tools.ts'), 'utf8');
+check(/\(report\.insertions \?\? \[\]\)\.some\(\(i\) => i\.verdict === 'blocked'\)/.test(toolsSource),
+  'the run judgement treats a blocked path as excluded');
+check(/applyInsertionResults\(report/.test(toolsSource), 'the check handler applies the results to the report');
+
+console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
+process.exit(failures === 0 ? 0 : 1);

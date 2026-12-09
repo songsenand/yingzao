@@ -11653,6 +11653,15 @@ export function registerCadTools(
       else if (featureSkipped > 0 && report.overallStatus === 'pass') report.overallStatus = 'check';
     }
 
+    // Declared insertion paths (2026-12-10). The same contract, one more pass:
+    // slide each declared part along its own datum from outside to the assembled
+    // pose. `blocked` is a hard violation — "cannot go in" means the design has
+    // to change, so it turns the run red (and the delivery gate already blocks a
+    // red latest assembly-check). `blocked-until` is NOT a defect: the removal
+    // sequence reaches it in a different order.
+    const { checkManifestInsertions, applyInsertionResults } = await import('./insertions.ts');
+    applyInsertionResults(report as Parameters<typeof applyInsertionResults>[0], await checkManifestInsertions(store, path));
+
     // Provenance: manifest part nodes name their version, so the check is tied
     // to exactly the versions it audited.
     let sourceVersionIds: string[] = [];
@@ -11677,11 +11686,12 @@ export function registerCadTools(
       sourceVersionIds,
       // The canonical judgement (same derivation as the tool's reply): a hard violation
       // is a witness; a skipped/intent interface is "nobody evaluated it" -> difficult.
-      judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') || report.results.some((r) => r.verdict === 'hard-violation'))
+      judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') || (report.insertions ?? []).some((i) => i.verdict === 'blocked') || report.results.some((r) => r.verdict === 'hard-violation'))
         ? 'excluded'
         : (report.results.length === 0 ||
            report.results.some((r) => r.verdict === 'skipped' || r.verdict === 'intent-flag') ||
-           (report.features ?? []).some((f) => f.verdict === 'skipped'))
+           (report.features ?? []).some((f) => f.verdict === 'skipped') ||
+           (report.insertions ?? []).some((i) => i.verdict === 'skipped'))
           ? 'difficult'
           : 'not-excluded',
       status: report.overallStatus,
@@ -11691,6 +11701,11 @@ export function registerCadTools(
           ? ` · 特征 ${report.summary.features.pass}/${report.summary.features.total}` +
             (report.summary.features.fail ? `（失败 ${report.summary.features.fail}）` : '') +
             (report.summary.features.skipped ? `（跳过 ${report.summary.features.skipped}）` : '')
+          : '') +
+        (report.summary.insertions
+          ? ` · 装入 ${report.summary.insertions.free} 可插 / ${report.summary.insertions.blockedUntil} 需换序 / ` +
+            `${report.summary.insertions.blocked} 堵死` +
+            (report.summary.insertions.skipped ? ` / ${report.summary.insertions.skipped} 跳过` : '')
           : ''),
       // The manifest IS the subject of a contract check: re-running it after a
       // design change replaces the previous verdict, while a negative control
@@ -11715,7 +11730,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'check_assembly',
     description:
-      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
+      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Declared `insertions` (part-local datum, straight) are swept: each part is slid in from outside along its own axis against every pinned part and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part) — the verdict is the assembled pose only, not twist paths, order optimality, tolerances or flex. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
     parameters: {
       manifestPath: {
         type: 'string',
@@ -11786,6 +11801,17 @@ export function registerCadTools(
                   skipped: { type: 'integer', required: true },
                 },
               },
+              insertions: {
+                type: 'object', additionalProperties: false,
+                description: 'Declared insertion paths (straight, one per declaration), when the manifest declares any.',
+                properties: {
+                  total: { type: 'integer', required: true },
+                  free: { type: 'integer', required: true },
+                  blockedUntil: { type: 'integer', required: true },
+                  blocked: { type: 'integer', required: true },
+                  skipped: { type: 'integer', required: true },
+                },
+              },
             },
           },
           features: {
@@ -11805,6 +11831,23 @@ export function registerCadTools(
               },
             },
           },
+          insertions: {
+            type: 'array',
+            description: 'Declared insertion paths. free = clear at the assembled pose; blocked-until = clear only at a later removal step (a valid order exists, NOT a defect); blocked = the design must change; skipped = unevaluable (no version, pose, missing datum, travel too short). Scope: straight, assembled pose only.',
+            items: {
+              type: 'object', additionalProperties: true,
+              properties: {
+                part: { type: 'string', required: true },
+                along: { type: 'string', required: true },
+                verdict: { type: 'string', required: true },
+                travelMm: { type: 'number', required: true },
+                axisWorld: { type: 'array', items: { type: 'number' } },
+                entrySides: { type: 'array', items: { type: 'string' } },
+                reason: { type: 'string' },
+              },
+            },
+          },
+          insertionScope: { type: 'string' },
           hardViolations: {
             type: 'array', required: true,
             items: {
@@ -11901,6 +11944,8 @@ export function registerCadTools(
         adjacencyThresholdMm: report.adjacencyThresholdMm,
         summary: report.summary,
         ...(report.features ? { features: report.features as unknown as never } : {}),
+        ...(report.insertions ? { insertions: report.insertions as unknown as never } : {}),
+        ...(report.insertionScope ? { insertionScope: report.insertionScope } : {}),
         hardViolations: report.results.filter((r) => r.verdict === 'hard-violation').map(trim),
         intentFlags: report.results.filter((r) => r.verdict === 'intent-flag').map(trim),
         // The canonical judgement (src/shared/judgement.ts). Derived, not re-decided:
@@ -11909,11 +11954,14 @@ export function registerCadTools(
         //                                 a skipped check is exactly "unevaluable", and it
         //                                 must never read as pass — microscope2 had two)
         //   none           -> not-excluded
-        judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') || report.results.some((r) => r.verdict === 'hard-violation'))
+        judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') ||
+          (report.insertions ?? []).some((i) => i.verdict === 'blocked') ||
+          report.results.some((r) => r.verdict === 'hard-violation'))
           ? 'excluded'
           : (report.results.length === 0 ||
              report.results.some((r) => r.verdict === 'skipped' || r.verdict === 'intent-flag') ||
-             (report.features ?? []).some((f) => f.verdict === 'skipped'))
+             (report.features ?? []).some((f) => f.verdict === 'skipped') ||
+             (report.insertions ?? []).some((i) => i.verdict === 'skipped'))
             ? 'difficult'   // an EMPTY contract is an unevaluated one, not a satisfied one
             : 'not-excluded',
         judgedBy: {
@@ -11922,6 +11970,7 @@ export function registerCadTools(
           skipped: report.results.filter((r) => r.verdict === 'skipped').length,
           undeclared: (report.undeclared ?? []).length,
           ...(report.summary.features ? { features: report.summary.features } : {}),
+          ...(report.summary.insertions ? { insertions: report.summary.insertions } : {}),
         },
         // The skips carry the instructions for how to make them checkable; a
         // bare count let "overallStatus: pass" read as "everything was verified"

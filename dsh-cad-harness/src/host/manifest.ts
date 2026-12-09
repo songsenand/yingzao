@@ -174,6 +174,23 @@ export interface HolePatternFeature {
 }
 export type ManifestFeature = HolePatternFeature;
 
+/**
+ * One declared insertion path (2026-12-10). Straight, along one of the part's
+ * OWN datums, judged at the manifest's assembled pose. See
+ * docs/dev/INSERT-PATH-SPEC.md: it promises only that this part can travel
+ * `travelMm` in from that side without intersecting the other pinned parts,
+ * and nothing about twist, order optimality, tolerances or flex.
+ */
+export interface ManifestInsertion {
+  /** Datum name in THIS part's version datums.json (kind axis or cylinder). */
+  along: string;
+  /** From outside to the assembled pose, mm; must reach past the part's extent. */
+  travelMm: number;
+  /** Entry side relative to the datum's dir; absent = either side. */
+  from?: '+' | '-';
+  note?: string;
+}
+
 /** Where a declared size limit comes from. `none` = "there really is no box". */
 export const BRIEF_LIMIT_SOURCES = ['space', 'mating', 'user-spec', 'none'] as const;
 /** The three extent fields. Size, not position — see ManifestBriefLimits. */
@@ -327,6 +344,8 @@ export interface ManifestNode {
   datums?: ManifestDatumDecl[];     // documentation index; truth lives in datums.json
   /** Check-only feature declarations (v1: hole-pattern). Never a modelling instruction. */
   features?: ManifestFeature[];
+  /** Check-only insertion paths (v1: one straight segment along a datum of this part). */
+  insertions?: ManifestInsertion[];
   children?: ManifestNode[];
   interfaces?: ManifestInterface[];
 }
@@ -862,6 +881,40 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
   });
 }
 
+function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    issues.push({ path: ptr, expected: 'an array of insertion-path declarations', got: got(value) });
+    return;
+  }
+  value.forEach((raw, i) => {
+    const p = `${ptr}[${i}]`;
+    if (!isObj(raw)) {
+      issues.push({ path: p, expected: 'an insertion object {along, travelMm}', got: got(raw) });
+      return;
+    }
+    if (typeof raw.along !== 'string' || !raw.along.trim()) {
+      issues.push({ path: `${p}/along`, expected: 'a datum name on THIS part, e.g. "销轴"', got: got(raw.along) });
+    } else if (raw.along.includes('.')) {
+      issues.push({
+        path: `${p}/along`,
+        expected: 'a datum name on THIS part, not a cross-part address',
+        got: got(raw.along),
+        hint: 'write "销轴", not "pin_py.销轴": the part is the node carrying the declaration',
+      });
+    }
+    if (typeof raw.travelMm !== 'number' || !Number.isFinite(raw.travelMm) || raw.travelMm <= 0) {
+      issues.push({ path: `${p}/travelMm`, expected: 'a finite number > 0 (mm)', got: got(raw.travelMm) });
+    }
+    if (raw.from !== undefined && raw.from !== '+' && raw.from !== '-') {
+      issues.push({ path: `${p}/from`, expected: '"+", "-" or absent', got: got(raw.from) });
+    }
+    if (raw.note !== undefined && typeof raw.note !== 'string') {
+      issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
+    }
+  });
+}
+
 function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>, issues: ManifestIssue[]): void {
   if (!isObj(node)) {
     issues.push({ path: ptr, expected: 'an assembly node object', got: got(node) });
@@ -920,6 +973,18 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
       issues.push({ path: `${ptr}/features`, expected: 'a part node (features describe a part version)', got: `kind "${got(node.kind)}"` });
     } else {
       checkFeatures(node.features, `${ptr}/features`, issues);
+    }
+  }
+
+  if (node.insertions !== undefined) {
+    if (node.kind !== 'part') {
+      issues.push({
+        path: `${ptr}/insertions`,
+        expected: 'a part node (an insertion path belongs to the part that travels)',
+        got: `kind "${got(node.kind)}"`,
+      });
+    } else {
+      checkInsertions(node.insertions, `${ptr}/insertions`, issues);
     }
   }
 

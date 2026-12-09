@@ -275,6 +275,21 @@
             }
           }
         },
+        "insertions": {
+          "type": "array",
+          "description": "CHECK-ONLY insertion-path declarations (v1: ONE straight segment along one of THIS part's datums). cad_assembly check slides the part along that axis from outside to its assembled pose against every other pinned part and reports free / blocked-until (clear only after a later removal step) / blocked. It promises nothing about twist or multi-segment paths, order optimality, tolerances, flex, gravity or press-fit mechanics; the verdict belongs to the pose recorded in this manifest. Datum existence and travel length are judged at check time, not here.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["along", "travelMm"],
+            "properties": {
+              "along": { "type": "string", "minLength": 1, "description": "Name of a datum ON THIS PART (its version's datums.json) of kind axis or cylinder. Not a cross-part address: no dot." },
+              "travelMm": { "type": "number", "exclusiveMinimum": 0, "description": "From outside to the assembled pose, mm. Must reach past this part's own extent along the axis; a shorter value is refused (skipped) rather than reported as free." },
+              "from": { "enum": ["+", "-"], "description": "Optional entry side relative to the datum's dir: '+' or '-'. Absent = both sides are tested and at least one must be clear; declared = only that side counts." },
+              "note": { "type": "string" }
+            }
+          }
+        },
         "children": {
           "type": "array",
           "items": { "$ref": "#/$defs/node" },
