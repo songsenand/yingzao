@@ -1790,6 +1790,39 @@ if (q.get('assert') === 'section') {
     const d = p && t ? [p.x - t.x, p.y - t.y, p.z - t.z] : [0, 0, 0];
     const len = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
     const topDot = d[2]! / len;
+    // The rail's menus must actually DO something, and React paints on the next
+    // frame: click, wait, then read. (Reading in the same tick reported "the menu
+    // did not open" for a menu that was opening.)
+    let viewLine = 'SKIP  no 视图 chip on this replay';
+    const viewChip = document.querySelector('[data-playback-view-menu]') as HTMLElement | null;
+    if (viewChip && host?.__camera && host?.__controls) {
+      viewChip.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const topBtn = document.querySelector('[data-playback-view="top"]') as HTMLElement | null;
+      if (!topBtn) viewLine = 'FAIL  the 视图 menu did not open';
+      else {
+        topBtn.click();
+        await new Promise((r) => setTimeout(r, 200));
+        const p2 = host.__camera.position;
+        const t2 = host.__controls.target;
+        const d2 = [p2.x - t2.x, p2.y - t2.y, p2.z - t2.z];
+        const len2 = Math.hypot(d2[0]!, d2[1]!, d2[2]!) || 1;
+        const dot = d2[2]! / len2;
+        viewLine = `${Math.abs(dot - 1) < 1e-3 ? 'PASS' : 'FAIL'}  the 视图 menu snaps this replay's camera (top dot ${dot.toFixed(4)})`;
+      }
+    }
+    let bgLine = 'SKIP  no 背景 chip on this replay';
+    const bgChip = document.querySelector('[data-playback-bg-menu]') as HTMLElement | null;
+    if (bgChip) {
+      bgChip.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const rows = document.querySelectorAll('[data-playback-bg]').length;
+      (document.querySelector('[data-playback-bg="midnight"]') as HTMLElement | null)?.click();
+      await new Promise((r) => setTimeout(r, 200));
+      const closed = !document.querySelector('[data-playback-bg-panel]');
+      bgLine = `${rows === 5 && closed ? 'PASS' : 'FAIL'}  the 背景 menu lists 5 grounds and closes on pick (${rows})`;
+    }
+
     show([
       `section cut (dock ${w}×${h})`,
       `${canvas ? 'PASS' : 'FAIL'}  the playback canvas is present`,
@@ -1803,34 +1836,37 @@ if (q.get('assert') === 'section') {
       // viewport, or "凹槽像凸起" comes back on this page.
       `${ssao && ssao.enabled !== false ? 'PASS' : 'FAIL'}  the replay renders through the SSAO composer`,
       `${ground && grid ? 'PASS' : 'FAIL'}  the replay has a floor and a reference grid`,
+      // The floor must BE the lowest point of the pose on screen. The bounds used
+      // to be measured with every part stacked at the origin, so the whole
+      // assembly floated above its own floor.
+      (() => {
+        const gz = (host as any)?.__groundZ;
+        const mz = (host as any)?.__boundsMinZ;
+        if (typeof gz !== 'number' || typeof mz !== 'number') return 'SKIP  no floor/bounds hook on the replay';
+        const gap = Math.abs(mz - gz);
+        return `${gap <= 0.6 ? 'PASS' : 'FAIL'}  the floor sits at the pose's lowest point (gap ${gap.toFixed(3)}mm)`;
+      })(),
       `${creases > 0 ? 'PASS' : 'FAIL'}  the replay parts carry crease overlays (${creases})`,
       `${key?.castShadow ? 'PASS' : 'FAIL'}  the replay key light casts shadows`,
       `${cubeTop && Math.abs(topDot - 1) < 1e-3 ? 'PASS' : 'FAIL'}  a cube face click snaps to that view (top dot ${topDot.toFixed(4)})`,
-      // The corner 复原 chip is the overlay's only clickable element. It must be a
-      // primitive: the overlay sits on top of a 3D canvas, so a control with no
-      // hover/focus reads as part of the picture.
+      // The RIGHT rail mirrors the part viewport's: 视图 + 背景 as compact chips,
+      // with 复原 as the view menu's footer item (no lone corner pill).
       (() => {
-        const chip = Array.from(document.querySelectorAll('#root button'))
-          .find((b) => (b.textContent ?? '').includes('复原') && !b.closest('[data-view-panel]')) as HTMLElement | undefined;
-        const ok = Boolean(chip) && chip!.classList.contains('cad-btn--chip')
-          && chip!.style.border === '' && chip!.style.background === '';
-        return `${ok ? 'PASS' : 'FAIL'}  the corner 复原 chip is a .cad-btn--chip, unpainted`;
+        const rail = document.querySelector('[data-playback-rail]') as HTMLElement | null;
+        if (!rail) return 'FAIL  the replay has no right rail';
+        const chips = Array.from(rail.children).map((c) => c.querySelector('button') as HTMLElement | null);
+        const names = chips.map((c) => (c?.textContent ?? '').trim());
+        const chipsOk = chips.length === 2 && chips.every((c) => c && c.classList.contains('cad-btn--chip')
+          && c.style.border === '' && c.style.background === '');
+        return `${chipsOk ? 'PASS' : 'FAIL'}  the right rail is 视图 + 背景, unpainted (${names.join(' / ')})`;
       })(),
-      // Left and right must be two RAILS of the same shape: the tools are
-      // `.cad-btn--strip` on the left, so the view-recovery chip is too, at the
-      // same 6px inset. A lone pill on the right was the "different product" look.
       (() => {
-        const chips = Array.from(document.querySelectorAll('[data-playback-tools] > button')) as HTMLElement[];
-        const reset = Array.from(document.querySelectorAll('#root button'))
-          .find((b) => (b.textContent ?? '').includes('复原') && !b.closest('[data-view-panel]')) as HTMLElement | undefined;
-        if (!reset || chips.length === 0) return 'SKIP  no chip rail to compare against';
-        const left = chips[0]!.getBoundingClientRect();
-        const r = reset.getBoundingClientRect();
-        const sameWidth = Math.abs(r.width - left.width) < 1.5;
-        const sameTop = Math.abs(r.top - left.top) < 1.5;
-        const strip = reset.classList.contains('cad-btn--strip');
-        return `${sameWidth && sameTop && strip ? 'PASS' : 'FAIL'}  the 复原 chip is the right rail: same ${Math.round(r.width)}px shape, same top (${Math.round(r.top)} vs ${Math.round(left.top)})`;
+        const standalone = Array.from(document.querySelectorAll('#root button'))
+          .filter((b) => (b.textContent ?? '').includes('复原') && !b.closest('[data-playback-view-panel], [data-view-panel]'));
+        return `${standalone.length === 0 ? 'PASS' : 'FAIL'}  no separate 复原 chip outside the view menu (${standalone.length})`;
       })(),
+        viewLine,
+        bgLine,
     ]);
   };
   setTimeout(tick, 3000);

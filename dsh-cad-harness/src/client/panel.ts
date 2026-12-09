@@ -6092,6 +6092,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           key: run.id, runId: run.id,
           report: runReport, status: run.status,
           background: bg.hex,
+          backgroundId: bgChoice,
+          onPickBackground: (id: string | null) => {
+            setBgChoice(id);
+            if (id) saveBackgroundId(id); else clearBackgroundId();
+          },
           partColors: partColors,
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
         }),
@@ -6100,6 +6105,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           key: run.id, runId: run.id,
           report: runReport, status: run.status,
           background: bg.hex,
+          backgroundId: bgChoice,
+          onPickBackground: (id: string | null) => {
+            setBgChoice(id);
+            if (id) saveBackgroundId(id); else clearBackgroundId();
+          },
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
         }),
       run && run.kind === 'assembly' && run.hasGeometry &&
@@ -6240,6 +6250,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         : React.createElement(PartsPreview, {
             parts: machineSpecs,
             background: bg.hex,
+            backgroundId: bgChoice,
+            onPickBackground: (id: string | null) => {
+              setBgChoice(id);
+              if (id) saveBackgroundId(id); else clearBackgroundId();
+            },
             label: `${machine.name} · ${machineSpecs.length}/${machine.nodes.length}`,
             shotLabel: tr('ui.machine.shot'),
             fileBase: 'machine',

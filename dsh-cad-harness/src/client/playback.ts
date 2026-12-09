@@ -22,6 +22,7 @@ import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { creaseLineGeometry } from './edges';
 import { buildGroundGrid } from './ground';
+import { defaultBackgroundId, VIEWPORT_BACKGROUNDS } from './lighting';
 import {
   applyBackground, attachStudioLights, aimShadowRig, backgroundFromHex, configureShadowRig, configureStudioRenderer,
 } from './lighting';
@@ -34,7 +35,7 @@ import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
 // The button primitive, aliased: this module has its own legacy `btn(active, color)`
 // style helper for the transport row, and the two must not be confused.
 import { btn as prim } from './controls.ts';
-import { resolveCssColor } from './theme.ts';
+import { isDarkTheme, resolveCssColor } from './theme.ts';
 import { downloadAnimation, exportAnimation } from './anim-export';
 import { runFacts, type RunEvent, type RunFact, type RunFacts, type RunKeyframe, type RunTone } from './run-facts';
 import { buildRunChart, RunChart } from './run-chart';
@@ -272,6 +273,10 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     const size = Math.max(radius * 6, 10);
     ground.scale.set(size, size, 1);
     ground.position.set(center.x, center.y, box.min.z - Math.max(radius * 0.001, 0.001));
+    // Test hooks: the sandbox asserts that the floor really is the assembly's
+    // lowest point (a floor measured before the pose floated the model, 2026-12-09).
+    (mount as unknown as { __groundZ?: number }).__groundZ = ground.position.z;
+    (mount as unknown as { __boundsMinZ?: number }).__boundsMinZ = box.min.z;
 
     if (groundGrid) {
       scene.remove(groundGrid);
@@ -447,9 +452,117 @@ const PlaybackFrame: React.FC<{
   onReset?: () => void;
   /** Snap to a named view when a cube face is clicked. */
   onLook?: (view: StandardView | AxisSnap) => void;
+  /** Current ground preset id (null = follow the theme), for the 背景 menu. */
+  backgroundId?: string | null;
+  /** Pick a ground preset; without it the 背景 chip is not offered at all. */
+  onPickBackground?: (id: string | null) => void;
   /** Drawn above the canvas, inside the viewport box (annotation boxes, hints). */
   overlay?: React.ReactNode;
-}> = ({ mountRef, data, controls, moreKeys, fallback, compact, getScene, onReset, onLook, overlay }) => {
+}> = ({ mountRef, data, controls, moreKeys, fallback, compact, getScene, onReset, onLook,
+  backgroundId, onPickBackground, overlay }) => {
+  const [viewOpen, setViewOpen] = React.useState(false);
+  const [bgOpen, setBgOpen] = React.useState(false);
+  const DIRS = [
+    ['front', 'ui.view.front'], ['back', 'ui.view.back'], ['left', 'ui.view.left'],
+    ['right', 'ui.view.right'], ['top', 'ui.view.top'], ['bottom', 'ui.view.bottom'],
+    ['iso', 'ui.view.iso'],
+  ] as const;
+  /**
+   * The RIGHT rail, same shape as the part viewport's: 视图 + 背景 as compact
+   * chips, with 复原 as the view menu's footer item. A lone 复原 pill on this
+   * side was the "why is it different from the part page?" report (2026-12-09).
+   */
+  const rightRail = !fallback ? React.createElement('div', {
+    'data-playback-rail': '1',
+    style: {
+      position: 'absolute', top: 8, right: 8, zIndex: 9,
+      display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4,
+      pointerEvents: 'none',
+    },
+  },
+    React.createElement('div', { style: { position: 'relative', pointerEvents: 'auto' } },
+      React.createElement('button', {
+        ...prim({ variant: 'chip', size: 'xs', on: viewOpen }),
+        type: 'button',
+        'data-playback-view-menu': viewOpen ? 'open' : 'closed',
+        title: tr('ui.view.title'),
+        onClick: () => { setViewOpen((v) => !v); setBgOpen(false); },
+      }, tr('ui.view.label')),
+      viewOpen && React.createElement('div', {
+        'data-playback-view-panel': '',
+        role: 'dialog',
+        'aria-label': tr('ui.view.title'),
+        style: {
+          position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 13,
+          background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
+          boxShadow: T.shadowLg, padding: 8, width: 208,
+          display: 'flex', flexDirection: 'column', gap: 6,
+        },
+      },
+        React.createElement('div', { style: { fontSize: 10, color: T.muted, fontWeight: 600 } }, tr('ui.view.directions')),
+        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 } },
+          ...DIRS.map(([key, label]) => React.createElement('button', {
+            key, type: 'button', 'data-playback-view': key,
+            onClick: () => { onLook?.(key as StandardView | AxisSnap); setViewOpen(false); },
+            ...prim({ size: 'xs' }, {
+              padding: '4px 6px', textAlign: 'center',
+              ...(key === 'iso' ? { gridColumn: 'span 2' } : {}),
+            }),
+          }, tr(label)))),
+        React.createElement('div', { style: { height: 1, background: T.border, margin: '2px 0 0' } }),
+        React.createElement('button', {
+          type: 'button', 'data-playback-view-home': '1',
+          onClick: () => { onReset?.(); setViewOpen(false); },
+          title: tr('ui.view.restoreTitle'),
+          ...prim({ size: 'xs' }, {
+            padding: '4px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+          }),
+        },
+          React.createElement('span', null, tr('ui.view.restore')),
+          React.createElement('span', { style: { fontSize: 10, color: T.muted } }, 'Home'))),
+    ),
+    // 背景: the same five rows as the part viewport's picker, on the same
+    // VIEWPORT_BACKGROUNDS source, so the two can never diverge in content.
+    onPickBackground ? React.createElement('div', { style: { position: 'relative', pointerEvents: 'auto' } },
+      React.createElement('button', {
+        ...prim({ variant: 'chip', size: 'xs', on: bgOpen }),
+        type: 'button',
+        'data-playback-bg-menu': bgOpen ? 'open' : 'closed',
+        title: tr('ui.bg.title', { label: (VIEWPORT_BACKGROUNDS.find((b) => b.id === backgroundId)
+          ?? VIEWPORT_BACKGROUNDS.find((b) => b.id === defaultBackgroundId(isDarkTheme())))!.label }),
+        onClick: () => { setBgOpen((v) => !v); setViewOpen(false); },
+      }, tr('ui.bg.label')),
+      bgOpen && React.createElement('div', {
+        'data-playback-bg-panel': '',
+        style: {
+          position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 13,
+          background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
+          boxShadow: T.shadowLg, padding: 5,
+          display: 'flex', flexDirection: 'column', gap: 3,
+        },
+      },
+        ...[null, ...VIEWPORT_BACKGROUNDS.map((b) => b.id)].map((id) => {
+          const option = id === null ? null : VIEWPORT_BACKGROUNDS.find((b) => b.id === id)!;
+          const label = option ? option.label : tr('ui.bg.auto');
+          return React.createElement('button', {
+            key: id ?? 'auto', type: 'button', 'data-playback-bg': id ?? 'auto',
+            onClick: () => { onPickBackground(id); setBgOpen(false); },
+            ...prim({ variant: 'menu', size: 'xs', on: backgroundId === id, accent: T.accent }, {
+              width: 112, padding: '0 6px', fontSize: 11,
+            }),
+          },
+            React.createElement('span', {
+              style: {
+                width: 14, height: 14, borderRadius: 4, flex: 'none',
+                border: `1px solid ${T.line}`,
+                background: option ? option.hex
+                  : `linear-gradient(135deg, ${SCENE.groundPaper} 50%, ${SCENE.groundMidnight} 50%)`,
+              },
+            }),
+            label);
+        }))
+    ) : null,
+  ) : null;
   // A FIXED function region below the canvas. Its height is bought once; the
   // 3D canvas gets everything else and never re-fits when content changes.
   // Export/settings that nobody needs on every frame live behind 更多 and
@@ -478,7 +591,10 @@ const PlaybackFrame: React.FC<{
       },
       fallback ?? React.createElement('div', { ref: mountRef, style: { position: 'absolute', inset: 0 } }),
       overlay ?? null,
-      !fallback && getScene && React.createElement(ViewportOverlay, { getScene, onReset, onLook }),
+      // No `onReset` on the overlay: 复原 is the view menu's footer, exactly like
+      // the part viewport. The rail below owns the corner now.
+      !fallback && getScene && React.createElement(ViewportOverlay, { getScene, onLook }),
+      rightRail,
     ),
     React.createElement(
       'div',
@@ -848,6 +964,10 @@ export function MotionPlaybackView(props: {
   status?: string;
   /** Ground colour (hex); the caller owns the choice — see lighting.ts. */
   background?: string;
+  /** Ground preset id for the 背景 menu (null = follow the theme). */
+  backgroundId?: string | null;
+  /** Pick a ground preset; the panel owns the choice and its persistence. */
+  onPickBackground?: (id: string | null) => void;
   /** part name → #rrggbb from the assembly manifest (identity, not decoration). */
   partColors?: Record<string, string>;
   onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
@@ -967,6 +1087,18 @@ export function MotionPlaybackView(props: {
           const d = new THREE.Vector3(f![0]!, f![1]!, f![2]!).distanceTo(center);
           maxR = Math.max(maxR, d + (mesh.geometry.boundingSphere?.radius ?? 5));
         }
+        // POSE FRAME 0 BEFORE MEASURING. The parts are created at the origin and
+        // only the per-frame effect moves them; measuring the group here boxed the
+        // STACK, so the floor landed below the assembled pose and the whole
+        // assembly floated above it (2026-12-09: "为什么组装件离基面那么远").
+        for (const { mesh, name } of meshes) {
+          const part = traj.trajectory.parts.find((p) => p.name === name);
+          const f = part?.frames[0];
+          if (!f) continue;
+          mesh.position.set(f[0]!, f[1]!, f[2]!);
+          mesh.quaternion.set(f[3]!, f[4]!, f[5]!, f[6]!);
+        }
+        group.updateMatrixWorld(true);
         handle.fit(center, maxR);
         handle.setBounds(new THREE.Box3().setFromObject(group));
       }
@@ -1272,6 +1404,19 @@ export function MotionPlaybackView(props: {
   // The viewport chips live in a LEFT COLUMN, the same column the part viewport
   // uses (`S.viewTools`): same 66px strip chips, same 3px gap, same "no plate
   // behind them" rule. A horizontal pill in the corner read as a different product.
+  /** One screenshot action, shared by the viewport chip and the 更多 row. */
+  const takeShot = () => {
+    if (!props.onScreenshot || !traj) return;
+    props.onScreenshot(
+      captureFrame(),
+      isMotion ? tr('playback.motionReplay', { time: t.toFixed(2) }) : tr('playback.physicsReplay', { time: t.toFixed(2) }),
+      // The caption needs the exact frame, not just the rounded t it prints: the
+      // frame index is what survives a same-t collision.
+      { index: frameIdx + 1, total: nFrames, timeSec: t, events: traj.trajectory.events,
+        stepSec: nFrames > 1 ? traj.trajectory.times[1]! - traj.trajectory.times[0]! : 0 },
+    );
+  };
+
   const playbackTools = !err && !compact && sceneRef.current
     ? React.createElement('div', {
         'data-playback-tools': '1',
@@ -1280,6 +1425,14 @@ export function MotionPlaybackView(props: {
           display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
         },
       },
+      // 截图 leads the column, exactly where the part viewport puts it: it is the
+      // one tool that needs no mode, and hunting for it behind 更多 was the
+      // 2026-12-09 report.
+      props.onScreenshot ? React.createElement('button', {
+        type: 'button', 'data-playback-shot': '1', title: tr('ui.tool.shotTitle'),
+        onClick: takeShot,
+        ...prim({ variant: 'chip', size: 'sm', strip: true }),
+      }, tr('playback.shot')) : null,
       React.createElement('button', {
         type: 'button', title: tr('playback.sectionTitle'), onClick: () => setSection((cur) => ({ ...cur, on: !cur.on })),
         ...prim({ variant: 'chip', size: 'sm', strip: true, on: section.on, accent: T.clip }),
@@ -1358,6 +1511,8 @@ export function MotionPlaybackView(props: {
 
   return React.createElement(PlaybackFrame, {
     mountRef, compact,
+    backgroundId: props.backgroundId,
+    onPickBackground: props.onPickBackground,
     moreKeys: ['export', 'analysis', 'legend'],
     overlay: React.createElement(React.Fragment, null,
       annotateLayer({
@@ -1501,16 +1656,7 @@ export function MotionPlaybackView(props: {
       props.onScreenshot && sceneRef.current
         ? React.createElement('button', {
             key: 'shot',
-            onClick: () => {
-              props.onScreenshot?.(
-                captureFrame(),
-                isMotion ? tr('playback.motionReplay', { time: t.toFixed(2) }) : tr('playback.physicsReplay', { time: t.toFixed(2) }),
-              // The caption needs the exact frame, not just the rounded t it
-              // prints: the frame index is what survives a same-t collision.
-                { index: frameIdx + 1, total: nFrames, timeSec: t, events: traj.trajectory.events,
-                  stepSec: nFrames > 1 ? traj.trajectory.times[1]! - traj.trajectory.times[0]! : 0 },
-              );
-            },
+            onClick: takeShot,
             style: btn(false),
           }, tr('playback.shot'))
         : null,
@@ -1590,6 +1736,10 @@ export function FluidPlaybackView(props: {
   status?: string;
   /** Ground colour (hex); the caller owns the choice — see lighting.ts. */
   background?: string;
+  /** Ground preset id for the 背景 menu (null = follow the theme). */
+  backgroundId?: string | null;
+  /** Pick a ground preset; the panel owns the choice and its persistence. */
+  onPickBackground?: (id: string | null) => void;
   onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
 }): React.ReactElement {
   const [manifest, setManifest] = useState<FluidManifest | null>(null);
@@ -1879,6 +2029,8 @@ export function FluidPlaybackView(props: {
 
   return React.createElement(PlaybackFrame, {
     mountRef,
+    backgroundId: props.backgroundId,
+    onPickBackground: props.onPickBackground,
     moreKeys: ['data', 'legend', 'shot', 'save-shot'],
     overlay: verdictCard || advancedPanel
       ? React.createElement(React.Fragment, null, verdictCard, advancedPanel)
@@ -1972,6 +2124,10 @@ export function PartsPreview(props: {
   parts: PartSpec[];
   /** Ground colour (hex); the caller owns the choice — see lighting.ts. */
   background?: string;
+  /** Ground preset id for the 背景 menu (null = follow the theme). */
+  backgroundId?: string | null;
+  /** Pick a ground preset; the panel owns the choice and its persistence. */
+  onPickBackground?: (id: string | null) => void;
   /** Left side of the transport row (part count / machine name). */
   label?: React.ReactNode;
   /** Caption prefix for screenshots; the exploded variant appends the percent. */
@@ -2277,6 +2433,8 @@ export function PartsPreview(props: {
 
   return React.createElement(PlaybackFrame, {
     mountRef,
+    backgroundId: props.backgroundId,
+    onPickBackground: props.onPickBackground,
     moreKeys: ['shot', 'save-shot'],
     overlay: legend,
     getScene: () => (sceneRef.current
