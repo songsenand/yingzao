@@ -1,0 +1,205 @@
+# 装配路径（v1 直插）：在契约里声明「件怎么进去」
+
+> 状态：**S0 讨论稿，2026-12-08。D1–D4 拍板前不动 schema、不写代码。**
+> 证据：2026-12-08 探针（万向节真实语料 + A/B/C 负例），数字见 §5；探针暴露的算子崩溃已修（`c44eb37`）。
+> 本文件是施工图，不是决策记录：拍板后结论进 `docs/DECISION-LOG.md`。
+
+## 0. 一句话
+
+在 `assembly.json` 的 part 节点上声明「沿本件 datum 轴的直插路径」，由 `cad_assembly check` 在**装配位姿**下扫掠，给三种结论（`free` / `blocked-until` / `blocked`），**只有最后一种变红**；复用现有 `assembly-check` run、`overallStatus` 和 `latest-*-failing` 门禁——不新增 verify 维度、不新增 run kind、不改 delivery_audit。
+
+## 1. 为什么必须进契约
+
+| 理由 | 落点 |
+|---|---|
+| 「不能装配 → 改设计」是**前提**，不是一次调用的产物 | 前提写在契约里，才跨会话可读、可审计、可被后续工作引用 |
+| 只写在 run 里，后续会话读不到 | run 是证据，不是意图；爆炸方向、交付计划将来都要读意图 |
+| 记录 ≠ 约束 | 2026-11-15 的教训：`brief.verify` 之前只是 `info`，门禁没接住 |
+| 契约里已有同构先例 | `node.features`（可选、per-part、check-only、进同一个 report/run） |
+
+## 2. 声明形状（提案，待 D1）
+
+写在 **part 节点**上（和 `features` 一样；挂到 assembly 节点是结构错误）：
+
+```json
+{
+  "id": "pin_py", "kind": "part", "version": "v012",
+  "insertions": [
+    { "along": "销轴", "travelMm": 12 }
+  ]
+}
+```
+
+| 字段 | 必填 | 语义 |
+|---|---|---|
+| `along` | 是 | **本件** datum 名；该版本 `datums.json` 里必须是 `axis` 或 `cylinder` |
+| `travelMm` | 是 | 从外侧到装配位要走的距离；规则见 §4-③ |
+| `from` | 否 | `"+"` / `"-"`：相对 datum 的 `dir` 方向，声明装配时从哪一侧进入。缺省 = 两侧都测，「至少一侧可进」 |
+
+`from` 一旦声明，**只有该侧可通才算 free**；另一侧通不算——用它是为了表达「头必须朝外」这类意图，不是几何必需（探针里四根销本来就只有一侧可通）。
+
+**不新增任何跨节点引用**：方向来自件自己的 datum，随节点的 `rotate` 一起转到世界系（探针验证过：`销轴 dir [0,1,0]` → 四根销分别得到 ±Y/±Z）。
+
+**`ground` 不进 v1 契约**：判据按「所有件都可动」计算顺序（这是几何问题）；需要「夹具按住基座」的叙事时，用现有 `check_retention` 的 `ground` 参数，不写进 manifest。
+
+## 3. 承诺什么、不承诺什么
+
+**承诺（写进 schema description、`docs/llm/assembly.md` 与 skill，逐字保留）：**
+
+> 在 manifest 记录的装配位姿下，该件沿 `along` 轴（声明了 `from` 时为其指定侧）平移 `travelMm` 到达装配位，全程与其余已钉版本的件无体积穿插。
+
+**不承诺：**
+
+1. 转体进入（twist）、多段折线路径；
+2. 装配顺序的最优性（只报告「是否存在某个几何顺序」，见 §4-②）；
+3. 公差、柔性、重力、夹具、人手可达性；
+4. 过盈/压配的力学可行性（模型里怎么建间隙，判据就怎么读，见 §4-⑥）；
+5. 装配位姿以外的姿态。
+
+## 4. 判据：三态 + 六条硬约束
+
+### ① 结论只看声明轴那一行，不看聚合
+
+`op_retention` 永远测 6 个世界轴（`directions` 只是额外加），`freeParts` / 行 `verdict` 是「任一方向 free」的聚合。**装配路径的结论必须只读 `along` 对应的那一行**（`freeDirections` 是否包含它 / `blocked` 里的同向条目）。
+
+### ② 三态，不是二态
+
+| 结论 | 定义 | 后果 |
+|---|---|---|
+| `free` | 声明轴在装配位姿下全程无阻挡 | 通过 |
+| `blocked-until` | 位姿下该轴不通，但拆卸序列的**某一步**沿**同一轴**可通 | 报告见证顺序；**不算缺陷** |
+| `blocked` | 该轴在任何一步都不通 | **hard violation**：`overallStatus=fail` → run `fail` → 交付被 `latest-assembly-check-failing` 挡住 |
+| `skipped` | datum 缺失 / 件无版本 / 该件是 pose 件 | 不算通过；`overallStatus` 退到 `check` |
+
+`blocked-until` 是探针逼出来的：C 配置（横档是独立件）在装配位姿下同样插不进，但「先轴、后横档」是合法顺序。只做二态会把正确设计误判成缺陷。
+
+### ③ `travelMm` 必须覆盖整段，否则会**假通过**
+
+销长 12.5mm，若 travel=3，它只往外挪 3mm、仍在孔里，扫掠读成 free；若 4mm 外有块盖板就完全漏检。**假通过比假失败危险。**
+
+规则：`minTravel = 该件沿轴投影长度 + 0.5mm`；声明值小于它 → 检查拒绝该条（`skipped`，理由写明），不猜、不放行。
+
+### ④ 结论只对装配位姿成立
+
+探针把十字轴转 45° 后，销立刻 retained、全部件进 `core`——这不是「45° 装不进去」，而是**位姿不自洽时检查会大声失败**。这条要写进承诺文本：判据的作用域是 manifest 记录的那个位姿。
+
+### ⑤ 零件互相锁住时，先问「有没有顺序」，再判缺陷
+
+探针第一版没声明 ground，底板与轴互相阻挡，双双进 `core`、序列为空——这恰好是正确答案（没有合法顺序），但报告读起来像「两个零件都有问题」。报告必须把「没有顺序」表达成一个**结论**，而不是一堆无解释的 retained。
+### ⑥ 模型里的间隙就是判据的间隙
+
+万向节销与十字轴的最小距离 0.15mm、相交体积 0，所以扫掠没被「故意压配」污染。反过来：若某工程把过盈按实体相交建模，扫掠会在 0.5mm 处报 blocked——**那是建模决定，不是检查的 bug**。规格要求报告在遇到「装配位姿本身已相交」时明确说这一句，避免被当成路径问题。
+
+## 5. 证据（2026-12-08 探针）
+
+### 5.1 真实语料：`examples/universal-joint`（7 件全部钉版本）
+
+| 件 | free 侧 | 另一侧 | 阻挡件 / 距离 |
+|---|---|---|---|
+| pin_py | +Y | −Y | cross / 0.5mm（盲孔底） |
+| pin_ny | −Y | +Y | cross / 0.5mm |
+| pin_pz | +Z | −Z | cross / 0.5mm |
+| pin_nz | −Z | +Z | cross / 0.5mm |
+
+- 拆卸序列：四销 step 0 → 两叉 + 十字轴 step 1（沿 +X）；`core` 空。
+- 耗时：7 件 ×（6 个世界轴 + 2 个声明向）× 24 个采样 = **1.53s**。
+- 销/十字轴：相交体积 0，最小距离 0.15mm。
+
+### 5.2 负例：同一套几何三种配置（`.tmp/insert-neg/`，未入库）
+
+底板 60×40×12，Ø16×10 盲孔；轴 Ø15.6×10（0.2mm 间隙）；横档 24×10×4 在孔正上方 1mm。
+
+| 配置 | 预期 | 实测 |
+|---|---|---|
+| **A** 横档与底板焊成一体（v029 形状） | blocked | **retained**；+Z 1.5mm / −Z 0.5mm，均被 `base_with_bar` 挡住；`core=[shaft]`，无序列 |
+| **B** 去掉横档（负对照） | free | **free**（+Z 全程无阻挡） |
+| **C** 横档是独立件 | 位姿下不行、换顺序可以 | 位姿下 retained；`shaft.removableAtStep = 1`，序列 `bar → shaft` |
+
+A 与 B 只差一个横档，判定翻转 → 判据不是盖章；C → 三态是必要的。
+
+### 5.3 复现
+
+- 夹具几何参数见 5.2；用 `manifold3d` 建实体、导出二进制 STL；
+- 调 worker 的 `retention` op：`parts[{name,path,rotate?,translate?}]`、`ground`（可选）、`travelMm`、`stepMm`、`directions=[axis]`，读每件的 `freeDirections` / `blocked[]` / `sequence`；
+- 正式验收脚本在 S3 落成 `scripts/accept-insert-path.mjs`，届时以脚本为唯一入口，取代本次临时探针。
+
+## 6. 落点与影响面
+
+**接法照 `features`（已有先例）：** `runAssemblyCheck` 之后跑一个 insertions pass，合并进同一个 report，参与 `overallStatus`；run 仍是 `assembly-check`。
+
+| 层 | 改动 | 估时 |
+|---|---|---|
+| schema | `node.insertions`（可选，part-only） | 0.5d |
+| 结构校验 | `manifest.ts` 一个分支：datum 名、`from` 枚举、`travelMm>0`、pose 件拒绝 | 0.2d |
+| 检查 | 解析 datum→世界轴、组 parts、调 `retention`、映射三态 | 0.6d |
+| 报告/判定 | `report.insertions[]`、`summary`、`overallStatus`、`judgement`（四处一行级） | 0.1d |
+| run / 证据 | **0**（复用 `assembly-check`） | 0 |
+| delivery audit | **0**（`latest-*-failing` 已覆盖） | 0 |
+| Python worker | **0**（`retention` 现成；探针暴露的 8 行崩溃保护已单独提交 `c44eb37`） | 0 |
+| 验收 | `accept-insert-path.mjs`：U 型节、A/B/C、坏 datum、travel 过短 | 0.7d |
+| 文档 | `assembly.md` 中英、skill、DESIGN、TODO | 0.6d |
+| 回归 | `accept-assembly-*` / docs parity / token 预算 | 0.3d |
+
+合计 **3–3.5 人日**（含 S0 的 0.5d 与本表），其中 schema 只占 0.5d。
+
+**回撤边界：** 代码 revert 干净；字段是加法，旧代码忽略未知键、封条按内容哈希，旧版本仍能读、能验封条；run/指针是 append-only 的孤儿记录，无害。唯一撤不掉的是「已经有人靠它变红来阻止交付」——所以先只对合成语料生效，等真实工程主动声明。
+
+## 7. 待拍板
+
+| # | 问题 | 推荐 | 代价 |
+|---|---|---|---|
+| **D1** | 声明粒度：part-local datum / 接口引用 / 两者 | **part-local**（探针已证够用；接口轴后续再加） | 接口引用要多一层跨节点解析与校验 |
+| **D2** | 失败语义：三态（只有 blocked 变红）/ 二态 / 只报告 | **三态** | 报告与判定逻辑多一分支；换来 C 类设计不被误杀 |
+| **D3** | 未声明的件：不强制 / 只强制「闭合孔+销」/ 全件强制 | **不强制 + skill 写死触发条件** | 全件强制 = 342 件补声明 + 大量无意义误报；不强制 = opt-in，靠 skill |
+| **D4** | 承诺边界：只直插 / 允许多段 / 允许 twist | **只直插** | 后两者把契约变成装配运动计划，量级不同 |
+
+D3 与「不能装必须改设计」有张力：不强制 = 没人声明就不查。若坚持「装配必须被审视」，更合适的是让**交付审计**对「有闭合孔/销的装配却没有 insertions」打一条 info，而不是全件强制。
+
+## 8. 风险
+
+| 风险 | 概率/影响 | 缓解 |
+|---|---|---|
+| 承诺写过头（把「直插可行」说成「能装」） | 高 / 高 | §3 的承诺/不承诺逐字进 schema 与文档；A/B/C 进验收 |
+| 顺序型设计被误判成缺陷 | 中 / 中 | 三态 + 见证顺序（§4-②） |
+| travel 过短 → 假通过 | 中 / 高 | §4-③ 的 minTravel 规则，拒绝而不是猜 |
+| pose 件位姿丢失 | 低 / 高 | v1 直接 `skipped`，不猜 |
+| 误用聚合 `freeParts` | 中 / 中 | 验收断言「只看声明轴那一行」 |
+| 建模过盈 → 假 blocked | 中 / 中 | §4-⑥ 的报告措辞；文档写明 |
+| 未声明 = opt-in | 中 / 中 | D3；skill 触发条件；TODO 留痕 |
+| 文档/token 门禁 | 低 / 中 | surface 余量 2079 chars；skill 正文容差 +10% |
+
+## 9. 实施顺序（每步可独立回滚）
+
+| 步 | 内容 | 门 |
+|---|---|---|
+| **S0** | 本文件 + D1–D4 拍板 | 你签字 |
+| S1 | schema + 结构校验（惰性，不改变任何行为） | 18 个示例语料照常通过 |
+| S2 | 检查 + 报告 + 三态 | U 型节四销 free、A fail、B free、C blocked-until |
+| S3 | `accept-insert-path.mjs` | 全部断言绿 |
+
+S3 的断言（可证伪的出口）：
+
+- 万向节四销：沿各自轴 `free`，反侧 `blocked at 0.5 by cross`；
+- A：`blocked` 且 `overallStatus=fail`（这是"不能装 → 改设计"的唯一触发条件）；
+- B：`free`（负对照）；
+- C：`blocked-until`，见证顺序 `bar → shaft`，且 **`overallStatus` 不为 fail**；
+- 坏 datum / travel 短于沿轴投影 / pose 件：`skipped`，不是 pass；
+- 把 ±X/±Y 的阻挡误算进结论（聚合 `freeParts`）必须让断言变红。
+| S4 | 文档 / skill / DESIGN / TODO / 决策记录 | docs parity、token 预算 |
+
+分支策略：流体与 UI 收工后再从当时的 main 切 worktree（`feat/insert-path`），不现在切——`tools.ts` 60 天 152 次提交，晚切 diff 更小、回撤更干净。
+
+## 10. 非目标
+
+- 全序列强制（P2-10 ② 保持 open，本规格只**报告**顺序）；
+- twist / 多段路径；
+- 球阀「沿流道轴退出」（U26 ①；语料更弱：5 件无几何、无 `流道` 接口）；
+- 爆炸视图接入（等路径成为稳定前提之后）。
+
+## 11. 参考
+
+- 契约与先例：`schemas/assembly-manifest.schema.json`（`node.features`）、`src/host/manifest.ts:918`、`src/host/tools.ts:11355`
+- 扫掠算子：`python/cad_worker/worker.py:9440`（`op_retention`）、`src/host/tools.ts:8833`（`check_retention`）
+- 门禁：`src/host/delivery-audit.ts:783`（`latest-*-failing`）
+- 待办：`docs/dev/TODO.md` P2-10（可装入性）、U26 ①（爆炸方向）
+- 探针修复：`c44eb37`（拆卸序列走到最后一件时的空 `present` 崩溃）
