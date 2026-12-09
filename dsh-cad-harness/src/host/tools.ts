@@ -163,6 +163,12 @@ interface PhysicsToolArgs {
   gravity?: number[];
   /** Tilt gravity by this many degrees about tiltAboutAxis (default [0,1,0]) — the slope scenario without hand-computing a gravity vector. Ignored when gravity is given explicitly. */
   tiltDeg?: number;
+  /**
+   * A DECLARED ground plane. Without it, free bodies fall forever and a drop
+   * test is unanswerable; with it the run reports impact time, impact speed,
+   * bounces and when it comes to rest.
+   */
+  ground?: { z?: number; friction?: number; restitution?: number };
   tiltAboutAxis?: number[];
   /** Default false: jointed parts do not collide (bearing clearance is design intent). */
   jointContacts?: boolean;
@@ -3898,12 +3904,29 @@ export function registerCadTools(
         }
         return out;
       });
+      // A DROP NEEDS A FINE STEP. The default 1/60 is fine for a hinge but not for
+      // an impact: a body arriving at sqrt(2gh) advances v·dt per step, and at
+      // 1.3 m/s that is 22mm per step — the solver then resolves the landing as
+      // deep penetration, the restitution is spent pushing it out, and the bounce
+      // measured zero (2026-12-09, measured at 0 bounce @1/60 vs 7mm @1/500).
+      // So `ground` implies "keep the arrival under 1mm per step" unless the
+      // caller chose a timestep themselves.
+      let timestepSec = a.timestepSec as number | undefined;
+      if (timestepSec === undefined && a.ground) {
+        const groundZ = (a.ground as { z?: number }).z ?? 0;
+        const g = Math.abs(gravity?.[2] ?? 9810) || 9810;
+        const top = Math.max(...parts.map((p) => p.position[2]));
+        const fallMm = Math.max(1, top - groundZ);
+        const impactSpeed = Math.sqrt(2 * g * fallMm);
+        timestepSec = Math.min(1 / 240, Math.max(1 / 4000, 0.001 / impactSpeed));
+      }
       const report = await runPhysics({
         parts,
         joints: resolvedJoints as never,
         durationSec: a.durationSec,
-        timestepSec: a.timestepSec,
+        timestepSec,
         gravity,
+        ground: a.ground,
         keyframeCount: 6,
         jointContacts: a.jointContacts === true,
         solverIterations: a.solverIterations,
@@ -3929,7 +3952,14 @@ export function registerCadTools(
       report.metrics.geometrySuspectRule = SUSPECT_RULE;
       report.metrics.geometrySuspectWarn = warnCountPhys;
       await run.json('report.json', report);
-      await run.json('trajectory.json', { kind: 'physics', durationSec: report.durationSec, trajectory: report.trajectory });
+      await run.json('trajectory.json', {
+        kind: 'physics',
+        durationSec: report.durationSec,
+        trajectory: report.trajectory,
+        // The floor the run was solved against, so the player can put its grid
+        // THERE instead of guessing one from the sampled poses.
+        ...(report.metrics.drop ? { groundZ: report.metrics.drop.groundZ } : {}),
+      });
       const svg = report.metrics;
       const sank = svg.settledPenetrationMm > 1;
       const fellNames = Object.entries(svg.fellOver).filter(([, v]) => v === true).map(([n]) => n);
@@ -3948,7 +3978,13 @@ export function registerCadTools(
           (maxJointGap > 0.1 ? ` · 初始失配 ${maxJointGap.toFixed(2)}mm` : '') +
           (fellNames.length ? ` · 倒下 ${fellNames.join(',')}` : '') +
           (svg.jointViolations.length ? ` · 约束异常 ${svg.jointViolations.length}` : '') +
-          (suspectWarnPhys ? ` · ⚠ 几何疑点 ${warnCountPhys}` : ''),
+          (suspectWarnPhys ? ` · ⚠ 几何疑点 ${warnCountPhys}` : '') +
+          (svg.drop
+            ? (svg.drop.landed
+              ? ` · 落地 ${(svg.drop.impactTimeSec ?? 0).toFixed(3)}s（${(svg.drop.impactSpeedMmPerSec ?? 0).toFixed(0)}mm/s）`
+                + (svg.drop.bounceCount ? ` · 弹跳 ${svg.drop.bounceCount} 次 ${svg.drop.maxBounceHeightMm.toFixed(2)}mm` : ' · 未弹跳')
+              : ' · 未落地')
+            : ''),
       });
 
       const result = {
@@ -3967,6 +4003,7 @@ export function registerCadTools(
         ...(svg.motors ? { motors: svg.motors } : {}),
         frictions: svg.frictions ?? {},
         ...(svg.gears ? { gears: svg.gears } : {}),
+        ...(svg.drop ? { drop: svg.drop } : {}),
         notes: svg.notes,
         geometrySuspects: suspectLines,
         geometrySuspectRule: SUSPECT_RULE,
@@ -3982,7 +4019,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_physics',
     description:
-      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
+      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
     parameters: {
       parts: {
         type: 'array',
@@ -4056,6 +4093,16 @@ export function registerCadTools(
         description: 'Integration step, s. Default 1/60 — which is WRONG for fast contact: a surface moving v mm/s advances v·dt per step, and when that is comparable to the clearance the solver resolves the teeth as interpenetration (a worm at 2 rad/s on a 4mm pitch radius advances 0.133mm/step against a 0.03–0.15mm backlash). Rule of thumb: v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft. Cost is linear in steps.',
       },
       gravity: { type: 'array', description: 'mm/s². Default [0,0,-9810] (z-up).' },
+      ground: {
+        type: 'object',
+        description: 'A ground plane at z (mm, default 0) to drop onto. With it the report carries metrics.drop: dropHeightMm, impactTimeSec, impactSpeedMmPerSec, bounceCount, maxBounceHeightMm, restTimeSec. Without it there is no floor — free bodies fall forever, and "how long until it lands" has no answer.',
+        properties: {
+          z: { type: 'number', description: 'Plane height, mm. Default 0.' },
+          friction: { type: 'number', description: 'Coulomb friction of the ground. Default rapier\'s 0.5.' },
+          restitution: { type: 'number', description: 'Bounciness 0..1. The declared value governs (MAX combine rule), so a part with no restitution declared still bounces.' },
+        },
+        additionalProperties: false,
+      },
       tiltDeg: {
         type: 'number',
         description: 'Tilt gravity by this many degrees about tiltAboutAxis (default [0,1,0]) — the slope scenario without hand-computing the gravity vector. Ignored when gravity is given.',
@@ -4086,6 +4133,21 @@ export function registerCadTools(
             description: 'Parts far from everything BY THEIR OWN SIZE (gap ÷ bbox diagonal > 5) or simple box geometry (<= 24 triangles). A fact, not a verdict: status is unchanged. Empty is the normal case.',
           },
           geometrySuspectRule: { type: 'string', required: true, description: 'The rule applied to produce geometrySuspects, in words.' },
+          drop: {
+            type: 'object',
+            description: 'Present only when the scenario declared `ground`: what the drop actually did. impactTimeSec / impactSpeedMmPerSec are measured at the first ground contact, not derived from the release height.',
+            additionalProperties: false,
+            properties: {
+              groundZ: { type: 'number', required: true },
+              dropHeightMm: { type: 'number', required: true },
+              landed: { type: 'boolean', required: true },
+              impactTimeSec: { type: 'number' },
+              impactSpeedMmPerSec: { type: 'number' },
+              bounceCount: { type: 'number', required: true },
+              maxBounceHeightMm: { type: 'number', required: true },
+              restTimeSec: { type: 'number' },
+            },
+          },
           maxPenetrationMm: { type: 'number', required: true },
           fellOver: { type: 'object', required: true, additionalProperties: true },
           jointViolations: { type: 'array', required: true, items: { type: 'string' } },

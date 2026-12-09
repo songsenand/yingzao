@@ -629,6 +629,13 @@ const PlaybackFrame: React.FC<{
 interface TrajectoryJson {
   kind: 'motion' | 'physics';
   durationSec: number;
+  /**
+   * The floor the physics run DECLARED (mm, z-up). Present only for runs solved
+   * against a ground plane: the player then puts its grid there instead of
+   * guessing one from the sampled poses — and a part that dipped below it stays
+   * visible as penetration instead of dragging the floor down with it.
+   */
+  groundZ?: number;
   trajectory: {
     times: number[];
     parts: { name: string; bodyType: string; frames: number[][] }[];
@@ -1118,6 +1125,10 @@ export function MotionPlaybackView(props: {
         }
         group.updateMatrixWorld(true);
         const bounds = union.isEmpty() ? new THREE.Box3().setFromObject(group) : union;
+        // A run that declared a ground is answered by that ground. Only fall back
+        // to "lowest point the run reached" when there is nothing declared (motion
+        // runs have no floor, so their lowest pose IS the reference plane).
+        if (typeof traj.groundZ === 'number') bounds.min.z = traj.groundZ;
         const fitCenter = bounds.getCenter(new THREE.Vector3());
         const fitRadius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 1);
         handle.fit(fitCenter, fitRadius);

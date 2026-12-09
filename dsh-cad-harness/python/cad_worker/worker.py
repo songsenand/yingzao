@@ -7476,11 +7476,43 @@ def op_simulate_physics(params: dict) -> dict:
     ccd_substeps = max(1, min(16, int(round(float(1 if raw_ccd is None else raw_ccd)))))
     world.integration_parameters.num_solver_iterations = solver_iterations
     world.integration_parameters.max_ccd_substeps = ccd_substeps
+    # RAPIER'S VELOCITY CEILING IS IN *ITS* UNITS. The default
+    # `normalized_max_linear_velocity` is 400 — 400 m/s in a metre-scale world,
+    # but this world is MILLIMETRES, so free-fall was pinned at 400 mm/s: measured
+    # on a 10 mm cube dropped from 55 mm, |vz| stopped at exactly -400 after three
+    # steps and the cube took 0.15 s instead of 0.10 s to land. Nothing could hit
+    # anything hard, so a drop test could never answer "does it bounce / come
+    # apart?". 20 m/s in mm/s is far above any part in this项目 and keeps the
+    # solver's stability behaviours (CCD, corrective velocity) unchanged.
+    world.integration_parameters.normalized_max_linear_velocity = 20000.0
+
+    # ── THE GROUND IS DECLARED, NOT DISCOVERED ───────────────────────────────
+    # A drop test asks "how long until it lands, does it bounce, does it come
+    # apart?" — that needs a FLOOR FIRST and the fall solved against it. Deriving
+    # a floor from the sampled poses afterwards answers a different question and
+    # cannot tell a fall from a float (2026-12-09: the panel did exactly that).
+    ground_spec = scenario.get("ground") or None
+    ground_z = None
+    if ground_spec is not None:
+        ground_z = float(0.0 if ground_spec.get("z") is None else ground_spec["z"])
+        ground_body = world.add_body(R.RigidBody.fixed())
+        half_space = R.Collider.halfspace((0.0, 0.0, 1.0)).translation((0.0, 0.0, ground_z))
+        if ground_spec.get("friction") is not None:
+            half_space = half_space.friction(float(ground_spec["friction"]))
+        if ground_spec.get("restitution") is not None:
+            # MAX, not the default AVERAGE: a part's collider carries no
+            # restitution, so averaging halved the declared value (measured: 0.35
+            # declared, a landed cube that never left the floor). The declared
+            # ground is the surface being dropped onto — it should govern.
+            half_space = half_space.restitution(float(ground_spec["restitution"]))
+            half_space = half_space.restitution_combine_rule(R.CoefficientCombineRule.MAX)
+        world.add_collider(half_space, ground_body)
 
     bodies: dict = {}
     colliders: dict = {}
     collider_kinds: dict = {}
     friction_used: dict = {}
+    part_types: dict = {}
     fell_over_checks: list = []
     initial_pos: dict = {}
     initial_rotations: dict = {}
@@ -7497,6 +7529,7 @@ def op_simulate_physics(params: dict) -> dict:
 
     for part in scenario["parts"]:
         name = part["name"]
+        part_types[name] = part["bodyType"]
         if part["bodyType"] == "fixed":
             builder = R.RigidBody.fixed()
         else:
@@ -7808,6 +7841,26 @@ def op_simulate_physics(params: dict) -> dict:
 
     note_step(0, "start")
 
+    # Per-step drop telemetry: the lowest dynamic surface and the fastest falling
+    # speed. Recorded, then post-processed, so "did it land / did it bounce" is
+    # answered from data instead of guessed from one frame.
+    drop_low: list = []
+    drop_speed: list = []
+
+    def track_drop() -> None:
+        low = float("inf")
+        speed = 0.0
+        for name, handle in colliders.items():
+            if part_types.get(name) != "dynamic":
+                continue
+            aabb = world.colliders.get(handle).compute_aabb()
+            low = min(low, float(aabb.mins[2]))
+            velocity = float(world.rigid_bodies[bodies[name]].linvel[2])
+            speed = max(speed, abs(min(0.0, velocity)))
+        if low < float("inf"):
+            drop_low.append(low)
+            drop_speed.append(speed)
+
     max_pen_step = -1
     topple_noted = set()
     traj_every = max(1, int(math.ceil(steps / 160)))
@@ -7818,7 +7871,11 @@ def op_simulate_physics(params: dict) -> dict:
         traj_times.append(round(step * dt, 4))
         traj_poses.append({p["name"]: pose_of(p["name"]) for p in scenario["parts"]})
 
+    if ground_z is not None:
+        track_drop()          # t = 0: the release height, before any step
     for step in range(steps + 1):
+        if ground_z is not None and step > 0:
+            track_drop()
         if not params.get("skipContacts"):
             for first, second in pair_colliders:
                 pair = world.narrow_phase.contact_pair(first, second)
@@ -8175,6 +8232,55 @@ def op_simulate_physics(params: dict) -> dict:
         )
 
     loop_closers = _joint_loop_closers(scenario.get("joints") or [])
+
+    # ── the drop report (only when a ground was declared) ────────────────────
+    drop_report = None
+    if ground_z is not None and drop_low:
+        # drop_low[i] is the state at step i: t = i * dt (index 0 is the release).
+        impact = next((i for i, low in enumerate(drop_low) if low <= ground_z + 0.5), None)
+        drop_report = {
+            "groundZ": round(ground_z, 4),
+            "dropHeightMm": round(max(0.0, drop_low[0] - ground_z), 3),
+            "landed": impact is not None,
+            "bounceCount": 0,
+            "maxBounceHeightMm": 0.0,
+        }
+        if impact is not None:
+            # Keys are OMITTED, not null: the tool's output schema declares them
+            # optional numbers, and a null would be rejected before the model sees
+            # the result.
+            drop_report["impactTimeSec"] = round(impact * dt, 4)
+            drop_report["impactSpeedMmPerSec"] = round(drop_speed[impact], 1)
+        if impact is not None:
+            # A bounce is a TAKEOFF: the lowest surface leaves the ground by more
+            # than 2mm and later comes back. Counting "rises that fall again" was
+            # wrong in both directions — a cube that lands flat rebounds and settles
+            # on its face without a second descent, and the solver's own penetration
+            # recovery lifts a non-bouncing body by ~1.5mm (measured at
+            # restitution 0). 2mm is above that recovery and well below any bounce
+            # worth reporting.
+            bounces = 0
+            max_rise = 0.0
+            airborne = False
+            for value in drop_low[impact:]:
+                if value > ground_z + 2.0:
+                    if not airborne:
+                        airborne = True
+                        bounces += 1
+                    max_rise = max(max_rise, value - ground_z)
+                else:
+                    airborne = False
+            rest = None
+            for index in range(impact, max(impact, len(drop_speed) - 10)):
+                window = drop_speed[index:index + 10]
+                if len(window) == 10 and all(speed < 5.0 for speed in window):
+                    rest = index
+                    break
+            drop_report["bounceCount"] = bounces
+            drop_report["maxBounceHeightMm"] = round(max_rise, 3)
+            if rest is not None:
+                drop_report["restTimeSec"] = round(rest * dt, 4)
+
     metrics = {
         "maxPenetrationMm": round(abs(min(0.0, max_penetration)), 4),
         "settledPenetrationMm": round(abs(min(0.0, settled_penetration)), 4),
@@ -8193,6 +8299,8 @@ def op_simulate_physics(params: dict) -> dict:
         "loopJoints": loop_closers,
         "notes": notes,
     }
+    if drop_report is not None:
+        metrics["drop"] = drop_report
     if hold_analysis:
         metrics["holdAnalysis"] = hold_analysis
     if motors:

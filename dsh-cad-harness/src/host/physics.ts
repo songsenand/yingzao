@@ -140,6 +140,13 @@ export interface PhysicsScenario {
   parts: PhysicsPartInput[];
   joints?: PhysicsJointInput[];
   gravity?: [number, number, number];
+  /**
+   * A DECLARED ground plane (z-up). Without it nothing catches a falling body,
+   * so a drop test has no answer; with it the report carries `metrics.drop`.
+   * `restitution` uses the MAX combine rule: a part's collider declares none, and
+   * averaging the ground's value with zero made every bounce vanish (measured).
+   */
+  ground?: { z?: number; friction?: number; restitution?: number };
   durationSec?: number;
   timestepSec?: number;
   keyframeCount?: number;
@@ -182,8 +189,29 @@ export interface Trajectory {
   events: { timeSec: number; label: string }[];
 }
 
+/**
+ * What a drop onto the declared ground actually did.
+ *
+ * `impactTimeSec`/`impactSpeedMmPerSec` are measured at the first ground contact;
+ * `bounceCount` counts RISES of at least 1 mm that come back down (solver noise
+ * is below that), and `restTimeSec` is the first moment every dynamic body is
+ * under 5 mm/s for ten consecutive steps.
+ */
+export interface PhysicsDropReport {
+  groundZ: number;
+  dropHeightMm: number;
+  landed: boolean;
+  impactTimeSec?: number;
+  impactSpeedMmPerSec?: number;
+  bounceCount: number;
+  maxBounceHeightMm: number;
+  restTimeSec?: number;
+}
+
 export interface PhysicsReport {
   metrics: {
+    /** Present only when the scenario declared `ground`. */
+    drop?: PhysicsDropReport;
     maxPenetrationMm: number;
     settledPenetrationMm: number;
     fellOver: Record<string, boolean>;
@@ -381,6 +409,9 @@ export async function runPhysics(scenario: PhysicsScenario): Promise<PhysicsRepo
         parts,
         ...(scenario.joints ? { joints: scenario.joints } : {}),
         ...(scenario.gravity ? { gravity: scenario.gravity } : {}),
+        // The declared floor travels with the scenario: without it the worker has
+        // nothing to land on and cannot report a drop.
+        ...(scenario.ground ? { ground: scenario.ground } : {}),
         ...(scenario.durationSec !== undefined ? { durationSec: scenario.durationSec } : {}),
         ...(scenario.timestepSec !== undefined ? { timestepSec: scenario.timestepSec } : {}),
         ...(scenario.keyframeCount !== undefined ? { keyframeCount: scenario.keyframeCount } : {}),
