@@ -3873,6 +3873,20 @@ export function registerCadTools(
       const resolvedJoints = (a.joints ?? []).map((j) => {
         // A gear coupling has no anchors to resolve; it only names two shafts.
         if (j.type === 'gear') return j as never;
+        // A CONTACT connection has anchors but no axis: the bodies are held only by
+        // their own geometry and friction, which is how "does it come apart?" is
+        // asked (an ideal joint can never open, so it can never answer it).
+        if (j.type === 'contact') {
+          if (j.anchorA === undefined || j.anchorB === undefined) {
+            if (!Array.isArray(j.anchorWorld) || j.anchorWorld.length !== 3) {
+              throw argError('simulate_physics', 'joints', 'a contact needs anchorA + anchorB OR anchorWorld',
+                'the two mating points, in each body\'s own frame, or one anchorWorld',
+                { received: { bodyA: j.bodyA, bodyB: j.bodyB } });
+            }
+            return { ...j, anchorA: localPoint(j.bodyA, j.anchorWorld), anchorB: localPoint(j.bodyB, j.anchorWorld) } as never;
+          }
+          return j as never;
+        }
         let out = j;
         if (j.anchorA === undefined || j.anchorB === undefined) {
           if (!Array.isArray(j.anchorWorld) || j.anchorWorld.length !== 3) {
@@ -4008,6 +4022,7 @@ export function registerCadTools(
         ...(report.metrics.drop ? { groundZ: report.metrics.drop.groundZ } : {}),
       });
       const svg = report.metrics;
+      const openedConnections = (svg.connections ?? []).filter((c) => c.openedAtSec !== undefined);
       const sank = svg.settledPenetrationMm > 1;
       const fellNames = Object.entries(svg.fellOver).filter(([, v]) => v === true).map(([n]) => n);
       const maxJointGap = Math.max(0, ...(svg.initialJointGaps ?? []).map((g) => g.gapMm));
@@ -4026,6 +4041,9 @@ export function registerCadTools(
           (fellNames.length ? ` · 倒下 ${fellNames.join(',')}` : '') +
           (svg.jointViolations.length ? ` · 约束异常 ${svg.jointViolations.length}` : '') +
           (suspectWarnPhys ? ` · ⚠ 几何疑点 ${warnCountPhys}` : '') +
+          (openedConnections.length
+            ? ` · 脱开 ${openedConnections.map((c) => `${c.joint}@${(c.openedAtSec ?? 0).toFixed(2)}s`).join(',')}`
+            : '') +
           (svg.drop
             ? (svg.drop.landed
               ? ` · 落地 ${(svg.drop.impactTimeSec ?? 0).toFixed(3)}s（${(svg.drop.impactSpeedMmPerSec ?? 0).toFixed(0)}mm/s）`
@@ -4056,6 +4074,7 @@ export function registerCadTools(
         frictions: svg.frictions ?? {},
         ...(svg.gears ? { gears: svg.gears } : {}),
         ...(svg.drop ? { drop: svg.drop } : {}),
+        ...(svg.connections ? { connections: svg.connections } : {}),
         notes: svg.notes,
         geometrySuspects: suspectLines,
         geometrySuspectRule: SUSPECT_RULE,
@@ -4071,7 +4090,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_physics',
     description:
-      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. The release height is CAPPED at min(assembly height, 200mm) and an over-height drop is refused: this test is about the landing (centre of mass, joints opening), not a fall from orbit, and the step budget follows the question. With `ground` the report also answers the STABILITY question: the mass-weighted centre of mass against the convex hull of the actual contact points (`supportMarginAtImpactMm`, `worstSupportMarginMm`, `comOutsideSupportAtImpact`; positive = over what is under it, negative = it cannot stay upright). Out of scope on purpose: part fracture and fastener failure — the bodies are rigid, and joints are IDEAL constraints, so this tool can report that a joint held (anchor drift) but not that it opened; a loose joint needs clearance geometry (jointContacts with a real bore), which is not modelled yet. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
+      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. The release height is CAPPED at min(assembly height, 200mm) and an over-height drop is refused: this test is about the landing (centre of mass, joints opening), not a fall from orbit, and the step budget follows the question. With `ground` the report also answers the STABILITY question: the mass-weighted centre of mass against the convex hull of the actual contact points (`supportMarginAtImpactMm`, `worstSupportMarginMm`, `comOutsideSupportAtImpact`; positive = over what is under it, negative = it cannot stay upright). Out of scope on purpose: part fracture and fastener failure — the bodies are rigid, and joints are IDEAL constraints, so this tool can report that a joint held (anchor drift) but not that it opened; a loose joint is asked with a `contact` joint instead — no constraint at all, the bodies held only by their own geometry and friction (a Ø8 pin in a Ø8.2 blind socket), which reports maxSeparationMm / openedAtSec / finalSeparationMm. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
     parameters: {
       parts: {
         type: 'array',
@@ -4107,7 +4126,8 @@ export function registerCadTools(
           type: 'object',
           additionalProperties: false,
           properties: {
-            type: { type: 'string', description: '"revolute" (hinge, default), "prismatic" (slide along the axis), or "gear" (a ratio coupling between two shafts).' },
+            type: { type: 'string', description: '"revolute" (hinge, default), "prismatic" (slide along the axis), "gear" (a ratio coupling between two shafts), or "contact" (a DECLARED CONNECTION held only by geometry+friction — use it to ask whether a pin-in-bore / clamped fit comes apart; reports maxSeparationMm, openedAtSec, finalSeparationMm).' },
+            seatMm: { type: 'number', description: 'contact only: how far the two anchors may separate before the connection counts as OPEN, mm. Default 2 (the joint tolerance); a shallow seat (0.2mm pin tip) should say so.' },
             bodyA: { type: 'string', required: true },
             bodyB: { type: 'string', required: true },
             anchorA: { type: 'array', description: 'Joint point in A local frame [x,y,z] mm — give this AND anchorB, OR anchorWorld.', items: { type: 'number' } },
@@ -4185,6 +4205,20 @@ export function registerCadTools(
             description: 'Parts far from everything BY THEIR OWN SIZE (gap ÷ bbox diagonal > 5) or simple box geometry (<= 24 triangles). A fact, not a verdict: status is unchanged. Empty is the normal case.',
           },
           geometrySuspectRule: { type: 'string', required: true, description: 'The rule applied to produce geometrySuspects, in words.' },
+          connections: {
+            type: 'array',
+            description: 'One entry per `contact` joint: did the declared connection HOLD? maxSeparationMm is the largest anchor separation during the run, openedAtSec is the first moment it exceeded the tolerance (absent = it held).',
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                joint: { type: 'string', required: true },
+                maxSeparationMm: { type: 'number', required: true },
+                finalSeparationMm: { type: 'number', required: true },
+                toleranceMm: { type: 'number', required: true },
+                openedAtSec: { type: 'number' },
+              },
+            },
+          },
           drop: {
             type: 'object',
             description: 'Present only when the scenario declared `ground`: what the drop actually did. impactTimeSec / impactSpeedMmPerSec are measured at the first ground contact, not derived from the release height.',

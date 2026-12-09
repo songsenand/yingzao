@@ -7737,6 +7737,7 @@ def op_simulate_physics(params: dict) -> dict:
     contacts_disabled = []
     joint_anchors = []
     gears = []
+    connections = []
     for joint in scenario.get("joints") or []:
         a = bodies.get(joint["bodyA"])
         b = bodies.get(joint["bodyB"])
@@ -7744,6 +7745,31 @@ def op_simulate_physics(params: dict) -> dict:
             raise ValueError(f"joint references unknown part: {joint['bodyA']}")
         if b is None:
             raise ValueError(f"joint references unknown part: {joint['bodyB']}")
+        if joint["type"] == "contact":
+            # A DECLARED CONNECTION, NOT A CONSTRAINT. The two bodies are held only
+            # by their own geometry and friction — a pin in a bore, a clamped face, a
+            # dovetail. This is the ONLY honest way to ask "does this connection come
+            # apart": an ideal rapier joint has infinite strength and zero clearance,
+            # so it can never open, and reporting "it held" would be a tautology.
+            # Contacts stay ENABLED on the pair (that is the connection).
+            name = f"{joint['bodyA']}~{joint['bodyB']}"
+            connections.append({
+                "name": name,
+                "a": a,
+                "b": b,
+                # Anchors are read HERE: the shared `anchor_a` below belongs to the
+                # constrained branch and would be an unbound name at this point.
+                "anchorA": tuple(float(v) for v in joint["anchorA"]),
+                "anchorB": tuple(float(v) for v in joint["anchorB"]),
+                # How far the two anchor points may separate before the connection
+                # is called OPEN. Default: the joint tolerance (2mm) — pass `seatMm`
+                # when the seat is shallower (a 0.2mm pin tip, say).
+                "toleranceMm": float(joint.get("seatMm") or JOINT_TOLERANCE_MM),
+                "maxSeparationMm": 0.0,
+                "openedAtStep": None,
+                "finalSeparationMm": 0.0,
+            })
+            continue
         if joint["type"] == "gear":
             ratio = joint.get("ratio")
             if not isinstance(ratio, (int, float)) or not math.isfinite(float(ratio)) or float(ratio) == 0.0:
@@ -7874,6 +7900,17 @@ def op_simulate_physics(params: dict) -> dict:
             pair_colliders.append((colliders[first], colliders[second]))
         for fixed in fixed_names:
             pair_colliders.append((colliders[first], colliders[fixed]))
+
+    def track_connections(step: int) -> None:
+        for connection in connections:
+            point_a = world_point(connection["a"], connection["anchorA"])
+            point_b = world_point(connection["b"], connection["anchorB"])
+            separation = math.hypot(point_a[0] - point_b[0], point_a[1] - point_b[1], point_a[2] - point_b[2])
+            connection["finalSeparationMm"] = separation
+            if separation > connection["maxSeparationMm"]:
+                connection["maxSeparationMm"] = separation
+            if connection["openedAtStep"] is None and separation > connection["toleranceMm"]:
+                connection["openedAtStep"] = step
 
     max_penetration = 0.0
     settled_penetration = 0.0
@@ -8026,6 +8063,8 @@ def op_simulate_physics(params: dict) -> dict:
     if ground_z is not None:
         track_drop()          # t = 0: the release height, before any step
     for step in range(steps + 1):
+        if connections and step > 0:
+            track_connections(step)
         if ground_z is not None and step > 0:
             track_drop()
         if not params.get("skipContacts"):
@@ -8471,6 +8510,21 @@ def op_simulate_physics(params: dict) -> dict:
         "loopJoints": loop_closers,
         "notes": notes,
     }
+    if connections:
+        reported = []
+        for connection in connections:
+            entry = {
+                "joint": connection["name"],
+                "maxSeparationMm": round(connection["maxSeparationMm"], 3),
+                "finalSeparationMm": round(connection["finalSeparationMm"], 3),
+                "toleranceMm": connection["toleranceMm"],
+            }
+            # Omitted (not null) when it held: the tool's output schema declares it
+            # optional, and null is rejected before the model ever sees the result.
+            if connection["openedAtStep"] is not None:
+                entry["openedAtSec"] = round(connection["openedAtStep"] * dt, 4)
+            reported.append(entry)
+        metrics["connections"] = reported
     if drop_report is not None:
         metrics["drop"] = drop_report
     if hold_analysis:

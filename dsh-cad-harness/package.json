@@ -235,7 +235,8 @@
     "accept:fluid-response": "node scripts/accept-fluid-response.mjs",
     "accept:fluid-doc-claims": "node scripts/accept-fluid-doc-claims.mjs",
     "accept:bundles": "node scripts/accept-bundles.mjs",
-    "accept:physics-drop": "node scripts/accept-physics-drop.mjs"
+    "accept:physics-drop": "node scripts/accept-physics-drop.mjs",
+    "accept:physics-connection": "node scripts/accept-physics-connection.mjs"
   },
   "dependencies": {
     "@deepseek-ai/dsh-api-session-controller": "0.1.5-rc.3",

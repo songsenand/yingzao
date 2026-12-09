@@ -82,7 +82,14 @@ export interface PhysicsJointInput {
    * hold a sliding part in a rigid-body run was to weld it (fixed) or to hinge
    * it, so "does this slide stay put under load" could not be asked at all.
    */
-  type: 'revolute' | 'prismatic' | 'gear';
+  /**
+   * `contact` is a DECLARED CONNECTION, not a constraint: the two bodies are held
+   * only by their geometry and friction (a pin in a bore, a clamped face). It is
+   * the only way to ask "does this come apart" — an ideal joint cannot open.
+   */
+  type: 'revolute' | 'prismatic' | 'gear' | 'contact';
+  /** contact only: how far the anchors may separate before it counts as OPEN, mm. */
+  seatMm?: number;
   bodyA: string;
   bodyB: string;
   /** Anchor in A's local frame, mm. */
@@ -220,8 +227,20 @@ export interface PhysicsDropReport {
   worstSupportMarginMm?: number;
 }
 
+export interface PhysicsConnectionReport {
+  joint: string;
+  /** Largest anchor separation during the run, mm. */
+  maxSeparationMm: number;
+  finalSeparationMm: number;
+  toleranceMm: number;
+  /** First moment the separation exceeded the tolerance; absent = it HELD. */
+  openedAtSec?: number;
+}
+
 export interface PhysicsReport {
   metrics: {
+    /** Present only when the scenario declared a `contact` connection. */
+    connections?: PhysicsConnectionReport[];
     /** Present only when the scenario declared `ground`. */
     drop?: PhysicsDropReport;
     maxPenetrationMm: number;
