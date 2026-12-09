@@ -9249,3 +9249,139 @@ LBM 的真正优势是无网格——CAD 改一个参数重新体素化只要几
 **影响：** `src/client/panel.ts`（modeHint/toast、反馈行归属、sectionBar、`data-feedback`）、
 `src/client/i18n.ts`（`ui.feedback.sectionHint`、`ui.section.realign` 改为「重对齐」）、
 `sandbox/preview/entry.tsx`（layout 溢出/面板位置、views toast 断言、section-free 面板断言）、`DESIGN.md` §6.9e。
+
+## 2026-12-08：OpenFOAM 不做插件依赖——重在一次计算的网格与时间，不是安装体积
+
+**触发条件：** 第 1 条（用户拍板）、第 4 条（影响求解器路线、安装 profile 与后续 XLB 插件范围）。
+
+**要解决的问题：** 需要确认 OpenFOAM 是否应作为插件后端。此前 2026-10-14 条目给的理由是
+GPL-3.0 与“Arch 无包”；本次核查发现 OpenFOAM v2606 运行时 apt 包只有 **332 MB**
+（下载 69 MB），比 XLB 的 **746 MB** 还小；AUR 也已有 `openfoam-com 2606`（源码包）。
+继续用“体积大/没包”当理由，结论站不住，必须把真正的成本说清楚。
+
+**决策内容：**
+
+1. OpenFOAM **不进插件依赖，也不进 `--fluid` 安装 profile**；插件不提供 `backend=openfoam`。
+2. 保留 **离线 oracle** 定位：用 Docker/一次性安装跑 2–3 个代表几何，把 golden 冻结进仓库，
+   CI 只读；不在用户机器上装。
+3. GPL-3.0 与平台/安装通道仍是额外成本，但**不是主因**；主因是“每次改几何都要重划网格 +
+   收敛时间”，进不了 300 s 工具调用和设计迭代。
+
+**理由：** 插件的价值是设计循环里的快速筛查：改一个圆角/壁厚，体素化几秒、求解秒到分钟；
+OpenFOAM 要先 `snappyHexMesh` 重划网格，再写 `0/constant/system` 字典并等收敛，
+薄壁/小间隙还常划失败。磁盘 0.33–0.4 GB 反而比 XLB 小，说明“重”不在依赖，而在
+**一次计算的准备与时间**。产品边界（2026-12-07：稳态/不可压/单相/牛顿/等温/趋势级）
+也不需要 RANS 的绝对精度。
+
+**依据：** 官方 apt 仓库 `openfoam2606`：69.2 MB 下载 / **332.2 MB installed**；
+`openfoam2606-tutorials`：34.6 / 74.3 MB；官方 Docker wiki 示例 `-run` **640 MB**、
+`-dev` **1.38 GB**；AUR RPC 实查 `openfoam-com v2606-1` 为源码包；
+`simulate_lbm`/`simulate_fluid_lbm` 的 `timeoutMs=300_000`。
+**未在本机安装 OpenFOAM 实测网格/求解耗时**——本条依据的是“必须重划网格”这一流程事实
+与用户判断，不是某次 benchmark 的分钟数。
+
+**影响：** `docs/dev/FLUID-BACKENDS.md`（OpenFOAM 定位与体积口径）、`DESIGN.md` §29、
+`docs/dev/TODO.md` F7 附近的能力边界；2026-10-14 条目中“Arch 无包”的旧事实以本条为准
+（历史条目不回改）。XLB 独立插件的工作量与能力边界见
+[`docs/dev/XLB-PLUGIN-ASSESSMENT.md`](dev/XLB-PLUGIN-ASSESSMENT.md)。
+
+## 2026-12-08：FluidX3D 许可更正——不是 MIT，免费仅限非商业
+
+**触发条件：** 第 1 条（用户质疑“FluidX3D 不是商业的么”）、第 4 条（影响阶段 B 与自由液面备选）。
+
+**要解决的问题：** 2026-10-15 条目把 FluidX3D 记为 MIT，并据此把它留作阶段 B 的自由液面备选。
+实际 `LICENSE.md` 不是 MIT：只允许 public research、education、personal use；**commercial use
+不允许**；军事用途不允许；不得用其源码训练 AI 模型。GitHub 的 license 字段是
+`Other / NOASSERTION`，官网标题是 “Open Source — Free for Non-Commercial Use”。
+
+**决策内容：** 更正记录；FluidX3D 不再作为“可商用/可捆绑”的备选。插件若走商业分发，只能把它
+当作“用户自行安装的非商业工具”或放弃；若未来要用，必须先取得版权方书面许可。当前不改变
+“阶段 B 冻结”的状态。
+
+**理由/依据：** `LICENSE.md` 原文（Copyright 2022-2026 Dr. Moritz Lehmann）第 2 条
+commercial use is not allowed、第 3 条 military use is not allowed、第 4 条 no AI training；
+官网与 GitHub 描述均为 “Free for Non-Commercial Use”。
+
+**影响：** `DESIGN.md` 阶段 B、`docs/dev/XLB-PLUGIN-ASSESSMENT.md` 的 free-surface 备选；
+2026-10-15 条目中的“MIT”事实以本条为准（历史条目不回改）。
+
+## 2026-12-08：流体能力定位——托底（可行性）与产品（最优）分割
+
+**触发条件：** 第 1 条（用户拍板）、第 4 条（影响流体路线、验收判据与 XLB v2 范围）。
+
+**要解决的问题：** 讨论水下螺旋桨时，问题从“能不能产生推力 / 推力大概多少”滑向“多大直径最合适”。
+后者需要目标函数与约束（电机功率/扭矩、最大直径、空化余量、效率目标），属于产品选型；若放进插件，
+场地就变成优化器，验收标准无法自证，范围会蔓延到 BEM、参数扫描、试验标定。
+
+**决策内容：**
+
+1. **流体能力的定位是场地托底**：只回答“能不能做 / 大致量级 / 方向对不对 / 哪里明显不行”，
+   不回答“哪个最优 / 最合适”。
+2. **最优与选型归产品侧**：BEM、参数扫描、优化、试验标定不进插件 v1/v2；需要时作为产品侧
+   工具/handoff，插件只给可行性证据与不确定性标签。
+3. **XLB v2 的螺旋桨范围**：moving IBM、单相、非空化；输出推力方向、量级、随转速/直径的趋势；
+   **不输出“最优直径”**；空化/自由液面标 `capability-missing`。
+4. **报告措辞**：`trend` / `order-of-magnitude` / `calibrated`；禁止 `optimal` / `best`；
+   负结果（反例/不可行）是合法且优先的结论。
+
+**理由：** “最优”不可自证：没有权重与约束就没有唯一答案；场地原则（2026-10-24）与
+“只做否决、永不做推荐”（2026-10-11）已给出判据。托底的价值是排除不可行、给方向，不是替产品
+做决策；把最优留在产品侧，插件才能保持可验收、可维护。
+
+**依据：** 用户 2026-12-08 原话「托底是场地，最优是产品，要分割开」「达到了是否可行，
+这点就足够了」；`HARNESS.md` §6.1 / §11.17；DECISION-LOG 2026-10-24、2026-10-11；
+`docs/dev/XLB-PLUGIN-ASSESSMENT.md` §4.1（最优直径需要约束，BEM 更合适）。
+
+**影响：** `docs/dev/FLUID-ROADMAP-2026-12-08.md`、`docs/dev/XLB-PLUGIN-ASSESSMENT.md`
+§4.1/§5.4、`docs/dev/TODO.md` G1-1 的出口、`docs/dev/FLUID-BACKENDS.md` 场景表；
+BEM 列为产品侧 handoff，不进插件。
+
+## 2026-12-10：落体只答"落地与重心"，"装配结合牢不牢"改用准静态六向扫描
+
+**触发条件：** 第 1 条（用户拍板）、第 3 条（决定了落体能力的边界，后续要用它回答的问题
+必须先满足这套边界）、第 4 条（影响 `simulate_physics` 契约、播放器地面语义与验收脚本）。
+
+**要解决的问题：** 用户问的是"这个装配件会不会散"。落体仿真被拿来答它，但这句话其实是两个
+不同的问题：①落地本身（多久落地、多快、弹不弹、重心会不会翻）；②零件之间的结合在载荷下
+会不会张开。把两者塞进一次 run，落体的数字就容易被读成"扛住了这一摔"，而刚体+理想约束
+根本不测冲击失效。另一面是成本：为了把一次撞击算准，落体要细步长（≤1mm/步），2 秒就是
+8000 步。
+
+**决策内容：**
+
+1. **落体只答①**：声明 `ground`（z + 摩擦 + 恢复系数）后报告 `drop`（落高、落地时刻、
+   落地速度、弹跳次数与高度、静止时刻）与重心稳定性（重心相对**真实接触点凸包**的带符号
+   余量，冲击时/最差/静止各一个）。落高上限 = min(装配体自身高度, 200mm)，超限**拒绝**
+   而不是静默夹紧；时长按 3×落地时间自动取，步数因此跟着问题走。
+2. **②交给准静态**：`type: "contact"` 的关节**不建约束**，两体只靠自身几何与摩擦相互作用
+   （销在孔里、面贴面压着），报告 `maxSeparationMm` / `openedAtSec` / `finalSeparationMm`。
+   `fitSweep` 用六个方向（重力沿 ±X/±Y/±Z，各 0.4s）扫一遍——相当于在手里翻来覆去地看，
+   任何方向上有连接脱开即判 `check`，摘要写「⚠ 装配会散：<joint> 需胶水或改设计」。
+3. **两者不混**：`ground` + `contact` 同一次调用直接拒绝，报错点名 fitSweep。
+4. **不做**：冲击下的失效（摔碎、连接件断裂）、胶水强度。刚体没有屈服/断裂模型，胶也不在
+   引擎里——这两条越出服务范围，写进工具描述而不是假装能算。
+
+**理由：** 问题不同就不该共用一次 run：冲击把"落地"和"连接"混成一个结论，而准静态扫描
+每个方向都是一条可复现的证据，且求解量小一个数量级。成本实测（Ø8 销插 4.2mm 盲孔，2 零件）：
+六向扫描 ≈600 步 / 4.0s 墙钟，落体 2s 版 ≈8000 步 / 4.7s。高度上限也是成本纪律：200mm 已经
+是 2000 步量级，更高的落地与"结合牢不牢"无关。
+
+**依据：**
+
+- 解析 oracle：90mm 落体 impactTime 0.1353s vs sqrt(2h/g)=0.1355s（0.1%）、impactSpeed
+  1326.8mm/s vs 1329（0.2%）；弹跳 restitution 0.4 → 1 次 8.656mm，restitution 0 → 0 次。
+- 两个必须先修的物理 bug：rapier 的 `normalized_max_linear_velocity` 默认 400 是**它自己的
+  单位**（米制世界的 400 m/s），在毫米世界把自由落体钉在 400mm/s，任何零件都"摔不下去"；
+  默认 1/60 的步长在 1.3m/s 下每步走 22mm，求解器把落地当深穿透，回弹被吃掉（1/60 弹 0 次，
+  1/500 弹 7mm）。
+- 稳定性：100×100 平板平落 +50.0mm；10×10×100 立柱 30° 落地 **−21.3mm** 且真的倒下
+  （包围盒会误判成"+5mm 还稳"，所以支撑面取接触点凸包）。
+- 结合：Ø8 销插 4.2mm 深 Ø8.2 盲孔、无胶、重力 → 0.0167s 判脱开；方块压在固定平板上
+  → 0.117mm、不判脱开。两个方向都在 `accept-physics-connection` 里。
+- 脚本：`scripts/accept-physics-drop.mjs`、`scripts/accept-physics-connection.mjs`。
+
+**影响：** `dsh-cad-harness/src/host/tools.ts`（`simulate_physics` 参数/输出/描述、落高守卫、
+拒绝组合）、`python/cad_worker/worker.py`（ground 半空间、drop 指标、重心余量、contact 连接）、
+`src/host/physics.ts`（类型）、`docs/TOOL-CONTRACTS.md`（重新生成）、播放器地面改用 run 自己
+声明的 `groundZ`。若将来要回答"冲击下会不会失效"，那是**新的一次决策**——需要材料强度模型
+或瞬态 FEM，不能靠放宽本条的边界来实现。
