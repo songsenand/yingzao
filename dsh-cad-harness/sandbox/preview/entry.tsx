@@ -1816,6 +1816,21 @@ if (q.get('assert') === 'section') {
           && chip!.style.border === '' && chip!.style.background === '';
         return `${ok ? 'PASS' : 'FAIL'}  the corner 复原 chip is a .cad-btn--chip, unpainted`;
       })(),
+      // Left and right must be two RAILS of the same shape: the tools are
+      // `.cad-btn--strip` on the left, so the view-recovery chip is too, at the
+      // same 6px inset. A lone pill on the right was the "different product" look.
+      (() => {
+        const chips = Array.from(document.querySelectorAll('[data-playback-tools] > button')) as HTMLElement[];
+        const reset = Array.from(document.querySelectorAll('#root button'))
+          .find((b) => (b.textContent ?? '').includes('复原') && !b.closest('[data-view-panel]')) as HTMLElement | undefined;
+        if (!reset || chips.length === 0) return 'SKIP  no chip rail to compare against';
+        const left = chips[0]!.getBoundingClientRect();
+        const r = reset.getBoundingClientRect();
+        const sameWidth = Math.abs(r.width - left.width) < 1.5;
+        const sameTop = Math.abs(r.top - left.top) < 1.5;
+        const strip = reset.classList.contains('cad-btn--strip');
+        return `${sameWidth && sameTop && strip ? 'PASS' : 'FAIL'}  the 复原 chip is the right rail: same ${Math.round(r.width)}px shape, same top (${Math.round(r.top)} vs ${Math.round(left.top)})`;
+      })(),
     ]);
   };
   setTimeout(tick, 3000);

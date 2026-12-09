@@ -314,8 +314,13 @@ export function ViewportOverlay(props: {
         title: tr('ui.view.restoreTitle'),
         onClick: () => resetRef.current?.(),
         // A chip, by class: the corner overlay's only clickable element over a 3D
-        // canvas used to be hand-painted (no hover, no focus ring).
-        ...btn({ variant: 'chip', size: 'xs' }, { position: 'absolute', right: 8, top: 8, pointerEvents: 'auto' }),
+        // canvas used to be hand-painted (no hover, no focus ring). It takes the
+        // STRIP shape and the same 6px inset as the left hand's chips, so the
+        // viewport reads as two rails — left tools, right view recovery — instead
+        // of a rail on one side and a lone pill on the other.
+        ...btn({ variant: 'chip', size: 'sm', strip: true }, {
+          position: 'absolute', right: 6, top: 6, pointerEvents: 'auto',
+        }),
       }, tr('ui.view.restore'))
       : null,
 
