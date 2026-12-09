@@ -3953,13 +3953,16 @@ export function registerCadTools(
         if (!(releaseHeight > 0)) {
           throw argError('simulate_physics', 'ground',
             'ground is at or above the assembly\'s lowest point',
-            `the lowest surface is at ${lowest.toFixed(2)}mm and the ground at ${groundZ.toFixed(2)}mm — nothing would fall`,
+            'accepts a ground plane BELOW the lowest dynamic surface; the lowest surface is at '
+              + lowest.toFixed(2) + 'mm and the ground at ' + groundZ.toFixed(2) + 'mm, so nothing would fall',
             { received: { groundZ, lowestSurfaceMm: lowest } });
         }
         if (releaseHeight > cap + 1e-6) {
           throw argError('simulate_physics', 'ground',
-            `release height ${releaseHeight.toFixed(1)}mm exceeds the cap ${cap.toFixed(1)}mm`,
-            `a drop may be at most the assembly's own height (${(highest - lowest).toFixed(1)}mm) and never more than ${MAX_DROP_MM}mm: this test is about the landing, not the fall. Raise the ground to ${(lowest - cap).toFixed(1)}mm, or lower the parts, so the release height is <= ${cap.toFixed(1)}mm.`,
+            'release height exceeds the cap',
+            'accepts a release height <= min(assembly height, ' + MAX_DROP_MM + 'mm); the release height is '
+              + releaseHeight.toFixed(1) + 'mm and the cap is ' + cap.toFixed(1)
+              + 'mm — raise the ground to ' + (lowest - cap).toFixed(1) + 'mm or lower the parts. A drop is about the landing, not the fall.',
             { received: { releaseHeightMm: +releaseHeight.toFixed(2), capMm: +cap.toFixed(2) } });
         }
       }

@@ -114,8 +114,9 @@ const tooHigh = await failure(call('simulate_physics', {
 }));
 check('2  a 90mm release on a 20mm assembly is REFUSED',
   /exceeds the cap/.test(tooHigh), tooHigh.split('\n').slice(0, 2).join(' '));
-check('2b …and the message names the assembly-height bound',
-  /assembly's own height \(20\.0mm\)/.test(tooHigh), tooHigh.split('\n').slice(-2, -1)[0] ?? '');
+check('2b …and the message names the bound and the actual cap',
+  /assembly height/.test(tooHigh) && /cap is 20\.0mm/.test(tooHigh),
+  tooHigh.split('\n').slice(-2, -1)[0] ?? '');
 
 // The 200mm ceiling needs a tall FALLING assembly to be the binding limit: a
 // 200mm-tall dynamic post next to the cube sets the assembly height to 200mm, so a
