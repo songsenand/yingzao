@@ -4322,6 +4322,61 @@ def _turned_about(poses_list, name, axis) -> float:
     return total
 
 
+def _support_margin(points, cx: float, cy: float):
+    """Signed distance from (cx,cy) to the convex hull of the contact points, mm.
+
+    POSITIVE inside (the centre of mass is over what is under it), NEGATIVE
+    outside (it cannot stay). The hull is built with Andrew's monotone chain — the
+    contact sets here are a handful of points, so the O(n log n) sort dominates
+    nothing.
+
+    Why the hull and not a bounding box: a 10×10×100 post dropped at 30° contacts
+    the ground along an EDGE, but its AABB is 91mm wide — a box-based support says
+    "inside, 5mm to spare" for a body that must fall over (measured, 2026-12-09).
+    """
+    pts = sorted(set((round(x, 4), round(y, 4)) for x, y in points))
+    if len(pts) < 3:
+        if not pts:
+            return None
+        # One or two contact points: no area under the mass — it is a line/point
+        # contact, so any offset is outside.
+        return -min(math.hypot(cx - x, cy - y) for x, y in pts)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower = []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    upper = []
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]
+    if len(hull) < 3:
+        return -min(math.hypot(cx - x, cy - y) for x, y in hull)
+
+    inside = True
+    best = float("inf")
+    for index, a in enumerate(hull):
+        b = hull[(index + 1) % len(hull)]
+        edge_x, edge_y = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(edge_x, edge_y) or 1.0
+        # Signed distance to the edge line: positive on the hull's interior side.
+        # The chain is counter-clockwise, so the interior is LEFT of every directed
+        # edge — that is cross(edge, point − a) > 0, and the swapped form used
+        # first reported every inside point as outside (measured: a square's centre
+        # came back −10mm).
+        side = (edge_x * (cy - a[1]) - edge_y * (cx - a[0])) / length
+        if side < 0:
+            inside = False
+        best = min(best, abs(side))
+    return best if inside else -best
+
+
 def _quat_to_matrix3(q) -> list:
     x, y, z, w = (float(v) for v in q)
     return [
@@ -7506,7 +7561,7 @@ def op_simulate_physics(params: dict) -> dict:
             # ground is the surface being dropped onto — it should govern.
             half_space = half_space.restitution(float(ground_spec["restitution"]))
             half_space = half_space.restitution_combine_rule(R.CoefficientCombineRule.MAX)
-        world.add_collider(half_space, ground_body)
+        ground_collider = world.add_collider(half_space, ground_body)
 
     bodies: dict = {}
     colliders: dict = {}
@@ -7847,19 +7902,74 @@ def op_simulate_physics(params: dict) -> dict:
     drop_low: list = []
     drop_speed: list = []
     drop_up: list = []
+    drop_margin: list = []
+
+    def com_margin() -> tuple:
+        """Signed clearance of the centre of mass inside its support, mm.
+
+        The support is the union of the AABB footprints (x,y) of the dynamic bodies
+        that are touching the ground at this instant; the margin is the distance
+        from the mass-weighted centre of mass to the nearest boundary of that
+        union, POSITIVE inside. A body whose plane COM lies outside what is under
+        it cannot stay: that is the static-stability question, asked at the moment
+        of impact rather than only after everything settled.
+        """
+        total = 0.0
+        com_x = com_y = com_z = 0.0
+        touching = []
+        for name, handle in colliders.items():
+            if part_types.get(name) != "dynamic":
+                continue
+            body = world.rigid_bodies[bodies[name]]
+            mass = float(body.mass)
+            translation = body.translation
+            total += mass
+            com_x += mass * float(translation[0])
+            com_y += mass * float(translation[1])
+            com_z += mass * float(translation[2])
+            aabb = world.colliders.get(handle).compute_aabb()
+            if float(aabb.mins[2]) <= ground_z + 0.5:
+                touching.append((float(aabb.mins[0]), float(aabb.mins[1]), float(aabb.maxs[0]), float(aabb.maxs[1])))
+        if total <= 0.0 or not touching:
+            return (None, None, None, None)
+        com_x /= total
+        com_y /= total
+        com_z /= total
+        best = None
+        for (min_x, min_y, max_x, max_y) in touching:
+            # Inside this footprint ⇒ distance to its nearest edge; outside ⇒ 0
+            # (another footprint may still contain it, and the best is kept).
+            if min_x <= com_x <= max_x and min_y <= com_y <= max_y:
+                margin = min(com_x - min_x, max_x - com_x, com_y - min_y, max_y - com_y)
+            else:
+                margin = 0.0
+            best = margin if best is None else max(best, margin)
+        return (round(best, 3), round(com_x, 3), round(com_y, 3), round(com_z, 3))
 
     def track_drop() -> None:
         low = float("inf")
         speed = 0.0
         up = 0.0
+        total = 0.0
+        com = [0.0, 0.0, 0.0]
+        touching = []
         for name, handle in colliders.items():
             if part_types.get(name) != "dynamic":
                 continue
+            body = world.rigid_bodies[bodies[name]]
             aabb = world.colliders.get(handle).compute_aabb()
             low = min(low, float(aabb.mins[2]))
-            velocity = float(world.rigid_bodies[bodies[name]].linvel[2])
+            velocity = float(body.linvel[2])
             speed = max(speed, abs(min(0.0, velocity)))
             up = max(up, max(0.0, velocity))
+            mass = float(body.mass)
+            translation = body.translation
+            total += mass
+            for axis in range(3):
+                com[axis] += mass * float(translation[axis])
+            if float(aabb.mins[2]) <= ground_z + 0.5:
+                touching.append((float(aabb.mins[0]), float(aabb.mins[1]),
+                                 float(aabb.maxs[0]), float(aabb.maxs[1])))
         if low < float("inf"):
             drop_low.append(low)
             drop_speed.append(speed)
@@ -7867,6 +7977,41 @@ def op_simulate_physics(params: dict) -> dict:
             # penetrated body back out: restitution 0 still lifts the surface by
             # ~1.5mm, but never with upward velocity.
             drop_up.append(up)
+            # Signed clearance of the mass-weighted COM inside the CONVEX HULL OF
+            # THE ACTUAL CONTACT POINTS (positive = over what is under it). An AABB
+            # footprint was wrong for a tilted body: a 10×10×100 post at 30° has a
+            # 91mm-wide bounding box, so the hull of the real contact points is the
+            # only honest support region.
+            points = []
+            for name, handle in colliders.items():
+                if part_types.get(name) != "dynamic":
+                    continue
+                pair = (world.narrow_phase.contact_pair(ground_collider, handle)
+                        or world.narrow_phase.contact_pair(handle, ground_collider))
+                if not pair:
+                    continue
+                body = world.rigid_bodies[bodies[name]]
+                matrix = _quat_to_matrix3(body.rotation.quaternion)
+                for manifold in pair.manifolds:
+                    for point in manifold.points:
+                        if float(point.dist) > 0.5:
+                            continue
+                        # Which local point is the BODY's depends on which collider is
+                        # which, and the pair's order is not something this binding
+                        # promises. Transform both and keep the one that lands on the
+                        # ground plane — a contact point IS on it, by definition.
+                        for local in (point.local_p1, point.local_p2):
+                            world_point = [
+                                float(body.translation[axis]) + sum(matrix[axis][j] * float(local[j]) for j in range(3))
+                                for axis in range(3)
+                            ]
+                            if abs(world_point[2] - ground_z) <= 1.0:
+                                points.append((world_point[0], world_point[1]))
+                                break
+            margin = None
+            if total > 0.0 and points:
+                margin = _support_margin(points, com[0] / total, com[1] / total)
+            drop_margin.append(None if margin is None else round(margin, 3))
 
     max_pen_step = -1
     topple_noted = set()
@@ -8291,6 +8436,22 @@ def op_simulate_physics(params: dict) -> dict:
             drop_report["maxBounceHeightMm"] = round(max_rise, 3)
             if rest is not None:
                 drop_report["restTimeSec"] = round(rest * dt, 4)
+            # Stability: at contact and at rest. Negative = the COM was outside
+            # whatever was under it at that instant (it cannot stay there).
+            measured = [value for value in drop_margin if value is not None]
+            at_rest = drop_margin[-1] if drop_margin else None
+            # "At impact" is the FIRST moment there is a support polygon to speak
+            # of — the narrow phase can lag the AABB by a step, so indexing by the
+            # AABB-derived impact step reported nothing at all (measured).
+            if measured:
+                drop_report["supportMarginAtImpactMm"] = measured[0]
+                drop_report["comOutsideSupportAtImpact"] = measured[0] < 0
+                # Worst over the whole impact: a body can be supported at contact
+                # and lose it as it rocks.
+                drop_report["worstSupportMarginMm"] = min(measured)
+            if at_rest is not None:
+                drop_report["supportMarginAtRestMm"] = at_rest
+                drop_report["comOutsideSupportAtRest"] = at_rest < 0
 
     metrics = {
         "maxPenetrationMm": round(abs(min(0.0, max_penetration)), 4),

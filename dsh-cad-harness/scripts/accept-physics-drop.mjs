@@ -134,6 +134,37 @@ const free = await call('simulate_physics', {
 check('4  a run with no declared ground reports no drop block',
   free?.drop === undefined, JSON.stringify(free?.drop ?? null));
 
+// ---------- 4b. stability: the COM must be over what is under it ----------
+// A wide, flat plate lands squarely: its centre of mass sits well inside its own
+// footprint, so the margin is positive and nothing tips.
+const plate = await call('simulate_physics', {
+  gravity: [0, 0, -G], ground: { z: 0, friction: 0.8, restitution: 0.1 },
+  // bottom at 10mm = the assembly's own height, i.e. exactly the cap
+  parts: [{ name: 'plate', bodyType: 'dynamic', position: [0, 0, 15], scadCode: 'cube([100,100,10], center=true);' }],
+  joints: [],
+});
+const pd = plate?.drop;
+check('4b a wide plate lands with the COM inside its support',
+  pd?.comOutsideSupportAtImpact === false && (pd?.supportMarginAtImpactMm ?? -1) > 10,
+  JSON.stringify({ margin: pd?.supportMarginAtImpactMm, outside: pd?.comOutsideSupportAtImpact }));
+
+// A 10×10×100 post dropped at 30° about Y lands on ONE EDGE: its centre of mass
+// is outside the line of contact, which is the definition of "it must fall over".
+const tilted = await call('simulate_physics', {
+  gravity: [0, 0, -G], ground: { z: 0, friction: 0.8, restitution: 0.1 },
+  parts: [{
+    name: 'post', bodyType: 'dynamic', position: [0, 0, 60], rotation: [0, 30, 0],
+    scadCode: 'cube([10,10,100], center=true);',
+  }],
+  joints: [],
+});
+const td = tilted?.drop;
+check('4c a post dropped on one edge reports the COM outside its support',
+  td?.comOutsideSupportAtImpact === true && (td?.supportMarginAtImpactMm ?? 1) < 0,
+  JSON.stringify({ margin: td?.supportMarginAtImpactMm, outside: td?.comOutsideSupportAtImpact }));
+check('4d …and it really does topple',
+  tilted?.fellOver?.post === true, JSON.stringify(tilted?.fellOver ?? null));
+
 // ---------- 5. restitution 0 does not bounce ----------
 const dead = await call('simulate_physics', {
   gravity: [0, 0, -G], ground: { z: 0, friction: 0.9, restitution: 0 },

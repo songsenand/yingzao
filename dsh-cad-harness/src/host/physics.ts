@@ -206,6 +206,18 @@ export interface PhysicsDropReport {
   bounceCount: number;
   maxBounceHeightMm: number;
   restTimeSec?: number;
+  /**
+   * Signed clearance of the mass-weighted centre of mass inside the union of the
+   * footprints touching the ground, mm — POSITIVE means it is over what is under
+   * it. Measured at the first ground contact (that is when stability is decided)
+   * and at rest.
+   */
+  supportMarginAtImpactMm?: number;
+  comOutsideSupportAtImpact?: boolean;
+  supportMarginAtRestMm?: number;
+  comOutsideSupportAtRest?: boolean;
+  /** The worst margin seen during the landing — the stability verdict to quote. */
+  worstSupportMarginMm?: number;
 }
 
 export interface PhysicsReport {

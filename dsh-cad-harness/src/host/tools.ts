@@ -4031,6 +4031,11 @@ export function registerCadTools(
               ? ` · 落地 ${(svg.drop.impactTimeSec ?? 0).toFixed(3)}s（${(svg.drop.impactSpeedMmPerSec ?? 0).toFixed(0)}mm/s）`
                 + (svg.drop.bounceCount ? ` · 弹跳 ${svg.drop.bounceCount} 次 ${svg.drop.maxBounceHeightMm.toFixed(2)}mm` : ' · 未弹跳')
               : ' · 未落地')
+            + (svg.drop.comOutsideSupportAtImpact
+              ? ' · 重心越出支撑（会倒）'
+              : (svg.drop.supportMarginAtImpactMm !== undefined
+                ? ` · 重心余量 ${svg.drop.supportMarginAtImpactMm.toFixed(1)}mm`
+                : ''))
             : ''),
       });
 
@@ -4066,7 +4071,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'simulate_physics',
     description:
-      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. The release height is CAPPED at min(assembly height, 200mm) and an over-height drop is refused: this test is about the landing (centre of mass, joints opening), not a fall from orbit, and the step budget follows the question. Out of scope on purpose: part fracture and fastener failure — the bodies are rigid and a joint is an ideal constraint. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
+      'Rigid-body simulation (rapier, z-up, millimetres) over discrete parts: settled penetration, toppling, joint violations, drift, plus keyframe images. Declare `ground` to ask a DROP question — a plane at z with friction/restitution; the run then reports impact time, impact speed, bounces and when it rests (`drop`), instead of letting free bodies fall forever. The release height is CAPPED at min(assembly height, 200mm) and an over-height drop is refused: this test is about the landing (centre of mass, joints opening), not a fall from orbit, and the step budget follows the question. With `ground` the report also answers the STABILITY question: the mass-weighted centre of mass against the convex hull of the actual contact points (`supportMarginAtImpactMm`, `worstSupportMarginMm`, `comOutsideSupportAtImpact`; positive = over what is under it, negative = it cannot stay upright). Out of scope on purpose: part fracture and fastener failure — the bodies are rigid, and joints are IDEAL constraints, so this tool can report that a joint held (anchor drift) but not that it opened; a loose joint needs clearance geometry (jointContacts with a real bore), which is not modelled yet. Joints may be revolute (hinge) or prismatic (slide). Contact model: convex dynamic parts use a hull, concave parts their EXACT mesh (a hull would fill a fork/cavity and report phantom penetration); the two bodies of a joint do NOT collide by default — a bearing is designed to overlap in clearance (pass jointContacts:true only for a stopper that must). t=0 anchors >2mm apart are REFUSED, not warmed up. Topple is measured relative to the authored pose, not world up, so a part authored at 90° is not "toppled" at t=0. For a joint between differently-oriented bodies use axisA+axisB or axisWorld; a bare axis is one local vector for both and is only right for parallel frames. A revolute joint may carry a torque-limited motor (`motor`): with one the mechanism is DRIVEN and keeps turning; without one the only input is an impulse (initialAngularVelocity) that dies at the first tooth/stop — a still keyframe then means "nothing drove it", not "it slips". Joints may also be `gear` (a kinematic ratio coupling between two shafts — rapier has no gear constraint, so it is prescribed, not solved). `metrics.motors` reports commanded vs measured so a stall is a number. Two more INPUTS decide whether that verdict means anything: `friction` per part (default rapier 0.5, echoed in `metrics.frictions` — a self-locking worm is η≈19% at 0.5 and η≈40% at POM\'s 0.15) and `timestepSec` (default 1/60, too coarse for fast contact: keep v·dt ≤ clearance/10, e.g. 1/2000 for a 20 rad/s shaft).',
     parameters: {
       parts: {
         type: 'array',
@@ -4193,6 +4198,11 @@ export function registerCadTools(
               bounceCount: { type: 'number', required: true },
               maxBounceHeightMm: { type: 'number', required: true },
               restTimeSec: { type: 'number' },
+              supportMarginAtImpactMm: { type: 'number' },
+              comOutsideSupportAtImpact: { type: 'boolean' },
+              supportMarginAtRestMm: { type: 'number' },
+              comOutsideSupportAtRest: { type: 'boolean' },
+              worstSupportMarginMm: { type: 'number' },
             },
           },
           maxPenetrationMm: { type: 'number', required: true },
