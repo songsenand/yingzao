@@ -1611,7 +1611,7 @@ if (q.get('assert') === 'playback') {
     if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
     pre.textContent = lines.join('\n');
   };
-  const tick = () => {
+  const tick = async () => {
     const data = document.querySelector('[data-playback-data]') as HTMLElement | null;
     const summary = document.querySelector('[data-run-summary]') as HTMLElement | null;
     const kf = document.querySelector('[data-keyframe-select]') as HTMLSelectElement | null;
@@ -1636,6 +1636,42 @@ if (q.get('assert') === 'playback') {
       `${strip || compact ? 'PASS' : 'FAIL'}  the keyframe thumbnail strip is rendered${compact ? ' (compact → report tab)' : ''}`,
       `${viewport && viewport.getBoundingClientRect().height >= 160 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥160; target ~416)`,
     ];
+    // ONE progress bar. A range input beside a timeline meant two playheads on
+    // the same run: the range is gone and the timeline is the scrubber.
+    {
+      const bar = document.querySelector('[data-playback-bar]') as HTMLElement | null;
+      const ranges = bar ? bar.querySelectorAll('input[type=range]').length : 0;
+      lines.push(`${ranges === 0 ? 'PASS' : 'FAIL'}  the function bar carries no second progress slider (${ranges})`);
+    }
+    // The viewport chips sit in a COLUMN, the same one the part viewport uses.
+    {
+      const tools = document.querySelector('[data-playback-tools]') as HTMLElement | null;
+      const chips = tools ? (Array.from(tools.querySelectorAll(':scope > button')) as HTMLElement[]) : [];
+      const xs = chips.map((b) => Math.round(b.getBoundingClientRect().left));
+      const stacked = chips.length >= 2 && xs.every((x) => x === xs[0]);
+      const strip = chips.every((b) => b.classList.contains('cad-btn--strip'));
+      lines.push(`${stacked ? 'PASS' : 'FAIL'}  the viewport chips are a vertical column (${chips.length}, x=${xs.join('/')})`);
+      lines.push(`${strip ? 'PASS' : 'FAIL'}  ...and every chip is the shared .cad-btn--strip shape`);
+    }
+    // Dragging the bar must seek, or "one bar" is a step back from the slider.
+    {
+      const bar = document.querySelector('[data-run-timeline]') as HTMLElement | null;
+      const before = document.querySelector('[data-time-label]')?.textContent ?? '';
+      if (bar) {
+        const r = bar.getBoundingClientRect();
+        const at = (x: number, type: string) => bar.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, clientX: r.left + x, clientY: r.top + 8, pointerId: 1, button: 0,
+        }));
+        at(2, 'pointerdown');
+        at(r.width * 0.5, 'pointermove');
+        at(r.width * 0.9, 'pointerup');
+        // React repaints on the next frame: reading the label in the same tick
+        // always shows the OLD value (a seek that worked looked like a no-op).
+        await new Promise((r2) => setTimeout(r2, 160));
+      }
+      const after = document.querySelector('[data-time-label]')?.textContent ?? '';
+      lines.push(`${bar && after && after !== before ? 'PASS' : 'FAIL'}  the timeline is drag-seekable (t ${before || '—'} → ${after || '—'})`);
+    }
     {
       const bar = document.querySelector('[data-playback-bar]') as HTMLElement | null;
       const barH = bar?.getBoundingClientRect().height ?? 0;
@@ -1716,6 +1752,7 @@ if (q.get('assert') === 'section') {
   };
   const tick = async () => {
     const tools = document.querySelector('[data-playback-tools]') as HTMLElement | null;
+    const panel = document.querySelector('[data-section-panel]') as HTMLElement | null;
     // The sandbox freezes the canvas into an <img> at ~2.9s for the capture;
     // the 3D surface is still there, just no longer a <canvas> node.
     const canvas = document.querySelector('#root canvas, #root img[data-frozen]');
@@ -1757,8 +1794,11 @@ if (q.get('assert') === 'section') {
       `section cut (dock ${w}×${h})`,
       `${canvas ? 'PASS' : 'FAIL'}  the playback canvas is present`,
       `${text.includes('剖切') ? 'PASS' : 'FAIL'}  the section toggle is present`,
-      `${text.includes('无封盖') ? 'PASS' : 'FAIL'}  opening it exposes the live-clip controls (无封盖)`,
-      `${tools.querySelector('input[type=range]') ? 'PASS' : 'FAIL'}  the section position slider is present`,
+      // The clip controls are a PANEL beside the chip column (same shape as the
+      // part viewport's), not four more chips in the corner.
+      `${(panel?.textContent ?? '').includes('无封盖') ? 'PASS' : 'FAIL'}  opening it exposes the live-clip controls (无封盖)`,
+      `${panel?.querySelector('input[type=range]') ? 'PASS' : 'FAIL'}  the section position slider lives in the panel`,
+      `${tools.querySelector('input[type=range]') ? 'FAIL' : 'PASS'}  no slider is loose in the chip column`,
       // P1: the replay must carry the same read-the-shape pass as the part
       // viewport, or "凹槽像凸起" comes back on this page.
       `${ssao && ssao.enabled !== false ? 'PASS' : 'FAIL'}  the replay renders through the SSAO composer`,

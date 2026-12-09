@@ -31,6 +31,9 @@ import { planExplosion } from './explode';
 import { sharedMeshCache } from './mesh-cache';
 import type { ShotFrame } from './shot-caption';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
+// The button primitive, aliased: this module has its own legacy `btn(active, color)`
+// style helper for the transport row, and the two must not be confused.
+import { btn as prim } from './controls.ts';
 import { resolveCssColor } from './theme.ts';
 import { downloadAnimation, exportAnimation } from './anim-export';
 import { runFacts, type RunEvent, type RunFact, type RunFacts, type RunKeyframe, type RunTone } from './run-facts';
@@ -776,14 +779,38 @@ function RunTimeline(props: {
 }): React.ReactElement {
   const tMax = props.times[props.times.length - 1] ?? 1;
   const pct = (t: number): string => `${Math.max(0, Math.min(100, (t / (tMax || 1)) * 100))}%`;
-  const click = (e: React.MouseEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const f = (e.clientX - r.left) / Math.max(1, r.width);
+  const seekAt = (clientX: number, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const f = (clientX - r.left) / Math.max(1, r.width);
     props.onSeek(Math.max(0, Math.min(tMax, f * tMax)));
   };
+  // Click AND drag: this bar replaces the range input, so it has to behave like
+  // one. Pointer capture keeps the drag alive when the pointer leaves the bar.
+  const dragging = React.useRef(false);
   return React.createElement(
     'div',
-    { 'data-run-timeline': '1', onClick: click, style: { position: 'relative', height: 22, width: '100%', cursor: 'crosshair', marginTop: 0 } },
+    {
+      'data-run-timeline': '1',
+      // Seek FIRST, capture second: `setPointerCapture` throws NotFoundError for a
+      // pointer id the browser never registered (a synthetic event, or a wheel
+      // click), and doing it first aborted the seek it was meant to support.
+      onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+        const el = e.currentTarget as HTMLElement;
+        seekAt(e.clientX, el);
+        dragging.current = true;
+        try { el.setPointerCapture?.(e.pointerId); } catch { /* not a live pointer */ }
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!dragging.current) return;
+        seekAt(e.clientX, e.currentTarget as HTMLElement);
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+        dragging.current = false;
+        try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); } catch { /* never captured */ }
+      },
+      onPointerCancel: () => { dragging.current = false; },
+      style: { position: 'relative', height: 22, width: '100%', cursor: 'crosshair', marginTop: 0, touchAction: 'none' },
+    },
     React.createElement('div', { style: { position: 'absolute', left: 0, right: 0, top: 10, height: 2, background: T.line } }),
     ...props.keyframes.map((k, i) => React.createElement('button', {
       key: `kf-${i}`, type: 'button', title: tr('playback.keyframeAt', { label: k.label, time: k.timeSec.toFixed(3) }),
@@ -1242,67 +1269,90 @@ export function MotionPlaybackView(props: {
       },
     });
 
+  // The viewport chips live in a LEFT COLUMN, the same column the part viewport
+  // uses (`S.viewTools`): same 66px strip chips, same 3px gap, same "no plate
+  // behind them" rule. A horizontal pill in the corner read as a different product.
   const playbackTools = !err && !compact && sceneRef.current
     ? React.createElement('div', {
         'data-playback-tools': '1',
         style: {
           position: 'absolute', top: 6, left: 6, zIndex: 7,
-          display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap',
-          maxWidth: 'calc(100% - 70px)', padding: '3px 5px',
-          borderRadius: 7, background: T.chip,
-          border: `1px solid ${T.border}`, boxShadow: T.shadowSm,
-          fontSize: 10, color: T.soft,
+          display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
         },
       },
       React.createElement('button', {
         type: 'button', title: tr('playback.sectionTitle'), onClick: () => setSection((cur) => ({ ...cur, on: !cur.on })),
-        style: { ...btn(section.on), fontSize: 10, padding: '1px 7px' },
+        ...prim({ variant: 'chip', size: 'sm', strip: true, on: section.on, accent: T.clip }),
       }, tr('playback.section')),
       React.createElement('button', {
         type: 'button', title: tr('playback.measureTitle'), onClick: () => setMeasureOn((v) => !v),
-        style: { ...btn(measureOn, T.measure), fontSize: 10, padding: '1px 7px' },
+        ...prim({ variant: 'chip', size: 'sm', strip: true, on: measureOn, accent: T.measure }),
       }, tr('playback.measure')),
-      // Screen-space box: works here because it does not need the picking stack
-      // (the main viewer's 标注 was the only place this existed).
+      // Screen-space box: works here because it does not need the picking stack.
       React.createElement('button', {
         type: 'button', 'data-annotate-toggle': '1',
         title: tr('playback.annotateTitle'),
         onClick: () => setAnnotOn((v) => !v),
-        style: { ...btn(annotOn, T.danger), fontSize: 10, padding: '1px 7px' },
+        ...prim({ variant: 'chip', size: 'sm', strip: true, on: annotOn, accent: T.danger }),
       }, annotOn ? tr('playback.annotateOn') : tr('playback.annotate')),
       boxes.length
         ? React.createElement('button', {
             type: 'button', 'data-annotate-clear': '1', title: tr('playback.annotateClearTitle'),
             onClick: () => setBoxes([]),
-            style: { ...btn(false), fontSize: 10, padding: '1px 7px' },
+            ...prim({ variant: 'chip', size: 'sm', strip: true }),
           }, tr('playback.clearBoxes', { count: boxes.length }))
-        : null,
-      section.on ? React.createElement('select', {
-        value: section.axis, title: tr('playback.sectionAxis'),
-        onChange: (e: any) => setSection((cur) => ({ ...cur, axis: e.target.value as 'x' | 'y' | 'z' })),
-        style: { fontSize: 10, padding: '1px 3px' },
-      }, (['x', 'y', 'z'] as const).map((a) => React.createElement('option', { key: a, value: a }, a.toUpperCase()))) : null,
-      section.on ? React.createElement('input', {
-        type: 'range', min: 0, max: 1, step: 0.01, value: section.frac, title: tr('playback.sectionPosition'),
-        onChange: (e: any) => setSection((cur) => ({ ...cur, frac: Number(e.target.value) })),
-        style: { width: 96 },
-      }) : null,
-      section.on ? React.createElement('button', {
-        type: 'button', title: tr('playback.flipTitle'), onClick: () => setSection((cur) => ({ ...cur, flip: !cur.flip })),
-        style: { ...btn(section.flip), fontSize: 10, padding: '1px 7px' },
-      }, tr('playback.flip')) : null,
-      section.on ? React.createElement('span', { style: { color: T.muted } }, tr('playback.noCaps')) : null,
-      measureOn
-        ? React.createElement('span', { style: { color: measureMm == null ? T.muted : T.ink } },
-            measureMm == null
-              ? (measurePoints === 1 ? tr('playback.measureFirst') : tr('playback.measurePrompt'))
-              : tr('playback.measureDistance', { value: measureMm.toFixed(2) }))
         : null,
       measureMm != null
         ? React.createElement('button', {
-            type: 'button', onClick: clearMeasure, style: { ...btn(false), fontSize: 10, padding: '1px 7px' },
+            type: 'button', onClick: clearMeasure,
+            ...prim({ variant: 'chip', size: 'sm', strip: true }),
           }, tr('playback.clear'))
         : null,
+      // Text read-outs sit under the column, not inside a plate of their own:
+      // `pointerEvents:none` on the column keeps them from stealing orbit drags.
+      measureOn
+        ? React.createElement('span', {
+            style: { fontSize: 10, color: measureMm == null ? T.muted : T.ink, maxWidth: 120,
+              background: T.chip, border: `1px solid ${T.border}`, borderRadius: 6, padding: '2px 5px' },
+          }, measureMm == null
+            ? (measurePoints === 1 ? tr('playback.measureFirst') : tr('playback.measurePrompt'))
+            : tr('playback.measureDistance', { value: measureMm.toFixed(2) }))
+        : null,
+    )
+    : null;
+
+  // The clip controls are a PANEL beside the column, exactly like the part
+  // viewport's `[data-section-panel]`: they are a sub-mode of 剖切, not four more
+  // chips fighting for the same corner.
+  const playbackSection = !err && !compact && sceneRef.current && section.on
+    ? React.createElement('div', {
+        'data-section-panel': '',
+        role: 'group',
+        'aria-label': tr('playback.sectionTitle'),
+        style: {
+          position: 'absolute', left: 78, top: 6, zIndex: 9,
+          width: 'min(200px, calc(100% - 146px))',
+          display: 'flex', flexDirection: 'column', gap: 4, padding: '5px 6px',
+          background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
+          boxShadow: T.shadowSm, pointerEvents: 'auto', fontSize: 11, color: T.soft,
+        },
+      },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 } },
+        React.createElement('select', {
+          value: section.axis, title: tr('playback.sectionAxis'),
+          onChange: (e: any) => setSection((cur) => ({ ...cur, axis: e.target.value as 'x' | 'y' | 'z' })),
+          style: { fontSize: 10, padding: '1px 3px' },
+        }, (['x', 'y', 'z'] as const).map((a) => React.createElement('option', { key: a, value: a }, a.toUpperCase()))),
+        React.createElement('button', {
+          type: 'button', title: tr('playback.flipTitle'), onClick: () => setSection((cur) => ({ ...cur, flip: !cur.flip })),
+          ...prim({ variant: 'chip', size: 'xs', on: section.flip }),
+        }, tr('playback.flip'))),
+      React.createElement('input', {
+        type: 'range', min: 0, max: 1, step: 0.01, value: section.frac, title: tr('playback.sectionPosition'),
+        onChange: (e: any) => setSection((cur) => ({ ...cur, frac: Number(e.target.value) })),
+        style: { width: '100%' },
+      }),
+      React.createElement('span', { style: { color: T.muted, fontSize: 10 } }, tr('playback.noCaps')),
     )
     : null;
 
@@ -1337,6 +1387,7 @@ export function MotionPlaybackView(props: {
         },
       }),
       playbackTools,
+      playbackSection,
     ),
     data: facts ? React.createElement(RunDataStrip, { facts, onSeek: seekTime, compact, dense: true }) : null,
     fallback: err
@@ -1381,11 +1432,21 @@ export function MotionPlaybackView(props: {
         onClick: () => goKeyframe(nextKf),
         style: { ...btn(false), opacity: nextKf < 0 ? 0.35 : 1 },
       }, '⟩'),
-      React.createElement('input', {
-        key: 'seek', type: 'range', min: 0, max: Math.max(0, nFrames - 1), value: Math.min(frameIdx, nFrames - 1),
-        onChange: (e: any) => { setPlaying(false); setKfIdx(-1); setFrameIdx(Number(e.target.value)); },
-        style: { flex: '1 1 60px', minWidth: 60 },
-      }),
+      // ONE progress bar. The timeline IS the scrubber (click AND drag seek), so
+      // the plain range input that used to sit here is gone: two bars sharing one
+      // playhead only raise "which one is the real one?".
+      // 80px floor, not 110: at 380 the transport also carries four buttons and
+      // the 100px time label, and a wider floor pushed the label into an ellipsis
+      // that hid the frame counter ("6/1…").
+      React.createElement('div', { key: 'seek', style: { flex: '1 1 150px', minWidth: 80 } },
+        React.createElement(RunTimeline, {
+          times: traj.trajectory.times,
+          events: facts?.events ?? [],
+          keyframes,
+          timeSec: t,
+          onSeek: seekTime,
+          onKeyframe: goKeyframe,
+        })),
       // No forced row break: at 842px the transport fits on one line, and the
       // old `flexBasis:100%` spacer cost a permanent 28px at that width. At
       // narrow widths `flexWrap` still moves the select/speed/checkbox down.
@@ -1394,9 +1455,11 @@ export function MotionPlaybackView(props: {
       // browsers repaint the native <select> at a new width). Reserve the box;
       // let the text be clipped, never the layout.
       React.createElement('span', {
-        key: 'time', title: timeLabel,
+        key: 'time', title: timeLabel, 'data-time-label': '1',
         style: {
-          fontSize: 10, color: T.soft, flex: '0 0 100px', width: 100,
+          // 112px: the label is `t=1.04s · 6/11` in tabular digits and 100px cut the
+          // last frame digit ("6/1"), which is the part you cannot infer.
+          fontSize: 10, color: T.soft, flex: '0 0 112px', width: 112,
           fontVariantNumeric: 'tabular-nums', overflow: 'hidden',
           textAlign: 'right', whiteSpace: 'nowrap',
         },
@@ -1472,15 +1535,6 @@ export function MotionPlaybackView(props: {
         style: { ...btn(false), opacity: exporting ? 0.5 : 1 },
       }, exporting ? '…' : 'WebM'),
       ]),
-      React.createElement('div', { key: 'timeline', style: { width: '100%' } },
-        React.createElement(RunTimeline, {
-          times: traj.trajectory.times,
-          events: facts?.events ?? [],
-          keyframes,
-          timeSec: t,
-          onSeek: seekTime,
-          onKeyframe: goKeyframe,
-        })),
       compact ? null : React.createElement('details', { key: 'analysis', style: { width: '100%', fontSize: 11 } },
         React.createElement('summary', { style: { cursor: 'pointer', color: T.muted } },
           `${tr('playback.chart')}${chart ? '' : tr('playback.noFrameData')}`),
