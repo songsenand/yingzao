@@ -233,7 +233,8 @@
     "accept:clean-room": "node scripts/accept-clean-room.mjs",
     "accept:mesh-cache": "node scripts/accept-mesh-cache.mjs",
     "accept:fluid-response": "node scripts/accept-fluid-response.mjs",
-    "accept:fluid-doc-claims": "node scripts/accept-fluid-doc-claims.mjs"
+    "accept:fluid-doc-claims": "node scripts/accept-fluid-doc-claims.mjs",
+    "accept:bundles": "node scripts/accept-bundles.mjs"
   },
   "dependencies": {
     "@deepseek-ai/dsh-api-session-controller": "0.1.5-rc.3",
