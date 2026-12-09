@@ -195,6 +195,29 @@ check(short[0]?.verdict === 'skipped' && /shorter/.test(short[0]?.reason ?? ''),
 const posed = await checkManifestInsertions(store, skipManifest([{ along: '轴', travelMm: 13 }], { transform: { pose: { datum: '轴', angleDeg: 45 } } }));
 check(posed[0]?.verdict === 'skipped' && /pose/.test(posed[0]?.reason ?? ''), 'a posed part is skipped (the sweep cannot place it)', posed[0]?.reason);
 
+// ── 6. the structural rules (manifest validator, no geometry) ───────────────
+const { validateManifest } = await import('../src/host/manifest.ts');
+const docWith = (extra) => ({
+  schemaVersion: 1,
+  root: {
+    id: 'm', kind: 'assembly',
+    children: [{ id: 'p', kind: 'part', version: 'v001', ...extra }],
+  },
+});
+check(validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 5 }] })).length === 0,
+  'a well-formed insertion passes the manifest validator');
+const dotted = validateManifest(docWith({ insertions: [{ along: 'p.轴', travelMm: 5 }] }));
+check(dotted.some((i) => i.path.endsWith('/along')), 'a cross-part address is rejected with its field path', JSON.stringify(dotted));
+const zeroTravel = validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 0 }] }));
+check(zeroTravel.some((i) => i.path.endsWith('/travelMm')), 'travelMm 0 is rejected at the boundary');
+const badFrom = validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 5, from: 'side' }] }));
+check(badFrom.some((i) => i.path.endsWith('/from')), 'from only accepts "+" or "-"');
+const onAssembly = validateManifest({
+  schemaVersion: 1,
+  root: { id: 'm', kind: 'assembly', insertions: [{ along: '轴', travelMm: 5 }], children: [] },
+});
+check(onAssembly.some((i) => i.path.endsWith('/insertions')), 'an insertion on an assembly node is a structural error');
+
 // ── 6. the status rules and the tool wiring ────────────────────────────────
 const fake = () => ({ overallStatus: 'pass', summary: {} });
 const withA = fake();
