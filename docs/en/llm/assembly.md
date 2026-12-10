@@ -257,6 +257,10 @@ prove the turn itself does not collide, then sweeps the twisted part along the a
 twist does not pass, and a twist that sweeps through a rib is blocked. The exploded view turns first and
 then pulls, proportional to the slider.
 
+**Pre-travel (`unseatMm`).** A preloaded joint often needs a small release first: `unseatMm` moves
+along the same axis (positive = pull out, negative = push in) before the twist/pull. The unseated pose
+itself must be collision-free (else blocked); the exploded view moves it out, turns, then pulls.
+
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.
 Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s

@@ -195,6 +195,12 @@ export interface ManifestInsertion {
    */
   twistDeg?: number;
   /**
+   * Pre-travel along the same datum axis before the twist/pull. Positive =
+   * outward (pull to unseat), negative = inward (push to unload). The unseated
+   * pose itself must be collision-free.
+   */
+  unseatMm?: number;
+  /**
    * Configuration moves that open the path: rotate one endpoint of a joint
    * before sweeping. Each pose is validated (no interference) before the path
    * is judged. v1: one pose per part, rotation only.
@@ -915,6 +921,13 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
         issues.push({ path: `${p}/twistDeg`, expected: 'a non-zero rotation (omit the field for a straight path)', got: '0' });
       }
     }
+    if (raw.unseatMm !== undefined) {
+      if (typeof raw.unseatMm !== 'number' || !Number.isFinite(raw.unseatMm)) {
+        issues.push({ path: `${p}/unseatMm`, expected: 'a finite number (mm)', got: got(raw.unseatMm) });
+      } else if (raw.unseatMm === 0) {
+        issues.push({ path: `${p}/unseatMm`, expected: 'a non-zero pre-travel (omit the field for none)', got: '0' });
+      }
+    }
     if (raw.openedBy !== undefined) {
       const list = raw.openedBy;
       const op = `${p}/openedBy`;
@@ -1004,6 +1017,13 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
         issues.push({ path: `${p}/twistDeg`, expected: 'a finite number (degrees)', got: got(raw.twistDeg) });
       } else if (raw.twistDeg === 0) {
         issues.push({ path: `${p}/twistDeg`, expected: 'a non-zero rotation (omit the field for a straight path)', got: '0' });
+      }
+    }
+    if (raw.unseatMm !== undefined) {
+      if (typeof raw.unseatMm !== 'number' || !Number.isFinite(raw.unseatMm)) {
+        issues.push({ path: `${p}/unseatMm`, expected: 'a finite number (mm)', got: got(raw.unseatMm) });
+      } else if (raw.unseatMm === 0) {
+        issues.push({ path: `${p}/unseatMm`, expected: 'a non-zero pre-travel (omit the field for none)', got: '0' });
       }
     }
     if (raw.openedBy !== undefined) {

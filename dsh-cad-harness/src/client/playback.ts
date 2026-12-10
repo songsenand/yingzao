@@ -2220,6 +2220,8 @@ export function PartsPreview(props: {
     pose?: { angleDeg: number; point: THREE.Vector3; dir: THREE.Vector3 };
     /** Bayonet: the part's own twist, applied before the pull. */
     twist?: { angleDeg: number; point: THREE.Vector3; dir: THREE.Vector3 };
+    /** Pre-travel along the axis before the twist/pull (negative = push in). */
+    unseat?: { mm: number; axis: THREE.Vector3 };
   }[]>([]);
   const baseViewRef = useRef<{ center: THREE.Vector3; radius: number } | null>(null);
   useGround(sceneRef, props.background);
@@ -2312,6 +2314,7 @@ export function PartsPreview(props: {
                 part: string; verdict: string; axisWorld?: number[]; clearedAt?: number;
                 entrySides?: string[];
                 twist?: { angleDeg: number; axisPoint?: number[]; axisDir?: number[] };
+                unseatMm?: number;
                 openedBy?: { part: string; angleDeg: number; axisPoint?: number[]; axisDir?: number[] }[];
               }[];
               printInPlace?: { a: string; b: string }[];
@@ -2327,6 +2330,8 @@ export function PartsPreview(props: {
                 .multiplyScalar(sign).normalize();
               return {
                 dir, span: ins.clearedAt,
+                axis: [ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0] as [number, number, number],
+                ...(typeof ins.unseatMm === 'number' ? { unseatMm: ins.unseatMm } : {}),
                 ...(ins.twist && Array.isArray(ins.twist.axisPoint) && Array.isArray(ins.twist.axisDir)
                   ? { twist: ins.twist as { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] } }
                   : {}),
@@ -2358,6 +2363,12 @@ export function PartsPreview(props: {
               point: new THREE.Vector3(t.axisPoint[0] ?? 0, t.axisPoint[1] ?? 0, t.axisPoint[2] ?? 0),
               dir: new THREE.Vector3(t.axisDir[0] ?? 0, t.axisDir[1] ?? 0, t.axisDir[2] ?? 0).normalize(),
             } : undefined;
+          })(),
+          unseat: (() => {
+            const h = hints?.[i];
+            return h && typeof h.unseatMm === 'number' && h.axis
+              ? { mm: h.unseatMm, axis: new THREE.Vector3(h.axis[0] ?? 0, h.axis[1] ?? 0, h.axis[2] ?? 0).normalize() }
+              : undefined;
           })(),
           // The part's authored world box, kept so the exploded framing can be
           // the UNION of the moved boxes instead of a sphere guessed from the
@@ -2396,6 +2407,7 @@ export function PartsPreview(props: {
       // Both orbit a world axis, so the position moves with the quaternion.
       let pos = rec.base.clone();
       let quat = rec.baseQuat.clone();
+      if (rec.unseat && f > 0) pos.addScaledVector(rec.unseat.axis, rec.unseat.mm * f);
       if (rec.twist && f > 0) {
         const q = new THREE.Quaternion().setFromAxisAngle(rec.twist.dir, THREE.MathUtils.degToRad(rec.twist.angleDeg * f));
         pos = rec.twist.point.clone().add(pos.sub(rec.twist.point).applyQuaternion(q));

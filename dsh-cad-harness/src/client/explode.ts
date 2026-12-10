@@ -42,6 +42,10 @@ export interface ExplodeHint {
   hold?: boolean;
   /** Bayonet: the part itself twists about this world axis before pulling. */
   twist?: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] };
+  /** Pre-travel along the axis before the twist/pull; negative = push in. */
+  unseatMm?: number;
+  /** The raw datum axis the unseat travels along (unit). */
+  axis?: [number, number, number];
 }
 
 /** Axis picked for a part, and how far it should travel at 100%. */

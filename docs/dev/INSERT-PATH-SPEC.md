@@ -1,6 +1,6 @@
 # 装配路径（v1 直插）：在契约里声明「件怎么进去」
 
-> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（58 项）。本文件保留为施工图与承诺文本的出处。
+> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（62 项）。本文件保留为施工图与承诺文本的出处。
 > 证据：2026-12-08 探针（万向节真实语料 + A/B/C 负例），数字见 §5；探针暴露的算子崩溃已修（`c44eb37`）。
 > 本文件是施工图，不是决策记录：拍板后结论进 `docs/DECISION-LOG.md`。
 
@@ -135,6 +135,12 @@ manifest 根部 `printInPlace: [{a, b, gapMinMm}]`：两件是**一个打印件*
 `{ along, travelMm, twistDeg }`：绕同一 datum 轴先转 `twistDeg`（右手），再沿轴拔出。检查对转动
 采样 8 段验碰撞，再扫转到位后的路径；转错/不转不通过，转动撞筋阻断。v1 只支持"绕同一轴转 + 直线"，
 边转边进给不建模。
+
+### ⑪ 预行程：`unseatMm`（2026-12-10）
+
+`{ along, travelMm, unseatMm?, twistDeg? }`：先沿同一轴预走 `unseatMm`（正=向外拉、负=向里推），
+再旋锁/拔出。检查先验预走后的位姿本身不干涉（撞住 → 阻断），再走旋锁/直线。爆炸图先预走、
+再转、再拔。v1 只支持"预走 + 转 + 拔"三段，边预走边转不建模。
 
 ## 5. 证据（2026-12-08 探针）
 

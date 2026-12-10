@@ -126,6 +126,12 @@ for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), 
                 ('tw_part', Manifold.cylinder(6, 9, 9, 64).translate([0, 0, 6])
                     + Manifold.cube([6, 4, 2], center=True).translate([10.5, 0, 7])
                     + Manifold.cube([6, 4, 2], center=True).translate([-10.5, 0, 7])),
+                ('tw_base_unseat', (((Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
+                    + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
+                    - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
+                    - Manifold.cube([6, 4, 2], center=True).translate([-12, 0, 9]))
+                    - (Manifold.cylinder(1, 14, 14, 64).translate([0, 0, 5]) - Manifold.cylinder(1, 9, 9, 64).translate([0, 0, 5]))
+                    + Manifold.cube([2, 2, 1], center=True).translate([10.5 * 0.9396926, 10.5 * 0.3420201, 7.5]))),
                 ('tw_base_rib', (Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
                     + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
                     - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
@@ -167,6 +173,7 @@ putVersion('v117', join(generated, 'pip_b_fused.stl'), zAxis('轴'));
 putVersion('v118', join(generated, 'tw_base.stl'), zAxis('轴'));
 putVersion('v119', join(generated, 'tw_part.stl'), zAxis('轴'));
 putVersion('v120', join(generated, 'tw_base_rib.stl'), zAxis('轴'));
+putVersion('v121', join(generated, 'tw_base_unseat.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -257,6 +264,14 @@ const t1 = writeManifest('t1.json', tw(-42));
 const t2 = writeManifest('t2.json', tw(42));
 const t3 = writeManifest('t3.json', tw(undefined));
 const t4 = writeManifest('t4.json', tw(-42, 'v120'));
+const unseat = (extra) => manifest('unseat', [
+  { id: 'base', kind: 'part', version: 'v121' },
+  { id: 'cap', kind: 'part', version: 'v119', transform: { rotate: [0, 0, 42] },
+    insertions: [{ along: '轴', travelMm: 30, twistDeg: -42, ...extra }] },
+]);
+const u1 = writeManifest('u1.json', unseat({ unseatMm: -1 }));
+const u2 = writeManifest('u2.json', unseat({}));
+const u3 = writeManifest('u3.json', unseat({ unseatMm: 1 }));
 const o6 = writeManifest('o6.json', manifest('fan-pip', [
   { id: 'base', kind: 'part', version: 'v110' },
   { id: 'blade', kind: 'part', version: 'v112', transform: { rotate: [0, 0, 90] } },
@@ -389,6 +404,25 @@ check(tw4?.verdict === 'blocked' && /twist collides/.test(tw4?.reason ?? ''),
   const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
   check(issues.some((i) => i.path.endsWith('/twistDeg')),
     'twistDeg 0 is refused (omit the field for a straight path)', JSON.stringify(issues.map((i) => i.path)));
+}
+
+// ── 4f. unseat: push to unload, then twist, then pull ──────────────────────
+const u1r = (await checkManifestInsertions(store, u1))[0];
+check(u1r?.verdict === 'free' && u1r?.unseatMm === -1 && Math.abs((u1r?.clearedAt ?? 0) - 5.5) < 0.01,
+  'pushing in 1mm clears the detent, then the 42° twist aligns and the part pulls free',
+  JSON.stringify({ verdict: u1r?.verdict, reason: u1r?.reason, unseat: u1r?.unseatMm, clearedAt: u1r?.clearedAt }));
+const u2r = (await checkManifestInsertions(store, u2))[0];
+check(u2r?.verdict === 'blocked' && /twist collides/.test(u2r?.reason ?? ''),
+  'without the unseat the twist hits the detent', u2r?.reason);
+const u3r = (await checkManifestInsertions(store, u3))[0];
+check(u3r?.verdict === 'blocked' && /unseat.*collides/.test(u3r?.reason ?? ''),
+  'pulling out first collides with the flange (the unseated pose is checked)', u3r?.reason);
+{
+  const bad = JSON.parse(readFileSync(u1, 'utf8'));
+  bad.root.children[1].insertions[0].unseatMm = 0;
+  const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
+  check(issues.some((i) => i.path.endsWith('/unseatMm')),
+    'unseatMm 0 is refused (omit the field for none)', JSON.stringify(issues.map((i) => i.path)));
 }
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────

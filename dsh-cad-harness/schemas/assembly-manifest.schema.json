@@ -301,6 +301,7 @@
               "travelMm": { "type": "number", "exclusiveMinimum": 0, "description": "From outside to the assembled pose, mm — a MINIMUM, not a guess at the path length. The checker sweeps along the axis until the part leaves the envelope of every other part and reports that clear distance; a declaration shorter than it is refused (skipped), never reported as free." },
               "from": { "enum": ["+", "-"], "description": "Optional entry side relative to the datum's dir: '+' or '-'. Absent = both sides are tested and at least one must be clear; declared = only that side counts." },
               "twistDeg": { "type": "number", "description": "Bayonet/twist-lock: rotate the part about the SAME datum axis by this many degrees (right-handed) before the straight pull. The rotation sweep is checked for collisions, then the twisted pose is swept. Absent = straight path. Not valid for a path that is only a rotation." },
+              "unseatMm": { "type": "number", "description": "Pre-travel along the SAME datum axis before the twist/pull: positive = outward (pull to unseat), negative = inward (push to unload). The unseated pose itself must be collision-free; this is what makes a preloaded/pressed joint expressible without pretending the rigid twist is free." },
               "pressFit": {
                 "type": "object", "additionalProperties": false,
                 "required": ["kind", "bandMm", "maxVolumeMm3"],

@@ -68,6 +68,8 @@ export interface InsertionResult {
   needsPose?: boolean;
   /** Bayonet path: the part twists about this axis, then pulls straight. */
   twist?: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] };
+  /** Pre-travel along the same axis (negative = push in) before the twist/pull. */
+  unseatMm?: number;
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
@@ -285,6 +287,35 @@ export async function checkManifestInsertions(
         continue;
       }
 
+      // A preloaded joint can need an axial release before anything else: push in
+      // to unload a press face, or pull out to clear a detent. `unseatMm` is that
+      // (signed) pre-travel, and the unseated pose itself must be clear.
+      let unseatMm: number | undefined;
+      if (decl.unseatMm !== undefined) {
+        const moving = posed.find((p) => p.name === node.id);
+        if (!moving) { results.push(skip('the moving part has no sweepable mesh')); continue; }
+        const baked = await bakePose(moving, axisPoint, axis, 0, decl.unseatMm);
+        const hits = await poseInterferences(
+          { name: node.id, mesh: baked.mesh, aabb: baked.aabb },
+          posed.filter((p) => p.name !== node.id),
+          poseCache,
+        );
+        if (hits.length > 0) {
+          results.push({
+            ...base,
+            verdict: 'blocked',
+            entrySides: [],
+            reason: `the unseat (${decl.unseatMm}mm) collides: ` +
+              hits.map((h) => `"${h.by}" ${h.volumeMm3.toFixed(2)}mm3`).join(', '),
+          });
+          continue;
+        }
+        moving.path = baked.path;
+        moving.rotate = [0, 0, 0];
+        moving.translate = [0, 0, 0];
+        unseatMm = decl.unseatMm;
+      }
+
       // Bayonet: rotate about the same datum axis first, then pull. The ROTATION
       // is sampled for collisions — a twist that sweeps through a rib is not a
       // path just because the final pose is clear.
@@ -441,6 +472,7 @@ export async function checkManifestInsertions(
           clearedAt,
           ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
           ...(twist ? { twist } : {}),
+          ...(unseatMm !== undefined ? { unseatMm } : {}),
           ...(fit.volume > 0 && decl.pressFit
             ? { fit: {
                 kind: decl.pressFit.kind,
@@ -491,7 +523,10 @@ export async function checkManifestInsertions(
             order: { step: stepEntry.step, removedBefore: stepEntry.removedBefore ?? [] },
             ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
             ...(twist ? { twist } : {}),
+            ...(unseatMm !== undefined ? { unseatMm } : {}),
+          ...(unseatMm !== undefined ? { unseatMm } : {}),
           ...(twist ? { twist } : {}),
+          ...(unseatMm !== undefined ? { unseatMm } : {}),
           });
           continue;
         }
@@ -621,6 +656,7 @@ async function bakePose(
   point: readonly number[],
   axis: readonly number[],
   angleDeg: number,
+  shift = 0,
 ): Promise<BakedPose> {
   const mesh = parseBinaryStl(await readFile(part.path));
   const out = new Float32Array(mesh.vertProperties.length);
@@ -629,7 +665,7 @@ async function bakePose(
       [mesh.vertProperties[i]!, mesh.vertProperties[i + 1]!, mesh.vertProperties[i + 2]!],
       part.rotate,
     ) as [number, number, number];
-    const world = add3(p, part.translate);
+    const world = add3(add3(p, part.translate), axis.map((c) => c * shift) as [number, number, number]);
     const q = rotateAbout(world, point, axis, angleDeg);
     out[i] = q[0]; out[i + 1] = q[1]; out[i + 2] = q[2];
   }

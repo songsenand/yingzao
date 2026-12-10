@@ -9601,3 +9601,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-preflight`（工艺路由）、`accept-retired-runs`（make 的 retired/工艺 + claim scope + plan stock）、`accept-part-role`（purchased）、`accept-row-regressions`、`accept-delivery-audit`、`accept-verify`、`accept-delivery-gate`、`accept-delivery-writer`、`accept-audit-gaps` 全部通过；`tsc --noEmit` 通过。风扇项目复跑：M:mix 不再有 unassigned，make 不再有 3 条 retired 阻塞，claims 只剩 blade v053 缺 `fdm-pla-0.4` 标定 run 这一条真实证据缺口。
 
 **影响：** `src/host/preflight.ts`、`src/host/tools.ts`、`src/host/pearls/ledger.ts`、`src/host/verify/freshness.ts`、`src/host/verify/findings.ts`、`src/host/deliver-plan.ts`、`src/host/delivery-audit.ts`、`src/host/export-gate.ts`、`src/host/parts.ts`、对应 accept 脚本。
+
+## 2026-12-10：预行程进契约——`unseatMm` 先让开，再转/拔
+
+**触发条件：** 第 1 条（用户要求按"旋锁/预紧"的思路继续，风扇仓盖是压紧面顶电机的典型）、第 3 条（契约字段与判定语义）、第 4 条（影响检查、爆炸图与后续顺序）。
+
+**要解决的问题：** 预紧的关节（仓盖压紧面顶电机、卡扣/弹簧）在装配位姿上直接转或拔会拖擦/撞住；真实动作往往是先沿轴让开一点，再转，再拔。纯 `twistDeg` 表达不了这一小段。
+
+**决策内容：**
+
+1. 插入条目新增可选 `unseatMm`：沿同一 datum 轴预走（正 = 向外拉、负 = 向里推），再执行 `twistDeg`/直线拔出；不能为 0。
+2. 检查顺序：预走位姿本身先验不干涉（撞住 → 阻断）→ 转动 8 段采样 → 转到位后沿轴扫到包络盒外。
+3. 结果回显 `unseatMm`；爆炸图按滑块比例先预走、再转、再拔。
+4. v1 边界：只支持"预走 + 转 + 拔"三段；边预走边转不建模。
+
+**理由：** 预紧是轴向的，先给一个轴向释放是物理动作的最小表达；先验预走位姿能挡住"让不开却硬转"的假路径；不引入新的力/应变模型。
+
+**依据：** 新 fixture（法兰 + 缺口 + 20° 限位块 + 42° 凸耳）：`unseat -1 + twist -42` → free（cleared 5.5mm）；不预走 → 旋锁在 -10.5° 撞限位 1.78mm³；向外预走 +1 → 预走位姿就撞法兰 28.6mm³；`unseatMm 0` 被结构校验拒绝。`accept-insert-path` 62 项全绿。
+
+**影响：** schema、`manifest.ts`、`insertions.ts`、`accept-insert-path.mjs`、`src/client/explode.ts` 与 `playback.ts`（预走动画）、docs/llm 中英、skill、DESIGN、spec、TODO。
