@@ -130,6 +130,9 @@ for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), 
                     - (Manifold.cylinder(1, 9.5, 9.5, 64).translate([0, 0, 2]) - Manifold.cylinder(1, 8, 8, 64).translate([0, 0, 2]))),
                 ('snap_part', Manifold.cylinder(12, 7.5, 7.5, 64).translate([0, 0, 0])
                     + (Manifold.cylinder(1, 9, 9, 64).translate([0, 0, 2]) - Manifold.cylinder(1, 7.5, 7.5, 64).translate([0, 0, 2]))),
+                ('ord_base', Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3])),
+                ('ord_pin', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 11])),
+                ('ord_lid', Manifold.cube([20, 20, 2], center=True).translate([0, 0, 22])),
                 ('tw_base_unseat', (((Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
                     + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
                     - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
@@ -188,6 +191,9 @@ putVersion('v121', join(generated, 'tw_base_unseat.stl'), zAxis('轴'));
 putVersion('v122', join(generated, 'snap_base.stl'), zAxis('轴'));
 putVersion('v123', join(generated, 'snap_part.stl'), zAxis('轴'));
 putVersion('v124', join(generated, 'tw_base_lock.stl'), zAxis('轴'));
+putVersion('v125', join(generated, 'ord_base.stl'), zAxis('轴'));
+putVersion('v126', join(generated, 'ord_pin.stl'), zAxis('轴'));
+putVersion('v127', join(generated, 'ord_lid.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -495,6 +501,31 @@ check(l2r?.verdict === 'blocked' && /final .*locked.* intersects/.test(l2r?.reas
 const l3r = (await checkManifestInsertions(store, l3))[0];
 check(l3r?.verdict === 'free' && /locked pose measured/.test(l3r?.warning ?? ''),
   'a locked-pose preload over its cap is a warning, not a block', l3r?.warning);
+
+// ── 4j. the removal sequence uses DECLARED paths ───────────────────────────
+const seq1 = writeManifest('seq1.json', manifest('ord', [
+  { id: 'base', kind: 'part', version: 'v125' },
+  { id: 'pin', kind: 'part', version: 'v126', insertions: [{ along: '轴', travelMm: 30 }] },
+  { id: 'lid', kind: 'part', version: 'v127', insertions: [{ along: '轴', travelMm: 20 }] },
+]));
+const seq1r = await checkManifestInsertions(store, seq1);
+const seqPin = seq1r.find((r) => r.part === 'pin');
+const seqLid = seq1r.find((r) => r.part === 'lid');
+check(seqLid?.verdict === 'free', 'the lid is free by its own declared path', seqLid?.verdict);
+check(seqPin?.verdict === 'blocked-until' && seqPin?.order?.step === 1 && (seqPin?.order?.removedBefore ?? []).includes('lid'),
+  'the pin becomes blocked-until because the declared sequence takes the lid out first',
+  JSON.stringify({ verdict: seqPin?.verdict, order: seqPin?.order }));
+
+// An undeclared lid cannot be sequenced away: the pin stays blocked.
+const seq2 = writeManifest('seq2.json', manifest('ord2', [
+  { id: 'base', kind: 'part', version: 'v125' },
+  { id: 'pin', kind: 'part', version: 'v126', insertions: [{ along: '轴', travelMm: 30 }] },
+  { id: 'lid', kind: 'part', version: 'v127' },
+]));
+const seq2r = (await checkManifestInsertions(store, seq2)).find((r) => r.part === 'pin');
+check(seq2r?.verdict === 'blocked-until' && (seq2r?.order?.removedBefore ?? []).includes('lid'),
+  'a geometrically free lid is still a step without a declaration (raw paths stay honoured)',
+  JSON.stringify({ verdict: seq2r?.verdict, order: seq2r?.order }));
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────
 const skipManifest = (insertions, extra = {}) => writeManifest(`skip-${Math.random().toString(36).slice(2)}.json`,

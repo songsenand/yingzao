@@ -9891,39 +9891,39 @@ def op_retention(params: dict) -> dict:
     # answers each with free/blocked, the measured distance, the blocker and the
     # transient (twist) peak. One load, many answers — the per-candidate cost is
     # the geometry, not a worker start.
+    def aabb_of(m):
+        mesh = m.to_mesh()
+        V = np.asarray(mesh.vert_properties, dtype=np.float64).reshape(-1, 3)
+        return V.min(axis=0), V.max(axis=0)
+
+    def rotate_about(m, point, axis, deg):
+        mesh = m.to_mesh()
+        V = np.asarray(mesh.vert_properties, dtype=np.float64).reshape(-1, 3)
+        r = math.radians(deg)
+        v = V - point
+        cross = np.cross(axis, v)
+        dot = v @ axis
+        W = v * math.cos(r) + cross * math.sin(r) + np.outer(dot, axis) * (1 - math.cos(r)) + point
+        out = Mesh(W.astype(np.float32), np.asarray(mesh.tri_verts, dtype=np.uint32))
+        out.merge()
+        return Manifold(out)
+
+    def hits_of(m, skip, solids_use, aabbs_use, present=None):
+        lo, hi = aabb_of(m)
+        found = []
+        for j in (present if present is not None else range(len(parts))):
+            if j == skip:
+                continue
+            if np.any(lo > aabbs_use[j][1]) or np.any(hi < aabbs_use[j][0]):
+                continue
+            v = abs((m ^ solids_use[j]).volume())
+            if v > contact_eps:
+                found.append((str(parts[j]["name"]), float(v)))
+        return found
+
     candidates = params.get("candidates") or []
     if candidates:
         from manifold3d import Mesh
-
-        def aabb_of(m):
-            mesh = m.to_mesh()
-            V = np.asarray(mesh.vert_properties, dtype=np.float64).reshape(-1, 3)
-            return V.min(axis=0), V.max(axis=0)
-
-        def rotate_about(m, point, axis, deg):
-            mesh = m.to_mesh()
-            V = np.asarray(mesh.vert_properties, dtype=np.float64).reshape(-1, 3)
-            r = math.radians(deg)
-            v = V - point
-            cross = np.cross(axis, v)
-            dot = v @ axis
-            W = v * math.cos(r) + cross * math.sin(r) + np.outer(dot, axis) * (1 - math.cos(r)) + point
-            out = Mesh(W.astype(np.float32), np.asarray(mesh.tri_verts, dtype=np.uint32))
-            out.merge()
-            return Manifold(out)
-
-        def hits_of(m, skip, solids_use, aabbs_use):
-            lo, hi = aabb_of(m)
-            found = []
-            for j in range(len(parts)):
-                if j == skip:
-                    continue
-                if np.any(lo > aabbs_use[j][1]) or np.any(hi < aabbs_use[j][0]):
-                    continue
-                v = abs((m ^ solids_use[j]).volume())
-                if v > contact_eps:
-                    found.append((str(parts[j]["name"]), float(v)))
-            return found
 
         def sweep_posed(m, skip, direction, cap, solids_use, aabbs_use, snap=None):
             lo, hi = aabb_of(m)
@@ -10091,6 +10091,81 @@ def op_retention(params: dict) -> dict:
                     add_unique(dirs, -axis)
         part_dirs.append(dirs)
 
+    def sweep_declared(m, skip, present, direction, cap, band=0.0, snap=None):
+        """Can `m` (a moved/twisted manifold) travel along `direction` past `present`?
+
+        Same rules as `sweep_until` (envelope clear, exact booleans, seat band,
+        declared snap), but the moving part is a manifold — the sequence needs
+        the twisted/unseated pose, not the raw solid.
+        """
+        if not present:
+            return None
+        lo, hi = aabb_of(m)
+        env_lo = np.min([aabbs[j][0] for j in present], axis=0)
+        env_hi = np.max([aabbs[j][1] for j in present], axis=0)
+        home_overlap = 0.0
+        if band > 0:
+            for j in present:
+                home_overlap += abs((m ^ solids[j]).volume())
+        steps = int(math.ceil(cap / step - 1e-9))
+        for k in range(1, steps + 1):
+            t = min(k * step, cap)
+            shift = direction * t
+            mlo, mhi = lo + shift, hi + shift
+            if np.any((mlo > env_hi + margin) | (mhi < env_lo - margin)):
+                return None
+            volume = 0.0
+            for j in present:
+                if np.any(mlo > aabbs[j][1]) or np.any(mhi < aabbs[j][0]):
+                    continue
+                v = abs((m.translate(tuple(shift)) ^ solids[j]).volume())
+                if v > contact_eps:
+                    volume += v
+            if volume > contact_eps:
+                seated = t <= band + 1e-9 and volume <= home_overlap + contact_eps
+                if not seated and snap is None:
+                    return round(float(t), 3)
+        return None
+
+    def declared_clear(index, present, d):
+        """The removal direction for a part whose path IS declared, or None.
+
+        Uses the declaration's own twist/unseat/snap/press instead of the raw
+        straight sweep, so the sequence can take out a door that only opens by a
+        twist (and the motor behind it becomes blocked-until, not blocked).
+        """
+        m = solids[index]
+        a = unit(np.array([float(v) for v in d.get("axis", [0, 0, 1])], dtype=float))
+        pt = np.array([float(v) for v in (d.get("point") or [0, 0, 0])], dtype=float)
+        un = d.get("unseatMm")
+        tw = d.get("twistDeg")
+        sn = d.get("snapMm3")
+        pr = d.get("pressMm3")
+        band = float(d.get("bandMm") or 0.0)
+        cap = float(d.get("travelMm") or travel)
+        if un is not None:
+            m = m.translate(tuple(a * float(un)))
+            if hits_of(m, index, solids, aabbs, present):
+                return None
+        if tw is not None:
+            for k in range(1, 9):
+                posed = rotate_about(m, pt, a, float(tw) * k / 8.0)
+                hits = hits_of(posed, index, solids, aabbs, present)
+                if not hits:
+                    continue
+                volume = sum(v for _, v in hits)
+                if k == 8:
+                    if pr is not None and volume <= float(pr):
+                        break
+                    return None
+                if sn is None:
+                    return None
+            m = rotate_about(m, pt, a, float(tw))
+        for direction in (a, -a):
+            if sweep_declared(m, index, present, direction, cap, band, sn) is None:
+                return direction
+        return None
+
     def sweep_until(index, present, direction, cap, band=0.0, snap=None):
         """(first_contact, cleared, fit, snap_peak) along `direction`, up to `cap`.
 
@@ -10217,6 +10292,7 @@ def op_retention(params: dict) -> dict:
         })
 
     # 2) The removal sequence: take out anything free given what is still there.
+    declared = {str(k): v for k, v in (params.get("declared") or {}).items()}
     removed = set()
     sequence = []
     step_index = 0
@@ -10234,6 +10310,12 @@ def op_retention(params: dict) -> dict:
             if parts[index]["name"] in non_removable:
                 continue
             present = [j for j in range(len(parts)) if j != index and j not in removed]
+            d = declared.get(str(parts[index]["name"]))
+            if d is not None:
+                direction = declared_clear(index, present, d)
+                if direction is not None:
+                    due.append((index, direction))
+                continue
             for direction in part_dirs[index]:
                 # The SEQUENCE asks "can it move away at all" (the travel bound),
                 # not "is it outside"; sweeping to the diagonal here would cost

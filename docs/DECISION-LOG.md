@@ -9743,3 +9743,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据（风扇）：** guard 直插 snap 批量 → free（cleared 3mm，峰值 6.365mm³，与契约检查一致）；motor 在 guard/blade/mdoor 让开后 → **free**（cleared 30.5mm）；blade 让开 guard 后仍被 motor 挡 0.5mm——指向叶片 D 孔/电机轴的真实配合问题，不是让位问题。合成 fixture：cover 让开 → free（cleared 25.5mm）；直插 snap 2000 → free（峰值 1000mm³）、cap 1 → free+警告；`accept-plan-paths` 全绿。
 
 **影响：** `worker.py`（pose 数组、批量直插 snap）、`plan-paths.ts`、`tools.ts`/TOOL-CONTRACTS、spec、AGENT-PATH-PLANNING、TODO。
+
+## 2026-12-10：移除顺序认识已声明路径——门后的件才可能 blocked-until
+
+**触发条件：** 用户拍板（选方案 1）、第 4 条（影响顺序、契约结果与后续拆装判断）。
+
+**要解决的问题：** worker 的移除顺序只看裸直线；mdoor 只有旋开（twist+snap+press）才出得来，顺序里它永远不是步骤，于是它后面的 motor 永远 `blocked`——这是顺序的盲点，不是电机真的无路。
+
+**决策内容：**
+
+1. worker 的 `retention` 增加 `declared` 映射（每件的世界轴/点、travel、twist、unseat、snap、press band/cap）；顺序对**有声明**的件用 `declared_clear`（unseat→twist 采样→锁止 press→沿 ± 轴 sweep，带 band/snap），对没声明的件保留裸直线。
+2. `checkManifestInsertions` 把整份声明的世界轴一次性传给每次 op；顺序因此能按声明取出 guard（直插 snap）与 mdoor（旋开+预载）。
+3. `blocked` 结果的理由追加“按声明顺序取走 X 后，仍被 Y 挡”：避免把已可取的 mdoor 误读成最终障碍。
+
+**理由：** 顺序是拆装的核心；用裸直线判“能不能拆”会把所有旋锁/卡扣件判死。声明路径是人的工艺判断，顺序应当尊重它。
+
+**依据：** 合成 fixture：lid 声明 +Z 自由 → pin `blocked-until`（step 1，removedBefore 含 lid）；无声明但裸直线自由的 lid 也仍是步骤（兼容旧行为）；`accept-insert-path` 74/74。风扇：guard/mdoor 被顺序取出；motor 之后仍被 **blade** 挡 0.5mm、blade 仍被 **motor** 挡 0.5mm——**循环**指向叶片 D 孔/电机轴的配合，不再是顺序问题。
+
+**影响：** `worker.py`、`insertions.ts`、`tools.ts`/TOOL-CONTRACTS、技能、spec、AGENT-PATH-PLANNING、TODO。

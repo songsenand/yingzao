@@ -184,6 +184,40 @@ export async function checkManifestInsertions(
     });
   }
 
+  // The declared paths, for the removal sequence: a part whose insertion is
+  // declared with twist/unseat/snap/press can be taken out that way, so the
+  // sequence must not judge it by a raw straight sweep (the fan's door only
+  // opens by a -42° twist; the motor behind it was "blocked" only because the
+  // raw sequence could not take the door out).
+  const declaredPaths: Record<string, {
+    axis: [number, number, number];
+    point: [number, number, number];
+    travelMm: number;
+    twistDeg?: number;
+    unseatMm?: number;
+    snapMm3?: number;
+    pressMm3?: number;
+    bandMm?: number;
+  }> = {};
+  for (const flat of declarations) {
+    if (flat.transform?.pose) continue;
+    for (const decl of flat.node.insertions ?? []) {
+      const holes = await resolveAxis(store, flat.node, decl.along);
+      if ('error' in holes) continue;
+      const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
+      const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
+      declaredPaths[flat.node.id] = {
+        axis: norm(rotateVec(holes.dir, rot)),
+        point: add3(rotateVec(holes.point, rot), tr),
+        travelMm: decl.travelMm,
+        ...(decl.twistDeg !== undefined ? { twistDeg: decl.twistDeg } : {}),
+        ...(decl.unseatMm !== undefined ? { unseatMm: decl.unseatMm } : {}),
+        ...(decl.snapFit ? { snapMm3: decl.snapFit.maxVolumeMm3 } : {}),
+        ...(decl.pressFit ? { pressMm3: decl.pressFit.maxVolumeMm3, bandMm: decl.pressFit.bandMm } : {}),
+      };
+    }
+  }
+
   const results: InsertionResult[] = [];
   for (const flat of declarations) {
     const node = flat.node;
@@ -393,6 +427,7 @@ export async function checkManifestInsertions(
           parts,
           ground: [],
           acceptedFree: [],
+          declared: declaredPaths,
           travelMm: decl.travelMm,
           stepMm: 0.5,
           // margin 0 (decided 2026-12-10): "cleared" is geometric separation,
@@ -599,6 +634,27 @@ export async function checkManifestInsertions(
           return entry ? `"${name}" has ${entry.iface.type} "${entry.iface.id}" — declare openedBy` : null;
         })
         .filter((x): x is string => Boolean(x));
+      // The pose-time blockers are not the whole story: the sequence may have
+      // already taken some of them out (the mdoor opens by a twist). Re-sweep
+      // with those removed so the reason names the blocker that is actually left.
+      let sequenceNote: string | undefined;
+      const seqRemoved = (report.sequence ?? [])
+        .map((s) => s.name).filter((n) => n !== node.id);
+      if (seqRemoved.length > 0) {
+        const reduced = posed.filter((p) => !seqRemoved.includes(p.name));
+        try {
+          const again = reduced.length < 2 ? null : await sweep(reduced, true);
+          const row2 = again?.parts.find((p) => p.name === node.id);
+          const still = (row2?.blocked ?? []).filter((b) =>
+            onAxis(b.direction) && wanted.includes(sideOf(b.direction, axis)));
+          if (still.length > 0) {
+            sequenceNote = `after the declared sequence removes ${seqRemoved.map((n) => `"${n}"`).join(', ')}, ` +
+              `still blocked by ${still.map((b) => `"${b.by}" at ${b.atMm}mm`).join(', ')}`;
+          }
+        } catch {
+          // keep the pose-time reason; the note is an extra, not a requirement
+        }
+      }
       results.push({
         ...base,
         verdict: 'blocked',
@@ -609,7 +665,8 @@ export async function checkManifestInsertions(
             (b.by ? ` by "${b.by}"` : '')).join('; ')
           : 'blocked along the declared axis') +
           (decl.pressFit ? '' : '; if this seat is an intentional press/thermal fit, declare pressFit') +
-          (jointHints.length > 0 ? '; ' + jointHints.join('; ') : ''),
+          (jointHints.length > 0 ? '; ' + jointHints.join('; ') : '') +
+          (sequenceNote ? '; ' + sequenceNote : ''),
       });
     }
   }
