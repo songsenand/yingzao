@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 54 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 55 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -211,7 +211,7 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
 
 ### 5.3 Host/Client 接线（当前实作）
 
-- **工具**：54 个内部 op（其中 51 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
+- **工具**：55 个内部 op（其中 52 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
   `docs/TOOL-CONTRACTS.md`（由 `scripts/audit-tool-contracts.mjs --write` 生成，`--check` 比对全文）。
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
@@ -3351,7 +3351,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > 2026-12-04 再增 surface-only `cad_deliver invite`（注意力钉：把一条记录钉到某个版本），
 > 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范），2026-12-08 再增
 > `cad_check retention`（装配可装入性：按声明序列判零件能否取出）；
-> 当前是 **9 个 surface / 54 个 op**；
+> 当前是 **9 个 surface / 55 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -3359,7 +3359,7 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > |---|---|
 > | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
 > | `cad_part` | `create` · `rename` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
-> | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` |
+> | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` · `plan_paths` |
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 > | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
@@ -4175,7 +4175,7 @@ GLB viewer，只需加 client GLTFLoader + 路由 + 版本元数据，不必恢�
 ### 33.3 验收
 
 ```bash
-node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 54 个 op
+node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 55 个 op
 npm run typecheck
 ```
 

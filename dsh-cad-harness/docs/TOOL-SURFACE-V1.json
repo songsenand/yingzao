@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-07",
-  "revision": 12,
+  "updatedAt": "2026-12-10",
+  "revision": 13,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -10,7 +10,8 @@
       "datums",
       "suggest",
       "validate",
-      "write"
+      "write",
+      "plan_paths"
     ],
     "cad_check": [
       "appearance",
@@ -294,6 +295,10 @@
     "write_assembly": {
       "surface": "cad_assembly",
       "action": "write"
+    },
+    "plan_paths": {
+      "surface": "cad_assembly",
+      "action": "plan_paths"
     }
   }
 }
