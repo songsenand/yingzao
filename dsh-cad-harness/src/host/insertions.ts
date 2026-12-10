@@ -82,9 +82,9 @@ export const CONTACT_EPS_MM3 = 0.5;
 
 /** The promise, repeated on every report so nobody reads `free` as "it assembles". */
 export const INSERTION_SCOPE =
-  'straight segment along the declared datum, judged at the assembled pose only; ' +
-  'twist / multi-segment paths, assembly-order optimality, tolerances, flex, gravity and ' +
-  'press-fit mechanics are NOT tested — free is not "it assembles"';
+  'one straight segment, or a twist-then-pull segment, along the declared datum; ' +
+  'multi-segment paths (unseat+twist), assembly-order optimality, tolerances, flex, gravity, ' +
+  'press/snap mechanics are NOT tested — free is NECESSARY ONLY, never "it assembles"';
 
 /**
  * Fold the sweep into the assembly-check report: counts, the scope sentence and
@@ -680,6 +680,6 @@ async function poseInterferences(
     })),
   ]);
   return report.pairs
-    .filter((p) => (p.partA === posed.name || p.partB === posed.name) && p.intersectionVolume > 1e-3)
+    .filter((p) => (p.partA === posed.name || p.partB === posed.name) && p.intersectionVolume > CONTACT_EPS_MM3)
     .map((p) => ({ by: p.partA === posed.name ? p.partB : p.partA, volumeMm3: p.intersectionVolume }));
 }

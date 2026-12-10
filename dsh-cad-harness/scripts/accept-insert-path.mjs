@@ -278,7 +278,7 @@ check(uj.every((r) => Math.abs((r.clearedAt ?? 0) - 11.5) < 0.51), 'the pins cle
 const axisOf = (id) => uj.find((r) => r.part === id)?.axisWorld ?? [];
 check(axisOf('pin_py')[1] > 0.99 && axisOf('pin_ny')[1] < -0.99, 'pin axes follow each node rotate (±Y)', JSON.stringify([axisOf('pin_py'), axisOf('pin_ny')]));
 check(axisOf('pin_pz')[2] > 0.99 && axisOf('pin_nz')[2] < -0.99, 'and ±Z for the other yoke', JSON.stringify([axisOf('pin_pz'), axisOf('pin_nz')]));
-check(/twist/.test(INSERTION_SCOPE) && /free is not/.test(INSERTION_SCOPE), 'the scope sentence is carried, not optional');
+check(/NECESSARY ONLY/.test(INSERTION_SCOPE) && /multi-segment/.test(INSERTION_SCOPE), 'the scope sentence is carried, not optional');
 
 // ── 2. welded bracket: a real block ────────────────────────────────────────
 const a = await checkManifestInsertions(store, aPath);
