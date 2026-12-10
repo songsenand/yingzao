@@ -126,6 +126,10 @@ for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), 
                 ('tw_part', Manifold.cylinder(6, 9, 9, 64).translate([0, 0, 6])
                     + Manifold.cube([6, 4, 2], center=True).translate([10.5, 0, 7])
                     + Manifold.cube([6, 4, 2], center=True).translate([-10.5, 0, 7])),
+                ('snap_base', (Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 8, 8, 64).translate([0, 0, -1]))
+                    - (Manifold.cylinder(1, 9.5, 9.5, 64).translate([0, 0, 2]) - Manifold.cylinder(1, 8, 8, 64).translate([0, 0, 2]))),
+                ('snap_part', Manifold.cylinder(12, 7.5, 7.5, 64).translate([0, 0, 0])
+                    + (Manifold.cylinder(1, 9, 9, 64).translate([0, 0, 2]) - Manifold.cylinder(1, 7.5, 7.5, 64).translate([0, 0, 2]))),
                 ('tw_base_unseat', (((Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
                     + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
                     - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
@@ -174,6 +178,8 @@ putVersion('v118', join(generated, 'tw_base.stl'), zAxis('轴'));
 putVersion('v119', join(generated, 'tw_part.stl'), zAxis('轴'));
 putVersion('v120', join(generated, 'tw_base_rib.stl'), zAxis('轴'));
 putVersion('v121', join(generated, 'tw_base_unseat.stl'), zAxis('轴'));
+putVersion('v122', join(generated, 'snap_base.stl'), zAxis('轴'));
+putVersion('v123', join(generated, 'snap_part.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -439,9 +445,27 @@ check(t6r?.verdict === 'free' && /transient measured/.test(t6r?.warning ?? ''),
   const bad = JSON.parse(readFileSync(t3, 'utf8'));
   bad.root.children[1].insertions[0].snapFit = { maxVolumeMm3: 5 };
   const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
-  check(issues.some((i) => i.path.endsWith('/snapFit')),
-    'snapFit without a twist path is refused', JSON.stringify(issues.map((i) => i.path)));
+  check(issues.length === 0,
+    'snapFit is allowed on a straight path (a straight snap)', JSON.stringify(issues.map((i) => i.path)));
 }
+
+// ── 4h. snapFit on a STRAIGHT path: transient, start/end clear ─────────────
+const snapManifest = (extra = {}) => manifest('snap', [
+  { id: 'base', kind: 'part', version: 'v122' },
+  { id: 'pin', kind: 'part', version: 'v123', insertions: [{ along: '轴', travelMm: 30, ...extra }] },
+]);
+const s1 = writeManifest('s1.json', snapManifest({ snapFit: { maxVolumeMm3: 60 } }));
+const s2 = writeManifest('s2.json', snapManifest());
+const s3 = writeManifest('s3.json', snapManifest({ snapFit: { maxVolumeMm3: 5 } }));
+const s1r = (await checkManifestInsertions(store, s1))[0];
+check(s1r?.verdict === 'free' && (s1r?.snap?.measuredMaxVolumeMm3 ?? 0) > 0 && !s1r?.warning,
+  'a declared straight snap tolerates the barb transient and the pin pulls free',
+  JSON.stringify({ verdict: s1r?.verdict, snap: s1r?.snap, warning: s1r?.warning }));
+const s2r = (await checkManifestInsertions(store, s2))[0];
+check(s2r?.verdict === 'blocked', 'without a declaration the barb blocks at the first step', s2r?.verdict);
+const s3r = (await checkManifestInsertions(store, s3))[0];
+check(s3r?.verdict === 'free' && /transient measured/.test(s3r?.warning ?? ''),
+  'a straight snap over its cap is a warning, not a block', s3r?.warning);
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────
 const skipManifest = (insertions, extra = {}) => writeManifest(`skip-${Math.random().toString(36).slice(2)}.json`,

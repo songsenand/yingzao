@@ -9868,6 +9868,11 @@ def op_retention(params: dict) -> dict:
     # not interference. Retention keeps the 1e-3 default; the path layer passes
     # 0.5 so "a sliver of overlap" does not turn into a blocked path.
     contact_eps = float(params.get("contactEpsMm3", 1e-3))
+    # A declared straight snap: transient interference along the path up to this
+    # volume is tolerated (the start and the end must still be clear). None = no
+    # snap tolerance (a first contact blocks).
+    snap_mm3 = params.get("snapMm3")
+    snap_mm3 = None if snap_mm3 is None else float(snap_mm3)
     if contact_eps <= 0:
         raise ValueError(f"contactEpsMm3 (={contact_eps}) must be > 0")
     aabbs = [(V.min(axis=0), V.max(axis=0)) for V in vertices]
@@ -10050,8 +10055,8 @@ def op_retention(params: dict) -> dict:
                     add_unique(dirs, -axis)
         part_dirs.append(dirs)
 
-    def sweep_until(index, present, direction, cap, band=0.0):
-        """(first_contact, cleared, fit) along `direction`, up to `cap`.
+    def sweep_until(index, present, direction, cap, band=0.0, snap=None):
+        """(first_contact, cleared, fit, snap_peak) along `direction`, up to `cap`.
 
         `fit` is the interference measured inside `band` (the declared seat):
         within it a contact does NOT block, it is measured and returned so the
@@ -10070,7 +10075,7 @@ def op_retention(params: dict) -> dict:
             # The removal sequence removes one part at a time; when it reaches the
             # LAST part (no `ground` declared) there is nothing left to hit. The
             # old code indexed present[0] here and crashed (c4eb37).
-            return None, None
+            return None, None, {"maxVolumeMm3": 0.0, "atMm": None}, 0.0
         moving = solids[index]
         lo, hi = aabbs[index]
         # "Outside" is relative to the ENVELOPE of every present part, not to each
@@ -10091,12 +10096,13 @@ def op_retention(params: dict) -> dict:
                 home_overlap += abs((moving ^ solids[j]).volume())
         steps = int(math.ceil(cap / step - 1e-9))
         fit = {"maxVolumeMm3": 0.0, "atMm": None}
+        snap_peak = 0.0
         for k in range(1, steps + 1):
             t = min(k * step, cap)
             shift = direction * t
             mlo, mhi = lo + shift, hi + shift
             if np.any((mlo > env_hi + margin) | (mhi < env_lo - margin)):
-                return None, round(float(t), 3), fit
+                return None, round(float(t), 3), fit, snap_peak
             cand = [j for j in present
                     if np.all(mlo - margin <= aabbs[j][1]) and np.all(mhi + margin >= aabbs[j][0])]
             volume = 0.0
@@ -10107,13 +10113,18 @@ def op_retention(params: dict) -> dict:
                     hit = True
                     volume += vol
                     if t > band + 1e-9 or volume > home_overlap + contact_eps:
-                        return round(float(t), 3), None, fit
+                        if snap is None:
+                            return round(float(t), 3), None, fit, snap_peak
+                        # Declared straight snap: record the transient and keep
+                        # going; the part must still CLEAR (a stuck part is not
+                        # made free by the cap). Over-cap is the caller's warning.
+                        snap_peak = max(snap_peak, volume)
             if t <= band + 1e-9 and volume > fit["maxVolumeMm3"]:
                 fit["maxVolumeMm3"] = volume
                 fit["atMm"] = round(float(t), 3)
             if t >= cap:
                 break
-        return (None, None, fit) if not hit else (None, None, fit)
+        return None, None, fit, snap_peak
 
     def blocking_part(index, present, direction, at):
         probe = solids[index].translate(tuple(direction * at))
@@ -10131,16 +10142,18 @@ def op_retention(params: dict) -> dict:
     for index, part in enumerate(parts):
         if index in ground_idx:
             rows.append({"name": part["name"], "verdict": "ground", "tested": 0,
-                         "freeDirections": [], "cleared": [], "interference": [], "blocked": [], "removableAtStep": None})
+                         "freeDirections": [], "cleared": [], "interference": [], "snapPeaks": [], "blocked": [], "removableAtStep": None})
             continue
         present = [j for j in range(len(parts)) if j != index]
         cap_row = travel
         if to_outside:
             extent = float(np.linalg.norm(np.asarray(aabbs[index][1]) - np.asarray(aabbs[index][0])))
             cap_row = diagonal + extent
-        free, blocked, cleared, interference = [], [], [], []
+        free, blocked, cleared, interference, snap_peaks = [], [], [], [], []
         for direction in part_dirs[index]:
-            at, clear_at, fit = sweep_until(index, present, direction, cap_row, band)
+            at, clear_at, fit, snap_peak = sweep_until(index, present, direction, cap_row, band, snap_mm3)
+            if snap_peak > contact_eps:
+                snap_peaks.append({"direction": [round(float(c), 4) for c in direction], "maxVolumeMm3": round(float(snap_peak), 3)})
             if fit["maxVolumeMm3"] > 1e-3:
                 interference.append({
                     "direction": [round(float(c), 4) for c in direction],
@@ -10161,6 +10174,7 @@ def op_retention(params: dict) -> dict:
             "freeDirections": free,
             "cleared": cleared,
             "interference": interference,
+            "snapPeaks": snap_peaks,
             "blocked": blocked[:6],
             "blockedOmitted": max(0, len(blocked) - 6),
             "removableAtStep": 0 if free else None,

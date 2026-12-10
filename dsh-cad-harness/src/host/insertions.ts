@@ -370,6 +370,7 @@ export async function checkManifestInsertions(
           freeDirections?: number[][];
           cleared?: { direction: number[]; atMm: number }[];
           interference?: { direction: number[]; maxVolumeMm3: number; atMm: number | null }[];
+          snapPeaks?: { direction: number[]; maxVolumeMm3: number }[];
           blocked?: { direction: number[]; atMm: number; by?: string | null }[];
         }[];
         sequence?: { step: number; name: string; direction: number[]; removedBefore?: string[] }[];
@@ -386,6 +387,9 @@ export async function checkManifestInsertions(
           // not a process gap. A process gap is a separate declaration.
           marginMm: 0,
           bandMm: decl.pressFit?.bandMm ?? 0,
+          // A declared straight snap tolerates transient interference along the
+          // pull; the worker records the peak and still requires the part to clear.
+          ...(decl.snapFit ? { snapMm3: decl.snapFit.maxVolumeMm3 } : {}),
           // Contact noise (a sliver of overlap) is not an obstruction; a real
           // seat is >> this and is judged by the declared volume.
           contactEpsMm3: CONTACT_EPS_MM3,
@@ -436,6 +440,14 @@ export async function checkManifestInsertions(
         if (!wanted.includes(side)) continue;
         clearedSides.set(side, Math.min(clearedSides.get(side) ?? Infinity, c.atMm));
       }
+      const snapFor = (side: InsertionSide): number => {
+        let volume = 0;
+        for (const entry of row.snapPeaks ?? []) {
+          if (!onAxis(entry.direction) || sideOf(entry.direction, axis) !== side) continue;
+          volume = Math.max(volume, entry.maxVolumeMm3);
+        }
+        return volume;
+      };
       const fitFor = (side: InsertionSide): { volume: number; atMm: number | null } => {
         let volume = 0;
         let atMm: number | null = null;
@@ -476,8 +488,9 @@ export async function checkManifestInsertions(
           });
           continue;
         }
-        const snapWarning = decl.snapFit && snapPeak > decl.snapFit.maxVolumeMm3
-          ? `snapFit declared ${decl.snapFit.maxVolumeMm3}mm3, transient measured ${snapPeak.toFixed(2)}mm3 ` +
+        const snapMeasured = Math.max(snapPeak, snapFor(chosen));
+        const snapWarning = decl.snapFit && snapMeasured > decl.snapFit.maxVolumeMm3
+          ? `snapFit declared ${decl.snapFit.maxVolumeMm3}mm3, transient measured ${snapMeasured.toFixed(2)}mm3 ` +
             `(warning, strain unverified)`
           : undefined;
         const pressWarning = rank(chosen) === 2 && decl.pressFit
@@ -493,8 +506,8 @@ export async function checkManifestInsertions(
           ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
           ...(twist ? { twist } : {}),
           ...(unseatMm !== undefined ? { unseatMm } : {}),
-          ...(snapPeak > 0 && decl.snapFit
-            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
+          ...(snapMeasured > 0 && decl.snapFit
+            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapMeasured } }
             : {}),
           ...(fit.volume > 0 && decl.pressFit
             ? { fit: {
@@ -547,18 +560,6 @@ export async function checkManifestInsertions(
             ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
             ...(twist ? { twist } : {}),
             ...(unseatMm !== undefined ? { unseatMm } : {}),
-          ...(snapPeak > 0 && decl.snapFit
-            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
-            : {}),
-          ...(unseatMm !== undefined ? { unseatMm } : {}),
-          ...(snapPeak > 0 && decl.snapFit
-            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
-            : {}),
-          ...(twist ? { twist } : {}),
-          ...(unseatMm !== undefined ? { unseatMm } : {}),
-          ...(snapPeak > 0 && decl.snapFit
-            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
-            : {}),
           });
           continue;
         }

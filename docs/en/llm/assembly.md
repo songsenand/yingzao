@@ -261,10 +261,11 @@ then pulls, proportional to the slider.
 along the same axis (positive = pull out, negative = push in) before the twist/pull. The unseated pose
 itself must be collision-free (else blocked); the exploded view moves it out, turns, then pulls.
 
-**Elastic snap (`snapFit`).** Some joints deform elastically while turning past a detent: declare
-`snapFit: { maxVolumeMm3 }` to allow transient interference during the twist up to that volume. The check
-reports the measured peak; the STRAIN is not verified (geometry cannot). The locked pose must still be
-clear; over-cap is a warning (not a block), and undeclared interference still blocks.
+**Elastic snap (`snapFit`).** Some joints deform elastically while turning OR pulling straight past a
+detent: declare `snapFit: { maxVolumeMm3 }` to allow transient interference during the twist or the pull
+up to that volume. The check reports the measured peak; the STRAIN is not verified (geometry cannot).
+The start and the locked/cleared end must still be clear; over-cap is a warning (not a block), and
+undeclared interference still blocks.
 
 **How to search a path.** `cad_assembly` action `plan_paths`: the agent gives candidates (datum/axis,
 side, twist/unseat/snap) and the engine answers in ONE call with free/blocked, clearedAt/blockedAt,

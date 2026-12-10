@@ -201,9 +201,10 @@ export interface ManifestInsertion {
    */
   unseatMm?: number;
   /**
-   * A declared elastic snap: transient interference during the twist up to this
-   * volume. Strain is NOT verified; the final pose must still be clear, and
-   * over-cap is a warning (never a silent pass).
+   * A declared elastic snap: transient interference during the twist OR the
+   * straight pull up to this volume. Strain is NOT verified; the start and the
+   * final (locked/cleared) pose must still be clear, and over-cap is a warning
+   * (never a silent pass).
    */
   snapFit?: { maxVolumeMm3: number; by?: 'user' | 'assumed'; note?: string };
   /**
@@ -950,13 +951,6 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
         if (sf.note !== undefined && typeof sf.note !== 'string') {
           issues.push({ path: `${sp}/note`, expected: 'a string', got: got(sf.note) });
         }
-        if (raw.twistDeg === undefined) {
-          issues.push({
-            path: sp,
-            expected: 'a snapFit only makes sense on a twist path — add twistDeg, or drop snapFit',
-            got: 'snapFit without twistDeg',
-          });
-        }
       }
     }
     if (raw.openedBy !== undefined) {
@@ -1072,13 +1066,6 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
         }
         if (sf.note !== undefined && typeof sf.note !== 'string') {
           issues.push({ path: `${sp}/note`, expected: 'a string', got: got(sf.note) });
-        }
-        if (raw.twistDeg === undefined) {
-          issues.push({
-            path: sp,
-            expected: 'a snapFit only makes sense on a twist path — add twistDeg, or drop snapFit',
-            got: 'snapFit without twistDeg',
-          });
         }
       }
     }
