@@ -165,6 +165,7 @@ from the inline list alone. When an endpoint resolves only against the version, 
 | 越出 band（路径中段） | **阻断**（声明范围不成立，不是数值不准） |
 | band 内干涉比装配位姿还大（往实体里压） | **阻断**（那是撞，不是座） |
 
+带 `twistDeg` 时，`pressFit` 也覆盖**锁止位姿**（压紧面顶住邻件的预载）——静态预载不是瞬态，`snapFit` 盖不住它。
 体积上限和 band 都是**人给的**，引擎不发明产品阈值；0.5mm³ 只是测量噪声容差。超上限的警告
 会以 `insertion-warning`（warn）出现在 `cad_deliver audit`，不阻断交付。
 

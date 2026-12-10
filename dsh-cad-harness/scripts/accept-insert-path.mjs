@@ -136,6 +136,13 @@ for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), 
                     - Manifold.cube([6, 4, 2], center=True).translate([-12, 0, 9]))
                     - (Manifold.cylinder(1, 14, 14, 64).translate([0, 0, 5]) - Manifold.cylinder(1, 9, 9, 64).translate([0, 0, 5]))
                     + Manifold.cube([2, 2, 1], center=True).translate([10.5 * 0.9396926, 10.5 * 0.3420201, 7.5]))),
+                ('tw_base_lock', (((Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
+                    + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
+                    - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
+                    - Manifold.cube([6, 4, 2], center=True).translate([-12, 0, 9]))
+                    - (Manifold.cylinder(1, 14, 14, 64).translate([0, 0, 5]) - Manifold.cylinder(1, 9, 9, 64).translate([0, 0, 5]))
+                    + Manifold.cube([2, 2, 1], center=True).translate([10.5 * 0.9396926, 10.5 * 0.3420201, 7.5])
+                    + Manifold.cube([2, 2, 1], center=True).translate([10.5, 0, 7.5]))),
                 ('tw_base_rib', (Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
                     + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
                     - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
@@ -180,6 +187,7 @@ putVersion('v120', join(generated, 'tw_base_rib.stl'), zAxis('轴'));
 putVersion('v121', join(generated, 'tw_base_unseat.stl'), zAxis('轴'));
 putVersion('v122', join(generated, 'snap_base.stl'), zAxis('轴'));
 putVersion('v123', join(generated, 'snap_part.stl'), zAxis('轴'));
+putVersion('v124', join(generated, 'tw_base_lock.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -466,6 +474,27 @@ check(s2r?.verdict === 'blocked', 'without a declaration the barb blocks at the 
 const s3r = (await checkManifestInsertions(store, s3))[0];
 check(s3r?.verdict === 'free' && /transient measured/.test(s3r?.warning ?? ''),
   'a straight snap over its cap is a warning, not a block', s3r?.warning);
+
+// ── 4i. pressFit covers the LOCKED pose of a twist (a preload) ─────────────
+const lockManifest = (pressFit, snapFit = { maxVolumeMm3: 10 }) => manifest('lock', [
+  { id: 'base', kind: 'part', version: 'v124' },
+  { id: 'cap', kind: 'part', version: 'v119', transform: { rotate: [0, 0, 42] },
+    insertions: [{ along: '轴', travelMm: 30, twistDeg: -42, snapFit, ...(pressFit ? { pressFit } : {}) }] },
+]);
+const l1 = writeManifest('l1.json', lockManifest({ kind: 'press', bandMm: 2, maxVolumeMm3: 10 }));
+const l2 = writeManifest('l2.json', lockManifest(undefined));
+const l3 = writeManifest('l3.json', lockManifest({ kind: 'press', bandMm: 2, maxVolumeMm3: 1 }));
+const l1r = (await checkManifestInsertions(store, l1))[0];
+check(l1r?.verdict === 'free' && (l1r?.fit?.measuredMaxVolumeMm3 ?? 0) > 3 && !l1r?.warning,
+  'a declared pressFit covers the locked-pose preload (the boss) and the part pulls free',
+  JSON.stringify({ verdict: l1r?.verdict, fit: l1r?.fit, warning: l1r?.warning }));
+const l2r = (await checkManifestInsertions(store, l2))[0];
+check(l2r?.verdict === 'blocked' && /final .*locked.* intersects/.test(l2r?.reason ?? ''),
+  'without the declaration the locked pose still blocks (a static preload is not transient)',
+  l2r?.reason);
+const l3r = (await checkManifestInsertions(store, l3))[0];
+check(l3r?.verdict === 'free' && /locked pose measured/.test(l3r?.warning ?? ''),
+  'a locked-pose preload over its cap is a warning, not a block', l3r?.warning);
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────
 const skipManifest = (insertions, extra = {}) => writeManifest(`skip-${Math.random().toString(36).slice(2)}.json`,

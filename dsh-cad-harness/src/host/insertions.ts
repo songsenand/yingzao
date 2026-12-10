@@ -323,6 +323,8 @@ export async function checkManifestInsertions(
       // path just because the final pose is clear.
       let twist: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] } | undefined;
       let snapPeak = 0;
+      let lockedPreload = 0;
+      let lockedWarning: string | undefined;
       if (decl.twistDeg !== undefined) {
         const moving = posed.find((p) => p.name === node.id);
         if (!moving) { results.push(skip('the moving part has no sweepable mesh')); continue; }
@@ -341,7 +343,17 @@ export async function checkManifestInsertions(
           const who = hits.map((h) => `"${h.by}" ${h.volumeMm3.toFixed(2)}mm3`).join(', ');
           if (k === samples) {
             // The locked pose is not transient: a snap must have released by then.
-            collision = `the final (locked) pose still intersects: ${who}`;
+            // A declared pressFit, however, IS the locked seat (a press face
+            // preloaded against a neighbour), so it covers this pose up to its cap.
+            if (decl.pressFit) {
+              lockedPreload = volume;
+              if (volume > decl.pressFit.maxVolumeMm3) {
+                lockedWarning = `pressFit declared ${decl.pressFit.maxVolumeMm3}mm3, locked pose measured ` +
+                  `${volume.toFixed(2)}mm3 (warning, not a pass)`;
+              }
+            } else {
+              collision = `the final (locked) pose still intersects: ${who}`;
+            }
             continue;
           }
           if (!decl.snapFit) {
@@ -488,16 +500,18 @@ export async function checkManifestInsertions(
           });
           continue;
         }
+        const seatMeasured = Math.max(fitFor(chosen).volume, lockedPreload);
         const snapMeasured = Math.max(snapPeak, snapFor(chosen));
         const snapWarning = decl.snapFit && snapMeasured > decl.snapFit.maxVolumeMm3
           ? `snapFit declared ${decl.snapFit.maxVolumeMm3}mm3, transient measured ${snapMeasured.toFixed(2)}mm3 ` +
             `(warning, strain unverified)`
           : undefined;
-        const pressWarning = rank(chosen) === 2 && decl.pressFit
-          ? `pressFit declared ${decl.pressFit.maxVolumeMm3}mm3, measured ${fit.volume.toFixed(2)}mm3 ` +
+        const pressWarning = decl.pressFit && seatMeasured > decl.pressFit.maxVolumeMm3
+          ? `pressFit declared ${decl.pressFit.maxVolumeMm3}mm3, measured ${seatMeasured.toFixed(2)}mm3 ` +
             `(warning, not a pass)`
-          : undefined;
-        const warning = [pressWarning, snapWarning].filter(Boolean).join('; ') || undefined;
+          : lockedWarning;
+        const warning = [lockedWarning, pressWarning, snapWarning]
+          .filter((w, i, arr) => Boolean(w) && arr.indexOf(w) === i).join('; ') || undefined;
         results.push({
           ...base,
           verdict: 'free',
@@ -509,13 +523,13 @@ export async function checkManifestInsertions(
           ...(snapMeasured > 0 && decl.snapFit
             ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapMeasured } }
             : {}),
-          ...(fit.volume > 0 && decl.pressFit
+          ...(seatMeasured > 0 && decl.pressFit
             ? { fit: {
                 kind: decl.pressFit.kind,
                 bandMm: decl.pressFit.bandMm,
                 maxVolumeMm3: decl.pressFit.maxVolumeMm3,
-                measuredMaxVolumeMm3: fit.volume,
-                atMm: fit.atMm,
+                measuredMaxVolumeMm3: seatMeasured,
+                atMm: fit.atMm ?? 0,
               } }
           : {}),
           ...(warning ? { warning } : {}),

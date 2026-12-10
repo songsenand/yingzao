@@ -208,7 +208,8 @@ The report carries that sentence as `insertionScope`.
 | beyond the band (mid-path) | **blocked** (the declared scope does not hold — not a number mismatch) |
 | inside the band but growing beyond the home overlap (pressing into material) | **blocked** (that is a collision, not a seat) |
 
-`bandMm` and `maxVolumeMm3` are USER decisions; the engine invents no product threshold. 0.5mm3 is a
+With `twistDeg`, `pressFit` also covers the LOCKED pose (a press face held against a neighbour): a static
+preload is not transient, and `snapFit` cannot cover it. `bandMm` and `maxVolumeMm3` are USER decisions; the engine invents no product threshold. 0.5mm3 is a
 measurement-noise tolerance only. An over-cap warning surfaces as an `insertion-warning` (warn) in
 `cad_deliver audit` and does not block delivery.
 

@@ -1,6 +1,6 @@
 # 装配路径（v1 直插）：在契约里声明「件怎么进去」
 
-> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（68 项）；批量搜索 `scripts/accept-plan-paths.mjs`。本文件保留为施工图与承诺文本的出处。
+> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（71 项）；批量搜索 `scripts/accept-plan-paths.mjs`。本文件保留为施工图与承诺文本的出处。
 > 证据：2026-12-08 探针（万向节真实语料 + A/B/C 负例），数字见 §5；探针暴露的算子崩溃已修（`c44eb37`）。
 > 本文件是施工图，不是决策记录：拍板后结论进 `docs/DECISION-LOG.md`。
 
@@ -113,6 +113,7 @@
 | 越出 band | **阻断**（范围不成立，不是数值不准） |
 | band 内但干涉比装配位姿更深（往实体里压） | **阻断**（撞，不是座） |
 
+带 `twistDeg` 时，`pressFit` 也覆盖**锁止位姿**（静态预载，`snapFit` 盖不住）。
 `bandMm` / `maxVolumeMm3` 是人给的，引擎不发明产品阈值；0.5mm³ 只是噪声容差。超上限以
 `insertion-warning`（warn）进 `cad_deliver audit`，不阻断。
 限制的第二半是"范围"：只允许**座**上的干涉，路径中段一律不让。

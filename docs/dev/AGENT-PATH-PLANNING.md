@@ -56,8 +56,8 @@ guard 在**每一个角度**的锁止位姿都撞 head **7.37mm³**——说明�
 
 ## 下一步（按顺序）
 
-1. `snapFit` 支持**直线**路径（瞬态、起点/终点清空、上限、警告/阻断同口径）——guard 可验。
-2. `pressFit` 支持**旋锁锁止位姿**（预载体积、band、超限警告）——mdoor 可验。
+1. ~~`snapFit` 支持**直线**路径~~（2026-12-10 已落：guard 声明 7mm³ → free，峰值 6.365mm³）。
+2. ~~`pressFit` 支持**旋锁锁止位姿**~~（2026-12-10 已落：mdoor `twist -42 + snap 2 + pressFit{band 2, cap 2}` → free，fit 1.499mm³）。
 3. `plan_paths` 支持 **pose 候选**（转别的件，如 mdoor 转开再试 motor）。
 4. 成组（`attachedTo`/group）与子装配（`assemblyStage`）。
 

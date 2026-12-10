@@ -9709,3 +9709,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** guard 声明 `snapFit 7mm³` → **free**（cleared 3mm，峰值 6.365，无警告）；未声明 → blocked；合成 fixture（barb 在槽里，53.32mm³ 瞬态）声明 60 → free、未声明 blocked、声明 5 → free+警告；`accept-insert-path` 68 项全绿。风扇 0/34 的另一个原因是 `snapFit` 当时只覆盖 twist——已补。
 
 **影响：** `worker.py`、`insertions.ts`、`manifest.ts`、schema、验收、docs/llm 中英、spec、TODO。
+
+## 2026-12-10：pressFit 覆盖旋锁锁止位姿——静态预载不是瞬态
+
+**触发条件：** 第 2 条（用 mdoor 的直接测量与合成 fixture 定位）、第 4 条（影响检查、契约文案与验收）。
+
+**要解决的问题：** mdoor 转到锁止位姿后，压紧面顶住电机 **1.499mm³**；`snapFit` 明确只覆盖“转动途中”的瞬态，锁止位姿仍是静态干涉，被判 blocked。真实设计里这是**预载**，不是碰撞。
+
+**决策内容：**
+
+1. 带 `twistDeg` 的声明里，`pressFit` 覆盖**最后一段（锁止位姿）**：体积 ≤ `maxVolumeMm3` 通过；> 上限是警告（同 pressFit 口径）；未声明仍阻断。
+2. `bandMm` 仍管“从锁止位姿拔出”的那一段（seat 释放），不改变原语义；`fit` 报锁止/拔出段的实测体积。
+3. `snapFit` 与 `pressFit` 可同时声明：转动瞬态归 snap，锁止预载归 press。
+
+**理由：** 静态预载与转动瞬态是两种物理；用 snap 盖静态会把“压紧”误读成“弹性过冲”，用 press 盖瞬态会把“撞一下”误读成“座”。分开声明，报告分别给体积。
+
+**依据：** mdoor `twist -42 + snapFit 2 + pressFit{bandMm 2, maxVolumeMm3 2}` → **free**（sides +，cleared 3mm，fit 1.499mm³，无警告）；合成 fixture（v124 锁止 boss 4mm³）：声明 10 → free、未声明 → blocked（“final (locked) pose still intersects”）、声明 1 → free+警告；`accept-insert-path` 71 项全绿。
+
+**影响：** `insertions.ts`、schema/`manifest.ts` 文案、docs/llm 中英、spec、AGENT-PATH-PLANNING、TODO。
