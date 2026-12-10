@@ -9912,49 +9912,53 @@ def op_retention(params: dict) -> dict:
             out.merge()
             return Manifold(out)
 
-        def hits_of(m, skip):
+        def hits_of(m, skip, solids_use, aabbs_use):
             lo, hi = aabb_of(m)
             found = []
             for j in range(len(parts)):
                 if j == skip:
                     continue
-                if np.any(lo > aabbs[j][1]) or np.any(hi < aabbs[j][0]):
+                if np.any(lo > aabbs_use[j][1]) or np.any(hi < aabbs_use[j][0]):
                     continue
-                v = abs((m ^ solids[j]).volume())
+                v = abs((m ^ solids_use[j]).volume())
                 if v > contact_eps:
                     found.append((str(parts[j]["name"]), float(v)))
             return found
 
-        def sweep_posed(m, skip, direction, cap):
+        def sweep_posed(m, skip, direction, cap, solids_use, aabbs_use, snap=None):
             lo, hi = aabb_of(m)
-            env_lo = np.min([aabbs[j][0] for j in range(len(parts)) if j != skip], axis=0)
-            env_hi = np.max([aabbs[j][1] for j in range(len(parts)) if j != skip], axis=0)
+            env_lo = np.min([aabbs_use[j][0] for j in range(len(parts)) if j != skip], axis=0)
+            env_hi = np.max([aabbs_use[j][1] for j in range(len(parts)) if j != skip], axis=0)
             steps = int(math.ceil(cap / step - 1e-9))
+            snap_peak = 0.0
             for k in range(1, steps + 1):
                 t = min(k * step, cap)
                 shift = direction * t
                 slo, shi = lo + shift, hi + shift
                 if np.any(slo > env_hi + margin) or np.any(shi < env_lo - margin):
-                    return None, round(float(t), 3), None, None
+                    return None, round(float(t), 3), None, snap_peak
                 for j in range(len(parts)):
                     if j == skip:
                         continue
-                    if np.any(slo > aabbs[j][1]) or np.any(shi < aabbs[j][0]):
+                    if np.any(slo > aabbs_use[j][1]) or np.any(shi < aabbs_use[j][0]):
                         continue
-                    v = abs((m.translate(tuple(shift)) ^ solids[j]).volume())
+                    v = abs((m.translate(tuple(shift)) ^ solids_use[j]).volume())
                     if v > contact_eps:
+                        if snap is not None:
+                            snap_peak = max(snap_peak, v)
+                            continue
                         blockers = [str(parts[j]["name"])]
                         # Report every part that blocks at the SAME first step:
                         # a motor can touch the blade and the door at once.
                         for jj in range(j + 1, len(parts)):
                             if jj == skip:
                                 continue
-                            if np.any(slo > aabbs[jj][1]) or np.any(shi < aabbs[jj][0]):
+                            if np.any(slo > aabbs_use[jj][1]) or np.any(shi < aabbs_use[jj][0]):
                                 continue
-                            if abs((m.translate(tuple(shift)) ^ solids[jj]).volume()) > contact_eps:
+                            if abs((m.translate(tuple(shift)) ^ solids_use[jj]).volume()) > contact_eps:
                                 blockers.append(str(parts[jj]["name"]))
-                        return round(float(t), 3), None, blockers, None
-            return None, None, None, None
+                        return round(float(t), 3), None, blockers, snap_peak
+            return None, None, None, snap_peak
 
         name_to_index = {str(p["name"]): i for i, p in enumerate(parts)}
         results = []
@@ -9971,12 +9975,38 @@ def op_retention(params: dict) -> dict:
             unseat = cand.get("unseatMm")
             snap = cand.get("snapMaxMm3")
             samples = int(cand.get("twistSamples", 8))
-            moving = solids[idx]
+            # Hypothetical service poses: move OTHER parts out of the way before
+            # testing this path. A pose is a search assumption, not a contract
+            # declaration; the agent checks the chosen path in the contract.
+            solids_use = list(solids)
+            aabbs_use = list(aabbs)
+            pose_note = []
+            for pose in (cand.get("poses") or []):
+                pj = name_to_index.get(str(pose.get("part")))
+                if pj is None:
+                    results.append({"part": name, "verdict": "error", "reason": f'pose part "{pose.get("part")}" not in the assembly'})
+                    solids_use = None
+                    break
+                paxis = unit(np.array([float(v) for v in (pose.get("axis") or [0, 0, 1])], dtype=float))
+                ppoint = np.array([float(v) for v in (pose.get("point") or [0, 0, 0])], dtype=float)
+                pm = solids_use[pj]
+                pangle = pose.get("angleDeg")
+                pshift = pose.get("translateMm")
+                if pangle is not None:
+                    pm = rotate_about(pm, ppoint, paxis, float(pangle))
+                if pshift is not None:
+                    pm = pm.translate(tuple(paxis * float(pshift)))
+                solids_use[pj] = pm
+                aabbs_use[pj] = aabb_of(pm)
+                pose_note.append({"part": str(pose.get("part")), "angleDeg": pangle, "translateMm": pshift})
+            if solids_use is None:
+                continue
+            moving = solids_use[idx]
             warning = None
             failed = None
             if unseat is not None:
                 moving = moving.translate(tuple(axis * float(unseat)))
-                hits = hits_of(moving, idx)
+                hits = hits_of(moving, idx, solids_use, aabbs_use)
                 if hits:
                     failed = ("blocked", f"the unseat ({float(unseat)}mm) collides: " +
                               ", ".join(f'"{b}" {v:.2f}mm3' for b, v in hits))
@@ -9986,7 +10016,7 @@ def op_retention(params: dict) -> dict:
                 for k in range(1, samples + 1):
                     angle = float(twist) * k / samples
                     posed = rotate_about(moving, point, axis, angle)
-                    hits = hits_of(posed, idx)
+                    hits = hits_of(posed, idx, solids_use, aabbs_use)
                     if not hits:
                         continue
                     volume = sum(v for _, v in hits)
@@ -10008,19 +10038,25 @@ def op_retention(params: dict) -> dict:
             if failed is not None:
                 results.append({
                     "part": name, "axis": [round(float(x), 4) for x in axis],
-                    "twistDeg": twist, "unseatMm": unseat, "verdict": failed[0],
+                    "twistDeg": twist, "unseatMm": unseat, "poses": pose_note, "verdict": failed[0],
                     "reason": failed[1], "twistCollisionMm3": round(peak, 3) or None,
                     "twistAtDeg": peak_at, "warning": warning,
                 })
                 continue
-            blocked_at, cleared_at, blocker, _ = sweep_posed(moving, idx, axis, cap)
+            blocked_at, cleared_at, blocker, snap_peak_straight = sweep_posed(
+                moving, idx, axis, cap, solids_use, aabbs_use, cand.get("snapMaxMm3"))
+            if snap is not None and snap_peak_straight > float(snap):
+                w = (f"snapFit declared {float(snap)}mm3, transient measured "
+                     f"{snap_peak_straight:.2f}mm3 (warning, strain unverified)")
+                warning = f"{warning}; {w}" if warning else w
             results.append({
                 "part": name, "axis": [round(float(x), 4) for x in axis],
-                "twistDeg": twist, "unseatMm": unseat,
+                "twistDeg": twist, "unseatMm": unseat, "poses": pose_note,
                 "verdict": "blocked" if blocked_at is not None else ("free" if cleared_at is not None else "unobserved"),
                 "blockedAt": blocked_at, "clearedAt": cleared_at,
                 "by": (blocker[0] if isinstance(blocker, list) and blocker else blocker),
                 "blockers": blocker if isinstance(blocker, list) else ([blocker] if blocker else []),
+                "snapMeasuredMm3": round(float(snap_peak_straight), 3) or None,
                 "twistCollisionMm3": round(peak, 3) or None, "twistAtDeg": peak_at,
                 "warning": warning,
             })

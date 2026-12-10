@@ -49,6 +49,12 @@ guard 在**每一个角度**的锁止位姿都撞 head **7.37mm³**——说明�
 2. **锁止位姿的预载**（mdoor 压紧电机 1.50mm³）：这是**静态**干涉，`snapFit` 明确不允许；需要 `pressFit` 覆盖“转到位后的座”，或按压装声明。
 3. **成组/子装配**（电池+触片随 bdoor；开关先装入手柄）：单个件在装配位姿上必然被贴着的件挡住。
 
+## 顺序假设（2026-12-10，pose 候选）
+
+- guard 直插 snap 批量：**free**（cleared 3mm，峰值 6.365mm³），与契约检查一致；
+- motor + guard/blade/mdoor 三件让开：**free**（cleared 30.5mm）——拆装顺序假设成立；
+- blade 让开 guard 后仍被 motor 挡 0.5mm：这是**叶片 D 孔与电机轴的配合**（真实干涉/配合问题），不是让位问题。
+
 ## 已确认可用
 
 - 0.4s/条 → 批量 **104ms/18 候选**；92 候选 15.4s，仍在“秒级到十几秒”内，不需要并行。
@@ -58,7 +64,7 @@ guard 在**每一个角度**的锁止位姿都撞 head **7.37mm³**——说明�
 
 1. ~~`snapFit` 支持**直线**路径~~（2026-12-10 已落：guard 声明 7mm³ → free，峰值 6.365mm³）。
 2. ~~`pressFit` 支持**旋锁锁止位姿**~~（2026-12-10 已落：mdoor `twist -42 + snap 2 + pressFit{band 2, cap 2}` → free，fit 1.499mm³）。
-3. `plan_paths` 支持 **pose 候选**（转别的件，如 mdoor 转开再试 motor）。
+3. ~~`plan_paths` 支持 **pose 候选**~~（2026-12-10 已落：风扇 motor 在 guard/blade/mdoor 让开后 **free**，cleared 30.5mm；批量直插 snap 同步补齐）。
 4. 成组（`attachedTo`/group）与子装配（`assemblyStage`）。
 
 **边界不变：** `free` 只是必要条件，不是“能装”；应变/力/顺序仍不验。

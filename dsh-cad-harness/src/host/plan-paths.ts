@@ -29,6 +29,19 @@ export interface PlanPathSpec {
   twistDeg?: number;
   unseatMm?: number;
   snapMaxMm3?: number;
+  /**
+   * Hypothetical service poses: move OTHER parts out of the way before testing
+   * this candidate. A pose is a search assumption (rotate and/or translate another
+   * part), not a contract declaration; the agent writes the chosen order/pose.
+   */
+  poses?: {
+    part: string;
+    along?: string;
+    axis?: [number, number, number];
+    point?: [number, number, number];
+    angleDeg?: number;
+    translateMm?: number;
+  }[];
 }
 
 export interface PlannedPath {
@@ -45,6 +58,7 @@ export interface PlannedPath {
   twistAtDeg?: number;
   warning?: string;
   reason?: string;
+  poses?: { part: string; angleDeg?: number; translateMm?: number }[];
 }
 
 const norm = (v: readonly number[]): [number, number, number] => {
@@ -109,6 +123,39 @@ export async function planPaths(
       errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'pass along (datum) or axis' });
       continue;
     }
+    const poses: Record<string, unknown>[] = [];
+    for (const pose of spec.poses ?? []) {
+      const pf = byId.get(pose.part);
+      if (!pf?.node.version) {
+        errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose part "${pose.part}" has no version` });
+        break;
+      }
+      let pdir: [number, number, number] | null = null;
+      let ppoint: [number, number, number] = pose.point ?? [0, 0, 0];
+      if (pose.along) {
+        const raw = await readVersionDatums(store, pf.node.version);
+        const hit = raw.axes.find((d) => d.name === pose.along) ?? raw.cylinders.find((d) => d.name === pose.along);
+        if (!hit) {
+          errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose datum "${pose.along}" not found on "${pose.part}"` });
+          break;
+        }
+        const rot = (pf.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
+        const tr = (pf.transform?.translate ?? [0, 0, 0]) as [number, number, number];
+        pdir = norm(rotateVec(hit.dir as unknown as [number, number, number], rot));
+        ppoint = add(rotateVec(hit.point as unknown as [number, number, number], rot), tr);
+      } else if (pose.axis) {
+        pdir = norm(pose.axis);
+      }
+      if (!pdir) {
+        errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose on "${pose.part}" needs along or axis` });
+        break;
+      }
+      poses.push({
+        part: pose.part, axis: pdir, point: ppoint,
+        ...(pose.angleDeg !== undefined ? { angleDeg: pose.angleDeg } : {}),
+        ...(pose.translateMm !== undefined ? { translateMm: pose.translateMm } : {}),
+      });
+    }
     for (const side of spec.sides ?? ['+', '-']) {
       const signed = dir.map((x) => (side === '-' ? -x : x)) as [number, number, number];
       candidates.push({
@@ -119,6 +166,7 @@ export async function planPaths(
         ...(spec.twistDeg !== undefined ? { twistDeg: spec.twistDeg } : {}),
         ...(spec.unseatMm !== undefined ? { unseatMm: spec.unseatMm } : {}),
         ...(spec.snapMaxMm3 !== undefined ? { snapMaxMm3: spec.snapMaxMm3 } : {}),
+        ...(poses.length > 0 ? { poses } : {}),
       });
     }
   }

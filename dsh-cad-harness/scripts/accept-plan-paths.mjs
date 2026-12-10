@@ -38,6 +38,11 @@ try {
     scadCode: 'cube([100,100,10], center=true);', stl: boxStl(100, 100, 10), userIntent: 'base', partId: base.id,
   });
   await attachVersion(project.partStore, base.id, vBase);
+  const cover = await createPart(project.partStore, 'cover', 'agent');
+  const vCover = await saveVersion(project.store, {
+    scadCode: 'translate([0,0,30]) cube(10, center=true);', stl: boxStl(10, 10, 10), userIntent: 'cover', partId: cover.id,
+  });
+  await attachVersion(project.partStore, cover.id, vCover);
   const part = await createPart(project.partStore, 'part', 'agent');
   const vPart = await saveVersion(project.store, {
     scadCode: 'translate([0,0,25]) cube(10, center=true);', stl: boxStl(10, 10, 10), userIntent: 'part', partId: part.id,
@@ -52,6 +57,7 @@ try {
       children: [
         { id: 'base', kind: 'part', version: vBase, transform: { translate: [0, 0, 5] } },
         { id: 'part', kind: 'part', version: vPart, transform: { translate: [0, 0, 15] } },
+        { id: 'cover', kind: 'part', version: vCover, transform: { translate: [0, 0, 30] } },
       ],
     },
   };
@@ -61,18 +67,33 @@ try {
 
   const t0 = Date.now();
   const rows = await planPaths(project.store, manifestPath, [
-    { part: 'part', along: '轴', travelMm: 30, sides: ['+'] },
-    { part: 'part', along: '轴', travelMm: 30, sides: ['-'] },
-    { part: 'part', along: '轴', travelMm: 30, sides: ['+'], twistDeg: 45 },
+    { part: 'part', along: '轴', travelMm: 40, sides: ['+'] },
+    { part: 'part', along: '轴', travelMm: 40, sides: ['-'] },
+    { part: 'part', along: '轴', travelMm: 40, sides: ['+'], twistDeg: 45 },
+    { part: 'part', along: '轴', travelMm: 40, sides: ['+'],
+      poses: [{ part: 'cover', axis: [1, 0, 0], translateMm: 20 }] },
+    { part: 'part', along: '轴', travelMm: 40, sides: ['+'], snapMaxMm3: 2000 },
+    { part: 'part', along: '轴', travelMm: 40, sides: ['+'], snapMaxMm3: 1 },
   ]);
   const ms = Date.now() - t0;
-  const up = rows.find((r) => r.axis[2] > 0.9);
+  const up = rows.find((r) => r.axis[2] > 0.9 && (r.poses ?? []).length === 0);
   const down = rows.find((r) => r.axis[2] < -0.9);
-  check('+Z is free (the part sits above the base)', up?.verdict === 'free', JSON.stringify(up));
+  const posed = rows.find((r) => (r.poses ?? []).length > 0);
+  check('+Z is blocked by the cover at 5.5mm', up?.verdict === 'blocked' && Math.abs((up?.blockedAt ?? 0) - 5.5) < 0.01 && up?.by === 'cover',
+    JSON.stringify(up));
   check('−Z is blocked by the base, with the distance', down?.verdict === 'blocked' && Math.abs((down?.blockedAt ?? 0) - 0.5) < 0.01 && down?.by === 'base',
     JSON.stringify(down));
-  check('a twist candidate is answered in the same call', rows.length === 3, `${rows.length} rows`);
-  console.log(`      one call, 3 candidates: ${ms}ms`);
+  check('a posed candidate moves the cover aside and clears', posed?.verdict === 'free' && Math.abs((posed?.clearedAt ?? 0) - 25.5) < 0.01,
+    JSON.stringify(posed));
+  const snapped = rows.find((r) => (r.snapMeasuredMm3 ?? 0) > 0 && !r.warning);
+  const snapWarn = rows.find((r) => /transient measured/.test(r.warning ?? ''));
+  check('a straight snap candidate tolerates the transient and clears',
+    snapped?.verdict === 'free' && Math.abs((snapped?.clearedAt ?? 0) - 25.5) < 0.01 && (snapped?.snapMeasuredMm3 ?? 0) > 900,
+    JSON.stringify(snapped));
+  check('an over-cap straight snap is free but warned', snapWarn?.verdict === 'free' && /snapFit declared 1(\.0)?mm3/.test(snapWarn?.warning ?? ''),
+    snapWarn?.warning);
+  check('all six candidates are answered in the same call', rows.length === 6, `${rows.length} rows`);
+  console.log(`      one call, ${rows.length} candidates: ${ms}ms`);
 
   // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);
   // the tool resolves the manifest and returns the same table.
@@ -87,10 +108,12 @@ try {
   await tools.get('init_project').execute({ dir: root }, exec);
   const tool = await tools.get('plan_paths').execute({
     manifestPath,
-    specs: [{ part: 'part', along: '轴', travelMm: 30, sides: ['+'] }],
+    specs: [{ part: 'part', along: '轴', travelMm: 40, sides: ['+'],
+      poses: [{ part: 'cover', axis: [1, 0, 0], translateMm: 20 }] }],
   }, exec);
-  check('the plan_paths tool returns the table and the necessary-only scope',
-    tool?.paths?.length === 1 && tool.paths[0]?.verdict === 'free' && /NECESSARY ONLY/.test(tool?.scope ?? ''),
+  check('the plan_paths tool returns the table (with the pose) and the necessary-only scope',
+    tool?.paths?.length === 1 && tool.paths[0]?.verdict === 'free'
+      && (tool.paths[0]?.poses ?? []).length === 1 && /NECESSARY ONLY/.test(tool?.scope ?? ''),
     JSON.stringify(tool?.paths?.[0] ?? tool));
 } finally {
   rmSync(root, { recursive: true, force: true });

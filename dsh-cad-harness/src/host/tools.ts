@@ -12091,10 +12091,10 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'plan_paths',
     description:
-      'Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?} ' +
+      'Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?, poses?[]} ' +
       'the engine tests the candidate in ONE call and returns per-candidate free/blocked, clearedAt/blockedAt, the blockers at the first ' +
       'blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and ' +
-      'reads the table; the engine owns the continuous parameters. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment ' +
+      'reads the table; the engine owns the continuous parameters. A `poses` entry moves ANOTHER part aside (rotate/translate) as a hypothetical service pose. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment ' +
       'or twist/unseat); strain, force, gravity, fixtures and order optimality are NOT verified. After choosing, declare the path with ' +
       'cad_assembly write and re-run the check.',
     parameters: {
@@ -12117,6 +12117,20 @@ export function registerCadTools(
             twistDeg: { type: 'number', description: 'Twist about the same axis before the pull (degrees).' },
             unseatMm: { type: 'number', description: 'Pre-travel along the axis (positive out, negative in).' },
             snapMaxMm3: { type: 'number', description: 'Declared elastic snap: transient interference allowed during the twist.' },
+            poses: {
+              type: 'array', description: 'Hypothetical service poses: move OTHER parts out of the way (rotate/translate) before testing this candidate.',
+              items: {
+                type: 'object', additionalProperties: false,
+                properties: {
+                  part: { type: 'string', required: true },
+                  along: { type: 'string', description: 'Datum on the posed part (axis/cylinder).' },
+                  axis: { type: 'array', items: { type: 'number' } },
+                  point: { type: 'array', items: { type: 'number' } },
+                  angleDeg: { type: 'number' },
+                  translateMm: { type: 'number' },
+                },
+              },
+            },
           },
         },
       },
@@ -12144,6 +12158,8 @@ export function registerCadTools(
                 twistAtDeg: { type: 'number' },
                 warning: { type: 'string' },
                 reason: { type: 'string' },
+                snapMeasuredMm3: { type: 'number' },
+                poses: { type: 'array', items: { type: 'object', additionalProperties: true } },
               },
             },
           },

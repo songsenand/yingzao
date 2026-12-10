@@ -9727,3 +9727,19 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** mdoor `twist -42 + snapFit 2 + pressFit{bandMm 2, maxVolumeMm3 2}` → **free**（sides +，cleared 3mm，fit 1.499mm³，无警告）；合成 fixture（v124 锁止 boss 4mm³）：声明 10 → free、未声明 → blocked（“final (locked) pose still intersects”）、声明 1 → free+警告；`accept-insert-path` 71 项全绿。
 
 **影响：** `insertions.ts`、schema/`manifest.ts` 文案、docs/llm 中英、spec、AGENT-PATH-PLANNING、TODO。
+
+## 2026-12-10：plan_paths pose 候选 + 批量直插 snap——先验“让开之后通不通”
+
+**触发条件：** 第 2 条（风扇顺序假设的直接测量）、第 4 条（影响批量搜索、工具与后续顺序）。
+
+**要解决的问题：** 单件搜索只能回答“在装配位姿上通不通”；真实拆装依赖“先把 A 让开/拆掉，B 才出得来”。批量算子缺这一层，agent 无法验证自己提的顺序。
+
+**决策内容：**
+
+1. `plan_paths` 候选新增 `poses: [{part, along|axis, point?, angleDeg?, translateMm?}]`：对**别的件**先转/移（假设位姿，不是契约声明），再测目标件；结果回显 `poses`。
+2. 批量直插 `snapMaxMm3` 与契约检查同口径：瞬态峰值、终点必须清空、超上限**警告**（`snapMeasuredMm3`）。
+3. 顺序/让位是**搜索假设**，不是契约；选中后仍用 `cad_assembly write` + check 落盘。
+
+**依据（风扇）：** guard 直插 snap 批量 → free（cleared 3mm，峰值 6.365mm³，与契约检查一致）；motor 在 guard/blade/mdoor 让开后 → **free**（cleared 30.5mm）；blade 让开 guard 后仍被 motor 挡 0.5mm——指向叶片 D 孔/电机轴的真实配合问题，不是让位问题。合成 fixture：cover 让开 → free（cleared 25.5mm）；直插 snap 2000 → free（峰值 1000mm³）、cap 1 → free+警告；`accept-plan-paths` 全绿。
+
+**影响：** `worker.py`（pose 数组、批量直插 snap）、`plan-paths.ts`、`tools.ts`/TOOL-CONTRACTS、spec、AGENT-PATH-PLANNING、TODO。

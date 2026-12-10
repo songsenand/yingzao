@@ -591,7 +591,7 @@ returns: `versionId`, `part`, `triangles`, `volumeMm3`, `sizeMm`, `shells`, `sou
 
 Model-facing call: `cad_assembly` action `plan_paths` (this section documents the internal op).
 
-Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?} the engine tests the candidate in ONE call and returns per-candidate free/blocked, clearedAt/blockedAt, the blockers at the first blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and reads the table; the engine owns the continuous parameters. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment or twist/unseat); strain, force, gravity, fixtures and order optimality are NOT verified. After choosing, declare the path with cad_assembly write and re-run the check.
+Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?, poses?[]} the engine tests the candidate in ONE call and returns per-candidate free/blocked, clearedAt/blockedAt, the blockers at the first blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and reads the table; the engine owns the continuous parameters. A `poses` entry moves ANOTHER part aside (rotate/translate) as a hypothetical service pose. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment or twist/unseat); strain, force, gravity, fixtures and order optimality are NOT verified. After choosing, declare the path with cad_assembly write and re-run the check.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
