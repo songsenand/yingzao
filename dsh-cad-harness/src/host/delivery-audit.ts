@@ -499,6 +499,25 @@ export async function auditDelivery(
 
   const findings: AuditFinding[] = [];
   const push = (severity: AuditSeverity, code: string, detail: string) => findings.push({ severity, code, detail });
+  // A pressFit whose measured volume exceeds its declared cap is a WARNING by
+  // policy: visible at the gate (a 'warn' finding), never a block. Read it from
+  // the newest assembly-check report, independent of whether a manifest parses.
+  {
+    const checkRun = newestOf(runs.filter((r) => r.kind === 'assembly-check'));
+    if (checkRun) {
+      try {
+        const checkReport = JSON.parse(await readFile(join(project.root, 'runs', checkRun.id, 'report.json'), 'utf8')) as {
+          insertions?: { part?: unknown; warning?: unknown }[];
+        };
+        for (const ins of checkReport.insertions ?? []) {
+          if (typeof ins.warning === 'string' && ins.warning.trim()) {
+            push('warn', 'insertion-warning',
+              `${typeof ins.part === 'string' ? ins.part : '?'}: ${ins.warning}`);
+          }
+        }
+      } catch { /* an unreadable old report is not a warning source */ }
+    }
+  }
   // A designException is a signed decision, not a pass: it is echoed as info when
   // complete and blocked when empty/boilerplate ("whyNotLarger: none"). It does not
   // clear a thin-wall printability finding; it records who decided to keep it.

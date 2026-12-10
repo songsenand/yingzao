@@ -165,7 +165,8 @@ from the inline list alone. When an endpoint resolves only against the version, 
 | 越出 band（路径中段） | **阻断**（声明范围不成立，不是数值不准） |
 | band 内干涉比装配位姿还大（往实体里压） | **阻断**（那是撞，不是座） |
 
-体积上限和 band 都是**人给的**，引擎不发明产品阈值；0.5mm³ 只是测量噪声容差。
+体积上限和 band 都是**人给的**，引擎不发明产品阈值；0.5mm³ 只是测量噪声容差。超上限的警告
+会以 `insertion-warning`（warn）出现在 `cad_deliver audit`，不阻断交付。
 
 **让路位姿（`openedBy`）。** 有些路径要先转开一个关节（风扇叶片后面的螺丝）：叶片不拆、只转。
 声明 `openedBy: [{ joint: "J_blade", part: "blade", angleDeg: -90 }]`，`joint` 是 manifest 里的
@@ -182,6 +183,7 @@ from the inline list alone. When an endpoint resolves only against the version, 
 | joint/端点/datum 找不到 | `skipped`，不猜 |
 | 被一个有转动副/滑动副的件挡住、但没声明 | 阻断（若该件可拆则是 `blocked-until`），提示声明 `openedBy` |
 
+结果里的 `needsPose: true` 表示这条路径**必须**先进位姿（拆卸顺序/爆炸图要先摆位姿）。
 v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三圈）不建模。
 
 **什么时候必须声明。** 件要进闭合孔（销进耳孔）、进轴承座、或路径可能被别的件盖住时。检查只

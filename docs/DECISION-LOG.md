@@ -9503,3 +9503,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 新 fixture（圆盘叶片 + 索引凸台 + 螺丝 + 盲孔底座）：无 `openedBy` → `blocked-until`（叶片可拆）；`angleDeg -90` → free 并回显；角度 0 → 不通过；转到 -90 后凸台撞立柱 → **blocked（"the pose itself interferes" 48mm³）**；坏 joint → skipped。`accept-insert-path` 47 项、`accept-retention` 27 项全绿。
 
 **影响：** schema、`manifest.ts`、`src/host/insertions.ts`（位姿烘焙 + 位姿干涉 + 关节解析）、验收、`docs/llm/assembly.md` 中英、skill、DESIGN、spec；序列的 `pose` 步骤与爆炸图的服务位姿仍是后续。
+
+## 2026-12-10：压装警告进交付审计（warn，不阻断）与 `needsPose` 标记
+
+**触发条件：** 第 1 条（用户要求"交付门上只警告不阻断"）、第 4 条（交付审计与顺序/爆炸的后续工作）。
+
+**要解决的问题：** 压装超上限此前只出现在 check 的 summary 里，`cad_deliver audit` 看不见；另一头，`openedBy` 只影响该条的插入结论，拆卸顺序与爆炸图不知道"这条路径必须先摆位姿"。
+
+**决策内容：**
+
+1. `cad_deliver audit` 读最新 assembly-check 的 `report.json`，把每个 `insertions[].warning` 作为 `insertion-warning`、severity `warn` 的 finding 输出；不阻断、不改变 verdict。读取独立于 manifest 是否可解析（报告与契约是两件事）。
+2. 插入结果新增 `needsPose`：声明了 `openedBy` 且**未摆位姿时不清空**、摆位姿后才清空时为 `true`。它只描述"位姿是必需的"，不改变判定；顺序/爆炸图据此先摆位姿。
+3. 顺序的 `pose` 步骤与爆炸图渲染仍是后续（需要把 report 的 `axisWorld/clearedAt/openedBy/needsPose` 送进客户端）。
+
+**理由：** 警告必须可见才叫警告；但"可见"不等于"卡交付"。`needsPose` 把"这条路径依赖位姿"从隐含变成数据，避免顺序/爆炸把位姿解当成无位姿解。
+
+**依据：** 合成 fixture：assembly-check 报告带 `warning` → audit 出现 `insertion-warning`/`warn`（断言 detail 含 "measured 24.14"），verdict 不受影响；fan fixture 的 `openedBy -90` 结果 `needsPose: true`，U-joint 无该字段。`accept-insert-path` 47 项、`accept-delivery-audit` 全绿。
+
+**影响：** `delivery-audit.ts`、`insertions.ts`、`accept-delivery-audit.mjs`、`accept-insert-path.mjs`、docs/llm 中英、spec、DESIGN、TODO。

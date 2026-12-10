@@ -209,7 +209,8 @@ The report carries that sentence as `insertionScope`.
 | inside the band but growing beyond the home overlap (pressing into material) | **blocked** (that is a collision, not a seat) |
 
 `bandMm` and `maxVolumeMm3` are USER decisions; the engine invents no product threshold. 0.5mm3 is a
-measurement-noise tolerance only.
+measurement-noise tolerance only. An over-cap warning surfaces as an `insertion-warning` (warn) in
+`cad_deliver audit` and does not block delivery.
 
 **Configuration moves (`openedBy`).** Some paths need a joint turned first (a screw behind a fan
 blade): the blade is not removed, only rotated. Declare
@@ -228,8 +229,8 @@ interface id in the manifest and `part` one of its endpoints. Two checks:
 | joint/endpoint/datum missing | `skipped`, never guessed |
 | blocked by a part that has a joint, no declaration | blocked (or `blocked-until` when that part is removable), with a declare-openedBy hint |
 
-v1 supports one pose per part and rotation only; unscrewing while turning (three turns, three angles)
-is not modelled.
+`needsPose: true` in the result means the pose is REQUIRED (the removal order/explosion must pose
+first). v1 supports one pose per part and rotation only; unscrewing while turning is not modelled.
 
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.

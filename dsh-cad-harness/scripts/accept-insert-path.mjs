@@ -284,8 +284,9 @@ check(fanNoPose?.verdict === 'blocked-until' && (fanNoPose?.order?.removedBefore
   'without a pose the screw is NOT free: the blade must come off first (blocked-until)',
   JSON.stringify(fanNoPose?.order ?? fanNoPose?.blocking));
 const fanPose = (await checkManifestInsertions(store, o2))[0];
-check(fanPose?.verdict === 'free' && fanPose?.openedBy?.[0]?.part === 'blade',
-  'rotating the blade -90 (joint J_blade) opens the path', JSON.stringify(fanPose));
+check(fanPose?.verdict === 'free' && fanPose?.openedBy?.[0]?.part === 'blade' && fanPose?.needsPose === true,
+  'rotating the blade -90 (joint J_blade) opens the path, and the pose is required',
+  JSON.stringify(fanPose));
 const fanWrong = (await checkManifestInsertions(store, o3))[0];
 check(fanWrong?.verdict !== 'free', 'the wrong angle does not open it', fanWrong?.verdict);
 const fanPoseHit = (await checkManifestInsertions(store, o4))[0];

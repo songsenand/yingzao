@@ -63,6 +63,9 @@ export interface InsertionResult {
   warning?: string;
   /** Configuration moves applied before the sweep (validated poses). */
   openedBy?: { joint: string; part: string; angleDeg: number }[];
+  /** True when the path is only clear WITH the pose (the unposed sweep did not
+   *  clear): the assembly/explosion order must include the pose first. */
+  needsPose?: boolean;
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
@@ -321,6 +324,19 @@ export async function checkManifestInsertions(
 
       const wanted: InsertionSide[] = decl.from ? [decl.from] : ['+', '-'];
       const onAxis = (dir: number[]): boolean => Math.abs(dot(dir, axis)) > 0.999;
+      // A path that only clears WITH the pose: the order/explosion must pose first.
+      let needsPose = false;
+      if (opened.length > 0) {
+        const plain = await sweep(sweepParts, true);
+        const plainRow = plain.parts.find((p) => p.name === node.id);
+        const plainCleared = new Set<InsertionSide>();
+        for (const c of plainRow?.cleared ?? []) {
+          if (!onAxis(c.direction)) continue;
+          const side = sideOf(c.direction, axis);
+          if (c.atMm <= decl.travelMm + 1e-9) plainCleared.add(side);
+        }
+        needsPose = plainCleared.size === 0;
+      }
       const clearedSides = new Map<InsertionSide, number>();
       for (const c of row.cleared ?? []) {
         if (!onAxis(c.direction)) continue;
@@ -377,7 +393,7 @@ export async function checkManifestInsertions(
           verdict: 'free',
           entrySides: [chosen],
           clearedAt,
-          ...(opened.length > 0 ? { openedBy: opened } : {}),
+          ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
           ...(fit.volume > 0 && decl.pressFit
             ? { fit: {
                 kind: decl.pressFit.kind,
@@ -426,7 +442,7 @@ export async function checkManifestInsertions(
             verdict: 'blocked-until',
             entrySides: [],
             order: { step: stepEntry.step, removedBefore: stepEntry.removedBefore ?? [] },
-            ...(opened.length > 0 ? { openedBy: opened } : {}),
+            ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
           });
           continue;
         }

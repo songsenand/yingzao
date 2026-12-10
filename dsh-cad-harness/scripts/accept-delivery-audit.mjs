@@ -367,5 +367,30 @@ if (!existsSync(join(m5, 'cad-data', 'runs', 'manifest.json'))) {
   await rm(dir, { recursive: true, force: true });
 }
 
+// ── 8. a pressFit over-cap warning reaches the delivery gate as a WARN ───────
+{
+  const ws = mkdtempSync(join(tmpdir(), 'cad-audit-warn-'));
+  const { createProjectMarker, projectStores } = await import('../src/host/project.ts');
+  const { beginRun } = await import('../src/host/runs.ts');
+  const { mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  try {
+    await createProjectMarker(ws, 'insertion warning fixture');
+    const p2 = projectStores(ws);
+    const run = await beginRun(p2.runStore, { kind: 'assembly-check', title: 'press warning', sourceVersionIds: [] });
+    await run.commit({ status: 'pass', summary: '1 warn', hasGeometry: false, sourceVersionIds: [] });
+    mkdirSync(join(p2.root, 'runs', run.id), { recursive: true });
+    writeFileSync(join(p2.root, 'runs', run.id, 'report.json'), JSON.stringify({
+      insertions: [{ part: 'shaft', warning: 'pressFit declared 5mm3, measured 24.14mm3 (warning, not a pass)' }],
+    }));
+    const audit = await auditDelivery(p2);
+    const warn = audit.findings.find((f) => f.code === 'insertion-warning');
+    check(warn?.severity === 'warn' && /measured 24.14/.test(warn.detail),
+      'an over-cap pressFit is a WARN finding at the gate, not a block', JSON.stringify(warn));
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+}
+
 console.log(`\n${failures === 0 ? 'OK' : `${failures} FAILURE(S)`}`);
 process.exit(failures === 0 ? 0 : 1);
+
