@@ -152,6 +152,21 @@ from the inline list alone. When an endpoint resolves only against the version, 
 公差、柔性、重力、压配力学都不测；`free` 不是"一定能装"，只是这条路径上没有几何障碍。报告里的
 `insertionScope` 原样带着这句话。
 
+**压装座（`pressFit`）。** 有些座本来就该过盈（压入、热装）。声明
+`pressFit: { kind: "press" | "thermal", bandMm, maxVolumeMm3 }`：只允许在距装配位 `bandMm` 以内、
+体积不超过 `maxVolumeMm3` 的干涉。
+
+| 情形 | 结论 |
+|---|---|
+| 全程干涉 ≤ 0.5mm³ | 通过（接触噪声） |
+| 只在 band 内、声明了、≤ 上限 | 通过，回显实测体积 |
+| 只在 band 内、声明了、> 上限 | **警告，不阻断**（"声明 5，实测 24.1"） |
+| 只在 band 内、没声明 | **阻断**（提示 declare pressFit） |
+| 越出 band（路径中段） | **阻断**（声明范围不成立，不是数值不准） |
+| band 内干涉比装配位姿还大（往实体里压） | **阻断**（那是撞，不是座） |
+
+体积上限和 band 都是**人给的**，引擎不发明产品阈值；0.5mm³ 只是测量噪声容差。
+
 **什么时候必须声明。** 件要进闭合孔（销进耳孔）、进轴承座、或路径可能被别的件盖住时。检查只
 看得见声明过的东西；不声明 = 不检查。夹具压住基座这类语义用 `cad_check`（`action: "retention"`）
 的 `ground`，不写进契约。

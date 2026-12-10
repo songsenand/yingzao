@@ -545,7 +545,7 @@ export interface AssemblyCheckReport {
   summary: {
     interfaces: number; pass: number; hardViolations: number; intentFlags: number; skipped: number; undeclared: number;
     features?: { total: number; pass: number; fail: number; skipped: number };
-    insertions?: { total: number; free: number; blockedUntil: number; blocked: number; skipped: number };
+    insertions?: { total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number };
   };
   overallStatus: 'pass' | 'check' | 'fail';
 }

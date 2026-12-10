@@ -100,7 +100,13 @@ base_with_bar = base_no_bar + bar
 canopy = Manifold.cube([30, 20, 4], center=True).translate([0, 0, 32])   # z 30..34, over the pocket
 welded = base_no_bar + canopy                                           # cast into the base: no order helps
 shaft = Manifold.cylinder(10, 7.8, 7.8, 64).translate([0, 0, 2])           # 0.2mm clearance
-for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), ('bar', bar), ('shaft', shaft), ('welded', welded)]:
+press_plate = Manifold.cube([60, 40, 12], center=True).translate([0, 0, 6]) - Manifold.cylinder(14, 4, 4, 64).translate([0, 0, -2])
+press_shaft = Manifold.cylinder(10, 4.1, 4.1, 64).translate([0, 0, 2])     # 0.1mm radial interference -> ~25.4mm3
+tiny_shaft = Manifold.cylinder(10, 4.001, 4.001, 64).translate([0, 0, 2])  # ~0.25mm3: contact noise
+press_blind = Manifold.cube([60, 40, 12], center=True).translate([0, 0, 6]) - Manifold.cylinder(10, 4, 4, 64).translate([0, 0, 2])
+press_welded = press_blind + Manifold.cube([30, 20, 4], center=True).translate([0, 0, 32])
+for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), ('bar', bar), ('shaft', shaft), ('welded', welded),
+                ('press_plate', press_plate), ('press_shaft', press_shaft), ('tiny_shaft', tiny_shaft), ('press_welded', press_welded)]:
     stl(out + '/' + name + '.stl', m)
 `;
 const generated = join(root, 'generated');
@@ -122,6 +128,10 @@ putVersion('v002', join(generated, 'shaft.stl'), zAxis('轴'));
 putVersion('v003', join(generated, 'base_no_bar.stl'), zAxis('孔轴'));
 putVersion('v004', join(generated, 'bar.stl'), zAxis('横档轴'));
 putVersion('v005', join(generated, 'welded.stl'), zAxis('孔轴'));
+putVersion('v106', join(generated, 'press_plate.stl'), zAxis('孔轴'));
+putVersion('v107', join(generated, 'press_shaft.stl'), zAxis('轴'));
+putVersion('v108', join(generated, 'tiny_shaft.stl'), zAxis('轴'));
+putVersion('v109', join(generated, 'press_welded.stl'), zAxis('孔轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -158,6 +168,30 @@ const cPath = writeManifest('c.json', manifest('separate-bracket', [
 const dPath = writeManifest('d.json', manifest('welded-canopy', [
   { id: 'base', kind: 'part', version: 'v005' },
   shaft({ insertions: [{ along: '轴', travelMm: 10.5 }] }),
+]));
+
+const pressShaft = (v, extra = {}) => ({
+  id: 'shaft', kind: 'part', version: v,
+  insertions: [{ along: '轴', travelMm: 13, ...extra }],
+});
+const p1 = writeManifest('p1.json', manifest('press-undeclared', [
+  { id: 'base', kind: 'part', version: 'v106' }, pressShaft('v107'),
+]));
+const p2 = writeManifest('p2.json', manifest('press-declared', [
+  { id: 'base', kind: 'part', version: 'v106' },
+  pressShaft('v107', { pressFit: { kind: 'press', bandMm: 12, maxVolumeMm3: 30 } }),
+]));
+const p3 = writeManifest('p3.json', manifest('press-over-cap', [
+  { id: 'base', kind: 'part', version: 'v106' },
+  pressShaft('v107', { pressFit: { kind: 'press', bandMm: 12, maxVolumeMm3: 5 } }),
+]));
+const p4 = writeManifest('p4.json', manifest('press-tiny', [
+  { id: 'base', kind: 'part', version: 'v106' }, pressShaft('v108'),
+]));
+const p5 = writeManifest('p5.json', manifest('press-out-of-band', [
+  { id: 'base', kind: 'part', version: 'v109' },
+  { id: 'shaft', kind: 'part', version: 'v107',
+    insertions: [{ along: '轴', travelMm: 32, pressFit: { kind: 'press', bandMm: 12, maxVolumeMm3: 30 } }] },
 ]));
 
 const store = { root: storeRoot };
@@ -201,6 +235,25 @@ const cShaft = c[0] ?? {};
 check(cShaft.verdict === 'blocked-until', 'a separate bracket leaves the pose blocked but an order exists', cShaft.verdict);
 check(cShaft.order?.step === 1, 'the witness step is 1 (the bracket comes off first)', JSON.stringify(cShaft.order));
 check((cShaft.order?.removedBefore ?? []).includes('bar'), 'and the witness names the bracket among the parts that leave first', JSON.stringify(cShaft.order?.removedBefore));
+
+// ── 4b. seat interference: declared vs not, cap vs measurement ─────────────
+const pr1 = await checkManifestInsertions(store, p1);
+check(pr1[0]?.verdict === 'blocked' && /declare pressFit/.test(pr1[0]?.reason ?? ''),
+  'an undeclared press fit blocks, with a declare-pressFit hint', pr1[0]?.reason ?? pr1[0]?.verdict);
+const pr2 = (await checkManifestInsertions(store, p2))[0];
+check(pr2?.verdict === 'free' && Math.abs((pr2?.fit?.measuredMaxVolumeMm3 ?? 0) - 25.4) < 1.5,
+  'a declared press fit within its cap passes and reports the measured volume',
+  JSON.stringify(pr2?.fit));
+check(!pr2?.warning, 'and does not warn when it is within the cap', String(pr2?.warning));
+const pr3 = (await checkManifestInsertions(store, p3))[0];
+check(pr3?.verdict === 'free' && /measured/.test(pr3?.warning ?? ''),
+  'exceeding the declared cap is a warning, not a block', pr3?.warning);
+const pr4 = (await checkManifestInsertions(store, p4))[0];
+check(pr4?.verdict === 'free' && (pr4?.warning ?? '') === '',
+  'a contact-sized overlap (<=0.5mm3) passes without a declaration', JSON.stringify(pr4));
+const pr5 = (await checkManifestInsertions(store, p5))[0];
+check(pr5?.verdict === 'blocked' && Math.abs((pr5?.blocking ?? []).find((b) => b.side === '+')?.atMm - 18.5) < 1e-6,
+  'a declared seat does not waive interference beyond the band', JSON.stringify(pr5));
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────
 const skipManifest = (insertions, extra = {}) => writeManifest(`skip-${Math.random().toString(36).slice(2)}.json`,
@@ -257,6 +310,10 @@ check(withC.summary.insertions?.blockedUntil === 1, 'it is counted separately', 
 const withSkip = fake();
 applyInsertionResults(withSkip, short);
 check(withSkip.overallStatus === 'check', 'skipped degrades a pass to check, never to pass', withSkip.overallStatus);
+const withWarn = fake();
+applyInsertionResults(withWarn, [pr3]);
+check(withWarn.overallStatus === 'pass' && withWarn.summary.insertions?.warnings === 1,
+  'an over-cap seat stays pass but counts one warning', JSON.stringify(withWarn.summary.insertions));
 
 // The tool path: cad_assembly check must carry report.insertions for the manifest.
 const { registerCadTools } = await import('../src/host/tools.ts');

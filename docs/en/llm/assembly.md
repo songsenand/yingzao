@@ -195,6 +195,22 @@ manifest". Twist, multi-segment paths, order optimality, tolerances, flex, gravi
 mechanics are not tested; `free` is not "it assembles", only "this path has no geometric obstacle".
 The report carries that sentence as `insertionScope`.
 
+**Seats that are meant to interfere (`pressFit`).** Declare
+`pressFit: { kind: "press" | "thermal", bandMm, maxVolumeMm3 }`: interference is allowed only within
+`bandMm` of the assembled pose and only up to `maxVolumeMm3`.
+
+| Case | Verdict |
+|---|---|
+| every overlap <= 0.5mm3 | pass (contact noise) |
+| inside the band, declared, <= cap | pass, and the measured volume is echoed |
+| inside the band, declared, > cap | **warning, never a block** ("declared 5, measured 24.1") |
+| inside the band, NOT declared | **blocked** (with a declare-pressFit hint) |
+| beyond the band (mid-path) | **blocked** (the declared scope does not hold — not a number mismatch) |
+| inside the band but growing beyond the home overlap (pressing into material) | **blocked** (that is a collision, not a seat) |
+
+`bandMm` and `maxVolumeMm3` are USER decisions; the engine invents no product threshold. 0.5mm3 is a
+measurement-noise tolerance only.
+
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.
 Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s

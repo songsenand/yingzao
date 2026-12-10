@@ -11705,7 +11705,8 @@ export function registerCadTools(
         (report.summary.insertions
           ? ` · 装入 ${report.summary.insertions.free} 可插 / ${report.summary.insertions.blockedUntil} 需换序 / ` +
             `${report.summary.insertions.blocked} 堵死` +
-            (report.summary.insertions.skipped ? ` / ${report.summary.insertions.skipped} 跳过` : '')
+            (report.summary.insertions.skipped ? ` / ${report.summary.insertions.skipped} 跳过` : '') +
+            (report.summary.insertions.warnings ? ` / ${report.summary.insertions.warnings} 压装警告` : '')
           : ''),
       // The manifest IS the subject of a contract check: re-running it after a
       // design change replaces the previous verdict, while a negative control
@@ -11810,6 +11811,7 @@ export function registerCadTools(
                   blockedUntil: { type: 'integer', required: true },
                   blocked: { type: 'integer', required: true },
                   skipped: { type: 'integer', required: true },
+                  warnings: { type: 'integer', required: true },
                 },
               },
             },

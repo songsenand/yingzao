@@ -9459,3 +9459,28 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **影响：** `python/cad_worker/worker.py`（`op_retention` 的 `marginMm` / `toOutside` / `cleared` 与粗筛）、
 `src/host/insertions.ts`（按 `clearedAt` 判 free / skipped）、验收与文档的 travel 语义；爆炸视图可直接用
 `clearedAt` 作为分离距离。
+
+## 2026-12-10：压装座要报备，范围与体积都设限；超限只警告、未报备一律阻断
+
+**触发条件：** 第 1 条（用户拍板的交付门政策）、第 3 条（契约字段与判定语义）、第 4 条（影响检查、交付与后续爆炸/顺序）。
+
+**要解决的问题：** 绝对相交会把压配/热装一律判成"堵死"，而真实设计里座本来就可以过盈。反过来，只要允许过盈就把一大坨干涉也放过去，同样不可接受：一个 25mm³ 的座和一团 200mm³ 的"压进去"不是一回事。
+
+**决策内容：**
+
+1. **声明式**：插入条目新增可选 `pressFit { kind: "press"|"thermal", bandMm, maxVolumeMm3, by? }`。`bandMm` 限定"只允许座附近"，`maxVolumeMm3` 限定"最多压进去多少"；两者都由人给，引擎不给产品默认值。
+2. **判定**：
+   - 全程重叠 ≤ 0.5mm³ → 通过（接触噪声，非压装）；
+   - band 内、已声明、≤ 上限 → 通过并回显实测体积；
+   - band 内、已声明、> 上限 → **警告，不阻断**（run 不变红，summary 计 warnings）；
+   - band 内、未声明 → **阻断**（提示 declare pressFit）；
+   - 越出 band → **阻断**（范围不成立）；
+   - band 内但重叠超过装配位姿的重叠（往实体里压）→ **阻断**（是撞，不是座）。
+3. **实现**：`op_retention` 增 `bandMm`、`contactEpsMm3`，在 band 内记录每步交集体积并返回 `interference`；band 外第一次接触即阻断；band 内以 home 重叠为基线，增长即阻断。
+4. **不计算**压入力/加热温度：那是工艺，几何只回答"体积与位置"。
+
+**理由：** 声明把人做的工艺决定写进契约；范围 + 体积把"可压"限制在座和合理量级；"超限警告"不让数字误差变成交付墙，"未声明阻断"不让沉默变成通过。
+
+**依据：** Ø8.2 轴压进 Ø8 孔、啮合 10mm，座内体积 **25.4mm³**（fixture 实测 24.1，网格离散）；p5 盲孔 + 焊死盖板 18.5mm 外，声明 band 12 仍在 +18.5 处阻断（声明不能越界豁免）；p4 0.25mm³ 的接触噪声在未声明时通过。`accept-insert-path` 42 项、`accept-retention` 27 项全绿。
+
+**影响：** `assembly-manifest.schema.json`、`src/host/manifest.ts`、`python/cad_worker/worker.py`、`src/host/insertions.ts`、`accept-insert-path.mjs`、`docs/llm/assembly.md` 与英文版、skill、DESIGN、spec；交付审计的"警告不阻断"目前体现为 check 的 summary，独立审计条目留待后续。

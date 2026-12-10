@@ -46,12 +46,28 @@ export interface InsertionResult {
   blocking?: { side: InsertionSide; by: string | null; atMm: number }[];
   /** For free: the first distance at which the part's box leaves every other part. */
   clearedAt?: number;
+  /** Declared seat interference and what was measured (press/thermal). */
+  fit?: {
+    kind: 'press' | 'thermal';
+    bandMm: number;
+    maxVolumeMm3: number;
+    measuredMaxVolumeMm3: number;
+    atMm: number | null;
+  };
+  /** A declared seat whose measured volume exceeds the declared cap: a warning,
+   *  never a pass (it does not turn the run red, but it must be seen). */
+  warning?: string;
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
   reason?: string;
   note?: string;
 }
+
+/** Measurement tolerance for "contact, not interference", mm3. This is noise
+ *  (tessellation/contact), not a product threshold; press/thermal volumes are
+ *  USER-DECLARED per insertion. */
+export const CONTACT_EPS_MM3 = 0.5;
 
 /** The promise, repeated on every report so nobody reads `free` as "it assembles". */
 export const INSERTION_SCOPE =
@@ -70,7 +86,7 @@ export function applyInsertionResults(
     insertions?: InsertionResult[];
     insertionScope?: string;
     overallStatus: 'pass' | 'check' | 'fail';
-    summary: { insertions?: { total: number; free: number; blockedUntil: number; blocked: number; skipped: number } };
+    summary: { insertions?: { total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number } };
   },
   results: InsertionResult[],
 ): void {
@@ -84,6 +100,7 @@ export function applyInsertionResults(
     blockedUntil: count('blocked-until'),
     blocked: count('blocked'),
     skipped: count('skipped'),
+    warnings: results.filter((r) => r.warning).length,
   };
   if (report.summary.insertions.blocked > 0) report.overallStatus = 'fail';
   else if (report.summary.insertions.skipped > 0 && report.overallStatus === 'pass') report.overallStatus = 'check';
@@ -188,6 +205,7 @@ export async function checkManifestInsertions(
           name: string;
           freeDirections?: number[][];
           cleared?: { direction: number[]; atMm: number }[];
+          interference?: { direction: number[]; maxVolumeMm3: number; atMm: number | null }[];
           blocked?: { direction: number[]; atMm: number; by?: string | null }[];
         }[];
         sequence?: { step: number; name: string; direction: number[]; removedBefore?: string[] }[];
@@ -203,6 +221,10 @@ export async function checkManifestInsertions(
           // margin 0 (decided 2026-12-10): "cleared" is geometric separation,
           // not a process gap. A process gap is a separate declaration.
           marginMm: 0,
+          bandMm: decl.pressFit?.bandMm ?? 0,
+          // Contact noise (a sliver of overlap) is not an obstruction; a real
+          // seat is >> this and is judged by the declared volume.
+          contactEpsMm3: CONTACT_EPS_MM3,
           toOutside,
           // The op always tries the six world axes; these add the declared axis
           // when it is not axis-aligned. Both signs: the entry side is unknown.
@@ -236,15 +258,65 @@ export async function checkManifestInsertions(
         if (!wanted.includes(side)) continue;
         clearedSides.set(side, Math.min(clearedSides.get(side) ?? Infinity, c.atMm));
       }
+      const fitFor = (side: InsertionSide): { volume: number; atMm: number | null } => {
+        let volume = 0;
+        let atMm: number | null = null;
+        for (const entry of row.interference ?? []) {
+          if (!onAxis(entry.direction) || sideOf(entry.direction, axis) !== side) continue;
+          if (entry.maxVolumeMm3 > volume) {
+            volume = entry.maxVolumeMm3;
+            atMm = entry.atMm;
+          }
+        }
+        return { volume, atMm };
+      };
       const usable = [...clearedSides.entries()]
         .filter(([, at]) => at <= decl.travelMm + 1e-9)
         .map(([side]) => side);
       if (usable.length > 0) {
+        // A side that clears can still have interference on the seat inside the
+        // declared band. Clean > declared-within-cap > declared-over-cap >
+        // undeclared (blocked). The last class is never a pass: an undeclared
+        // press fit is an unverified claim, not a tolerated one.
+        const rank = (side: InsertionSide): number => {
+          const f = fitFor(side).volume;
+          if (f <= CONTACT_EPS_MM3) return 0;
+          if (!decl.pressFit) return 3;
+          return f <= decl.pressFit.maxVolumeMm3 ? 1 : 2;
+        };
+        const chosen = usable.sort((a, b) => rank(a) - rank(b) || clearedSides.get(a)! - clearedSides.get(b)!)[0]!;
+        const fit = fitFor(chosen);
+        const clearedAt = clearedSides.get(chosen)!;
+        if (rank(chosen) === 3) {
+          results.push({
+            ...base,
+            verdict: 'blocked',
+            entrySides: [],
+            reason: `undeclared interference ${fit.volume.toFixed(2)}mm3 on the seat ` +
+              `(within ${decl.pressFit ? decl.pressFit.bandMm : 0}mm of the pose) — declare pressFit ` +
+              'with bandMm/maxVolumeMm3, or change the fit',
+          });
+          continue;
+        }
+        const warning = rank(chosen) === 2 && decl.pressFit
+          ? `pressFit declared ${decl.pressFit.maxVolumeMm3}mm3, measured ${fit.volume.toFixed(2)}mm3 ` +
+            `(warning, not a pass)`
+          : undefined;
         results.push({
           ...base,
           verdict: 'free',
-          entrySides: usable.sort(),
-          clearedAt: Math.min(...usable.map((side) => clearedSides.get(side)!)),
+          entrySides: [chosen],
+          clearedAt,
+          ...(fit.volume > 0 && decl.pressFit
+            ? { fit: {
+                kind: decl.pressFit.kind,
+                bandMm: decl.pressFit.bandMm,
+                maxVolumeMm3: decl.pressFit.maxVolumeMm3,
+                measuredMaxVolumeMm3: fit.volume,
+                atMm: fit.atMm,
+              } }
+          : {}),
+          ...(warning ? { warning } : {}),
         });
         continue;
       }
@@ -305,10 +377,11 @@ export async function checkManifestInsertions(
         verdict: 'blocked',
         entrySides: [],
         ...(blocking.length > 0 ? { blocking } : {}),
-        reason: blocking.length > 0
+        reason: (blocking.length > 0
           ? blocking.map((b) => `${b.side} blocked ${b.atMm.toFixed(2)}mm from the pose` +
             (b.by ? ` by "${b.by}"` : '')).join('; ')
-          : 'blocked along the declared axis',
+          : 'blocked along the declared axis') +
+          (decl.pressFit ? '' : '; if this seat is an intentional press/thermal fit, declare pressFit'),
       });
     }
   }

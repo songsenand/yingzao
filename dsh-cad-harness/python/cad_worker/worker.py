@@ -9804,10 +9804,12 @@ def op_retention(params: dict) -> dict:
       marginMm        clearance required for "cleared", mm (default 0)
       toOutside       true: sweep each part up to the assembly diagonal + its own
                       extent and report `cleared` per direction (the path layer)
+      bandMm          interference allowed only within this distance from the
+                      assembled pose (the seat); beyond it, a first contact blocks
       directions      optional extra world directions [[x,y,z], ...]
       includePartAxes default true: add each part's principal axes
     returns:
-      {travelMm, stepMm, marginMm, toOutside, ground, freeParts, core, sequence, parts, note}
+      {travelMm, stepMm, marginMm, toOutside, bandMm, ground, freeParts, core, sequence, parts, note}
     """
     import numpy as np
     from manifold3d import Error, Manifold, Mesh
@@ -9853,6 +9855,15 @@ def op_retention(params: dict) -> dict:
     if margin < 0:
         raise ValueError(f"marginMm (={margin}) must be >= 0")
     to_outside = bool(params.get("toOutside", False))
+    band = float(params.get("bandMm", 0.0))
+    if band < 0:
+        raise ValueError(f"bandMm (={band}) must be >= 0")
+    # Contacts below this volume are measurement noise (tessellation / touching),
+    # not interference. Retention keeps the 1e-3 default; the path layer passes
+    # 0.5 so "a sliver of overlap" does not turn into a blocked path.
+    contact_eps = float(params.get("contactEpsMm3", 1e-3))
+    if contact_eps <= 0:
+        raise ValueError(f"contactEpsMm3 (={contact_eps}) must be > 0")
     aabbs = [(V.min(axis=0), V.max(axis=0)) for V in vertices]
     diagonal = float(np.linalg.norm(
         np.max([a[1] for a in aabbs], axis=0) - np.min([a[0] for a in aabbs], axis=0)))
@@ -9892,8 +9903,14 @@ def op_retention(params: dict) -> dict:
                     add_unique(dirs, -axis)
         part_dirs.append(dirs)
 
-    def sweep_until(index, present, direction, cap):
-        """(first_contact, cleared) along `direction`, up to `cap`.
+    def sweep_until(index, present, direction, cap, band=0.0):
+        """(first_contact, cleared, fit) along `direction`, up to `cap`.
+
+        `fit` is the interference measured inside `band` (the declared seat):
+        within it a contact does NOT block, it is measured and returned so the
+        caller can compare it with the declared press/thermal volume. Beyond the
+        band the first contact blocks — that is an obstruction on the path, not
+        the seat.
 
         Broad phase: a step whose moved AABB touches no other part's AABB is
         CLEARED (nothing can be closer than `margin`) and ends the sweep; only
@@ -9916,21 +9933,40 @@ def op_retention(params: dict) -> dict:
         # way, so nothing can be hit further out either.
         env_lo = np.min([aabbs[j][0] for j in present], axis=0)
         env_hi = np.max([aabbs[j][1] for j in present], axis=0)
+        # The seat's overlap at the assembled pose. Inside the band, contact is
+        # tolerated only while it does NOT grow beyond this: a part pushed into
+        # the floor of a blind pocket overlaps MORE, and that is an obstruction,
+        # not a press fit (found on the p5 fixture: moving -Z read as a 125mm3
+        # "fit" and the part passed through the base).
+        home_overlap = 0.0
+        if band > 0:
+            for j in present:
+                home_overlap += abs((moving ^ solids[j]).volume())
         steps = int(math.ceil(cap / step - 1e-9))
+        fit = {"maxVolumeMm3": 0.0, "atMm": None}
         for k in range(1, steps + 1):
             t = min(k * step, cap)
             shift = direction * t
             mlo, mhi = lo + shift, hi + shift
             if np.any((mlo > env_hi + margin) | (mhi < env_lo - margin)):
-                return None, round(float(t), 3)
+                return None, round(float(t), 3), fit
             cand = [j for j in present
                     if np.all(mlo - margin <= aabbs[j][1]) and np.all(mhi + margin >= aabbs[j][0])]
+            volume = 0.0
+            hit = False
             for j in cand:
-                if abs((moving.translate(tuple(shift)) ^ solids[j]).volume()) > 1e-3:
-                    return round(float(t), 3), None
+                vol = abs((moving.translate(tuple(shift)) ^ solids[j]).volume())
+                if vol > contact_eps:
+                    hit = True
+                    volume += vol
+                    if t > band + 1e-9 or volume > home_overlap + contact_eps:
+                        return round(float(t), 3), None, fit
+            if t <= band + 1e-9 and volume > fit["maxVolumeMm3"]:
+                fit["maxVolumeMm3"] = volume
+                fit["atMm"] = round(float(t), 3)
             if t >= cap:
                 break
-        return None, None
+        return (None, None, fit) if not hit else (None, None, fit)
 
     def blocking_part(index, present, direction, at):
         probe = solids[index].translate(tuple(direction * at))
@@ -9948,16 +9984,22 @@ def op_retention(params: dict) -> dict:
     for index, part in enumerate(parts):
         if index in ground_idx:
             rows.append({"name": part["name"], "verdict": "ground", "tested": 0,
-                         "freeDirections": [], "cleared": [], "blocked": [], "removableAtStep": None})
+                         "freeDirections": [], "cleared": [], "interference": [], "blocked": [], "removableAtStep": None})
             continue
         present = [j for j in range(len(parts)) if j != index]
         cap_row = travel
         if to_outside:
             extent = float(np.linalg.norm(np.asarray(aabbs[index][1]) - np.asarray(aabbs[index][0])))
             cap_row = diagonal + extent
-        free, blocked, cleared = [], [], []
+        free, blocked, cleared, interference = [], [], [], []
         for direction in part_dirs[index]:
-            at, clear_at = sweep_until(index, present, direction, cap_row)
+            at, clear_at, fit = sweep_until(index, present, direction, cap_row, band)
+            if fit["maxVolumeMm3"] > 1e-3:
+                interference.append({
+                    "direction": [round(float(c), 4) for c in direction],
+                    "maxVolumeMm3": round(float(fit["maxVolumeMm3"]), 3),
+                    "atMm": fit["atMm"],
+                })
             if at is None:
                 free.append([round(float(c), 4) for c in direction])
                 if clear_at is not None:
@@ -9971,6 +10013,7 @@ def op_retention(params: dict) -> dict:
             "tested": len(part_dirs[index]),
             "freeDirections": free,
             "cleared": cleared,
+            "interference": interference,
             "blocked": blocked[:6],
             "blockedOmitted": max(0, len(blocked) - 6),
             "removableAtStep": 0 if free else None,
@@ -10026,6 +10069,7 @@ def op_retention(params: dict) -> dict:
         "stepMm": step,
         "marginMm": margin,
         "toOutside": to_outside,
+        "bandMm": band,
         "ground": sorted(ground),
         "freeParts": free_names,
         "acceptedFree": sorted(accepted_free),

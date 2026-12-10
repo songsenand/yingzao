@@ -188,6 +188,18 @@ export interface ManifestInsertion {
   travelMm: number;
   /** Entry side relative to the datum's dir; absent = either side. */
   from?: '+' | '-';
+  /**
+   * A seat that is meant to interfere (press/thermal). Only declared
+   * interference is tolerated, only inside `bandMm`, only up to `maxVolumeMm3`;
+   * exceeding the volume is a warning, not a pass. See INSERT-PATH-SPEC §4.
+   */
+  pressFit?: {
+    kind: 'press' | 'thermal';
+    bandMm: number;
+    maxVolumeMm3: number;
+    by?: 'user' | 'assumed';
+    note?: string;
+  };
   note?: string;
 }
 
@@ -878,6 +890,29 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
     if (raw.note !== undefined && typeof raw.note !== 'string') {
       issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
     }
+    if (raw.pressFit !== undefined) {
+      const pf = raw.pressFit;
+      const pp = `${p}/pressFit`;
+      if (!isObj(pf)) {
+        issues.push({ path: pp, expected: 'a pressFit object {kind, bandMm, maxVolumeMm3}', got: got(pf) });
+      } else {
+        if (pf.kind !== 'press' && pf.kind !== 'thermal') {
+          issues.push({ path: `${pp}/kind`, expected: '"press" or "thermal"', got: got(pf.kind) });
+        }
+        for (const key of ['bandMm', 'maxVolumeMm3'] as const) {
+          const v = pf[key];
+          if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+            issues.push({ path: `${pp}/${key}`, expected: 'a finite number > 0', got: got(v) });
+          }
+        }
+        if (pf.by !== undefined && pf.by !== 'user' && pf.by !== 'assumed') {
+          issues.push({ path: `${pp}/by`, expected: '"user", "assumed" or absent', got: got(pf.by) });
+        }
+        if (pf.note !== undefined && typeof pf.note !== 'string') {
+          issues.push({ path: `${pp}/note`, expected: 'a string', got: got(pf.note) });
+        }
+      }
+    }
   });
 }
 
@@ -911,6 +946,29 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
     }
     if (raw.note !== undefined && typeof raw.note !== 'string') {
       issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
+    }
+    if (raw.pressFit !== undefined) {
+      const pf = raw.pressFit;
+      const pp = `${p}/pressFit`;
+      if (!isObj(pf)) {
+        issues.push({ path: pp, expected: 'a pressFit object {kind, bandMm, maxVolumeMm3}', got: got(pf) });
+      } else {
+        if (pf.kind !== 'press' && pf.kind !== 'thermal') {
+          issues.push({ path: `${pp}/kind`, expected: '"press" or "thermal"', got: got(pf.kind) });
+        }
+        for (const key of ['bandMm', 'maxVolumeMm3'] as const) {
+          const v = pf[key];
+          if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+            issues.push({ path: `${pp}/${key}`, expected: 'a finite number > 0', got: got(v) });
+          }
+        }
+        if (pf.by !== undefined && pf.by !== 'user' && pf.by !== 'assumed') {
+          issues.push({ path: `${pp}/by`, expected: '"user", "assumed" or absent', got: got(pf.by) });
+        }
+        if (pf.note !== undefined && typeof pf.note !== 'string') {
+          issues.push({ path: `${pp}/note`, expected: 'a string', got: got(pf.note) });
+        }
+      }
     }
   });
 }
