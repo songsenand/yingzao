@@ -251,6 +251,12 @@ pin in a sleeve, a hinge) and are not assembly steps. Declare it at the manifest
 - this is how "not separable" is expressed: a part blocked only by a printed pair is `blocked`, not
   `blocked-until`.
 
+**Bayonet / twist-lock (`twistDeg`).** A guard or motor door that must be turned before it pulls:
+`{ along, travelMm, twistDeg }`. The check samples the rotation about the same datum axis (8 steps) to
+prove the turn itself does not collide, then sweeps the twisted part along the axis; the wrong way or no
+twist does not pass, and a twist that sweeps through a rib is blocked. The exploded view turns first and
+then pulls, proportional to the slider.
+
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.
 Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s

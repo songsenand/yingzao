@@ -118,7 +118,19 @@ for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), 
                 ('pip_a', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 5])),
                 ('pip_b', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 15.3])),
                 ('pip_b_tight', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 15.1])),
-                ('pip_b_fused', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 14.9]))]:
+                ('pip_b_fused', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 14.9])),
+                ('tw_base', (Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
+                    + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
+                    - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
+                    - Manifold.cube([6, 4, 2], center=True).translate([-12, 0, 9])),
+                ('tw_part', Manifold.cylinder(6, 9, 9, 64).translate([0, 0, 6])
+                    + Manifold.cube([6, 4, 2], center=True).translate([10.5, 0, 7])
+                    + Manifold.cube([6, 4, 2], center=True).translate([-10.5, 0, 7])),
+                ('tw_base_rib', (Manifold.cube([40, 40, 6], center=True).translate([0, 0, 3]) - Manifold.cylinder(8, 10, 10, 64).translate([0, 0, -1]))
+                    + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
+                    - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
+                    - Manifold.cube([6, 4, 2], center=True).translate([-12, 0, 9])
+                    + Manifold.cube([4, 4, 2], center=True).translate([11 * 0.9396926, 11 * 0.3420201, 7]))]:
     stl(out + '/' + name + '.stl', m)
 `;
 const generated = join(root, 'generated');
@@ -152,6 +164,9 @@ putVersion('v114', join(generated, 'pip_a.stl'), zAxis('轴'));
 putVersion('v115', join(generated, 'pip_b.stl'), zAxis('轴'));
 putVersion('v116', join(generated, 'pip_b_tight.stl'), zAxis('轴'));
 putVersion('v117', join(generated, 'pip_b_fused.stl'), zAxis('轴'));
+putVersion('v118', join(generated, 'tw_base.stl'), zAxis('轴'));
+putVersion('v119', join(generated, 'tw_part.stl'), zAxis('轴'));
+putVersion('v120', join(generated, 'tw_base_rib.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -233,6 +248,15 @@ const pip = (bVersion, gapMinMm = 0.2) => manifest('pip', [
 const q1 = writeManifest('q1.json', pip('v115'));
 const q2 = writeManifest('q2.json', pip('v116'));
 const q3 = writeManifest('q3.json', pip('v117'));
+const tw = (twistDeg, baseVersion = 'v118') => manifest('twist', [
+  { id: 'base', kind: 'part', version: baseVersion },
+  { id: 'cap', kind: 'part', version: 'v119', transform: { rotate: [0, 0, 42] },
+    insertions: [{ along: '轴', travelMm: 30, ...(twistDeg === undefined ? {} : { twistDeg }) }] },
+]);
+const t1 = writeManifest('t1.json', tw(-42));
+const t2 = writeManifest('t2.json', tw(42));
+const t3 = writeManifest('t3.json', tw(undefined));
+const t4 = writeManifest('t4.json', tw(-42, 'v120'));
 const o6 = writeManifest('o6.json', manifest('fan-pip', [
   { id: 'base', kind: 'part', version: 'v110' },
   { id: 'blade', kind: 'part', version: 'v112', transform: { rotate: [0, 0, 90] } },
@@ -344,6 +368,27 @@ check(fanPip?.verdict === 'blocked',
   const paths = issues.map((i) => i.path);
   check(paths.includes('/printInPlace/0/a') && paths.includes('/printInPlace/0/gapMinMm'),
     'printInPlace rejects an unknown part id and a non-positive gap', JSON.stringify(paths));
+}
+
+// ── 4e. twist-lock: rotate about the same axis, then pull ──────────────────
+const tw1 = (await checkManifestInsertions(store, t1))[0];
+check(tw1?.verdict === 'free' && tw1?.twist?.angleDeg === -42 && Math.abs((tw1?.clearedAt ?? 0) - 4.5) < 0.01,
+  'a 42° twist aligns the lugs with the notches, then the part pulls free',
+  JSON.stringify({ verdict: tw1?.verdict, twist: tw1?.twist, clearedAt: tw1?.clearedAt }));
+const tw2 = (await checkManifestInsertions(store, t2))[0];
+check(tw2?.verdict === 'blocked', 'twisting the WRONG way does not open the bayonet', tw2?.verdict);
+const tw3 = (await checkManifestInsertions(store, t3))[0];
+check(tw3?.verdict === 'blocked', 'without a twist the lugs are under the flange', tw3?.verdict);
+const tw4 = (await checkManifestInsertions(store, t4))[0];
+check(tw4?.verdict === 'blocked' && /twist collides/.test(tw4?.reason ?? ''),
+  'a twist that sweeps through a rib is blocked (the rotation is checked, not only its end)',
+  tw4?.reason);
+{
+  const bad = JSON.parse(readFileSync(t1, 'utf8'));
+  bad.root.children[1].insertions[0].twistDeg = 0;
+  const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
+  check(issues.some((i) => i.path.endsWith('/twistDeg')),
+    'twistDeg 0 is refused (omit the field for a straight path)', JSON.stringify(issues.map((i) => i.path)));
 }
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────

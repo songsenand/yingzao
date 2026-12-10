@@ -2218,6 +2218,8 @@ export function PartsPreview(props: {
     box: THREE.Box3;
     /** Declared service pose (from the check's openedBy), applied as the slider opens. */
     pose?: { angleDeg: number; point: THREE.Vector3; dir: THREE.Vector3 };
+    /** Bayonet: the part's own twist, applied before the pull. */
+    twist?: { angleDeg: number; point: THREE.Vector3; dir: THREE.Vector3 };
   }[]>([]);
   const baseViewRef = useRef<{ center: THREE.Vector3; radius: number } | null>(null);
   useGround(sceneRef, props.background);
@@ -2308,7 +2310,9 @@ export function PartsPreview(props: {
             const rep = await res.json() as {
               insertions?: {
                 part: string; verdict: string; axisWorld?: number[]; clearedAt?: number;
-                entrySides?: string[]; openedBy?: { part: string; angleDeg: number; axisPoint?: number[]; axisDir?: number[] }[];
+                entrySides?: string[];
+                twist?: { angleDeg: number; axisPoint?: number[]; axisDir?: number[] };
+                openedBy?: { part: string; angleDeg: number; axisPoint?: number[]; axisDir?: number[] }[];
               }[];
               printInPlace?: { a: string; b: string }[];
             };
@@ -2321,7 +2325,12 @@ export function PartsPreview(props: {
               const sign = ins.entrySides?.[0] === '-' ? -1 : 1;
               const dir = new THREE.Vector3(ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0)
                 .multiplyScalar(sign).normalize();
-              return { dir, span: ins.clearedAt };
+              return {
+                dir, span: ins.clearedAt,
+                ...(ins.twist && Array.isArray(ins.twist.axisPoint) && Array.isArray(ins.twist.axisDir)
+                  ? { twist: ins.twist as { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] } }
+                  : {}),
+              };
             });
             for (const ins of rep.insertions ?? []) {
               for (const pose of ins.openedBy ?? []) {
@@ -2342,6 +2351,14 @@ export function PartsPreview(props: {
         const records = loadedMeshes.map(({ mesh, name }, i) => ({
           mesh, base: mesh.position.clone(), baseQuat: mesh.quaternion.clone(),
           dir: steps[i]!.dir, span: steps[i]!.span, pose: poses.get(name),
+          twist: (() => {
+            const t = hints?.[i]?.twist;
+            return t ? {
+              angleDeg: t.angleDeg,
+              point: new THREE.Vector3(t.axisPoint[0] ?? 0, t.axisPoint[1] ?? 0, t.axisPoint[2] ?? 0),
+              dir: new THREE.Vector3(t.axisDir[0] ?? 0, t.axisDir[1] ?? 0, t.axisDir[2] ?? 0).normalize(),
+            } : undefined;
+          })(),
           // The part's authored world box, kept so the exploded framing can be
           // the UNION of the moved boxes instead of a sphere guessed from the
           // authored radius. The guess left a small dock's machine in a third of
@@ -2373,19 +2390,24 @@ export function PartsPreview(props: {
   useEffect(() => {
     const f = explode ? explodePct / 100 : 0;
     for (const rec of partsRef.current) {
-      // The service pose (e.g. the blade turned to open the screw's path) grows
-      // with the slider: at 0 it is the authored assembly, at 100 it is the pose
-      // the check validated. Rotation is about the joint's world axis, so the
-      // position must orbit that axis too, not just the quaternion change.
-      const q = rec.pose && f > 0
-        ? new THREE.Quaternion().setFromAxisAngle(rec.pose.dir, THREE.MathUtils.degToRad(rec.pose.angleDeg * f))
-        : null;
-      const base = q && rec.pose
-        ? rec.base.clone().sub(rec.pose.point).applyQuaternion(q).add(rec.pose.point)
-        : rec.base.clone();
-      rec.mesh.position.copy(base).addScaledVector(rec.dir, rec.span * f);
-      if (q) rec.mesh.quaternion.copy(q).multiply(rec.baseQuat);
-      else rec.mesh.quaternion.copy(rec.baseQuat);
+      // Two declared rotations can grow with the slider: the part's own twist
+      // (bayonet: rotate, then pull) and a service pose another part needs
+      // (openedBy). At 0 it is the authored assembly, at 100 the validated pose.
+      // Both orbit a world axis, so the position moves with the quaternion.
+      let pos = rec.base.clone();
+      let quat = rec.baseQuat.clone();
+      if (rec.twist && f > 0) {
+        const q = new THREE.Quaternion().setFromAxisAngle(rec.twist.dir, THREE.MathUtils.degToRad(rec.twist.angleDeg * f));
+        pos = rec.twist.point.clone().add(pos.sub(rec.twist.point).applyQuaternion(q));
+        quat = q.multiply(quat);
+      }
+      if (rec.pose && f > 0) {
+        const q = new THREE.Quaternion().setFromAxisAngle(rec.pose.dir, THREE.MathUtils.degToRad(rec.pose.angleDeg * f));
+        pos = rec.pose.point.clone().add(pos.sub(rec.pose.point).applyQuaternion(q));
+        quat = q.multiply(quat);
+      }
+      rec.mesh.position.copy(pos).addScaledVector(rec.dir, rec.span * f);
+      rec.mesh.quaternion.copy(quat);
     }
     if (!ready) return;
     if (!explode) {

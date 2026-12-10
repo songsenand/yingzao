@@ -189,6 +189,12 @@ export interface ManifestInsertion {
   /** Entry side relative to the datum's dir; absent = either side. */
   from?: '+' | '-';
   /**
+   * Bayonet/twist-lock: rotate about the same datum axis by this many degrees
+   * (right-handed) BEFORE the straight pull. The rotation sweep is checked for
+   * collisions, then the twisted pose is swept. Absent = straight path.
+   */
+  twistDeg?: number;
+  /**
    * Configuration moves that open the path: rotate one endpoint of a joint
    * before sweeping. Each pose is validated (no interference) before the path
    * is judged. v1: one pose per part, rotation only.
@@ -902,6 +908,13 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
     if (raw.note !== undefined && typeof raw.note !== 'string') {
       issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
     }
+    if (raw.twistDeg !== undefined) {
+      if (typeof raw.twistDeg !== 'number' || !Number.isFinite(raw.twistDeg)) {
+        issues.push({ path: `${p}/twistDeg`, expected: 'a finite number (degrees)', got: got(raw.twistDeg) });
+      } else if (raw.twistDeg === 0) {
+        issues.push({ path: `${p}/twistDeg`, expected: 'a non-zero rotation (omit the field for a straight path)', got: '0' });
+      }
+    }
     if (raw.openedBy !== undefined) {
       const list = raw.openedBy;
       const op = `${p}/openedBy`;
@@ -985,6 +998,13 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
     }
     if (raw.note !== undefined && typeof raw.note !== 'string') {
       issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
+    }
+    if (raw.twistDeg !== undefined) {
+      if (typeof raw.twistDeg !== 'number' || !Number.isFinite(raw.twistDeg)) {
+        issues.push({ path: `${p}/twistDeg`, expected: 'a finite number (degrees)', got: got(raw.twistDeg) });
+      } else if (raw.twistDeg === 0) {
+        issues.push({ path: `${p}/twistDeg`, expected: 'a non-zero rotation (omit the field for a straight path)', got: '0' });
+      }
     }
     if (raw.openedBy !== undefined) {
       const list = raw.openedBy;

@@ -9562,3 +9562,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-explode` 26 项全绿，新增：声明路径覆盖方向与距离（+Y / 42）、套打 `hold` 归零、无 hint 的件保持几何计划；`tsc --noEmit` 通过。客户端渲染本身未做浏览器截图验证（需要重建前端后在真实项目里看）。
 
 **影响：** `src/client/explode.ts`、`src/client/playback.ts`、`src/host/insertions.ts`（`openedBy` 补轴）、`accept-explode.mjs`、README、docs/llm 中英、DESIGN、TODO。
+
+## 2026-12-10：旋锁路径进契约——`twistDeg` 先转后拔，转动本身也要验
+
+**触发条件：** 第 1 条（用户要求先做旋锁路径，风扇的护网/仓盖就是这一类）、第 3 条（契约字段与判定语义）、第 4 条（影响检查、爆炸图与后续装配顺序）。
+
+**要解决的问题：** 风扇的护网和电机仓盖是"转 42° 再拔"的旋锁。只测直线会判 blocked（真实可拆），而只测"转到位后的直线"会漏掉转动途中撞到筋/卡扣的情况。
+
+**决策内容：**
+
+1. 插入条目新增可选 `twistDeg`：绕**同一** `along` datum 轴右手转该角度，再沿轴直线拔出；`twistDeg` 不能为 0（直线就省略字段）。
+2. 检查分两段：先把转动按 8 段采样，逐段验与其余件的干涉（转动撞筋 → 阻断）；再把转到位后的件沿轴扫到包络盒外（路径仍被挡 → 不通过）。
+3. 结果回显 `twist: {angleDeg, axisPoint, axisDir}`；爆炸图按滑块比例先转、再沿轴移出。
+4. v1 边界：只支持"绕同一轴转 + 直线"，边转边进给不建模。
+
+**理由：** 旋锁的失效模式在转动段（卡扣/筋），只验终点会给出假 free；用同一 datum 轴让"转"和"拔"共享一个轴定义；8 段采样在精度和成本间取平衡（风扇级零件每段 <0.1s）。
+
+**依据：** 新 fixture（法兰 + 两个缺口 + 42° 凸耳 + 42° 姿态）：`twistDeg -42` → free（cleared 4.5mm）；不转/转反 → blocked；在 20° 处加筋 → blocked "the twist collides at -5.3° 6.40mm3"；`twistDeg 0` 被结构校验拒绝。`accept-insert-path` 58 项全绿。
+
+**影响：** schema、`manifest.ts`、`insertions.ts`、`accept-insert-path.mjs`、`src/client/explode.ts` 与 `playback.ts`（旋锁动画）、docs/llm 中英、skill、DESIGN、spec、TODO。

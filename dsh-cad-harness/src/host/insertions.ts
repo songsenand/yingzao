@@ -66,6 +66,8 @@ export interface InsertionResult {
   /** True when the path is only clear WITH the pose (the unposed sweep did not
    *  clear): the assembly/explosion order must include the pose first. */
   needsPose?: boolean;
+  /** Bayonet path: the part twists about this axis, then pulls straight. */
+  twist?: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] };
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
@@ -211,7 +213,10 @@ export async function checkManifestInsertions(
         results.push(skip(holes.error));
         continue;
       }
-      const axis = norm(rotateVec(holes.dir, flat.transform?.rotate as [number, number, number] | undefined));
+      const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
+      const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
+      const axis = norm(rotateVec(holes.dir, rot));
+      const axisPoint = add3(rotateVec(holes.point, rot), tr);
       base.axisWorld = axis;
 
       // Configuration moves: rotate a joint endpoint to open the path. The pose
@@ -278,6 +283,39 @@ export async function checkManifestInsertions(
       if (poseFailure) {
         results.push({ ...base, verdict: poseFailure.verdict, entrySides: [], reason: poseFailure.reason });
         continue;
+      }
+
+      // Bayonet: rotate about the same datum axis first, then pull. The ROTATION
+      // is sampled for collisions — a twist that sweeps through a rib is not a
+      // path just because the final pose is clear.
+      let twist: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] } | undefined;
+      if (decl.twistDeg !== undefined) {
+        const moving = posed.find((p) => p.name === node.id);
+        if (!moving) { results.push(skip('the moving part has no sweepable mesh')); continue; }
+        let collision: string | null = null;
+        const samples = 8;
+        for (let k = 1; k <= samples && !collision; k++) {
+          const angle = (decl.twistDeg * k) / samples;
+          const baked = await bakePose(moving, axisPoint, axis, angle);
+          const hits = await poseInterferences(
+            { name: node.id, mesh: baked.mesh, aabb: baked.aabb },
+            posed.filter((p) => p.name !== node.id),
+            poseCache,
+          );
+          if (hits.length > 0) {
+            collision = `the twist collides at ${angle.toFixed(1)}°: ` +
+              hits.map((h) => `"${h.by}" ${h.volumeMm3.toFixed(2)}mm3`).join(', ');
+          }
+        }
+        if (collision) {
+          results.push({ ...base, verdict: 'blocked', entrySides: [], reason: collision });
+          continue;
+        }
+        const baked = await bakePose(moving, axisPoint, axis, decl.twistDeg);
+        moving.path = baked.path;
+        moving.rotate = [0, 0, 0];
+        moving.translate = [0, 0, 0];
+        twist = { angleDeg: decl.twistDeg, axisPoint, axisDir: axis };
       }
 
       type SweepReport = {
@@ -402,6 +440,7 @@ export async function checkManifestInsertions(
           entrySides: [chosen],
           clearedAt,
           ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
+          ...(twist ? { twist } : {}),
           ...(fit.volume > 0 && decl.pressFit
             ? { fit: {
                 kind: decl.pressFit.kind,
@@ -451,6 +490,8 @@ export async function checkManifestInsertions(
             entrySides: [],
             order: { step: stepEntry.step, removedBefore: stepEntry.removedBefore ?? [] },
             ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
+            ...(twist ? { twist } : {}),
+          ...(twist ? { twist } : {}),
           });
           continue;
         }
@@ -493,6 +534,8 @@ export async function checkManifestInsertions(
   return results;
 }
 
+const norm3 = (p: readonly number[]): [number, number, number] => [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0];
+
 /**
  * Resolve `along` to a unit direction in the part's own frame. Only `axis` and
  * `cylinder` datums have a direction; a plane/point is a declaration error the
@@ -502,7 +545,7 @@ async function resolveAxis(
   store: VersionStore,
   node: ManifestNode,
   along: string,
-): Promise<{ dir: [number, number, number] } | { error: string }> {
+): Promise<{ dir: [number, number, number]; point: [number, number, number] } | { error: string }> {
   const name = along.trim();
   const raw = await readVersionDatums(store, node.version ?? '');
   const hit = raw.axes.find((d) => d.name === name) ?? raw.cylinders.find((d) => d.name === name);
@@ -511,7 +554,7 @@ async function resolveAxis(
     if (dir[0] === 0 && dir[1] === 0 && dir[2] === 0) {
       return { error: `datum "${name}" has a zero-length direction` };
     }
-    return { dir };
+    return { dir, point: norm3(hit.point as unknown as number[]) };
   }
   const other = [
     ...raw.planes.filter((d) => d.name === name).map(() => 'plane'),
