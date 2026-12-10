@@ -266,6 +266,11 @@ itself must be collision-free (else blocked); the exploded view moves it out, tu
 reports the measured peak; the STRAIN is not verified (geometry cannot). The locked pose must still be
 clear; over-cap is a warning (not a block), and undeclared interference still blocks.
 
+**How to search a path.** `cad_assembly` action `plan_paths`: the agent gives candidates (datum/axis,
+side, twist/unseat/snap) and the engine answers in ONE call with free/blocked, clearedAt/blockedAt,
+blockers and the twist peak. The continuous parameters belong to the engine; the agent picks and
+explains. `free` is still necessary only — write the chosen path into the contract and re-check.
+
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.
 Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s

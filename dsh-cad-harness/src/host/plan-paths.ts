@@ -132,5 +132,9 @@ export async function planPaths(
     marginMm: 0,
     contactEpsMm3: 0.5,
   }) as { candidates?: PlannedPath[] };
-  return [...errors, ...(result.candidates ?? [])];
+  // The worker reports absent measurements as null; the tool output schema (and
+  // JSON in general) should not see a null where the field means "not measured".
+  const clean = (r: PlannedPath): PlannedPath =>
+    Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== undefined)) as unknown as PlannedPath;
+  return [...errors.map(clean), ...(result.candidates ?? []).map(clean)];
 }

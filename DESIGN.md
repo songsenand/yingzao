@@ -343,7 +343,7 @@ validateAssembly(parts, thresholdMm = 0.75): Promise<AssemblyReport>
 
 **插入路径（2026-12-10）**：`node.insertions[{along, travelMm, from?}]` 把「件怎么进去」写进同一份契约（part-local datum，v1 只做直插）；`cad_assembly` check 在装配位姿下沿该轴把件从外面滑进来（复用 worker 的 `retention` 扫掠），给 `free` / `blocked-until`（只在某个拆卸步骤后同轴可通，报告见证顺序，**不算缺陷**）/ `blocked`（任何顺序都不通 → `overallStatus=fail` → `latest-*-failing` 挡住交付）/ `skipped`（无版本、pose 件、datum 缺失、travel 短于**清空距离**）；`twistDeg` 的旋锁路径先转（8 段采样验转动）再沿轴拔出；`unseatMm` 的预行程先沿轴让开（正拉/负推）再转/拔；`snapFit` 允许转动途中的声明弹性干涉（不验应变）；
 `printInPlace [{a,b,gapMinMm}]` 的件是打印成形件：不进拆卸顺序、不能被拆掉、按最小间隙验；
-`plan_paths` 批量算子一次调用测多组候选（agent 提议、引擎搜索/验证）；
+`plan_paths` 批量算子（`cad_assembly` 的 action）一次调用测多组候选（agent 提议、引擎搜索/验证，free 仍只是必要条件）；
 整机爆炸视图消费最新 check 报告的 `axisWorld`/`clearedAt`/`openedBy`/`printInPlace`（无报告时回退几何猜测）；
 声明了 `openedBy [{joint, part, angleDeg}]` 的路径先转开关节（位姿先验不干涉，再扫路径，未声明则由 joint 提示），声明了 `pressFit {kind, bandMm, maxVolumeMm3}` 的座，只容忍 band 内、不超过上限的干涉：未声明阻断、超上限**警告不阻断**（审计里是 `insertion-warning` warn）、越出 band 或比装配位姿更深的干涉阻断。"清空"按**所有其他件的并集包络盒**判：移动件的世界 AABB 离开包络盒才算出去（间隙配合的件永远零相交、空腔里的件不接触却仍在盒内，两者都不能当"外面"）；长度由引擎扫出 `clearedAt`，`travelMm` 只是下限，声明短于它直接 `skipped`。margin 默认 0（分离即几何分离，工艺间隙另算），精确布尔只对 AABB 候选做。它只承诺直线段与装配位姿；twist、顺序最优、公差、柔性不测，`insertionScope` 把这句话带在报告里。不新增 verify 维度、不新增 run kind——证据就是同一次 assembly-check。取舍见 DECISION-LOG 2026-12-10，施工图 `docs/dev/INSERT-PATH-SPEC.md`。
 

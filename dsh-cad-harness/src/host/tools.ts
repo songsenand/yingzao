@@ -11799,7 +11799,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'check_assembly',
     description:
-      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Declared `insertions` (part-local datum, straight) are swept: each part is slid in from outside along its own axis against every pinned part and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part) — the verdict is the assembled pose only, not twist paths, order optimality, tolerances or flex. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
+      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Declared `insertions` (part-local datum) are swept: each part is slid in from outside along its own axis against every pinned part and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part). A `twistDeg` rotates the part about the same axis (8 sampled angles, the turn itself is checked) before the pull; `unseatMm` moves it along the axis first; `snapFit` tolerates a declared transient interference during the turn (strain not verified). The verdict is a NECESSARY condition only (rigid, static): order optimality, tolerances, flex, force and gravity are not tested. Use plan_paths to batch-search candidates before declaring one. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
     parameters: {
       manifestPath: {
         type: 'string',
@@ -12079,6 +12079,109 @@ export function registerCadTools(
     id: 'cad_assembly',
     action: 'check',
     trim: trimAssemblyCheck,
+  });
+
+  // --- plan_paths: the ENGINE half of agent assembly planning -----------------
+  //
+  // The agent proposes candidates (axis/datum, side, twist, unseat); this tests
+  // them in ONE worker call and returns free/blocked, the measured distance, the
+  // blockers and the twist peak. It writes nothing: the agent reads the table,
+  // picks a path, and writes it into the contract. `free` is necessary only
+  // (rigid, static); strain, force and sequence optimality are not verified.
+  registerTool(defineTool({
+    name: 'plan_paths',
+    description:
+      'Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?} ' +
+      'the engine tests the candidate in ONE call and returns per-candidate free/blocked, clearedAt/blockedAt, the blockers at the first ' +
+      'blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and ' +
+      'reads the table; the engine owns the continuous parameters. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment ' +
+      'or twist/unseat); strain, force, gravity, fixtures and order optimality are NOT verified. After choosing, declare the path with ' +
+      'cad_assembly write and re-run the check.',
+    parameters: {
+      manifestPath: {
+        type: 'string',
+        description: 'Assembly manifest path; same resolution as check_assembly. Defaults to "assembly/assembly.json".',
+      },
+      specs: {
+        type: 'array', required: true,
+        description: 'Candidates to test. `along` names a datum on the part (preferred); `axis` is a world direction when no datum exists.',
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            part: { type: 'string', required: true, description: 'Part id in the manifest.' },
+            along: { type: 'string', description: 'Datum name on the part (axis/cylinder).' },
+            axis: { type: 'array', items: { type: 'number' }, description: 'World axis when no datum exists.' },
+            point: { type: 'array', items: { type: 'number' }, description: 'World point on the axis (needed for a twist without `along`).' },
+            sides: { type: 'array', items: { type: 'string' }, description: 'Which sides to test: ["+","-"] (default both) or ["+"].' },
+            travelMm: { type: 'number', required: true, description: 'Sweep distance cap, mm.' },
+            twistDeg: { type: 'number', description: 'Twist about the same axis before the pull (degrees).' },
+            unseatMm: { type: 'number', description: 'Pre-travel along the axis (positive out, negative in).' },
+            snapMaxMm3: { type: 'number', description: 'Declared elastic snap: transient interference allowed during the twist.' },
+          },
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          paths: {
+            type: 'array', required: true,
+            items: {
+              type: 'object', additionalProperties: true,
+              properties: {
+                part: { type: 'string', required: true },
+                axis: { type: 'array', required: true, items: { type: 'number' } },
+                verdict: { type: 'string', required: true },
+                clearedAt: { type: 'number' },
+                blockedAt: { type: 'number' },
+                by: { type: 'string' },
+                blockers: { type: 'array', items: { type: 'string' } },
+                twistDeg: { type: 'number' },
+                unseatMm: { type: 'number' },
+                twistCollisionMm3: { type: 'number' },
+                twistAtDeg: { type: 'number' },
+                warning: { type: 'string' },
+                reason: { type: 'string' },
+              },
+            },
+          },
+          scope: { type: 'string', required: true, description: 'What these verdicts do and do not prove.' },
+        },
+      },
+      render: (_args: unknown, value: unknown) => [{
+        type: 'text',
+        text: (value as { paths?: unknown[]; scope?: string }).paths
+          ? `${(value as { paths: unknown[] }).paths.length} candidate(s)\n${JSON.stringify(value, null, 2)}`
+          : JSON.stringify(value, null, 2),
+      }],
+    },
+    timeoutMs: 300_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as { manifestPath?: string; specs?: Parameters<typeof import('./plan-paths.ts').planPaths>[2] };
+      if (!Array.isArray(a.specs) || a.specs.length === 0) {
+        throw new Error('plan_paths needs a non-empty specs array');
+      }
+      const stores = await allStores(exec);
+      const { path } = await resolveAssemblyManifestPath(a.manifestPath, {
+        workspace: stores.cwd,
+        dataRoot: stores.root,
+      });
+      const { planPaths } = await import('./plan-paths.ts');
+      const paths = await planPaths(stores.store, path, a.specs);
+      return {
+        paths,
+        scope:
+          'engine search for candidate paths; free is NECESSARY ONLY (rigid, static, single straight/twist/unseat segment). '
+          + 'strain, force, gravity, fixtures, assembly order and tolerances are NOT verified. '
+          + 'Write the chosen path into the contract and re-run the assembly check.',
+      } as never;
+    },
+  }), {
+    id: 'cad_assembly',
+    action: 'plan_paths',
+    summary: 'batch-search candidate assembly paths (engine-side); free is necessary only',
   });
 
   // --- recall_reference_image: bring a pruned user attachment back into vision ---

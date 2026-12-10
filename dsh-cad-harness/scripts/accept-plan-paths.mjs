@@ -73,6 +73,25 @@ try {
     JSON.stringify(down));
   check('a twist candidate is answered in the same call', rows.length === 3, `${rows.length} rows`);
   console.log(`      one call, 3 candidates: ${ms}ms`);
+
+  // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);
+  // the tool resolves the manifest and returns the same table.
+  const { registerCadTools } = await import('../src/host/tools.ts');
+  const tools = new Map();
+  registerCadTools({
+    tools: { register: (def) => { tools.set(def.name, def); } },
+    attachments: { saveImages: async (items) => items.map((it) => ({ kind: 'stub', name: it.name })) },
+    reflect: { get: () => undefined }, on: () => {},
+  });
+  const exec = { agent: { session: { header: { id: `plan-${process.pid}-${Date.now()}`, cwd: root } } } };
+  await tools.get('init_project').execute({ dir: root }, exec);
+  const tool = await tools.get('plan_paths').execute({
+    manifestPath,
+    specs: [{ part: 'part', along: '轴', travelMm: 30, sides: ['+'] }],
+  }, exec);
+  check('the plan_paths tool returns the table and the necessary-only scope',
+    tool?.paths?.length === 1 && tool.paths[0]?.verdict === 'free' && /NECESSARY ONLY/.test(tool?.scope ?? ''),
+    JSON.stringify(tool?.paths?.[0] ?? tool));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

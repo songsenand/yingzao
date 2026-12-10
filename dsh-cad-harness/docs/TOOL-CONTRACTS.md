@@ -111,7 +111,7 @@ returns: `scope`, `manifest`, `parts`, `verdict`, `judgement`, `attention`, `bud
 
 Model-facing call: `cad_assembly` action `check` (this section documents the internal op).
 
-Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Declared `insertions` (part-local datum, straight) are swept: each part is slid in from outside along its own axis against every pinned part and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part) — the verdict is the assembled pose only, not twist paths, order optimality, tolerances or flex. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.
+Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Declared `insertions` (part-local datum) are swept: each part is slid in from outside along its own axis against every pinned part and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part). A `twistDeg` rotates the part about the same axis (8 sampled angles, the turn itself is checked) before the pull; `unseatMm` moves it along the axis first; `snapFit` tolerates a declared transient interference during the turn (strain not verified). The verdict is a NECESSARY condition only (rigid, static): order optimality, tolerances, flex, force and gravity are not tested. Use plan_paths to batch-search candidates before declaring one. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
@@ -125,7 +125,7 @@ Validate the assembly manifest (BOM + interface contracts): distance (datum-kind
 cad_assembly({ action: "check", args: { manifestPath: "…" } })
 ```
 
-returns: `overallStatus`, `judgement`, `judgedBy`, `manifestPath`, `contractRevision`, `contractHash`, `adjacencyThresholdMm`, `summary`, `features`, `insertions`, `insertionScope`, `hardViolations`, `intentFlags`, `skipped`, `undeclared`
+returns: `overallStatus`, `judgement`, `judgedBy`, `manifestPath`, `contractRevision`, `contractHash`, `adjacencyThresholdMm`, `summary`, `features`, `printInPlace`, `insertions`, `insertionScope`, `hardViolations`, `intentFlags`, `skipped`, `undeclared`
 
 
 ## `check_cnc_access`
@@ -587,11 +587,29 @@ cad_part({ action: "merge", args: { parts: [], userIntent: "…" } })
 returns: `versionId`, `part`, `triangles`, `volumeMm3`, `sizeMm`, `shells`, `sources`, `warnings`, `durationMs`, `views`
 
 
+## `plan_paths`
+
+Model-facing call: `cad_assembly` action `plan_paths` (this section documents the internal op).
+
+Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?} the engine tests the candidate in ONE call and returns per-candidate free/blocked, clearedAt/blockedAt, the blockers at the first blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and reads the table; the engine owns the continuous parameters. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment or twist/unseat); strain, force, gravity, fixtures and order optimality are NOT verified. After choosing, declare the path with cad_assembly write and re-run the check.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `manifestPath` | string | — | Assembly manifest path; same resolution as check_assembly. Defaults to "assembly/assembly.json". |
+| `specs` | array | **required** | Candidates to test. `along` names a datum on the part (preferred); `axis` is a world direction when no datum exists. |
+
+```js
+cad_assembly({ action: "plan_paths", args: { specs: [] } })
+```
+
+returns: `paths`, `scope`
+
+
 ## `preflight`
 
 Model-facing call: `cad_deliver` action `preflight` (this section documents the internal op).
 
-Run the mandatory delivery sequence in one call: printability for every part (newest version, against the `profileIds` you declare), mesh health, support cost, the assembly contract and the corpus audit with your `claims`. `judgement` is the worst step that RAN; a step that was attempted and failed forces `difficult`, and it never averages away. Steps this cut does not orchestrate at all (simulation evidence, the assembly render) are listed in `coverage.notCovered` with a reason — they are named, not silently green, and they do not enter the judgement. Read `unevaluable` before claiming anything: not-excluded means "no counter-example", never "ok" and never "safe".
+Run the mandatory delivery sequence in one call: printability for every FABRICATED part under its declared process (the process profile is used when you do not pass `profileIds`), mesh health, FDM support cost, the assembly contract and the corpus audit with your `claims`. Stock/purchased parts are not fabricated and are not screened; a part whose declared process is sheet2d/turning is named in `coverage.notCovered` instead of being judged by the FDM wall rule. `judgement` is the worst step that RAN; a step that was attempted and failed forces `difficult`, and it never averages away. Steps this cut does not orchestrate at all (simulation evidence, the assembly render, non-FDM evaluators) are listed in `coverage.notCovered` with a reason — they are named, not silently green, and they do not enter the judgement. Read `unevaluable` before claiming anything: not-excluded means "no counter-example", never "ok" and never "safe".
 
 | parameter | type | default | meaning |
 |---|---|---|---|
@@ -895,12 +913,12 @@ returns: `versionId`, `previousVersionId`, `userIntent`, `mode`, `datums`, `coun
 
 Model-facing call: `cad_part` action `role` (this section documents the internal op).
 
-Declare what a part IS: printed (default — full printability and delivery expectations), stock (purchased hardware modelled for reference, e.g. an M3 screw), or research (an analysis/merged body, e.g. a kinematic stand-in). The delivery audit exempts stock/research parts from the printability-for-every-part claim and from the newest-version-unvalidated check, and reports the exemption as an info finding — a declared exemption, never an inference from the name. merge_parts marks its output research automatically. If a part actually ships as a printed part, its role must be printed.
+Declare what a part IS: printed (default — full printability and delivery expectations), stock/purchased (bought hardware modelled for reference, e.g. an M3 screw or a motor), or research (an analysis/merged body, e.g. a kinematic stand-in). The delivery audit exempts stock/purchased/research parts from the printability-for-every-part claim and from the newest-version-unvalidated check, and reports the exemption as an info finding — a declared exemption, never an inference from the name. merge_parts marks its output research automatically. If a part actually ships as a printed part, its role must be printed.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
 | `part` | string | **required** | Part name (as shown by the part picker) or part id, e.g. "m3_screw_20" or "p012". |
-| `role` | string | **required** | One of printed \| stock \| research. |
+| `role` | string | **required** | One of printed \| stock \| purchased \| research. |
 
 ```js
 cad_part({ action: "role", args: { part: "…", role: "…" } })

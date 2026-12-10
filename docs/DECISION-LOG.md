@@ -9657,3 +9657,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 风扇 13 件、18 个候选：批量 **104ms**（热）/约 2.9s（冷启动），等价循环 9 条声明 **8.7s**（约 84×）；blockers 与循环的 on-axis 结果一致（批量更全：同一步所有件）；合成 fixture 的 ±Z 与 twist 断言全绿。`accept-plan-paths.mjs` 通过。
 
 **影响：** `worker.py`、`src/host/plan-paths.ts`、`accept-plan-paths.mjs`、spec、DESIGN、TODO。工具面（把 `plan_paths` 暴露给 agent）与 agent 规划提示词是后续。
+
+## 2026-12-10：plan_paths 暴露成 agent 工具——引擎搜索、agent 选路、不写契约
+
+**触发条件：** 第 1 条（用户要求把批量算子做成 agent 工具）、第 4 条（影响工具面、技能与后续 benchmark）。
+
+**要解决的问题：** 算子只有宿主函数，agent 调不到；而 agent 直接猜轴/角度会把"连续参数"变成 LLM 的幻觉。
+
+**决策内容：**
+
+1. `cad_assembly` 新增 action `plan_paths`（工具名 `plan_paths`，surface 元数据挂到 cad_assembly）：参数 `manifestPath?`、`specs[]`（`part`, `along|axis`, `point?`, `sides?`, `travelMm`, `twistDeg?`, `unseatMm?`, `snapMaxMm3?`）。
+2. 输出 `paths`（free/blocked、clearedAt/blockedAt、by/blockers、twist 峰值与角度、warning）+ `scope`（"free 只是必要条件"）。**只读，不写契约**；选中后仍用 `cad_assembly write` 落盘并重跑 check。
+3. 工具组归 `instrument`（同时补上此前漏组的 `rename_part`/`revert_part_version`/`check_retention`）；`check_assembly` 文案更新为 twist/unseat/snap 已支持、verdict 是必要条件。
+
+**理由：** agent 的强项是语义与选路，不是连续参数搜索；工具返回表，agent 解释；契约仍是唯一真相，搜索不产生"已交付"。
+
+**依据：** `accept-plan-paths` 的 tool-path 断言（surface 元数据 + `init_project` + `plan_paths` 调用）通过；18 候选 104ms（热）；`accept-tool-contracts`/`accept-tool-groups` 全绿；TOOL-CONTRACTS 由审计重新生成。
+
+**影响：** `tools.ts`、`plan-paths.ts`、`tool-groups.ts`、`docs/TOOL-CONTRACTS.md`、技能、docs/llm 中英、DESIGN、TODO。
