@@ -232,6 +232,20 @@ interface id in the manifest and `part` one of its endpoints. Two checks:
 `needsPose: true` in the result means the pose is REQUIRED (the removal order/explosion must pose
 first). v1 supports one pose per part and rotation only; unscrewing while turning is not modelled.
 
+**Printed already assembled (`printInPlace`).** Some parts come off the printer already assembled (a
+pin in a sleeve, a hinge) and are not assembly steps. Declare it at the manifest root:
+
+```json
+"printInPlace": [{ "a": "pin", "b": "sleeve", "gapMinMm": 0.2 }]
+```
+
+- they are ONE printed object: never in the removal sequence, never removed to clear another part;
+- `gapMinMm` is the process minimum (from the process profile, written into the contract by a human);
+  the check measures the pair's minimum distance — smaller → **fail** (the printer fuses it), an
+  intersection → fail (one lump);
+- this is how "not separable" is expressed: a part blocked only by a printed pair is `blocked`, not
+  `blocked-until`.
+
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.
 Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s

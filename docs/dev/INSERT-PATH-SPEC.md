@@ -1,6 +1,6 @@
 # 装配路径（v1 直插）：在契约里声明「件怎么进去」
 
-> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（47 项）。本文件保留为施工图与承诺文本的出处。
+> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（53 项）。本文件保留为施工图与承诺文本的出处。
 > 证据：2026-12-08 探针（万向节真实语料 + A/B/C 负例），数字见 §5；探针暴露的算子崩溃已修（`c44eb37`）。
 > 本文件是施工图，不是决策记录：拍板后结论进 `docs/DECISION-LOG.md`。
 
@@ -123,6 +123,12 @@
 （joint 是 转动副/滑动副 接口 id，part 是端点）。验证两段：位姿自身不干涉 → 再扫路径。
 结果带 `needsPose`（只在这个位姿下才通）。位姿自身干涉阻断；角度不对不通过；joint/端点/datum 缺失 `skipped`；被有关节的件挡住且未声明，
 阻断并点名 joint（若该件可拆则是 blocked-until）。v1：每件一个位姿、纯旋转；边转边拆不建模。
+
+### ⑨ 打印成形：`printInPlace`（2026-12-10）
+
+manifest 根部 `printInPlace: [{a, b, gapMinMm}]`：两件是**一个打印件**，不是装配步骤，也不能为了
+让路被拆掉；`gapMinMm` 是工艺最小值，检查测最小距离，小于它 fail（熔在一起），相交 fail（一坨）。
+被打印件挡住的件判 `blocked`，不是 `blocked-until`。v1：两件、无 pose；爆炸图分组仍是后续。
 
 ## 5. 证据（2026-12-08 探针）
 

@@ -11653,6 +11653,21 @@ export function registerCadTools(
       else if (featureSkipped > 0 && report.overallStatus === 'pass') report.overallStatus = 'check';
     }
 
+    // Printed-in-place pairs (2026-12-10): one printed object, so the gap must
+    // clear the process minimum or the printer fuses it. A failing gap is a hard
+    // failure: the part cannot come out, so it can never be an assembly step.
+    const { checkManifestPrintInPlace } = await import('./print-in-place.ts');
+    const printInPlace = await checkManifestPrintInPlace(store, path);
+    if (printInPlace.length > 0) {
+      report.printInPlace = printInPlace;
+      const pass = printInPlace.filter((p) => p.verdict === 'pass').length;
+      const fail = printInPlace.filter((p) => p.verdict === 'fail').length;
+      const skipped = printInPlace.filter((p) => p.verdict === 'skipped').length;
+      report.summary.printInPlace = { total: printInPlace.length, pass, fail, skipped };
+      if (fail > 0) report.overallStatus = 'fail';
+      else if (skipped > 0 && report.overallStatus === 'pass') report.overallStatus = 'check';
+    }
+
     // Declared insertion paths (2026-12-10). The same contract, one more pass:
     // slide each declared part along its own datum from outside to the assembled
     // pose. `blocked` is a hard violation — "cannot go in" means the design has
@@ -11706,7 +11721,8 @@ export function registerCadTools(
           ? ` · 装入 ${report.summary.insertions.free} 可插 / ${report.summary.insertions.blockedUntil} 需换序 / ` +
             `${report.summary.insertions.blocked} 堵死` +
             (report.summary.insertions.skipped ? ` / ${report.summary.insertions.skipped} 跳过` : '') +
-            (report.summary.insertions.warnings ? ` / ${report.summary.insertions.warnings} 压装警告` : '')
+            (report.summary.insertions.warnings ? ` / ${report.summary.insertions.warnings} 压装警告` : '') +
+            (report.summary.printInPlace ? ` / 套打 ${report.summary.printInPlace.pass}过 ${report.summary.printInPlace.fail}败` : '')
           : ''),
       // The manifest IS the subject of a contract check: re-running it after a
       // design change replaces the previous verdict, while a negative control
@@ -11802,6 +11818,16 @@ export function registerCadTools(
                   skipped: { type: 'integer', required: true },
                 },
               },
+              printInPlace: {
+                type: 'object', additionalProperties: false,
+                description: 'Printed-in-place pair gap checks, when the manifest declares any.',
+                properties: {
+                  total: { type: 'integer', required: true },
+                  pass: { type: 'integer', required: true },
+                  fail: { type: 'integer', required: true },
+                  skipped: { type: 'integer', required: true },
+                },
+              },
               insertions: {
                 type: 'object', additionalProperties: false,
                 description: 'Declared insertion paths (straight, one per declaration), when the manifest declares any.',
@@ -11830,6 +11856,21 @@ export function registerCadTools(
                 verdict: { type: 'string', required: true },
                 matched: { type: 'integer', required: true },
                 detail: { type: 'string', required: true },
+              },
+            },
+          },
+          printInPlace: {
+            type: 'array',
+            description: 'Printed-in-place pairs: not assembly steps; the measured gap must clear the declared process minimum or the pair fuses. skipped = unevaluable (no version, posed part).',
+            items: {
+              type: 'object', additionalProperties: true,
+              properties: {
+                a: { type: 'string', required: true },
+                b: { type: 'string', required: true },
+                gapMinMm: { type: 'number', required: true },
+                gapMm: { type: 'number' },
+                verdict: { type: 'string', required: true },
+                reason: { type: 'string' },
               },
             },
           },
@@ -11946,6 +11987,7 @@ export function registerCadTools(
         adjacencyThresholdMm: report.adjacencyThresholdMm,
         summary: report.summary,
         ...(report.features ? { features: report.features as unknown as never } : {}),
+        ...(report.printInPlace ? { printInPlace: report.printInPlace as unknown as never } : {}),
         ...(report.insertions ? { insertions: report.insertions as unknown as never } : {}),
         ...(report.insertionScope ? { insertionScope: report.insertionScope } : {}),
         hardViolations: report.results.filter((r) => r.verdict === 'hard-violation').map(trim),

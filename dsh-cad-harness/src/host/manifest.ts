@@ -394,6 +394,12 @@ export interface AssemblyManifest {
   unit: 'mm';
   up: 'z';
   root: ManifestNode;
+  /**
+   * Pairs printed already assembled (pin in sleeve, hinge). They are not
+   * assembly steps: never removed to clear another part. gapMinMm is the
+   * process minimum the printed pair must keep.
+   */
+  printInPlace?: { a: string; b: string; gapMinMm: number; note?: string }[];
   /** Project-level manufacturing policy (one user decision, N delegated parts). */
   manufacturing?: ManufacturingPolicy;
   /**
@@ -1177,7 +1183,60 @@ export function validateManifest(m: unknown): ManifestIssue[] {
     return issues;
   }
   checkNode(m.root, '/root', true, new Set(), issues);
+  checkPrintInPlace(m.printInPlace, '/printInPlace', collectPartIds(m.root), issues);
   return issues;
+}
+
+/** Part ids anywhere in the tree (print-in-place pairs name parts, not nodes). */
+function collectPartIds(node: Json): Set<string> {
+  const out = new Set<string>();
+  const walk = (n: Json) => {
+    if (!isObj(n)) return;
+    if (n.kind === 'part' && typeof n.id === 'string') out.add(n.id);
+    for (const child of Array.isArray(n.children) ? n.children : []) walk(child);
+  };
+  walk(node);
+  return out;
+}
+
+function checkPrintInPlace(value: unknown, ptr: string, partIds: Set<string>, issues: ManifestIssue[]): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    issues.push({ path: ptr, expected: 'an array of {a, b, gapMinMm}', got: got(value) });
+    return;
+  }
+  const seen = new Set<string>();
+  value.forEach((entry: unknown, i: number) => {
+    const ep = `${ptr}/${i}`;
+    if (!isObj(entry)) {
+      issues.push({ path: ep, expected: 'a pair {a, b, gapMinMm}', got: got(entry) });
+      return;
+    }
+    for (const key of ['a', 'b'] as const) {
+      const id = entry[key];
+      if (typeof id !== 'string' || !id) {
+        issues.push({ path: `${ep}/${key}`, expected: 'a part id in this manifest', got: got(id) });
+      } else if (!partIds.has(id)) {
+        issues.push({ path: `${ep}/${key}`, expected: 'a part id in this manifest', got: id });
+      }
+    }
+    if (typeof entry.a === 'string' && typeof entry.b === 'string') {
+      if (entry.a === entry.b) {
+        issues.push({ path: ep, expected: 'two DIFFERENT parts', got: `${entry.a} = ${entry.b}` });
+      } else {
+        const key = [entry.a, entry.b].sort().join('|');
+        if (seen.has(key)) issues.push({ path: ep, expected: 'one declaration per pair', got: key });
+        else seen.add(key);
+      }
+    }
+    const gap = entry.gapMinMm;
+    if (typeof gap !== 'number' || !Number.isFinite(gap) || gap <= 0) {
+      issues.push({ path: `${ep}/gapMinMm`, expected: 'a finite number > 0', got: got(gap) });
+    }
+    if (entry.note !== undefined && typeof entry.note !== 'string') {
+      issues.push({ path: `${ep}/note`, expected: 'a string', got: got(entry.note) });
+    }
+  });
 }
 
 // ---------- traversal ----------

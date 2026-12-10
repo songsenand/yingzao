@@ -186,6 +186,18 @@ from the inline list alone. When an endpoint resolves only against the version, 
 结果里的 `needsPose: true` 表示这条路径**必须**先进位姿（拆卸顺序/爆炸图要先摆位姿）。
 v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三圈）不建模。
 
+**打印成形（`printInPlace`）。** 有些件是**打印出来就已经装在一起**的（销在套里、铰链），不需要装配。
+在 manifest 根部声明：
+
+```json
+"printInPlace": [{ "a": "销", "b": "套", "gapMinMm": 0.2 }]
+```
+
+- 它们是**一个打印件**：不进拆卸顺序、不能为了给别的件让路而被拆掉；
+- `gapMinMm` 是工艺最小值（来自工艺 profile，由人写进契约）；检查测两件的最小距离，小于它
+  → **fail**（会熔在一起），相交 → fail（打印成一坨）；
+- 这也就是"不可拆"的表达：被打印件挡住的件判 `blocked`，不是 `blocked-until`。
+
 **什么时候必须声明。** 件要进闭合孔（销进耳孔）、进轴承座、或路径可能被别的件盖住时。检查只
 看得见声明过的东西；不声明 = 不检查。夹具压住基座这类语义用 `cad_check`（`action: "retention"`）
 的 `ground`，不写进契约。

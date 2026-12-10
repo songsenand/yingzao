@@ -145,6 +145,9 @@ export async function checkManifestInsertions(
   const flats = flattenParts(manifest.root);
   const declarations = flats.filter((f) => (f.node.insertions ?? []).length > 0);
   if (declarations.length === 0) return [];
+  // Printed-in-place parts are never removal steps: keeping them present is the
+  // point (a part blocked only by a printed pair is blocked, not blocked-until).
+  const nonRemovable = [...new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]))];
   const interfaces = collectInterfaces(manifest.root);
   const poseCache = new Map<string, { bytes: Uint8Array; aabb: { min: [number, number, number]; max: [number, number, number] } }>();
 
@@ -298,6 +301,7 @@ export async function checkManifestInsertions(
           // Contact noise (a sliver of overlap) is not an obstruction; a real
           // seat is >> this and is judged by the declared volume.
           contactEpsMm3: CONTACT_EPS_MM3,
+          ...(nonRemovable.length > 0 ? { nonRemovable } : {}),
           toOutside,
           // The op always tries the six world axes; these add the declared axis
           // when it is not axis-aligned. Both signs: the entry side is unknown.

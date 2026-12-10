@@ -54,8 +54,9 @@ const brief = {
   buyVsMake: [],
   limits: { source: 'none', note: 'acceptance fixture', by: 'user' },
 };
-const manifest = (name, children, interfaces = []) => ({
+const manifest = (name, children, interfaces = [], printInPlace = []) => ({
   schemaVersion: 1, name, unit: 'mm', up: 'z',
+  ...(printInPlace.length > 0 ? { printInPlace } : {}),
   root: {
     id: 'machine', kind: 'assembly', brief, children,
     ...(interfaces.length > 0 ? { interfaces } : {}),
@@ -113,7 +114,11 @@ for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), 
                 ('fan_base', Manifold.cube([60, 40, 10], center=True).translate([0, 0, 5]) - Manifold.cylinder(8, 2.2, 2.2, 48).translate([12, 0, 2])),
                 ('screw', Manifold.cylinder(16, 2, 2, 48).translate([12, 0, 2])),
                 ('blade', (Manifold.cylinder(2, 30, 30, 64).translate([0, 0, 20]) - Manifold.cylinder(6, 5, 5, 48).translate([12, 0, 18])) + Manifold.cube([20, 4, 2], center=True).translate([40, 0, 21])),
-                ('post', Manifold.cube([6, 6, 2], center=True).translate([34, 0, 21]))]:
+                ('post', Manifold.cube([6, 6, 2], center=True).translate([34, 0, 21])),
+                ('pip_a', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 5])),
+                ('pip_b', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 15.3])),
+                ('pip_b_tight', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 15.1])),
+                ('pip_b_fused', Manifold.cube([10, 10, 10], center=True).translate([0, 0, 14.9]))]:
     stl(out + '/' + name + '.stl', m)
 `;
 const generated = join(root, 'generated');
@@ -143,6 +148,10 @@ putVersion('v110', join(generated, 'fan_base.stl'), zAxis('轴'));
 putVersion('v111', join(generated, 'screw.stl'), zAxis('轴'));
 putVersion('v112', join(generated, 'blade.stl'), zAxis('轴'));
 putVersion('v113', join(generated, 'post.stl'), zAxis('轴'));
+putVersion('v114', join(generated, 'pip_a.stl'), zAxis('轴'));
+putVersion('v115', join(generated, 'pip_b.stl'), zAxis('轴'));
+putVersion('v116', join(generated, 'pip_b_tight.stl'), zAxis('轴'));
+putVersion('v117', join(generated, 'pip_b_fused.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -216,6 +225,20 @@ const o2 = writeManifest('o2.json', fan({ openedBy: [{ joint: 'J_blade', part: '
 const o3 = writeManifest('o3.json', fan({ openedBy: [{ joint: 'J_blade', part: 'blade', angleDeg: 0 }] }));
 const o4 = writeManifest('o4.json', fan({ openedBy: [{ joint: 'J_blade', part: 'blade', angleDeg: -90 }] }, true));
 const o5 = writeManifest('o5.json', fan({ openedBy: [{ joint: 'J_missing', part: 'blade', angleDeg: -90 }] }));
+
+const pip = (bVersion, gapMinMm = 0.2) => manifest('pip', [
+  { id: 'a', kind: 'part', version: 'v114' },
+  { id: 'b', kind: 'part', version: bVersion },
+], [], [{ a: 'a', b: 'b', gapMinMm }]);
+const q1 = writeManifest('q1.json', pip('v115'));
+const q2 = writeManifest('q2.json', pip('v116'));
+const q3 = writeManifest('q3.json', pip('v117'));
+const o6 = writeManifest('o6.json', manifest('fan-pip', [
+  { id: 'base', kind: 'part', version: 'v110' },
+  { id: 'blade', kind: 'part', version: 'v112', transform: { rotate: [0, 0, 90] } },
+  { id: 'screw', kind: 'part', version: 'v111', insertions: [{ along: '轴', travelMm: 24 }] },
+], [{ id: 'J_blade', a: 'blade.轴', b: 'base.轴', type: '转动副', severity: 'hard' }],
+   [{ a: 'blade', b: 'base', gapMinMm: 0.2 }]));
 
 const store = { root: storeRoot };
 const { checkManifestInsertions, applyInsertionResults, INSERTION_SCOPE } =
@@ -296,6 +319,33 @@ const fanNoJoint = (await checkManifestInsertions(store, o5))[0];
 check(fanNoJoint?.verdict === 'skipped' && /not found/.test(fanNoJoint?.reason ?? ''),
   'an unknown joint is skipped, never guessed', fanNoJoint?.reason);
 
+// ── 4d. print-in-place: one printed object, never a removal step ───────────
+const { checkManifestPrintInPlace } = await import('../src/host/print-in-place.ts');
+const q1r = await checkManifestPrintInPlace(store, q1);
+check(q1r[0]?.verdict === 'pass' && Math.abs((q1r[0]?.gapMm ?? -1) - 0.3) < 0.05,
+  'a printed pair with a gap above the process minimum passes', JSON.stringify(q1r));
+const q2r = await checkManifestPrintInPlace(store, q2);
+check(q2r[0]?.verdict === 'fail' && /process minimum/.test(q2r[0]?.reason ?? ''),
+  'a gap below the declared minimum fails (the printer fuses it)', q2r[0]?.reason);
+const q3r = await checkManifestPrintInPlace(store, q3);
+check(q3r[0]?.verdict === 'fail' && /intersects/.test(q3r[0]?.reason ?? ''),
+  'an intersecting pair fails as one lump', q3r[0]?.reason);
+const fanPip = (await checkManifestInsertions(store, o6))[0];
+check(fanPip?.verdict === 'blocked',
+  'a part blocked by a printed-in-place blade is BLOCKED, not blocked-until',
+  fanPip?.verdict);
+{
+  const bad = JSON.parse(readFileSync(o6, 'utf8'));
+  bad.printInPlace = [{ a: 'ghost', b: 'blade', gapMinMm: 0 }];
+  const p = join(root, 'assembly', 'bad-pip.json');
+  writeManifest('bad-pip.json', bad);
+  const { validateManifest: vm } = await import('../src/host/manifest.ts');
+  const issues = vm(bad);
+  const paths = issues.map((i) => i.path);
+  check(paths.includes('/printInPlace/0/a') && paths.includes('/printInPlace/0/gapMinMm'),
+    'printInPlace rejects an unknown part id and a non-positive gap', JSON.stringify(paths));
+}
+
 // ── 5. skipped is never a pass ─────────────────────────────────────────────
 const skipManifest = (insertions, extra = {}) => writeManifest(`skip-${Math.random().toString(36).slice(2)}.json`,
   manifest('skip', [{ id: 'shaft', kind: 'part', version: 'v002', insertions, ...extra },
@@ -371,6 +421,9 @@ await call('init_project', { dir: root });
 const toolReport = await call('check_assembly', { manifestPath: 'assembly/u.json' });
 check(toolReport?.insertions?.length === 4, 'check_assembly carries report.insertions', String(toolReport?.insertions?.length));
 check(toolReport.insertions.every((r) => r.verdict === 'free'), 'and the tool path agrees with the function path', verdicts(toolReport.insertions));
+const pipTool = await call('check_assembly', { manifestPath: 'assembly/q1.json' });
+check(pipTool?.printInPlace?.[0]?.verdict === 'pass' && pipTool?.summary?.printInPlace?.total === 1,
+  'check_assembly carries report.printInPlace (and its summary)', JSON.stringify(pipTool?.printInPlace));
 const toolsSource = readFileSync(join(REPO, 'dsh-cad-harness', 'src', 'host', 'tools.ts'), 'utf8');
 check(/\(report\.insertions \?\? \[\]\)\.some\(\(i\) => i\.verdict === 'blocked'\)/.test(toolsSource),
   'the run judgement treats a blocked path as excluded');

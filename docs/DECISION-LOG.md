@@ -9521,3 +9521,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 合成 fixture：assembly-check 报告带 `warning` → audit 出现 `insertion-warning`/`warn`（断言 detail 含 "measured 24.14"），verdict 不受影响；fan fixture 的 `openedBy -90` 结果 `needsPose: true`，U-joint 无该字段。`accept-insert-path` 47 项、`accept-delivery-audit` 全绿。
 
 **影响：** `delivery-audit.ts`、`insertions.ts`、`accept-delivery-audit.mjs`、`accept-insert-path.mjs`、docs/llm 中英、spec、DESIGN、TODO。
+
+## 2026-12-10：打印成形进契约——`printInPlace` 是"一个打印件"、不是装配步骤
+
+**触发条件：** 第 1 条（用户提出套打/不可拆的现实场景并同意先做这一块）、第 3 条（契约字段与判定语义）、第 4 条（影响插入、序列、爆炸与交付）。
+
+**要解决的问题：** 现有模型把所有件都当成"可以拆下来"的：风扇叶片这类打印成形的件会被判成 `blocked-until`（拆掉叶片即可），而实际上它拆不下来，正确结论应是 `blocked`。同时 `gapMinMm` 一直只在工艺 profile 里，没有消费者：打印出来的销和套会不会熔在一起，没人验。
+
+**决策内容：**
+
+1. manifest 根部新增 `printInPlace: [{ a, b, gapMinMm, note? }]`（成对声明，零件 id；a≠b、不重复、必须存在）。
+2. 语义：这一对是**一个打印件**——不进拆卸顺序、不能为了给别的件让路而被拆掉；被它们挡住的件判 `blocked`（不是 `blocked-until`），也不计入 `core`/未接受的 free。
+3. 间隙检查：`gapMinMm` 是工艺最小值（人给，通常抄工艺 profile）；检查用 `validate_assembly` 的 `minDistance` 测最小距离，小于它 → fail（会熔），相交 → fail（一坨）。
+4. 实现：`op_retention` 增 `nonRemovable`；`insertions.ts` 从 manifest 传入；新增 `checkManifestPrintInPlace`，`check_assembly` 报告 `printInPlace` + summary，fail 变红。
+5. v1 边界：两件、无 `transform.pose`；爆炸图分组渲染仍是后续。
+
+**理由：** 用成对声明而不是单件布尔，因为"和谁一起打印"是关系；间隙由人给而不是引擎发明阈值；不可拆必须是显式声明，不能从几何猜。
+
+**依据：** fixture：0.3mm 间隙 + `gapMinMm 0.2` → pass（实测 0.300）；0.1mm → fail（"process minimum"）；相交 → fail（490mm³）；fan + `printInPlace(blade, base)`：无 `openedBy` 从 blocked-until 变成 **blocked**；坏 id/非正间隙被结构校验拒绝。`accept-insert-path` 53 项全绿。
+
+**影响：** schema、`manifest.ts`、`worker.py`、`insertions.ts`、`print-in-place.ts`、`tools.ts`（报告与输出 schema）、验收、docs/llm 中英、skill、DESIGN、spec、TODO。

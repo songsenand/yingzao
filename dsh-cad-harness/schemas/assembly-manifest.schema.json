@@ -10,6 +10,20 @@
     "name": { "type": "string" },
     "unit": { "const": "mm" },
     "up": { "const": "z" },
+    "printInPlace": {
+      "type": "array",
+      "description": "Parts printed ALREADY ASSEMBLED (a pin in a sleeve, a hinge). They are not assembly steps: they never appear in the removal sequence and cannot be removed to clear another part. `gapMinMm` is the process minimum (a human decision, usually from the process profile); the check measures the pair's minimum distance and fails when it is smaller.",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["a", "b", "gapMinMm"],
+        "properties": {
+          "a": { "type": "string", "minLength": 1, "description": "Part id in this manifest." },
+          "b": { "type": "string", "minLength": 1, "description": "The other part id; must differ from a." },
+          "gapMinMm": { "type": "number", "exclusiveMinimum": 0, "description": "Smallest gap that stays free after printing, mm." },
+          "note": { "type": "string" }
+        }
+      }
+    },
     "root": { "$ref": "#/$defs/node" },
     "manufacturing": {
       "type": "object",

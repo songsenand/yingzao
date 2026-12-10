@@ -9809,7 +9809,7 @@ def op_retention(params: dict) -> dict:
       directions      optional extra world directions [[x,y,z], ...]
       includePartAxes default true: add each part's principal axes
     returns:
-      {travelMm, stepMm, marginMm, toOutside, bandMm, ground, freeParts, core, sequence, parts, note}
+      {travelMm, stepMm, marginMm, toOutside, bandMm, ground, freeParts, nonRemovable, core, sequence, parts, note}
     """
     import numpy as np
     from manifold3d import Error, Manifold, Mesh
@@ -9824,6 +9824,12 @@ def op_retention(params: dict) -> dict:
     include_axes = bool(params.get("includePartAxes", True))
     extra = [np.array([float(v) for v in d], dtype=float) for d in (params.get("directions") or [])]
     accepted_free = {str(name) for name in (params.get("acceptedFree") or [])}
+    # Printed in place: never removable, never an assembly step. Keeping them
+    # present is the point — a part blocked only by a printed pair is blocked.
+    non_removable = {str(n) for n in (params.get("nonRemovable") or [])}
+    unknown_pinned = non_removable - {str(p["name"]) for p in parts}
+    if unknown_pinned:
+        raise ValueError(f"nonRemovable names not in parts: {sorted(unknown_pinned)}")
     ground = {str(name) for name in (params.get("ground") or [])}
     unknown_ground = ground - {str(p["name"]) for p in parts}
     if unknown_ground:
@@ -10032,6 +10038,10 @@ def op_retention(params: dict) -> dict:
         for index in range(len(parts)):
             if index in ground_idx or index in removed:
                 continue
+            # Printed in place: never an assembly step, and never removable to
+            # clear another part.
+            if parts[index]["name"] in non_removable:
+                continue
             present = [j for j in range(len(parts)) if j != index and j not in removed]
             for direction in part_dirs[index]:
                 # The SEQUENCE asks "can it move away at all" (the travel bound),
@@ -10053,9 +10063,13 @@ def op_retention(params: dict) -> dict:
             rows[index]["removableAtStep"] = step_index
         step_index += 1
 
-    core = [parts[i]["name"] for i in range(len(parts)) if i not in ground_idx and i not in removed]
-    free_names = [row["name"] for row in rows if row["verdict"] == "free"]
+    core = [parts[i]["name"] for i in range(len(parts))
+            if i not in ground_idx and i not in removed and parts[i]["name"] not in non_removable]
+    free_names = [row["name"] for row in rows
+                  if row["verdict"] == "free" and row["name"] not in non_removable]
     for row in rows:
+        if row["name"] in non_removable:
+            row["printedInPlace"] = True
         if row["verdict"] != "retained":
             continue
         blockers = {b.get("by") for b in row["blocked"] if b.get("by")}

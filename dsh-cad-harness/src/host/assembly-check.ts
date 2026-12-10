@@ -536,6 +536,8 @@ export interface AssemblyCheckReport {
   partWarnings: { partId: string; messages: string[] }[];
   /** Declared features checked against the mesh (v1: hole-pattern). */
   features?: FeatureCheckResult[];
+  /** Printed-in-place pairs: not assembly steps; gap must clear the process minimum. */
+  printInPlace?: { a: string; b: string; gapMinMm: number; gapMm: number | null; verdict: 'pass' | 'fail' | 'skipped'; reason?: string }[];
   /** Declared insertion paths, one result per declaration (v1: straight segment). */
   insertions?: import('./insertions.ts').InsertionResult[];
   /** What those verdicts do and do not promise (straight/pose-only/not twist). */
@@ -545,6 +547,7 @@ export interface AssemblyCheckReport {
   summary: {
     interfaces: number; pass: number; hardViolations: number; intentFlags: number; skipped: number; undeclared: number;
     features?: { total: number; pass: number; fail: number; skipped: number };
+    printInPlace?: { total: number; pass: number; fail: number; skipped: number };
     insertions?: { total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number };
   };
   overallStatus: 'pass' | 'check' | 'fail';
