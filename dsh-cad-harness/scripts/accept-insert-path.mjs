@@ -97,8 +97,10 @@ pocket = Manifold.cylinder(10, 8, 8, 64).translate([0, 0, 2])              # z 2
 base_no_bar = plate - pocket
 bar = Manifold.cube([24, 10, 4], center=True).translate([0, 0, 15])        # z 13..17
 base_with_bar = base_no_bar + bar
+canopy = Manifold.cube([30, 20, 4], center=True).translate([0, 0, 32])   # z 30..34, over the pocket
+welded = base_no_bar + canopy                                           # cast into the base: no order helps
 shaft = Manifold.cylinder(10, 7.8, 7.8, 64).translate([0, 0, 2])           # 0.2mm clearance
-for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), ('bar', bar), ('shaft', shaft)]:
+for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), ('bar', bar), ('shaft', shaft), ('welded', welded)]:
     stl(out + '/' + name + '.stl', m)
 `;
 const generated = join(root, 'generated');
@@ -119,6 +121,7 @@ putVersion('v001', join(generated, 'base_with_bar.stl'), zAxis('孔轴'));
 putVersion('v002', join(generated, 'shaft.stl'), zAxis('轴'));
 putVersion('v003', join(generated, 'base_no_bar.stl'), zAxis('孔轴'));
 putVersion('v004', join(generated, 'bar.stl'), zAxis('横档轴'));
+putVersion('v005', join(generated, 'welded.stl'), zAxis('孔轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -149,6 +152,13 @@ const cPath = writeManifest('c.json', manifest('separate-bracket', [
   { id: 'base_no_bar', kind: 'part', version: 'v003' },
   { id: 'bar', kind: 'part', version: 'v004' }, shaft(),
 ]));
+// The v029 shape with the canopy CAST INTO THE BASE. The declared travel is the
+// minimum the old rule accepted (10.5); the sweep must still find the canopy
+// 18.5mm out — this is the false-free regression.
+const dPath = writeManifest('d.json', manifest('welded-canopy', [
+  { id: 'base', kind: 'part', version: 'v005' },
+  shaft({ insertions: [{ along: '轴', travelMm: 10.5 }] }),
+]));
 
 const store = { root: storeRoot };
 const { checkManifestInsertions, applyInsertionResults, INSERTION_SCOPE } =
@@ -160,6 +170,7 @@ const uj = await checkManifestInsertions(store, ujPath);
 check(uj.length === 4, 'four pin declarations produce four results', String(uj.length));
 check(uj.every((r) => r.verdict === 'free'), 'every pin can go in from its own side', verdicts(uj));
 check(uj.every((r) => r.entrySides.join() === '+'), 'the entry side is the pin head side', JSON.stringify(uj.map((r) => r.entrySides)));
+check(uj.every((r) => Math.abs((r.clearedAt ?? 0) - 11.5) < 0.51), 'the pins clear 11.5mm out (not 12.5 = their own length)', JSON.stringify(uj.map((r) => r.clearedAt)));
 const axisOf = (id) => uj.find((r) => r.part === id)?.axisWorld ?? [];
 check(axisOf('pin_py')[1] > 0.99 && axisOf('pin_ny')[1] < -0.99, 'pin axes follow each node rotate (±Y)', JSON.stringify([axisOf('pin_py'), axisOf('pin_ny')]));
 check(axisOf('pin_pz')[2] > 0.99 && axisOf('pin_nz')[2] < -0.99, 'and ±Z for the other yoke', JSON.stringify([axisOf('pin_pz'), axisOf('pin_nz')]));
@@ -172,6 +183,13 @@ check(aShaft.verdict === 'blocked', 'a bracket welded over the pocket blocks the
 const block = (side) => (aShaft.blocking ?? []).find((b) => b.side === side) ?? {};
 check(Math.abs(block('+').atMm - 1.5) < 1e-6 && block('+').by === 'base_with_bar', '+Z is blocked 1.5mm out by the base', JSON.stringify(block('+')));
 check(Math.abs(block('-').atMm - 0.5) < 1e-6, '-Z is blocked 0.5mm out by the pocket floor (both sides reported)', JSON.stringify(block('-')));
+
+// ── 2b. welded canopy: the travel must not be able to hide a blocker ────────
+const d = await checkManifestInsertions(store, dPath);
+const dShaft = d[0] ?? {};
+check(dShaft.verdict === 'blocked', 'a travel of 10.5 cannot hide a canopy 18.5mm out', dShaft.verdict);
+check(Math.abs((dShaft.blocking ?? []).find((b) => b.side === '+')?.atMm - 18.5) < 1e-6,
+  'the canopy is reported at +18.5mm even though the declaration stops at 10.5', JSON.stringify(dShaft.blocking));
 
 // ── 3. negative control ────────────────────────────────────────────────────
 const b = await checkManifestInsertions(store, bPath);
@@ -194,6 +212,14 @@ const short = await checkManifestInsertions(store, skipManifest([{ along: '轴',
 check(short[0]?.verdict === 'skipped' && /shorter/.test(short[0]?.reason ?? ''), 'a travel shorter than the part is refused', short[0]?.reason);
 const posed = await checkManifestInsertions(store, skipManifest([{ along: '轴', travelMm: 13 }], { transform: { pose: { datum: '轴', angleDeg: 45 } } }));
 check(posed[0]?.verdict === 'skipped' && /pose/.test(posed[0]?.reason ?? ''), 'a posed part is skipped (the sweep cannot place it)', posed[0]?.reason);
+
+// A pin clears at 11.5mm; a declaration of 10 would start inside the ear.
+const shortUj = JSON.parse(JSON.stringify(ujManifest));
+for (const child of shortUj.root.children ?? []) if (child.id.startsWith('pin')) child.insertions = [{ along: '销轴', travelMm: 10 }];
+const shortPath = writeManifest('u-short.json', shortUj);
+const shortPins = await checkManifestInsertions(store, shortPath);
+check(shortPins.every((r) => r.verdict === 'skipped' && /shorter than the clear distance/.test(r.reason ?? '')),
+  'a travel shorter than the clear distance is refused, not reported free', shortPins[0]?.reason);
 
 // ── 6. the structural rules (manifest validator, no geometry) ───────────────
 const { validateManifest } = await import('../src/host/manifest.ts');

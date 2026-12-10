@@ -4,8 +4,9 @@
 // part. The geometry is the retention sweep's mirror: sliding a part out along
 // +d and sliding it in from +d are the same set of positions, so the worker's
 // `retention` op answers it with no new solver. What this module adds is the
-// contract-facing half: resolve the datum to a world axis, refuse a travel that
-// cannot clear the part, and turn the sweep into one of THREE verdicts —
+// contract-facing half: resolve the datum to a world axis, refuse a travel shorter
+// than the distance at which the part leaves the assembly envelope (`clearedAt`),
+// and turn the sweep into one of four outcomes (three verdicts plus skipped) —
 //
 //   free           the declared side is clear at the assembled pose
 //   blocked-until  not clear at the pose, but the removal sequence reaches it
@@ -18,12 +19,10 @@
 // assemblable in another order — reporting it as a failure would reject correct
 // designs (the C fixture in the spec). `skipped` is never a pass.
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { flattenParts, loadAssemblyManifest, type ManifestNode } from './manifest.ts';
 import { rotateVec } from './assembly-check.ts';
-import { parseBinaryStl } from './mesh.ts';
 import { ensurePythonWorker } from './python-worker.ts';
 import { readVersionDatums, type VersionStore } from './version.ts';
 
@@ -45,6 +44,8 @@ export interface InsertionResult {
   entrySides: InsertionSide[];
   /** Closest obstruction per declared side (one entry per blocked side). */
   blocking?: { side: InsertionSide; by: string | null; atMm: number }[];
+  /** For free: the first distance at which the part's box leaves every other part. */
+  clearedAt?: number;
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
@@ -103,22 +104,6 @@ const norm = (v: readonly number[]): [number, number, number] => {
 };
 const sideOf = (v: readonly number[], axis: readonly number[]): InsertionSide =>
   dot(v, axis) >= 0 ? '+' : '-';
-
-/**
- * Extent of a placed part along an axis: every vertex rotated and projected.
- * Exact for the mesh (a bounding box would overstate it on a rotated part).
- */
-function extentAlong(mesh: { vertProperties: ArrayLike<number> }, rotate: [number, number, number], axis: readonly number[]): number {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let i = 0; i < mesh.vertProperties.length; i += 3) {
-    const p = rotateVec([mesh.vertProperties[i]!, mesh.vertProperties[i + 1]!, mesh.vertProperties[i + 2]!], rotate);
-    const t = dot(p, axis);
-    if (t < lo) lo = t;
-    if (t > hi) hi = t;
-  }
-  return Number.isFinite(lo) && Number.isFinite(hi) ? hi - lo : 0;
-}
 
 /**
  * Evaluate every declared insertion path in one manifest.
@@ -198,31 +183,16 @@ export async function checkManifestInsertions(
       const axis = norm(rotateVec(holes.dir, flat.transform?.rotate as [number, number, number] | undefined));
       base.axisWorld = axis;
 
-      // The declared travel must reach past the part's own length along the
-      // axis. A short travel is a false "free": the part never leaves the hole.
-      const moving = sweepParts.find((p) => p.name === node.id);
-      if (!moving) {
-        results.push(skip('the part itself has no sweepable mesh'));
-        continue;
-      }
-      const mesh = parseBinaryStl(await readFile(moving.path));
-      const extent = extentAlong(mesh, moving.rotate, axis);
-      // Millimetre precision: a vertex float can make 12.5+0.5 come out as
-      // 13.000000000000002 and reject a declaration that says exactly 13.
-      const minTravel = Math.round((extent + 0.5) * 1000) / 1000;
-      if (decl.travelMm < minTravel) {
-        results.push(skip(
-          `travelMm ${decl.travelMm} is shorter than this part's extent along the axis ` +
-          `(${extent.toFixed(2)}mm); declare at least ${minTravel.toFixed(2)} or the answer is a false free`,
-        ));
-        continue;
-      }
-
       type SweepReport = {
-        parts: { name: string; freeDirections?: number[][]; blocked?: { direction: number[]; atMm: number; by?: string | null }[] }[];
+        parts: {
+          name: string;
+          freeDirections?: number[][];
+          cleared?: { direction: number[]; atMm: number }[];
+          blocked?: { direction: number[]; atMm: number; by?: string | null }[];
+        }[];
         sequence?: { step: number; name: string; direction: number[]; removedBefore?: string[] }[];
       };
-      const sweep = async (parts: SweepPart[]): Promise<SweepReport> => {
+      const sweep = async (parts: SweepPart[], toOutside: boolean): Promise<SweepReport> => {
         const worker = await ensurePythonWorker();
         return await worker.request('retention', {
           parts,
@@ -230,6 +200,10 @@ export async function checkManifestInsertions(
           acceptedFree: [],
           travelMm: decl.travelMm,
           stepMm: 0.5,
+          // margin 0 (decided 2026-12-10): "cleared" is geometric separation,
+          // not a process gap. A process gap is a separate declaration.
+          marginMm: 0,
+          toOutside,
           // The op always tries the six world axes; these add the declared axis
           // when it is not axis-aligned. Both signs: the entry side is unknown.
           directions: [axis, [-axis[0], -axis[1], -axis[2]]],
@@ -238,7 +212,10 @@ export async function checkManifestInsertions(
       };
       let report: SweepReport;
       try {
-        report = await sweep(sweepParts);
+        // Sweep to OUTSIDE, not to the declared travel: a declaration that stops
+        // short can hide a blocker (the welded-canopy fixture read `free` at
+        // travel 10.5 and `blocked @18.5` at 33 — same geometry).
+        report = await sweep(sweepParts, true);
       } catch (error) {
         results.push(skip(`the sweep failed: ${(error as Error).message}`));
         continue;
@@ -251,44 +228,56 @@ export async function checkManifestInsertions(
       }
 
       const wanted: InsertionSide[] = decl.from ? [decl.from] : ['+', '-'];
-      const clearAlong = (dirs: number[][] | undefined): InsertionSide[] => {
-        const sides: InsertionSide[] = [];
-        for (const dir of dirs ?? []) {
-          if (Math.abs(dot(dir, axis)) <= 0.999) continue;
-          const side = sideOf(dir, axis);
-          if (wanted.includes(side) && !sides.includes(side)) sides.push(side);
-        }
-        return sides;
-      };
-      const clear = clearAlong(row.freeDirections);
-      if (clear.length > 0) {
-        results.push({ ...base, verdict: 'free', entrySides: clear });
+      const onAxis = (dir: number[]): boolean => Math.abs(dot(dir, axis)) > 0.999;
+      const clearedSides = new Map<InsertionSide, number>();
+      for (const c of row.cleared ?? []) {
+        if (!onAxis(c.direction)) continue;
+        const side = sideOf(c.direction, axis);
+        if (!wanted.includes(side)) continue;
+        clearedSides.set(side, Math.min(clearedSides.get(side) ?? Infinity, c.atMm));
+      }
+      const usable = [...clearedSides.entries()]
+        .filter(([, at]) => at <= decl.travelMm + 1e-9)
+        .map(([side]) => side);
+      if (usable.length > 0) {
+        results.push({
+          ...base,
+          verdict: 'free',
+          entrySides: usable.sort(),
+          clearedAt: Math.min(...usable.map((side) => clearedSides.get(side)!)),
+        });
+        continue;
+      }
+      if (clearedSides.size > 0) {
+        const best = Math.min(...clearedSides.values());
+        results.push(skip(
+          `travelMm ${decl.travelMm} is shorter than the clear distance ${best.toFixed(2)}mm; ` +
+          `declare at least ${best.toFixed(2)} or the part is still inside the assembly`,
+        ));
         continue;
       }
 
       // Not clear at the pose. Is there an order in which this axis IS clear?
       // The sequence's recorded direction is only "the first free axis", so a
-      // mismatch proves nothing (with nothing left, +X is recorded first). Re-test
-      // the declared axis with the parts that are still present at that step; a
-      // part alone is trivially clear.
+      // mismatch proves nothing; re-test the declared axis with the parts that
+      // are still present at that step (a part alone is trivially clear).
       const stepEntry = (report.sequence ?? []).find((s) => s.name === node.id);
       if (stepEntry) {
         const removed = new Set(stepEntry.removedBefore ?? []);
         const reduced = sweepParts.filter((p) => !removed.has(p.name));
-        let clearAtStep = Math.abs(dot(stepEntry.direction, axis)) > 0.999
-          && (!decl.from || sideOf(stepEntry.direction, axis) === decl.from);
-        if (!clearAtStep) {
-          if (reduced.length < 2) clearAtStep = true;
-          else {
-            try {
-              const again = await sweep(reduced);
-              clearAtStep = clearAlong(again.parts.find((p) => p.name === node.id)?.freeDirections).length > 0;
-            } catch {
-              clearAtStep = false;
-            }
+        let clearsAtStep = false;
+        if (reduced.length < 2) clearsAtStep = true;
+        else {
+          try {
+            const again = await sweep(reduced, true);
+            const row2 = again.parts.find((p) => p.name === node.id);
+            clearsAtStep = (row2?.cleared ?? []).some((c) =>
+              onAxis(c.direction) && wanted.includes(sideOf(c.direction, axis)));
+          } catch {
+            clearsAtStep = false;
           }
         }
-        if (clearAtStep) {
+        if (clearsAtStep) {
           results.push({
             ...base,
             verdict: 'blocked-until',
@@ -304,7 +293,7 @@ export async function checkManifestInsertions(
       // design mistake (a bracket over the hole) is 1.5mm out; a human needs both.
       const closest = new Map<InsertionSide, { side: InsertionSide; by: string | null; atMm: number }>();
       for (const b of row.blocked ?? []) {
-        if (Math.abs(dot(b.direction, axis)) <= 0.999) continue;
+        if (!onAxis(b.direction)) continue;
         const side = sideOf(b.direction, axis);
         if (!wanted.includes(side)) continue;
         const seen = closest.get(side);

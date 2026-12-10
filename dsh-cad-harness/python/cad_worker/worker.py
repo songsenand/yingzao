@@ -9786,7 +9786,11 @@ def op_retention(params: dict) -> dict:
       that can itself leave" come out right — the pins come out first, then the
       yoke, then the cross. A part that never becomes free is the CORE: geometry
       alone cannot take the assembly apart.
-    * the direction and the first blocking distance, so a report can say why.
+    * the direction and the first blocking distance, so a report can say why;
+    * with `toOutside`, the CLEAR distance per direction: the first step whose
+      moved AABB touches no other part's AABB (nothing can be closer than
+      `marginMm`). A pin in a clearance hole never intersects, so "no contact"
+      alone cannot mean "outside"; the box can.
 
     It does NOT model friction, adhesive or press fit: for those the answer is
     "free", and the holding mechanism is the caller's declaration, not a fact.
@@ -9794,12 +9798,16 @@ def op_retention(params: dict) -> dict:
     params:
       parts           [{name, path, rotate?, translate?}]  at least two, world frame
       ground          names that do not move (base / the end you hold)
-      travelMm        how far to try (default 5.0)
+      travelMm        how far to try (default 5.0); with toOutside it stays the
+                      required minimum and bound for the SEQUENCE pass
       stepMm          sweep step (default 0.5)
+      marginMm        clearance required for "cleared", mm (default 0)
+      toOutside       true: sweep each part up to the assembly diagonal + its own
+                      extent and report `cleared` per direction (the path layer)
       directions      optional extra world directions [[x,y,z], ...]
       includePartAxes default true: add each part's principal axes
     returns:
-      {travelMm, stepMm, ground, freeParts, core, sequence, parts, note}
+      {travelMm, stepMm, marginMm, toOutside, ground, freeParts, core, sequence, parts, note}
     """
     import numpy as np
     from manifold3d import Error, Manifold, Mesh
@@ -9841,6 +9849,14 @@ def op_retention(params: dict) -> dict:
         solids.append(solid)
         vertices.append(V)
 
+    margin = float(params.get("marginMm", 0.0))
+    if margin < 0:
+        raise ValueError(f"marginMm (={margin}) must be >= 0")
+    to_outside = bool(params.get("toOutside", False))
+    aabbs = [(V.min(axis=0), V.max(axis=0)) for V in vertices]
+    diagonal = float(np.linalg.norm(
+        np.max([a[1] for a in aabbs], axis=0) - np.min([a[0] for a in aabbs], axis=0)))
+
     def unit(v):
         n = float(np.linalg.norm(v))
         if n < 1e-9:
@@ -9876,26 +9892,45 @@ def op_retention(params: dict) -> dict:
                     add_unique(dirs, -axis)
         part_dirs.append(dirs)
 
-    def blocked_at(index, present, direction):
-        # The removal sequence removes one part at a time and re-tests what is
-        # left. When it gets down to the LAST part (every other part already
-        # removed, no `ground` declared), `present` is empty and there is nothing
-        # left to hit -- the part is free. Without this guard the sequence crashed
-        # with IndexError on `present[0]` (found by the insert-path probe,
-        # 2026-12-08: base + separate bracket + shaft, no ground).
+    def sweep_until(index, present, direction, cap):
+        """(first_contact, cleared) along `direction`, up to `cap`.
+
+        Broad phase: a step whose moved AABB touches no other part's AABB is
+        CLEARED (nothing can be closer than `margin`) and ends the sweep; only
+        the AABB candidates get an exact boolean. This replaces a union of every
+        present part per call, which dominated the cost and could not answer
+        "is it outside": a pin in a clearance hole never intersects, so only the
+        box tells "still inside the ear" from "out of the assembly".
+        """
         if not present:
-            return None
+            # The removal sequence removes one part at a time; when it reaches the
+            # LAST part (no `ground` declared) there is nothing left to hit. The
+            # old code indexed present[0] here and crashed (c4eb37).
+            return None, None
         moving = solids[index]
-        union = solids[present[0]]
-        for j in present[1:]:
-            union = union + solids[j]
-        for k in range(1, int(round(travel / step)) + 1):
-            t = min(k * step, travel)
-            if abs((moving.translate(tuple(direction * t)) ^ union).volume()) > 1e-3:
-                return round(float(t), 3)
-            if t >= travel:
+        lo, hi = aabbs[index]
+        # "Outside" is relative to the ENVELOPE of every present part, not to each
+        # part one by one: a small part sitting in a cavity touches nothing, but
+        # it is still inside the box (the boxed-cube case). Leaving the union AABB
+        # is a sound sufficient condition -- outside it, no part's AABB is in the
+        # way, so nothing can be hit further out either.
+        env_lo = np.min([aabbs[j][0] for j in present], axis=0)
+        env_hi = np.max([aabbs[j][1] for j in present], axis=0)
+        steps = int(math.ceil(cap / step - 1e-9))
+        for k in range(1, steps + 1):
+            t = min(k * step, cap)
+            shift = direction * t
+            mlo, mhi = lo + shift, hi + shift
+            if np.any((mlo > env_hi + margin) | (mhi < env_lo - margin)):
+                return None, round(float(t), 3)
+            cand = [j for j in present
+                    if np.all(mlo - margin <= aabbs[j][1]) and np.all(mhi + margin >= aabbs[j][0])]
+            for j in cand:
+                if abs((moving.translate(tuple(shift)) ^ solids[j]).volume()) > 1e-3:
+                    return round(float(t), 3), None
+            if t >= cap:
                 break
-        return None
+        return None, None
 
     def blocking_part(index, present, direction, at):
         probe = solids[index].translate(tuple(direction * at))
@@ -9913,14 +9948,20 @@ def op_retention(params: dict) -> dict:
     for index, part in enumerate(parts):
         if index in ground_idx:
             rows.append({"name": part["name"], "verdict": "ground", "tested": 0,
-                         "freeDirections": [], "blocked": [], "removableAtStep": None})
+                         "freeDirections": [], "cleared": [], "blocked": [], "removableAtStep": None})
             continue
         present = [j for j in range(len(parts)) if j != index]
-        free, blocked = [], []
+        cap_row = travel
+        if to_outside:
+            extent = float(np.linalg.norm(np.asarray(aabbs[index][1]) - np.asarray(aabbs[index][0])))
+            cap_row = diagonal + extent
+        free, blocked, cleared = [], [], []
         for direction in part_dirs[index]:
-            at = blocked_at(index, present, direction)
+            at, clear_at = sweep_until(index, present, direction, cap_row)
             if at is None:
                 free.append([round(float(c), 4) for c in direction])
+                if clear_at is not None:
+                    cleared.append({"direction": [round(float(c), 4) for c in direction], "atMm": clear_at})
             else:
                 blocked.append({"direction": [round(float(c), 4) for c in direction], "atMm": at,
                                 "by": blocking_part(index, present, direction, at)})
@@ -9929,6 +9970,7 @@ def op_retention(params: dict) -> dict:
             "verdict": "free" if free else "retained",
             "tested": len(part_dirs[index]),
             "freeDirections": free,
+            "cleared": cleared,
             "blocked": blocked[:6],
             "blockedOmitted": max(0, len(blocked) - 6),
             "removableAtStep": 0 if free else None,
@@ -9949,7 +9991,10 @@ def op_retention(params: dict) -> dict:
                 continue
             present = [j for j in range(len(parts)) if j != index and j not in removed]
             for direction in part_dirs[index]:
-                if blocked_at(index, present, direction) is None:
+                # The SEQUENCE asks "can it move away at all" (the travel bound),
+                # not "is it outside"; sweeping to the diagonal here would cost
+                # 40x more and add nothing to the order.
+                if sweep_until(index, present, direction, travel)[0] is None:
                     due.append((index, direction))
                     break
         if not due:
@@ -9979,6 +10024,8 @@ def op_retention(params: dict) -> dict:
     return {
         "travelMm": travel,
         "stepMm": step,
+        "marginMm": margin,
+        "toOutside": to_outside,
         "ground": sorted(ground),
         "freeParts": free_names,
         "acceptedFree": sorted(accepted_free),

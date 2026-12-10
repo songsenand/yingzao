@@ -284,7 +284,7 @@
             "required": ["along", "travelMm"],
             "properties": {
               "along": { "type": "string", "minLength": 1, "description": "Name of a datum ON THIS PART (its version's datums.json) of kind axis or cylinder. Not a cross-part address: no dot." },
-              "travelMm": { "type": "number", "exclusiveMinimum": 0, "description": "From outside to the assembled pose, mm. Must reach past this part's own extent along the axis; a shorter value is refused (skipped) rather than reported as free." },
+              "travelMm": { "type": "number", "exclusiveMinimum": 0, "description": "From outside to the assembled pose, mm — a MINIMUM, not a guess at the path length. The checker sweeps along the axis until the part leaves the envelope of every other part and reports that clear distance; a declaration shorter than it is refused (skipped), never reported as free." },
               "from": { "enum": ["+", "-"], "description": "Optional entry side relative to the datum's dir: '+' or '-'. Absent = both sides are tested and at least one must be clear; declared = only that side counts." },
               "note": { "type": "string" }
             }

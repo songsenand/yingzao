@@ -129,8 +129,12 @@ from the inline list alone. When an endpoint resolves only against the version, 
 ```
 
 `along` 必须是该版本 `datums.json` 里的 `axis` / `cylinder`（写本件的 datum 名，不写 `件.datum`）；
-`travelMm` 是"从外面到装配位"的距离，必须超过该件沿轴的投影长度（短了会被拒绝——否则扫掠只走
-一半就报 free）；`from` 可选（`+` / `-`，相对 datum 的 dir），缺省两侧都测、至少一侧可进。
+`travelMm` 是"从外面到装配位"的距离，但它是**下限**：检查会沿轴一直扫到该件离开**所有其他件的
+包络盒**，并把清空距离 `clearedAt` 报回来；声明短于它会被拒绝（skipped），不会报 free。`from` 可选
+（`+` / `-`，相对 datum 的 dir），缺省两侧都测、至少一侧可进。
+
+"清空"是相对整个装配的包络盒，不是逐对零件：一个件待在有间隙的空腔里时与谁都不接触，但它仍在
+盒子里面——所以"零相交"不等于"在外面"，只有离开包络盒才算。
 
 **四种结论。**
 

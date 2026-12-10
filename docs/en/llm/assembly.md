@@ -166,10 +166,15 @@ contract, and the same `cad_assembly` (`action: "check"`) sweeps it.
 ```
 
 `along` must be an `axis` / `cylinder` in that version's `datums.json` (a name of THIS part, not
-`part.datum`); `travelMm` is the distance from outside to the assembled pose and must exceed the
-part's own extent along the axis (a shorter value is refused — otherwise the sweep stops halfway
-and reads free); `from` is optional (`+` / `-` relative to the datum's dir); when absent both sides
-are tested and at least one must be clear.
+`part.datum`); `travelMm` is the distance from outside to the assembled pose, but it is a MINIMUM:
+the checker sweeps along the axis until the part leaves the envelope of every other part and reports
+that clear distance as `clearedAt`; a shorter declaration is refused (skipped), never reported as
+free. `from` is optional (`+` / `-` relative to the datum's dir); when absent both sides are tested
+and at least one must be clear.
+
+"Clear" is relative to the assembly envelope, not to pairs: a part sitting in a cavity with clearance
+touches nothing yet is still inside the box — so "no contact" is not "outside"; only leaving the
+envelope is.
 
 **Four verdicts.**
 

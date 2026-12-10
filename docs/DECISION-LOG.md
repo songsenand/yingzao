@@ -9428,3 +9428,34 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 `src/host/assembly-check.ts`（report 类型）、`scripts/accept-insert-path.mjs`（新）、
 `docs/llm/assembly.md` 与 `docs/en/llm/assembly.md`、`skills/cad-assembly/SKILL.md`、`DESIGN.md`、
 `docs/dev/TODO.md` P2-10；U26 ①（爆炸方向）将来读同一组方向。
+
+## 2026-12-10：装配路径的"出去"由装配包络盒判定（margin 0），粗筛替换 union
+
+**触发条件：** 第 2 条（探针数据）、第 3 条（判据语义，影响检查与爆炸）、第 4 条（影响 worker 算子与后续路径工作）。
+
+**要解决的问题：** 插入路径的"从外面进来"必须先能回答"什么算外面"。三个候选都不成立：
+① **零相交**——间隙配合的销在耳孔里永远零相交，会在 0.5mm 就报"已拆开"；
+② **逐件 AABB 不相交**——空腔里的件与谁都不接触，却仍在盒子里；
+③ **整条路径只扫到声明的 travel**——同一几何 `travel 10.5` 报 free、`33` 报 blocked@18.5，声明能藏住阻挡件。
+同时旧实现为每个件、每个方向 union 全部件，成本高且无法回答"是否出去"。
+
+**决策内容：**
+
+1. **"清空"= 移动件的世界 AABB 离开所有其他件的并集包络盒**（`clearedAt`）。离开包络盒后沿线不会再有件，
+   是充分的"外面"；`marginMm` 默认 **0**（分离即几何分离，工艺间隙另算）。
+2. **`travelMm` 从"路径长度"降为下限**：检查扫到清空为止并回显 `clearedAt`；声明短于它直接 `skipped`
+   （"declare at least X"），不判 free / blocked。
+3. **粗筛**：精确布尔只对 AABB 候选做（每步 1.6–2.3 个，而不是 42 个），去掉每件每方向的全量 union；
+   `sequence` 仍以 `travelMm` 为上界（顺序只问"能不能动"，不问"是否出去"）。
+4. **压配/热装判据（绝对相交 vs 新增相交）仍未决**，继续用绝对相交，并在文档/TODO 标 open。
+
+**理由：** 包络盒是"外面"的充分条件且可廉价计算；把长度交给几何推导，声明就不能用一个数字把阻挡件藏起来；
+粗筛让爆炸图所需的"逐件全方向"从十秒级降到亚秒级。
+
+**依据：** 假 free 复盘（10.5→free / 33→blocked@18.5）；万向节四销 `clearedAt=11.5`（销长 12.5）；
+每步候选 1.62/6、2.35/42、2.27/42；43 件 6 方向 ≈0.35s + 装载 0.18s；新算子同调用 0.29–0.65s vs 旧 1.53s；
+`accept-insert-path` 35 项、`accept-retention` 27 项全绿。
+
+**影响：** `python/cad_worker/worker.py`（`op_retention` 的 `marginMm` / `toOutside` / `cleared` 与粗筛）、
+`src/host/insertions.ts`（按 `clearedAt` 判 free / skipped）、验收与文档的 travel 语义；爆炸视图可直接用
+`clearedAt` 作为分离距离。
