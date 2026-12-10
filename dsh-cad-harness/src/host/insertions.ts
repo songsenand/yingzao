@@ -18,12 +18,16 @@
 // Only `blocked` is a defect. `blocked-until` is a witness that the design is
 // assemblable in another order — reporting it as a failure would reject correct
 // designs (the C fixture in the spec). `skipped` is never a pass.
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { flattenParts, loadAssemblyManifest, type ManifestNode } from './manifest.ts';
+import { flattenParts, loadAssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
 import { rotateVec } from './assembly-check.ts';
-import { ensurePythonWorker } from './python-worker.ts';
+import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
+import { parseBinaryStl, writeBinaryStl, boundingBox } from './mesh.ts';
+import { validateAssembly } from './assembly.ts';
 import { readVersionDatums, type VersionStore } from './version.ts';
 
 export type InsertionVerdict = 'free' | 'blocked-until' | 'blocked' | 'skipped';
@@ -57,6 +61,8 @@ export interface InsertionResult {
   /** A declared seat whose measured volume exceeds the declared cap: a warning,
    *  never a pass (it does not turn the run red, but it must be seen). */
   warning?: string;
+  /** Configuration moves applied before the sweep (validated poses). */
+  openedBy?: { joint: string; part: string; angleDeg: number }[];
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
@@ -136,6 +142,8 @@ export async function checkManifestInsertions(
   const flats = flattenParts(manifest.root);
   const declarations = flats.filter((f) => (f.node.insertions ?? []).length > 0);
   if (declarations.length === 0) return [];
+  const interfaces = collectInterfaces(manifest.root);
+  const poseCache = new Map<string, { bytes: Uint8Array; aabb: { min: [number, number, number]; max: [number, number, number] } }>();
 
   // One shared view of the placed geometry. A pose part cannot be expressed in
   // the retention op's rotate+translate contract, and a part without bytes on
@@ -200,6 +208,68 @@ export async function checkManifestInsertions(
       const axis = norm(rotateVec(holes.dir, flat.transform?.rotate as [number, number, number] | undefined));
       base.axisWorld = axis;
 
+      // Configuration moves: rotate a joint endpoint to open the path. The pose
+      // is validated BEFORE the path (a pose that clears the screw but collides
+      // with the housing is not a solution); an unknown joint/datum is skipped,
+      // never guessed.
+      const posed = sweepParts.map((p) => ({ ...p }));
+      const opened: { joint: string; part: string; angleDeg: number }[] = [];
+      let poseFailure: { verdict: 'blocked' | 'skipped'; reason: string } | null = null;
+      for (const pose of decl.openedBy ?? []) {
+        if (poseFailure) break;
+        if (pose.part === node.id) {
+          poseFailure = { verdict: 'skipped', reason: `openedBy cannot move the part that is being inserted ("${pose.part}")` };
+          break;
+        }
+        if (opened.some((o) => o.part === pose.part)) {
+          poseFailure = { verdict: 'skipped', reason: `v1 supports one pose per part ("${pose.part}" appears twice)` };
+          break;
+        }
+        const found = interfaces.get(pose.joint);
+        if (!found) { poseFailure = { verdict: 'skipped', reason: `joint "${pose.joint}" not found in this manifest` }; break; }
+        const endpoints = [found.iface.a, found.iface.b];
+        const endpoint = endpoints.find((e) => e.split('.')[0] === pose.part);
+        if (!endpoint) {
+          poseFailure = { verdict: 'skipped', reason: `"${pose.part}" is not an endpoint of joint "${pose.joint}" (a: ${found.iface.a}, b: ${found.iface.b})` };
+          break;
+        }
+        const flat = flats.find((f) => f.node.id === pose.part);
+        if (!flat?.node.version) { poseFailure = { verdict: 'skipped', reason: `part "${pose.part}" has no version` }; break; }
+        if (flat.transform?.pose) { poseFailure = { verdict: 'skipped', reason: `part "${pose.part}" already uses transform.pose` }; break; }
+        const datumName = endpoint.split('.').slice(1).join('.');
+        const raw = await readVersionDatums(store, flat.node.version);
+        const datum = raw.axes.find((d) => d.name === datumName) ?? raw.cylinders.find((d) => d.name === datumName);
+        if (!datum) {
+          poseFailure = { verdict: 'skipped', reason: `joint datum "${datumName}" on "${pose.part}" is not an axis/cylinder in version ${flat.node.version}` };
+          break;
+        }
+        const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
+        const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
+        const point = add3(rotateVec(datum.point as unknown as [number, number, number], rot), tr);
+        const dir = norm(rotateVec(datum.dir as unknown as [number, number, number], rot));
+        const part = posed.find((p) => p.name === pose.part);
+        if (!part) { poseFailure = { verdict: 'skipped', reason: `part "${pose.part}" has no sweepable mesh` }; break; }
+        const baked = await bakePose(part, point, dir, pose.angleDeg);
+        const hits = await poseInterferences(
+          { name: part.name, mesh: baked.mesh, aabb: baked.aabb },
+          posed.filter((p) => p.name !== part.name),
+          poseCache,
+        );
+        if (hits.length > 0) {
+          poseFailure = { verdict: 'blocked', reason: `the pose itself interferes: ` +
+            hits.map((h) => `"${h.by}" ${h.volumeMm3.toFixed(2)}mm3`).join(', ') };
+          break;
+        }
+        part.path = baked.path;
+        part.rotate = [0, 0, 0];
+        part.translate = [0, 0, 0];
+        opened.push({ joint: pose.joint, part: pose.part, angleDeg: pose.angleDeg });
+      }
+      if (poseFailure) {
+        results.push({ ...base, verdict: poseFailure.verdict, entrySides: [], reason: poseFailure.reason });
+        continue;
+      }
+
       type SweepReport = {
         parts: {
           name: string;
@@ -237,7 +307,7 @@ export async function checkManifestInsertions(
         // Sweep to OUTSIDE, not to the declared travel: a declaration that stops
         // short can hide a blocker (the welded-canopy fixture read `free` at
         // travel 10.5 and `blocked @18.5` at 33 — same geometry).
-        report = await sweep(sweepParts, true);
+        report = await sweep(posed, true);
       } catch (error) {
         results.push(skip(`the sweep failed: ${(error as Error).message}`));
         continue;
@@ -307,6 +377,7 @@ export async function checkManifestInsertions(
           verdict: 'free',
           entrySides: [chosen],
           clearedAt,
+          ...(opened.length > 0 ? { openedBy: opened } : {}),
           ...(fit.volume > 0 && decl.pressFit
             ? { fit: {
                 kind: decl.pressFit.kind,
@@ -336,7 +407,7 @@ export async function checkManifestInsertions(
       const stepEntry = (report.sequence ?? []).find((s) => s.name === node.id);
       if (stepEntry) {
         const removed = new Set(stepEntry.removedBefore ?? []);
-        const reduced = sweepParts.filter((p) => !removed.has(p.name));
+        const reduced = posed.filter((p) => !removed.has(p.name));
         let clearsAtStep = false;
         if (reduced.length < 2) clearsAtStep = true;
         else {
@@ -355,6 +426,7 @@ export async function checkManifestInsertions(
             verdict: 'blocked-until',
             entrySides: [],
             order: { step: stepEntry.step, removedBefore: stepEntry.removedBefore ?? [] },
+            ...(opened.length > 0 ? { openedBy: opened } : {}),
           });
           continue;
         }
@@ -372,6 +444,14 @@ export async function checkManifestInsertions(
         if (!seen || b.atMm < seen.atMm) closest.set(side, { side, by: b.by ?? null, atMm: b.atMm });
       }
       const blocking = [...closest.values()].sort((a, b) => (a.side < b.side ? -1 : 1));
+      const jointHints = [...new Set(blocking.map((b) => b.by).filter((x): x is string => Boolean(x)))]
+        .map((name) => {
+          const entry = [...interfaces.values()].find((v) =>
+            (v.iface.type === '转动副' || v.iface.type === '滑动副') &&
+            (v.iface.a.split('.')[0] === name || v.iface.b.split('.')[0] === name));
+          return entry ? `"${name}" has ${entry.iface.type} "${entry.iface.id}" — declare openedBy` : null;
+        })
+        .filter((x): x is string => Boolean(x));
       results.push({
         ...base,
         verdict: 'blocked',
@@ -381,7 +461,8 @@ export async function checkManifestInsertions(
           ? blocking.map((b) => `${b.side} blocked ${b.atMm.toFixed(2)}mm from the pose` +
             (b.by ? ` by "${b.by}"` : '')).join('; ')
           : 'blocked along the declared axis') +
-          (decl.pressFit ? '' : '; if this seat is an intentional press/thermal fit, declare pressFit'),
+          (decl.pressFit ? '' : '; if this seat is an intentional press/thermal fit, declare pressFit') +
+          (jointHints.length > 0 ? '; ' + jointHints.join('; ') : ''),
       });
     }
   }
@@ -419,4 +500,117 @@ async function resolveAxis(
     error: `datum "${name}" not found in version ${node.version ?? '?'} (datums.json) — ` +
       'declare a datum name from THIS part',
   };
+}
+
+
+// ---------- openedBy: configuration moves ----------
+
+interface OwnedInterface { owner: ManifestNode; iface: ManifestInterface }
+
+function collectInterfaces(root: ManifestNode): Map<string, OwnedInterface> {
+  const out = new Map<string, OwnedInterface>();
+  const walk = (node: ManifestNode): void => {
+    for (const iface of node.interfaces ?? []) if (!out.has(iface.id)) out.set(iface.id, { owner: node, iface });
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(root);
+  return out;
+}
+
+const add3 = (a: readonly number[], b: readonly number[]): [number, number, number] =>
+  [a[0]! + b[0]!, a[1]! + b[1]!, a[2]! + b[2]!];
+
+/** Right-handed rotation of `p` about the line (point, axis), degrees. */
+function rotateAbout(
+  p: readonly number[],
+  point: readonly number[],
+  axis: readonly number[],
+  deg: number,
+): [number, number, number] {
+  const c = Math.cos(deg * Math.PI / 180);
+  const s = Math.sin(deg * Math.PI / 180);
+  const v = [p[0]! - point[0]!, p[1]! - point[1]!, p[2]! - point[2]!];
+  const cross = [
+    axis[1]! * v[2]! - axis[2]! * v[1]!,
+    axis[2]! * v[0]! - axis[0]! * v[2]!,
+    axis[0]! * v[1]! - axis[1]! * v[0]!,
+  ];
+  const dotAV = axis[0]! * v[0]! + axis[1]! * v[1]! + axis[2]! * v[2]!;
+  return [
+    point[0]! + v[0]! * c + cross[0]! * s + axis[0]! * dotAV * (1 - c),
+    point[1]! + v[1]! * c + cross[1]! * s + axis[1]! * dotAV * (1 - c),
+    point[2]! + v[2]! * c + cross[2]! * s + axis[2]! * dotAV * (1 - c),
+  ];
+}
+
+interface BakedPose { path: string; mesh: { vertProperties: Float32Array; triVerts: Uint32Array }; aabb: { min: [number, number, number]; max: [number, number, number] } }
+
+/** Bake a part's placement + a rotation about the joint axis into one STL, so the
+ *  worker keeps its rotate+translate contract (a pose is an affine about a datum). */
+async function bakePose(
+  part: SweepPart,
+  point: readonly number[],
+  axis: readonly number[],
+  angleDeg: number,
+): Promise<BakedPose> {
+  const mesh = parseBinaryStl(await readFile(part.path));
+  const out = new Float32Array(mesh.vertProperties.length);
+  for (let i = 0; i < mesh.vertProperties.length; i += 3) {
+    const p = rotateVec(
+      [mesh.vertProperties[i]!, mesh.vertProperties[i + 1]!, mesh.vertProperties[i + 2]!],
+      part.rotate,
+    ) as [number, number, number];
+    const world = add3(p, part.translate);
+    const q = rotateAbout(world, point, axis, angleDeg);
+    out[i] = q[0]; out[i + 1] = q[1]; out[i + 2] = q[2];
+  }
+  const baked = { vertProperties: out, triVerts: mesh.triVerts };
+  const path = join(await workerScratchDir(), `opened-${randomUUID()}.stl`);
+  await writeFile(path, writeBinaryStl(baked, 'dsh-cad opened pose'));
+  return { path, mesh: baked, aabb: boundingBox(baked) };
+}
+
+const overlapsBox = (
+  a: { min: readonly number[]; max: readonly number[] },
+  b: { min: readonly number[]; max: readonly number[] },
+): boolean => [0, 1, 2].every((i) => a.min[i]! <= b.max[i]! && a.max[i]! >= b.min[i]!);
+
+/** Interference of the rotated part with the rest AT the pose (no translation). */
+async function poseInterferences(
+  posed: { name: string; mesh: BakedPose['mesh']; aabb: BakedPose['aabb'] },
+  others: SweepPart[],
+  cache: Map<string, { bytes: Uint8Array; aabb: { min: [number, number, number]; max: [number, number, number] } }>,
+): Promise<{ by: string; volumeMm3: number }[]> {
+  const candidates: SweepPart[] = [];
+  for (const other of others) {
+    let entry = cache.get(other.path);
+    if (!entry) {
+      const bytes = await readFile(other.path);
+      const mesh = parseBinaryStl(bytes);
+      const min: [number, number, number] = [Infinity, Infinity, Infinity];
+      const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < mesh.vertProperties.length; i += 3) {
+        const p = add3(
+          rotateVec([mesh.vertProperties[i]!, mesh.vertProperties[i + 1]!, mesh.vertProperties[i + 2]!], other.rotate) as [number, number, number],
+          other.translate,
+        );
+        for (let k = 0; k < 3; k++) { if (p[k]! < min[k]!) min[k] = p[k]!; if (p[k]! > max[k]!) max[k] = p[k]!; }
+      }
+      entry = { bytes, aabb: { min, max } };
+      cache.set(other.path, entry);
+    }
+    if (overlapsBox(posed.aabb, entry.aabb)) candidates.push(other);
+  }
+  if (candidates.length === 0) return [];
+  const report = await validateAssembly([
+    { name: posed.name, stl: writeBinaryStl(posed.mesh) },
+    ...candidates.map((c) => ({
+      name: c.name,
+      stl: cache.get(c.path)!.bytes,
+      transform: { rotate: c.rotate, translate: c.translate },
+    })),
+  ]);
+  return report.pairs
+    .filter((p) => (p.partA === posed.name || p.partB === posed.name) && p.intersectionVolume > 1e-3)
+    .map((p) => ({ by: p.partA === posed.name ? p.partB : p.partA, volumeMm3: p.intersectionVolume }));
 }

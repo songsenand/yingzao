@@ -54,9 +54,12 @@ const brief = {
   buyVsMake: [],
   limits: { source: 'none', note: 'acceptance fixture', by: 'user' },
 };
-const manifest = (name, children) => ({
+const manifest = (name, children, interfaces = []) => ({
   schemaVersion: 1, name, unit: 'mm', up: 'z',
-  root: { id: 'machine', kind: 'assembly', brief, children },
+  root: {
+    id: 'machine', kind: 'assembly', brief, children,
+    ...(interfaces.length > 0 ? { interfaces } : {}),
+  },
 });
 const writeManifest = (file, doc) => {
   writeFileSync(join(root, 'assembly', file), JSON.stringify(doc, null, 2), 'utf8');
@@ -106,7 +109,11 @@ tiny_shaft = Manifold.cylinder(10, 4.001, 4.001, 64).translate([0, 0, 2])  # ~0.
 press_blind = Manifold.cube([60, 40, 12], center=True).translate([0, 0, 6]) - Manifold.cylinder(10, 4, 4, 64).translate([0, 0, 2])
 press_welded = press_blind + Manifold.cube([30, 20, 4], center=True).translate([0, 0, 32])
 for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), ('bar', bar), ('shaft', shaft), ('welded', welded),
-                ('press_plate', press_plate), ('press_shaft', press_shaft), ('tiny_shaft', tiny_shaft), ('press_welded', press_welded)]:
+                ('press_plate', press_plate), ('press_shaft', press_shaft), ('tiny_shaft', tiny_shaft), ('press_welded', press_welded),
+                ('fan_base', Manifold.cube([60, 40, 10], center=True).translate([0, 0, 5]) - Manifold.cylinder(8, 2.2, 2.2, 48).translate([12, 0, 2])),
+                ('screw', Manifold.cylinder(16, 2, 2, 48).translate([12, 0, 2])),
+                ('blade', (Manifold.cylinder(2, 30, 30, 64).translate([0, 0, 20]) - Manifold.cylinder(6, 5, 5, 48).translate([12, 0, 18])) + Manifold.cube([20, 4, 2], center=True).translate([40, 0, 21])),
+                ('post', Manifold.cube([6, 6, 2], center=True).translate([34, 0, 21]))]:
     stl(out + '/' + name + '.stl', m)
 `;
 const generated = join(root, 'generated');
@@ -132,6 +139,10 @@ putVersion('v106', join(generated, 'press_plate.stl'), zAxis('孔轴'));
 putVersion('v107', join(generated, 'press_shaft.stl'), zAxis('轴'));
 putVersion('v108', join(generated, 'tiny_shaft.stl'), zAxis('轴'));
 putVersion('v109', join(generated, 'press_welded.stl'), zAxis('孔轴'));
+putVersion('v110', join(generated, 'fan_base.stl'), zAxis('轴'));
+putVersion('v111', join(generated, 'screw.stl'), zAxis('轴'));
+putVersion('v112', join(generated, 'blade.stl'), zAxis('轴'));
+putVersion('v113', join(generated, 'post.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -194,6 +205,18 @@ const p5 = writeManifest('p5.json', manifest('press-out-of-band', [
     insertions: [{ along: '轴', travelMm: 32, pressFit: { kind: 'press', bandMm: 12, maxVolumeMm3: 30 } }] },
 ]));
 
+const fan = (insertion = {}, withPost = false) => manifest('fan', [
+  { id: 'base', kind: 'part', version: 'v110' },
+  { id: 'blade', kind: 'part', version: 'v112', transform: { rotate: [0, 0, 90] } },
+  ...(withPost ? [{ id: 'post', kind: 'part', version: 'v113' }] : []),
+  { id: 'screw', kind: 'part', version: 'v111', insertions: [{ along: '轴', travelMm: 24, ...insertion }] },
+], [{ id: 'J_blade', a: 'blade.轴', b: 'base.轴', type: '转动副', severity: 'hard' }]);
+const o1 = writeManifest('o1.json', fan());
+const o2 = writeManifest('o2.json', fan({ openedBy: [{ joint: 'J_blade', part: 'blade', angleDeg: -90 }] }));
+const o3 = writeManifest('o3.json', fan({ openedBy: [{ joint: 'J_blade', part: 'blade', angleDeg: 0 }] }));
+const o4 = writeManifest('o4.json', fan({ openedBy: [{ joint: 'J_blade', part: 'blade', angleDeg: -90 }] }, true));
+const o5 = writeManifest('o5.json', fan({ openedBy: [{ joint: 'J_missing', part: 'blade', angleDeg: -90 }] }));
+
 const store = { root: storeRoot };
 const { checkManifestInsertions, applyInsertionResults, INSERTION_SCOPE } =
   await import('../src/host/insertions.ts');
@@ -254,6 +277,23 @@ check(pr4?.verdict === 'free' && (pr4?.warning ?? '') === '',
 const pr5 = (await checkManifestInsertions(store, p5))[0];
 check(pr5?.verdict === 'blocked' && Math.abs((pr5?.blocking ?? []).find((b) => b.side === '+')?.atMm - 18.5) < 1e-6,
   'a declared seat does not waive interference beyond the band', JSON.stringify(pr5));
+
+// ── 4c. openedBy: a joint pose that opens the path ─────────────────────────
+const fanNoPose = (await checkManifestInsertions(store, o1))[0];
+check(fanNoPose?.verdict === 'blocked-until' && (fanNoPose?.order?.removedBefore ?? []).includes('blade'),
+  'without a pose the screw is NOT free: the blade must come off first (blocked-until)',
+  JSON.stringify(fanNoPose?.order ?? fanNoPose?.blocking));
+const fanPose = (await checkManifestInsertions(store, o2))[0];
+check(fanPose?.verdict === 'free' && fanPose?.openedBy?.[0]?.part === 'blade',
+  'rotating the blade -90 (joint J_blade) opens the path', JSON.stringify(fanPose));
+const fanWrong = (await checkManifestInsertions(store, o3))[0];
+check(fanWrong?.verdict !== 'free', 'the wrong angle does not open it', fanWrong?.verdict);
+const fanPoseHit = (await checkManifestInsertions(store, o4))[0];
+check(fanPoseHit?.verdict === 'blocked' && /pose itself interferes/.test(fanPoseHit?.reason ?? ''),
+  'a pose that collides with the post is blocked, not accepted', fanPoseHit?.reason);
+const fanNoJoint = (await checkManifestInsertions(store, o5))[0];
+check(fanNoJoint?.verdict === 'skipped' && /not found/.test(fanNoJoint?.reason ?? ''),
+  'an unknown joint is skipped, never guessed', fanNoJoint?.reason);
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────
 const skipManifest = (insertions, extra = {}) => writeManifest(`skip-${Math.random().toString(36).slice(2)}.json`,

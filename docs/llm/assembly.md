@@ -167,6 +167,23 @@ from the inline list alone. When an endpoint resolves only against the version, 
 
 体积上限和 band 都是**人给的**，引擎不发明产品阈值；0.5mm³ 只是测量噪声容差。
 
+**让路位姿（`openedBy`）。** 有些路径要先转开一个关节（风扇叶片后面的螺丝）：叶片不拆、只转。
+声明 `openedBy: [{ joint: "J_blade", part: "blade", angleDeg: -90 }]`，`joint` 是 manifest 里的
+`转动副`/`滑动副` 接口 id，`part` 是它的一个端点。检查分两步：
+
+1. **位姿本身**：转过去之后先验它不与其他件干涉（撞到外壳的"让开"是假的）；
+2. **路径**：在该位姿下扫目标件的轴。
+
+| 情形 | 结论 |
+|---|---|
+| 位姿合法、路径清空 | 通过，并回显 `openedBy` |
+| 角度不对、路径仍被挡 | 不通过（free 之外的任一态） |
+| 位姿自身干涉 | **阻断**（"the pose itself interferes"） |
+| joint/端点/datum 找不到 | `skipped`，不猜 |
+| 被一个有转动副/滑动副的件挡住、但没声明 | 阻断（若该件可拆则是 `blocked-until`），提示声明 `openedBy` |
+
+v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三圈）不建模。
+
 **什么时候必须声明。** 件要进闭合孔（销进耳孔）、进轴承座、或路径可能被别的件盖住时。检查只
 看得见声明过的东西；不声明 = 不检查。夹具压住基座这类语义用 `cad_check`（`action: "retention"`）
 的 `ground`，不写进契约。

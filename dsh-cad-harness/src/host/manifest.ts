@@ -189,6 +189,12 @@ export interface ManifestInsertion {
   /** Entry side relative to the datum's dir; absent = either side. */
   from?: '+' | '-';
   /**
+   * Configuration moves that open the path: rotate one endpoint of a joint
+   * before sweeping. Each pose is validated (no interference) before the path
+   * is judged. v1: one pose per part, rotation only.
+   */
+  openedBy?: { joint: string; part: string; angleDeg: number; note?: string }[];
+  /**
    * A seat that is meant to interfere (press/thermal). Only declared
    * interference is tolerated, only inside `bandMm`, only up to `maxVolumeMm3`;
    * exceeding the volume is a warning, not a pass. See INSERT-PATH-SPEC §4.
@@ -890,6 +896,33 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
     if (raw.note !== undefined && typeof raw.note !== 'string') {
       issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
     }
+    if (raw.openedBy !== undefined) {
+      const list = raw.openedBy;
+      const op = `${p}/openedBy`;
+      if (!Array.isArray(list)) {
+        issues.push({ path: op, expected: 'an array of {joint, part, angleDeg}', got: got(list) });
+      } else {
+        list.forEach((entry: unknown, k: number) => {
+          const ep = `${op}[${k}]`;
+          if (!isObj(entry)) {
+            issues.push({ path: ep, expected: 'a pose object {joint, part, angleDeg}', got: got(entry) });
+            return;
+          }
+          if (typeof entry.joint !== 'string' || !entry.joint.trim()) {
+            issues.push({ path: `${ep}/joint`, expected: 'an interface id in this manifest', got: got(entry.joint) });
+          }
+          if (typeof entry.part !== 'string' || !entry.part.trim()) {
+            issues.push({ path: `${ep}/part`, expected: 'the endpoint part that moves', got: got(entry.part) });
+          }
+          if (typeof entry.angleDeg !== 'number' || !Number.isFinite(entry.angleDeg)) {
+            issues.push({ path: `${ep}/angleDeg`, expected: 'a finite number (degrees)', got: got(entry.angleDeg) });
+          }
+          if (entry.note !== undefined && typeof entry.note !== 'string') {
+            issues.push({ path: `${ep}/note`, expected: 'a string', got: got(entry.note) });
+          }
+        });
+      }
+    }
     if (raw.pressFit !== undefined) {
       const pf = raw.pressFit;
       const pp = `${p}/pressFit`;
@@ -946,6 +979,33 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
     }
     if (raw.note !== undefined && typeof raw.note !== 'string') {
       issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
+    }
+    if (raw.openedBy !== undefined) {
+      const list = raw.openedBy;
+      const op = `${p}/openedBy`;
+      if (!Array.isArray(list)) {
+        issues.push({ path: op, expected: 'an array of {joint, part, angleDeg}', got: got(list) });
+      } else {
+        list.forEach((entry: unknown, k: number) => {
+          const ep = `${op}[${k}]`;
+          if (!isObj(entry)) {
+            issues.push({ path: ep, expected: 'a pose object {joint, part, angleDeg}', got: got(entry) });
+            return;
+          }
+          if (typeof entry.joint !== 'string' || !entry.joint.trim()) {
+            issues.push({ path: `${ep}/joint`, expected: 'an interface id in this manifest', got: got(entry.joint) });
+          }
+          if (typeof entry.part !== 'string' || !entry.part.trim()) {
+            issues.push({ path: `${ep}/part`, expected: 'the endpoint part that moves', got: got(entry.part) });
+          }
+          if (typeof entry.angleDeg !== 'number' || !Number.isFinite(entry.angleDeg)) {
+            issues.push({ path: `${ep}/angleDeg`, expected: 'a finite number (degrees)', got: got(entry.angleDeg) });
+          }
+          if (entry.note !== undefined && typeof entry.note !== 'string') {
+            issues.push({ path: `${ep}/note`, expected: 'a string', got: got(entry.note) });
+          }
+        });
+      }
     }
     if (raw.pressFit !== undefined) {
       const pf = raw.pressFit;

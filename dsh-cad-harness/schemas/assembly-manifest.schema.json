@@ -298,6 +298,20 @@
                   "note": { "type": "string" }
                 }
               },
+              "openedBy": {
+                "type": "array",
+                "description": "Configuration moves that OPEN the path: rotate the named part about a joint axis before sweeping. The rotated pose is validated first (it must not interfere), then the path is swept with that part in place. An undeclared pose that a joint could open is blocked, never guessed.",
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["joint", "part", "angleDeg"],
+                  "properties": {
+                    "joint": { "type": "string", "minLength": 1, "description": "Id of a 转动副/滑动副 interface in this manifest." },
+                    "part": { "type": "string", "minLength": 1, "description": "The endpoint part that moves; must be one of the joint's a/b." },
+                    "angleDeg": { "type": "number", "description": "Right-handed rotation about the joint axis, degrees, applied to that part from its manifest pose." },
+                    "note": { "type": "string" }
+                  }
+                }
+              },
               "note": { "type": "string" }
             }
           }

@@ -211,6 +211,26 @@ The report carries that sentence as `insertionScope`.
 `bandMm` and `maxVolumeMm3` are USER decisions; the engine invents no product threshold. 0.5mm3 is a
 measurement-noise tolerance only.
 
+**Configuration moves (`openedBy`).** Some paths need a joint turned first (a screw behind a fan
+blade): the blade is not removed, only rotated. Declare
+`openedBy: [{ joint: "J_blade", part: "blade", angleDeg: -90 }]`; `joint` is a `转动副`/`滑动副`
+interface id in the manifest and `part` one of its endpoints. Two checks:
+
+1. **the pose itself**: it must not interfere with anything (a "clearance pose" that hits the housing
+   is not a solution);
+2. **the path**: sweep the target's axis with that part in place.
+
+| Case | Verdict |
+|---|---|
+| pose valid, path clear | pass, and `openedBy` is echoed |
+| wrong angle, path still blocked | not free |
+| the pose itself interferes | **blocked** ("the pose itself interferes") |
+| joint/endpoint/datum missing | `skipped`, never guessed |
+| blocked by a part that has a joint, no declaration | blocked (or `blocked-until` when that part is removable), with a declare-openedBy hint |
+
+v1 supports one pose per part and rotation only; unscrewing while turning (three turns, three angles)
+is not modelled.
+
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.
 Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s

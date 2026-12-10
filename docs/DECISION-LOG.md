@@ -9484,3 +9484,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** Ø8.2 轴压进 Ø8 孔、啮合 10mm，座内体积 **25.4mm³**（fixture 实测 24.1，网格离散）；p5 盲孔 + 焊死盖板 18.5mm 外，声明 band 12 仍在 +18.5 处阻断（声明不能越界豁免）；p4 0.25mm³ 的接触噪声在未声明时通过。`accept-insert-path` 42 项、`accept-retention` 27 项全绿。
 
 **影响：** `assembly-manifest.schema.json`、`src/host/manifest.ts`、`python/cad_worker/worker.py`、`src/host/insertions.ts`、`accept-insert-path.mjs`、`docs/llm/assembly.md` 与英文版、skill、DESIGN、spec；交付审计的"警告不阻断"目前体现为 check 的 summary，独立审计条目留待后续。
+
+## 2026-12-10：让路位姿进契约——`openedBy` 先验位姿、再验路径、未声明不猜
+
+**触发条件：** 第 1 条（用户提出风扇叶片挡螺丝的真实场景并拍板方案）、第 3 条（契约字段与两段验证语义）、第 4 条（影响检查、序列与爆炸图）。
+
+**要解决的问题：** 有一类路径不是"拆掉挡路的件"，而是"把它转开"：风扇叶片后面的螺丝，叶片不拆、只转到某个角度才能拧。现有的 `blocked-until`（移除挡路件）会把可修的设计判死，而单件直线扫掠在装配位姿下必然 blocked。
+
+**决策内容：**
+
+1. 插入条目新增可选 `openedBy: [{ joint, part, angleDeg }]`：`joint` 是 manifest 里的 `转动副`/`滑动副` 接口 id（轴与端点都复用接口），`part` 是其中一个端点。
+2. **两段验证**：先把该件绕关节轴转 `angleDeg`，验位姿自身不干涉（撞外壳的"让开"不算解）；再在该位姿下扫目标件的轴。
+3. **判定**：位姿合法且路径清空 → 通过并回显 `openedBy`；角度不对 → 不通过；位姿自身干涉 → **阻断**；joint/端点/datum 缺失 → `skipped`；被有关节的件挡住且未声明 → 阻断并点名 joint（该件可拆时仍是 `blocked-until`）。
+4. **边界**：v1 每件一个位姿、纯旋转；边转边拆（拧三圈转三圈）不建模；角度搜索只用于建议，不用于通过。
+
+**理由：** 用接口 id 而不是 part+datum，轴、端点、关节类型只定义一次；位姿先验是必须的，否则会给出一个物理上撞外壳的"解"；未声明不猜角度，符合"声明 + 验证、沉默不是通过"。
+
+**依据：** 新 fixture（圆盘叶片 + 索引凸台 + 螺丝 + 盲孔底座）：无 `openedBy` → `blocked-until`（叶片可拆）；`angleDeg -90` → free 并回显；角度 0 → 不通过；转到 -90 后凸台撞立柱 → **blocked（"the pose itself interferes" 48mm³）**；坏 joint → skipped。`accept-insert-path` 47 项、`accept-retention` 27 项全绿。
+
+**影响：** schema、`manifest.ts`、`src/host/insertions.ts`（位姿烘焙 + 位姿干涉 + 关节解析）、验收、`docs/llm/assembly.md` 中英、skill、DESIGN、spec；序列的 `pose` 步骤与爆炸图的服务位姿仍是后续。
