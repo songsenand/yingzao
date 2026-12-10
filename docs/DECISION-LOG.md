@@ -9675,3 +9675,19 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-plan-paths` 的 tool-path 断言（surface 元数据 + `init_project` + `plan_paths` 调用）通过；18 候选 104ms（热）；`accept-tool-contracts`/`accept-tool-groups` 全绿；TOOL-CONTRACTS 由审计重新生成。
 
 **影响：** `tools.ts`、`plan-paths.ts`、`tool-groups.ts`、`docs/TOOL-CONTRACTS.md`、技能、docs/llm 中英、DESIGN、TODO。
+
+## 2026-12-10：agent 路径规划 benchmark——0/34、窗口 0/92，缺的是语义不是搜索
+
+**触发条件：** 第 2 条（用实测数据比较候选/窗口搜索，并据此决定下一步）、第 4 条（影响工具、契约词表与后续工作）。
+
+**要解决的问题：** 验证“agent 提候选 + 引擎搜索”能否把复杂装配的路径规划自动化，以及瓶颈在哪。
+
+**决策内容（证据与结论）：**
+
+1. 风扇 13 件：agent 式 17 条 spec → 34 候选，**free 0 / blocked 34**，3.5s（冷启动）；guard/mdoor 全角度窗口 92 候选 → **free 0 / blocked 184**，15.4s。
+2. 诊断：guard 的锁止位姿在**所有角度**撞 head 7.37mm³（环形卡扣，直拔弹性，不是旋锁）；mdoor 的锁止位姿固定撞 motor 1.50mm³（压紧预载，不是转动瞬态）；电池/开关是成组/子装配。
+3. 因此下一步优先补 **直插 `snapFit`**、**旋锁锁止位姿的 `pressFit`**、**`plan_paths` 的 pose 候选**，再做成组/子装配；**不**把 0/34 读成“设计已判死”。
+
+**理由：** 搜索已经能把“角度不对”与“干涉恒定”分开；继续加大搜索没有意义，缺的是动作/过程词表。
+
+**影响：** `docs/dev/AGENT-PATH-PLANNING.md`、spec、TODO；工具与契约的下一步扩展。
