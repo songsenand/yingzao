@@ -70,6 +70,8 @@ export interface InsertionResult {
   twist?: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] };
   /** Pre-travel along the same axis (negative = push in) before the twist/pull. */
   unseatMm?: number;
+  /** Declared elastic snap: the measured peak transient interference. */
+  snap?: { maxVolumeMm3: number; measuredMaxVolumeMm3: number };
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
@@ -320,6 +322,7 @@ export async function checkManifestInsertions(
       // is sampled for collisions — a twist that sweeps through a rib is not a
       // path just because the final pose is clear.
       let twist: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] } | undefined;
+      let snapPeak = 0;
       if (decl.twistDeg !== undefined) {
         const moving = posed.find((p) => p.name === node.id);
         if (!moving) { results.push(skip('the moving part has no sweepable mesh')); continue; }
@@ -333,10 +336,22 @@ export async function checkManifestInsertions(
             posed.filter((p) => p.name !== node.id),
             poseCache,
           );
-          if (hits.length > 0) {
-            collision = `the twist collides at ${angle.toFixed(1)}°: ` +
-              hits.map((h) => `"${h.by}" ${h.volumeMm3.toFixed(2)}mm3`).join(', ');
+          if (hits.length === 0) continue;
+          const volume = hits.reduce((s, h) => s + h.volumeMm3, 0);
+          const who = hits.map((h) => `"${h.by}" ${h.volumeMm3.toFixed(2)}mm3`).join(', ');
+          if (k === samples) {
+            // The locked pose is not transient: a snap must have released by then.
+            collision = `the final (locked) pose still intersects: ${who}`;
+            continue;
           }
+          if (!decl.snapFit) {
+            collision = `the twist collides at ${angle.toFixed(1)}°: ${who}`;
+            continue;
+          }
+          // A declared snap: the deformation is allowed to interfere DURING the
+          // turn up to the cap. Strain is not verified — the measured peak is
+          // reported, and over-cap is a warning, never a silent pass.
+          snapPeak = Math.max(snapPeak, volume);
         }
         if (collision) {
           results.push({ ...base, verdict: 'blocked', entrySides: [], reason: collision });
@@ -461,10 +476,15 @@ export async function checkManifestInsertions(
           });
           continue;
         }
-        const warning = rank(chosen) === 2 && decl.pressFit
+        const snapWarning = decl.snapFit && snapPeak > decl.snapFit.maxVolumeMm3
+          ? `snapFit declared ${decl.snapFit.maxVolumeMm3}mm3, transient measured ${snapPeak.toFixed(2)}mm3 ` +
+            `(warning, strain unverified)`
+          : undefined;
+        const pressWarning = rank(chosen) === 2 && decl.pressFit
           ? `pressFit declared ${decl.pressFit.maxVolumeMm3}mm3, measured ${fit.volume.toFixed(2)}mm3 ` +
             `(warning, not a pass)`
           : undefined;
+        const warning = [pressWarning, snapWarning].filter(Boolean).join('; ') || undefined;
         results.push({
           ...base,
           verdict: 'free',
@@ -473,6 +493,9 @@ export async function checkManifestInsertions(
           ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
           ...(twist ? { twist } : {}),
           ...(unseatMm !== undefined ? { unseatMm } : {}),
+          ...(snapPeak > 0 && decl.snapFit
+            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
+            : {}),
           ...(fit.volume > 0 && decl.pressFit
             ? { fit: {
                 kind: decl.pressFit.kind,
@@ -524,9 +547,18 @@ export async function checkManifestInsertions(
             ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
             ...(twist ? { twist } : {}),
             ...(unseatMm !== undefined ? { unseatMm } : {}),
+          ...(snapPeak > 0 && decl.snapFit
+            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
+            : {}),
           ...(unseatMm !== undefined ? { unseatMm } : {}),
+          ...(snapPeak > 0 && decl.snapFit
+            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
+            : {}),
           ...(twist ? { twist } : {}),
           ...(unseatMm !== undefined ? { unseatMm } : {}),
+          ...(snapPeak > 0 && decl.snapFit
+            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapPeak } }
+            : {}),
           });
           continue;
         }

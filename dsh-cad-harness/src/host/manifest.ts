@@ -201,6 +201,12 @@ export interface ManifestInsertion {
    */
   unseatMm?: number;
   /**
+   * A declared elastic snap: transient interference during the twist up to this
+   * volume. Strain is NOT verified; the final pose must still be clear, and
+   * over-cap is a warning (never a silent pass).
+   */
+  snapFit?: { maxVolumeMm3: number; by?: 'user' | 'assumed'; note?: string };
+  /**
    * Configuration moves that open the path: rotate one endpoint of a joint
    * before sweeping. Each pose is validated (no interference) before the path
    * is judged. v1: one pose per part, rotation only.
@@ -928,6 +934,31 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
         issues.push({ path: `${p}/unseatMm`, expected: 'a non-zero pre-travel (omit the field for none)', got: '0' });
       }
     }
+    if (raw.snapFit !== undefined) {
+      const sf = raw.snapFit;
+      const sp = `${p}/snapFit`;
+      if (!isObj(sf)) {
+        issues.push({ path: sp, expected: 'a snapFit object {maxVolumeMm3}', got: got(sf) });
+      } else {
+        const v = sf.maxVolumeMm3;
+        if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+          issues.push({ path: `${sp}/maxVolumeMm3`, expected: 'a finite number > 0', got: got(v) });
+        }
+        if (sf.by !== undefined && sf.by !== 'user' && sf.by !== 'assumed') {
+          issues.push({ path: `${sp}/by`, expected: '"user", "assumed" or absent', got: got(sf.by) });
+        }
+        if (sf.note !== undefined && typeof sf.note !== 'string') {
+          issues.push({ path: `${sp}/note`, expected: 'a string', got: got(sf.note) });
+        }
+        if (raw.twistDeg === undefined) {
+          issues.push({
+            path: sp,
+            expected: 'a snapFit only makes sense on a twist path — add twistDeg, or drop snapFit',
+            got: 'snapFit without twistDeg',
+          });
+        }
+      }
+    }
     if (raw.openedBy !== undefined) {
       const list = raw.openedBy;
       const op = `${p}/openedBy`;
@@ -1024,6 +1055,31 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
         issues.push({ path: `${p}/unseatMm`, expected: 'a finite number (mm)', got: got(raw.unseatMm) });
       } else if (raw.unseatMm === 0) {
         issues.push({ path: `${p}/unseatMm`, expected: 'a non-zero pre-travel (omit the field for none)', got: '0' });
+      }
+    }
+    if (raw.snapFit !== undefined) {
+      const sf = raw.snapFit;
+      const sp = `${p}/snapFit`;
+      if (!isObj(sf)) {
+        issues.push({ path: sp, expected: 'a snapFit object {maxVolumeMm3}', got: got(sf) });
+      } else {
+        const v = sf.maxVolumeMm3;
+        if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+          issues.push({ path: `${sp}/maxVolumeMm3`, expected: 'a finite number > 0', got: got(v) });
+        }
+        if (sf.by !== undefined && sf.by !== 'user' && sf.by !== 'assumed') {
+          issues.push({ path: `${sp}/by`, expected: '"user", "assumed" or absent', got: got(sf.by) });
+        }
+        if (sf.note !== undefined && typeof sf.note !== 'string') {
+          issues.push({ path: `${sp}/note`, expected: 'a string', got: got(sf.note) });
+        }
+        if (raw.twistDeg === undefined) {
+          issues.push({
+            path: sp,
+            expected: 'a snapFit only makes sense on a twist path — add twistDeg, or drop snapFit',
+            got: 'snapFit without twistDeg',
+          });
+        }
       }
     }
     if (raw.openedBy !== undefined) {

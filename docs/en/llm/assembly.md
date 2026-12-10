@@ -261,6 +261,11 @@ then pulls, proportional to the slider.
 along the same axis (positive = pull out, negative = push in) before the twist/pull. The unseated pose
 itself must be collision-free (else blocked); the exploded view moves it out, turns, then pulls.
 
+**Elastic snap (`snapFit`).** Some joints deform elastically while turning past a detent: declare
+`snapFit: { maxVolumeMm3 }` to allow transient interference during the twist up to that volume. The check
+reports the measured peak; the STRAIN is not verified (geometry cannot). The locked pose must still be
+clear; over-cap is a warning (not a block), and undeclared interference still blocks.
+
 **When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
 path another part could cover. The check only sees what is declared; no declaration means no check.
 Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s

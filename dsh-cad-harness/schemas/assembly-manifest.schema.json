@@ -302,6 +302,16 @@
               "from": { "enum": ["+", "-"], "description": "Optional entry side relative to the datum's dir: '+' or '-'. Absent = both sides are tested and at least one must be clear; declared = only that side counts." },
               "twistDeg": { "type": "number", "description": "Bayonet/twist-lock: rotate the part about the SAME datum axis by this many degrees (right-handed) before the straight pull. The rotation sweep is checked for collisions, then the twisted pose is swept. Absent = straight path. Not valid for a path that is only a rotation." },
               "unseatMm": { "type": "number", "description": "Pre-travel along the SAME datum axis before the twist/pull: positive = outward (pull to unseat), negative = inward (push to unload). The unseated pose itself must be collision-free; this is what makes a preloaded/pressed joint expressible without pretending the rigid twist is free." },
+              "snapFit": {
+                "type": "object", "additionalProperties": false,
+                "required": ["maxVolumeMm3"],
+                "description": "A declared ELASTIC snap: interference DURING the twist may exceed the contact tolerance up to this volume. The check reports the measured peak; the strain is NOT verified (geometry cannot). The final (locked) pose must still be clear, and over-cap is a WARNING, never a pass.",
+                "properties": {
+                  "maxVolumeMm3": { "type": "number", "exclusiveMinimum": 0, "description": "Largest transient interference allowed during the twist, mm3." },
+                  "by": { "enum": ["user", "assumed"] },
+                  "note": { "type": "string" }
+                }
+              },
               "pressFit": {
                 "type": "object", "additionalProperties": false,
                 "required": ["kind", "bandMm", "maxVolumeMm3"],

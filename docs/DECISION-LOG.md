@@ -9620,3 +9620,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 新 fixture（法兰 + 缺口 + 20° 限位块 + 42° 凸耳）：`unseat -1 + twist -42` → free（cleared 5.5mm）；不预走 → 旋锁在 -10.5° 撞限位 1.78mm³；向外预走 +1 → 预走位姿就撞法兰 28.6mm³；`unseatMm 0` 被结构校验拒绝。`accept-insert-path` 62 项全绿。
 
 **影响：** schema、`manifest.ts`、`insertions.ts`、`accept-insert-path.mjs`、`src/client/explode.ts` 与 `playback.ts`（预走动画）、docs/llm 中英、skill、DESIGN、spec、TODO。
+
+## 2026-12-10：弹性卡扣进契约——`snapFit` 允许转动瞬态、报峰值、不验应变
+
+**触发条件：** 第 1 条（用户要求按"声明 + 验证"的思路补过程词表）、第 3 条（契约字段与判定语义）、第 4 条（影响检查、爆炸图与交付）。
+
+**要解决的问题：** 风扇护网/仓盖是弹性卡扣：转动途中要压过卡点，刚体扫描会把这段变形判成碰撞。要么改几何变成刚体可转，要么**声明**这是一次允许的弹性变形——后者不能假装验证过应变。
+
+**决策内容：**
+
+1. 插入条目新增可选 `snapFit: { maxVolumeMm3, by?, note? }`，只对带 `twistDeg` 的旋锁路径有效（结构校验拒绝无 twist 的声明）。
+2. 检查：转动 8 段采样，**中间段**的干涉允许到声明上限；**锁止位姿（最后一段）必须仍然清空**（瞬态已释放，不能靠声明盖住静态干涉）。
+3. 报告实测峰值 `snap.measuredMaxVolumeMm3`；超上限是**警告**（不阻断，同 pressFit 口径）；未声明仍阻断。**应变不验**，结果文案写明。
+4. 爆炸图不模拟弹性变形（只按路径转/拔）。
+
+**理由：** 弹性件的失效模式在"压过去"这一段，不在锁止位；把容差限定在转动中间段，避免用 snapFit 掩盖锁止后的真实干涉；上限由人给，引擎只报体积。
+
+**依据：** 新 fixture（20° 限位块 + 42° 凸耳）：未声明 → 转动 −10.5° 撞 1.78mm³ 阻断；声明 8mm³ → free，实测峰值 4.00mm³；声明 1mm³ → free + 警告（transient measured 4.00）；`snapFit` 无 `twistDeg` 被结构校验拒绝。`accept-insert-path` 65 项全绿。
+
+**影响：** schema、`manifest.ts`、`insertions.ts`、验收、docs/llm 中英、skill、DESIGN、spec、TODO。

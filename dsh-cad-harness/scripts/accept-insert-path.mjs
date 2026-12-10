@@ -255,15 +255,17 @@ const pip = (bVersion, gapMinMm = 0.2) => manifest('pip', [
 const q1 = writeManifest('q1.json', pip('v115'));
 const q2 = writeManifest('q2.json', pip('v116'));
 const q3 = writeManifest('q3.json', pip('v117'));
-const tw = (twistDeg, baseVersion = 'v118') => manifest('twist', [
+const tw = (twistDeg, baseVersion = 'v118', extra = {}) => manifest('twist', [
   { id: 'base', kind: 'part', version: baseVersion },
   { id: 'cap', kind: 'part', version: 'v119', transform: { rotate: [0, 0, 42] },
-    insertions: [{ along: '轴', travelMm: 30, ...(twistDeg === undefined ? {} : { twistDeg }) }] },
+    insertions: [{ along: '轴', travelMm: 30, ...(twistDeg === undefined ? {} : { twistDeg }), ...extra }] },
 ]);
 const t1 = writeManifest('t1.json', tw(-42));
 const t2 = writeManifest('t2.json', tw(42));
 const t3 = writeManifest('t3.json', tw(undefined));
 const t4 = writeManifest('t4.json', tw(-42, 'v120'));
+const t5 = writeManifest('t5.json', tw(-42, 'v121', { snapFit: { maxVolumeMm3: 8 } }));
+const t6 = writeManifest('t6.json', tw(-42, 'v121', { snapFit: { maxVolumeMm3: 1 } }));
 const unseat = (extra) => manifest('unseat', [
   { id: 'base', kind: 'part', version: 'v121' },
   { id: 'cap', kind: 'part', version: 'v119', transform: { rotate: [0, 0, 42] },
@@ -423,6 +425,22 @@ check(u3r?.verdict === 'blocked' && /unseat.*collides/.test(u3r?.reason ?? ''),
   const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
   check(issues.some((i) => i.path.endsWith('/unseatMm')),
     'unseatMm 0 is refused (omit the field for none)', JSON.stringify(issues.map((i) => i.path)));
+}
+
+// ── 4g. snapFit: a declared elastic snap during the twist ───────────────────
+const t5r = (await checkManifestInsertions(store, t5))[0];
+check(t5r?.verdict === 'free' && Math.abs((t5r?.snap?.measuredMaxVolumeMm3 ?? 0) - 4.0) < 0.3 && !t5r?.warning,
+  'a declared 8mm3 snap tolerates the 4.0mm3 peak as it sweeps the detent',
+  JSON.stringify({ verdict: t5r?.verdict, snap: t5r?.snap, warning: t5r?.warning }));
+const t6r = (await checkManifestInsertions(store, t6))[0];
+check(t6r?.verdict === 'free' && /transient measured/.test(t6r?.warning ?? ''),
+  'exceeding the declared snap cap is a warning, not a block', t6r?.warning);
+{
+  const bad = JSON.parse(readFileSync(t3, 'utf8'));
+  bad.root.children[1].insertions[0].snapFit = { maxVolumeMm3: 5 };
+  const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
+  check(issues.some((i) => i.path.endsWith('/snapFit')),
+    'snapFit without a twist path is refused', JSON.stringify(issues.map((i) => i.path)));
 }
 
 // ── 5. skipped is never a pass ─────────────────────────────────────────────
