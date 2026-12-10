@@ -2209,7 +2209,16 @@ export function PartsPreview(props: {
   // from the assembly centre — coaxial stacks still separate because their
   // centres differ along the axis; perfectly coincident parts fall back to an
   // axis cycle so they do not sit on top of each other.
-  const partsRef = useRef<{ mesh: THREE.Mesh; base: THREE.Vector3; dir: THREE.Vector3; span: number; box: THREE.Box3 }[]>([]);
+  const partsRef = useRef<{
+    mesh: THREE.Mesh;
+    base: THREE.Vector3;
+    baseQuat: THREE.Quaternion;
+    dir: THREE.Vector3;
+    span: number;
+    box: THREE.Box3;
+    /** Declared service pose (from the check's openedBy), applied as the slider opens. */
+    pose?: { angleDeg: number; point: THREE.Vector3; dir: THREE.Vector3 };
+  }[]>([]);
   const baseViewRef = useRef<{ center: THREE.Vector3; radius: number } | null>(null);
   useGround(sceneRef, props.background);
   // A part set that lands in a narrow viewport keeps the list collapsed; a wide
@@ -2287,12 +2296,52 @@ export function PartsPreview(props: {
         // clear the part itself and keep a gap to its neighbour on the same axis)
         // and "largest part" is the base that stays at home.
         const partBoxes = loadedMeshes.map(({ mesh }) => new THREE.Box3().setFromObject(mesh));
+        // Declared paths (2026-12-10): the assembly check already measured the
+        // direction, the distance and the service pose. The preview consumes
+        // them when the project has a check report; without one it falls back to
+        // the geometric explode, so the view never depends on a run existing.
+        let hints: (import('./explode').ExplodeHint | undefined)[] | undefined;
+        const poses = new Map<string, { angleDeg: number; point: THREE.Vector3; dir: THREE.Vector3 }>();
+        try {
+          const res = await fetch(withProject('/api/cad/assembly/check'));
+          if (res.ok) {
+            const rep = await res.json() as {
+              insertions?: {
+                part: string; verdict: string; axisWorld?: number[]; clearedAt?: number;
+                entrySides?: string[]; openedBy?: { part: string; angleDeg: number; axisPoint?: number[]; axisDir?: number[] }[];
+              }[];
+              printInPlace?: { a: string; b: string }[];
+            };
+            const byName = new Map((rep.insertions ?? []).map((i) => [i.part, i]));
+            const held = new Set((rep.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
+            hints = loadedMeshes.map(({ name }) => {
+              if (held.has(name)) return { dir: new THREE.Vector3(), span: 0, hold: true };
+              const ins = byName.get(name);
+              if (!ins || ins.verdict !== 'free' || typeof ins.clearedAt !== 'number' || !Array.isArray(ins.axisWorld)) return undefined;
+              const sign = ins.entrySides?.[0] === '-' ? -1 : 1;
+              const dir = new THREE.Vector3(ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0)
+                .multiplyScalar(sign).normalize();
+              return { dir, span: ins.clearedAt };
+            });
+            for (const ins of rep.insertions ?? []) {
+              for (const pose of ins.openedBy ?? []) {
+                if (poses.has(pose.part) || !Array.isArray(pose.axisPoint) || !Array.isArray(pose.axisDir)) continue;
+                poses.set(pose.part, {
+                  angleDeg: pose.angleDeg,
+                  point: new THREE.Vector3(pose.axisPoint[0] ?? 0, pose.axisPoint[1] ?? 0, pose.axisPoint[2] ?? 0),
+                  dir: new THREE.Vector3(pose.axisDir[0] ?? 0, pose.axisDir[1] ?? 0, pose.axisDir[2] ?? 0).normalize(),
+                });
+              }
+            }
+          }
+        } catch { /* no check report: geometric explode */ }
         const steps = planExplosion(center, radius, partBoxes.map((b) => ({
           centre: b.getCenter(new THREE.Vector3()),
           size: b.getSize(new THREE.Vector3()),
-        })));
-        const records = loadedMeshes.map(({ mesh }, i) => ({
-          mesh, base: mesh.position.clone(), dir: steps[i]!.dir, span: steps[i]!.span,
+        })), hints);
+        const records = loadedMeshes.map(({ mesh, name }, i) => ({
+          mesh, base: mesh.position.clone(), baseQuat: mesh.quaternion.clone(),
+          dir: steps[i]!.dir, span: steps[i]!.span, pose: poses.get(name),
           // The part's authored world box, kept so the exploded framing can be
           // the UNION of the moved boxes instead of a sphere guessed from the
           // authored radius. The guess left a small dock's machine in a third of
@@ -2324,7 +2373,19 @@ export function PartsPreview(props: {
   useEffect(() => {
     const f = explode ? explodePct / 100 : 0;
     for (const rec of partsRef.current) {
-      rec.mesh.position.copy(rec.base).addScaledVector(rec.dir, rec.span * f);
+      // The service pose (e.g. the blade turned to open the screw's path) grows
+      // with the slider: at 0 it is the authored assembly, at 100 it is the pose
+      // the check validated. Rotation is about the joint's world axis, so the
+      // position must orbit that axis too, not just the quaternion change.
+      const q = rec.pose && f > 0
+        ? new THREE.Quaternion().setFromAxisAngle(rec.pose.dir, THREE.MathUtils.degToRad(rec.pose.angleDeg * f))
+        : null;
+      const base = q && rec.pose
+        ? rec.base.clone().sub(rec.pose.point).applyQuaternion(q).add(rec.pose.point)
+        : rec.base.clone();
+      rec.mesh.position.copy(base).addScaledVector(rec.dir, rec.span * f);
+      if (q) rec.mesh.quaternion.copy(q).multiply(rec.baseQuat);
+      else rec.mesh.quaternion.copy(rec.baseQuat);
     }
     if (!ready) return;
     if (!explode) {

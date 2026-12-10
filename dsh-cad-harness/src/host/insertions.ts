@@ -62,7 +62,7 @@ export interface InsertionResult {
    *  never a pass (it does not turn the run red, but it must be seen). */
   warning?: string;
   /** Configuration moves applied before the sweep (validated poses). */
-  openedBy?: { joint: string; part: string; angleDeg: number }[];
+  openedBy?: { joint: string; part: string; angleDeg: number; axisPoint?: [number, number, number]; axisDir?: [number, number, number] }[];
   /** True when the path is only clear WITH the pose (the unposed sweep did not
    *  clear): the assembly/explosion order must include the pose first. */
   needsPose?: boolean;
@@ -219,7 +219,7 @@ export async function checkManifestInsertions(
       // with the housing is not a solution); an unknown joint/datum is skipped,
       // never guessed.
       const posed = sweepParts.map((p) => ({ ...p }));
-      const opened: { joint: string; part: string; angleDeg: number }[] = [];
+      const opened: { joint: string; part: string; angleDeg: number; axisPoint?: [number, number, number]; axisDir?: [number, number, number] }[] = [];
       let poseFailure: { verdict: 'blocked' | 'skipped'; reason: string } | null = null;
       for (const pose of decl.openedBy ?? []) {
         if (poseFailure) break;
@@ -269,7 +269,11 @@ export async function checkManifestInsertions(
         part.path = baked.path;
         part.rotate = [0, 0, 0];
         part.translate = [0, 0, 0];
-        opened.push({ joint: pose.joint, part: pose.part, angleDeg: pose.angleDeg });
+        opened.push({
+          joint: pose.joint, part: pose.part, angleDeg: pose.angleDeg,
+          axisPoint: [round3(point[0]), round3(point[1]), round3(point[2])],
+          axisDir: [round3(dir[0]), round3(dir[1]), round3(dir[2])],
+        });
       }
       if (poseFailure) {
         results.push({ ...base, verdict: poseFailure.verdict, entrySides: [], reason: poseFailure.reason });
@@ -536,6 +540,8 @@ function collectInterfaces(root: ManifestNode): Map<string, OwnedInterface> {
   walk(root);
   return out;
 }
+
+const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 const add3 = (a: readonly number[], b: readonly number[]): [number, number, number] =>
   [a[0]! + b[0]!, a[1]! + b[1]!, a[2]! + b[2]!];

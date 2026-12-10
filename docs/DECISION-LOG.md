@@ -9541,3 +9541,24 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** fixture：0.3mm 间隙 + `gapMinMm 0.2` → pass（实测 0.300）；0.1mm → fail（"process minimum"）；相交 → fail（490mm³）；fan + `printInPlace(blade, base)`：无 `openedBy` 从 blocked-until 变成 **blocked**；坏 id/非正间隙被结构校验拒绝。`accept-insert-path` 53 项全绿。
 
 **影响：** schema、`manifest.ts`、`worker.py`、`insertions.ts`、`print-in-place.ts`、`tools.ts`（报告与输出 schema）、验收、docs/llm 中英、skill、DESIGN、spec、TODO。
+
+## 2026-12-10：爆炸图消费装配检查报告——轴向/距离/服务位姿/套打分组
+
+**触发条件：** 第 1 条（用户从一开始就要"爆炸图参考装配路径"）、第 3 条（客户端数据来源与回退语义）、第 4 条（影响预览、检查报告与文档）。
+
+**要解决的问题：** 爆炸图一直按包围盒猜方向，装配路径的数据（`axisWorld`、`clearedAt`、`openedBy`、`printInPlace`）停在 report 里没人用；风扇叶片那种"转开才拆"的位姿也显示不出来。
+
+**决策内容：**
+
+1. 整机预览读 `/api/cad/assembly/check`（已有路由，返回最新 check 的完整 report），按零件名取 `insertions`：
+   `free` 且带 `axisWorld`/`clearedAt` 的件，方向 = 清空那一侧的轴、距离 = `clearedAt`，覆盖几何猜测；
+   无报告/无声明时回退原 `planExplosion`（保证预览不依赖 run 存在）。
+2. `openedBy` 的 `axisPoint`/`axisDir`/`angleDeg` 随爆炸滑块按比例施加（0 = 装配位姿，100 = 检查验过的服务位姿），旋转绕世界轴，位置一并绕轴公转。
+3. `printInPlace` 的件 `hold`：作为"一个打印件"留在原位。
+4. 纯函数 `planExplosion(centre, radius, parts, hints?)` 承担覆盖逻辑，可在无 DOM 下断言；客户端只做取数与 THREE 变换。
+
+**理由：** 复用已有 check 路由而不是新造端点；报告是唯一知道"实测轴/距离/位姿"的地方；回退保证没有 check 的项目照常能看；把覆盖放进纯函数让验收不依赖浏览器。
+
+**依据：** `accept-explode` 26 项全绿，新增：声明路径覆盖方向与距离（+Y / 42）、套打 `hold` 归零、无 hint 的件保持几何计划；`tsc --noEmit` 通过。客户端渲染本身未做浏览器截图验证（需要重建前端后在真实项目里看）。
+
+**影响：** `src/client/explode.ts`、`src/client/playback.ts`、`src/host/insertions.ts`（`openedBy` 补轴）、`accept-explode.mjs`、README、docs/llm 中英、DESIGN、TODO。

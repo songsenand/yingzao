@@ -70,6 +70,27 @@ const again = planExplosion(centre, radius, parts);
 check('the plan is deterministic',
   JSON.stringify(again.map((s) => [s.dir.toArray(), s.span])) === JSON.stringify(steps.map((s) => [s.dir.toArray(), s.span])));
 
+// Declared paths (2026-12-10): the assembly check measured the direction and the
+// distance; the exploded view must use them instead of the geometric guess. A
+// printed-in-place part is one printed object, so it stays.
+{
+  const hinted = planExplosion(centre, radius, parts, [
+    undefined,
+    { dir: new THREE.Vector3(0, 1, 0), span: 42 },
+    { dir: new THREE.Vector3(), span: 0, hold: true },
+    undefined,
+    undefined,
+  ]);
+  check('a declared path overrides the guessed direction and distance',
+    hinted[1].dir.y === 1 && Math.abs(hinted[1].span - 42) < 1e-9,
+    hinted[1].dir.toArray().join(',') + ' / ' + hinted[1].span);
+  check('a printed-in-place hint holds the part at home',
+    hinted[2].span === 0 && hinted[2].dir.lengthSq() === 0,
+    String(hinted[2].span));
+  check('parts without a hint keep the geometric plan',
+    hinted[3].span === steps[3].span && hinted[4].span === steps[4].span);
+}
+
 // Slider semantics: 0 = authored, 1 = full span, monotone in between.
 const zero = explodeOffset(steps[1], 0);
 const half = explodeOffset(steps[1], 0.5);

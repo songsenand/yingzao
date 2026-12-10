@@ -186,6 +186,10 @@ from the inline list alone. When an endpoint resolves only against the version, 
 结果里的 `needsPose: true` 表示这条路径**必须**先进位姿（拆卸顺序/爆炸图要先摆位姿）。
 v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三圈）不建模。
 
+**爆炸图用哪条路径？** 整机预览会读最新的 assembly check 报告：声明了 `insertions` 且 `free` 的件，
+按 `axisWorld`（清空的那一侧）和 `clearedAt` 飞出；`openedBy` 的服务位姿随爆炸滑块从 0 转到声明角度；
+`printInPlace` 的件保持不动（和谁一起打印就一起留在原位）。没有报告时回退到按包围盒猜的几何爆炸。
+
 **打印成形（`printInPlace`）。** 有些件是**打印出来就已经装在一起**的（销在套里、铰链），不需要装配。
 在 manifest 根部声明：
 

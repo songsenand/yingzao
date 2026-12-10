@@ -232,6 +232,11 @@ interface id in the manifest and `part` one of its endpoints. Two checks:
 `needsPose: true` in the result means the pose is REQUIRED (the removal order/explosion must pose
 first). v1 supports one pose per part and rotation only; unscrewing while turning is not modelled.
 
+**Which path does the exploded view use?** The machine preview reads the latest assembly-check report:
+a declared `insertions` entry that is `free` flies out along `axisWorld` (the clearing side) for
+`clearedAt` mm; the `openedBy` service pose turns with the explode slider from 0 to the declared angle;
+`printInPlace` parts stay put. Without a report the view falls back to the geometric (bounding-box) guess.
+
 **Printed already assembled (`printInPlace`).** Some parts come off the printer already assembled (a
 pin in a sleeve, a hinge) and are not assembly steps. Declare it at the manifest root:
 

@@ -32,6 +32,16 @@ export interface ExplodePartInput {
   size?: THREE.Vector3;
 }
 
+/** A declared path from the assembly check: overrides the guessed direction/span. */
+export interface ExplodeHint {
+  /** Unit direction the part travels, in world space (the side it exits). */
+  dir: THREE.Vector3;
+  /** Displacement at 100% (mm). */
+  span: number;
+  /** Printed in place: one printed object, so it stays at home. */
+  hold?: boolean;
+}
+
 /** Axis picked for a part, and how far it should travel at 100%. */
 const AXES = ['x', 'y', 'z'] as const;
 
@@ -45,6 +55,7 @@ export function planExplosion(
   centre: THREE.Vector3,
   radius: number,
   parts: readonly ExplodePartInput[],
+  hints?: readonly (ExplodeHint | undefined)[],
 ): ExplodeStep[] {
   if (parts.length === 0) return [];
   const gap = Math.max(radius * 0.08, 1);
@@ -109,6 +120,23 @@ export function planExplosion(
   // that puts the farthest part's far end exactly on the cap.
   const factor = maxSpan > 0 ? Math.min(1, Math.max(0, (cap - maxProj) / maxSpan)) : 1;
   if (factor < 1) for (const step of steps) step.span *= factor;
+
+  // Declared paths win over the guess. They are measured mm ("leave the
+  // assembly envelope"), so they are NOT scaled by the self-length cap above:
+  // the cap exists to stop the guess from flying 7× the machine, not to shrink
+  // a distance the contract actually measured. A printed-in-place part stays.
+  if (hints) {
+    hints.forEach((hint, i) => {
+      if (!hint || !steps[i]) return;
+      if (hint.hold) {
+        steps[i] = { dir: new THREE.Vector3(), span: 0 };
+        return;
+      }
+      const dir = hint.dir.clone();
+      if (dir.lengthSq() < 1e-12) return;
+      steps[i] = { dir: dir.normalize(), span: Math.max(0, hint.span) };
+    });
+  }
   return steps;
 }
 
