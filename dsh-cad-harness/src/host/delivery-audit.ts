@@ -199,6 +199,29 @@ export async function auditDelivery(
   const retiredVersionIds = new Set(retiredParts.flatMap((p) => p.versionIds));
   const retiredPartNames = new Set(retiredParts.map((p) => normalizeName(p.name)));
 
+  // The assembly node can also declare a bought part (`source: "stock"`,
+  // `role: "purchased" | "reference"`). The parts-store role is the canonical
+  // exemption, but a project that only writes the manifest must still not be
+  // asked for printability on a motor. This pre-read is small and independent
+  // of the contract parse below; an unreadable manifest leaves the set empty
+  // and is already reported as a finding later.
+  const stockVersionIds = new Set<string>();
+  try {
+    const resolved = await resolveAssemblyManifestPath(opts.manifestPath, {
+      workspace: opts.workspace ?? project.cwd,
+      dataRoot: project.root,
+    });
+    const manifest = await loadAssemblyManifest(resolved.path);
+    const walkStock = (node: any): void => {
+      if (node?.kind === 'part' && typeof node.version === 'string'
+        && (node.source === 'stock' || node.role === 'purchased' || node.role === 'reference')) {
+        stockVersionIds.add(node.version);
+      }
+      for (const child of node?.children ?? []) walkStock(child);
+    };
+    walkStock((manifest as any).root ?? manifest);
+  } catch { /* no readable manifest: no manifest-declared stock parts */ }
+
   // Newest version per part — the shared rule (src/host/latest.ts).
   const newestOfPart = newestVersionPerPart(versionList);
   const superseded = (ids: readonly string[]): string[] => supersededVersionIds(versionList, ids);
@@ -232,6 +255,7 @@ export async function auditDelivery(
   const newestNeverValidated: string[] = [];
   for (const [partId, newestId] of newestOfPart) {
     if (retiredPartIds.has(partId)) continue;
+    if (stockVersionIds.has(newestId)) continue;
     if (cited.has(newestId)) continue;
     if (roleExemptIds.has(partId)) continue;
     const part = parts.find((p) => p.id === partId);
@@ -566,12 +590,14 @@ export async function auditDelivery(
   if (manifestVersions.size > 0) {
     for (const [versionId, name] of manifestVersions) {
       const v = versionById.get(versionId);
+      if (stockVersionIds.has(versionId)) continue; // manifest-declared purchased part
       if (v?.partId && roleExemptIds.has(v.partId)) continue; // stock/research: not a printed delivery
       visualTargets.set(versionId, name);
     }
   } else {
     // No contract: the newest printed version of every part is the delivery set.
     for (const [partId, versionId] of newestOfPart) {
+      if (stockVersionIds.has(versionId)) continue;
       if (roleExemptIds.has(partId)) continue;
       const part = parts.find((p) => p.id === partId);
       visualTargets.set(versionId, part?.name ?? partId);
@@ -739,6 +765,7 @@ export async function auditDelivery(
   const partsMissingManufacturability = [...newestOfPart.entries()]
     .filter(([pid, vid]) => {
       if (roleExemptIds.has(pid)) return false;
+      if (stockVersionIds.has(vid)) return false;
       return !freshRuns.some((r) => MANUFACTURING_RUN_KINDS.has(r.kind) && r.status !== 'fail' &&
         (r.sourceVersionIds ?? []).includes(vid));
     })
@@ -940,9 +967,20 @@ export async function auditDelivery(
   }
   if (roleExempt.length > 0) {
     push('info', 'role-exempt-parts',
-      `${roleExempt.length} part(s) declared stock/research and exempt from the printability and ` +
+      `${roleExempt.length} part(s) declared stock/purchased/research and exempt from the printability and ` +
       `newest-version-validated checks: ${roleExempt.slice(0, 8).map((p) => `${p.name} (${partRoleOf(p)})`).join(', ')}` +
       `${roleExempt.length > 8 ? ` … (+${roleExempt.length - 8})` : ''} — if one of these IS delivered as a printed part, set its role back to printed`);
+  }
+  if (stockVersionIds.size > 0) {
+    const labels = [...stockVersionIds].slice(0, 8).map((vid) => {
+      const v = versionById.get(vid);
+      const p = v?.partId ? parts.find((x) => x.id === v.partId) : undefined;
+      return `${p?.name ?? vid} ${vid}`;
+    });
+    push('info', 'stock-exempt-versions',
+      `${stockVersionIds.size} assembly version(s) declared stock/purchased: ${labels.join(', ')}` +
+      `${stockVersionIds.size > 8 ? ` … (+${stockVersionIds.size - 8})` : ''} — exempt from fabrication, ` +
+      'newest-validated and visual-review checks (a bought part is not a made part)');
   }
   if (scan.missingExempt.length > 0) {
     push('warn', 'exemption-missing',

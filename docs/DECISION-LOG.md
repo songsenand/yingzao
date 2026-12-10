@@ -9581,3 +9581,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 新 fixture（法兰 + 两个缺口 + 42° 凸耳 + 42° 姿态）：`twistDeg -42` → free（cleared 4.5mm）；不转/转反 → blocked；在 20° 处加筋 → blocked "the twist collides at -5.3° 6.40mm3"；`twistDeg 0` 被结构校验拒绝。`accept-insert-path` 58 项全绿。
 
 **影响：** schema、`manifest.ts`、`insertions.ts`、`accept-insert-path.mjs`、`src/client/explode.ts` 与 `playback.ts`（旋锁动画）、docs/llm 中英、skill、DESIGN、spec、TODO。
+
+## 2026-12-10：交付门按"工艺/角色/证据范围"分判——停止拿 FDM 尺子量所有件
+
+**触发条件：** 第 1 条（用户要求修复风扇项目暴露的工具缺口）、第 4 条（影响 preflight、verify、deliver plan、delivery audit 与测试）。
+
+**要解决的问题：** 混合工艺项目（FDM 打印件 + 0.3 钣金触片 + 外购电机/开关/电池）被三条错误的"全量"口径卡死：① `preflight` 对每件跑 FDM 打印性，钣金触片判 excluded；② `verify` 的 make 行直接读 runs 清单、不过滤 retired，r052–r054 注销后仍阻塞；③ claim 检查要求一次 run 的 `sourceVersionIds` 与 `currentVersionSet` 完全相等，而装配 run 合法地多引用外购件、运动 run 只引用被驱动的件；④ `deliver-plan` 的 M:mix 把 assembly 里 `source:"stock"` 的件当作无 process 的打印件，挂 4 个 unassigned。
+
+**决策内容：**
+
+1. `preflight` 按装配节点声明的 process/role 路由：stock/purchased/reference 不筛；FDM 走 printability 并默认使用声明档；sheet2d/turning 不套 FDM，列入 `coverage.notCovered` 并点名评估器。
+2. `observeMake` 过滤 retired run；按 process catalog 选 `printability`/`sheet2d`/`turning`/`machinability`，FDM 优先声明档 run，退化到 builtin 时在 finding 里写明。
+3. claim 的装配范围改为"覆盖全部当前制造件、允许额外 stock 版本"；motion/retention 等机制 claim 允许引用它实际驱动的子集（与 audit 的 kind 级检查一致）。
+4. `deliver-plan` 读 assembly 的 `source:"stock"`/`role:"purchased"|"reference"`，M:mix 只数制造件；policy 已批准且 delegate 时，允许集内的 mix 视为已委托，不再要求单独的 `mixApprovedBy`。
+5. `delivery-audit` 对 assembly 声明的 stock 版本免制造性/ newest-validated / visual 检查，并输出 info；`set_part_role` 接受 `purchased`（与 assembly 词表一致）。
+
+**理由：** 工艺是装配节点上的事实，不能由"零件列表"推断；retired 是历史，任何"当前证据"消费者都必须过滤；claim 的"全量"应是制造件集合，不是几何集合；外购件不是待打印件。
+
+**依据：** `accept-preflight`（工艺路由）、`accept-retired-runs`（make 的 retired/工艺 + claim scope + plan stock）、`accept-part-role`（purchased）、`accept-row-regressions`、`accept-delivery-audit`、`accept-verify`、`accept-delivery-gate`、`accept-delivery-writer`、`accept-audit-gaps` 全部通过；`tsc --noEmit` 通过。风扇项目复跑：M:mix 不再有 unassigned，make 不再有 3 条 retired 阻塞，claims 只剩 blade v053 缺 `fdm-pla-0.4` 标定 run 这一条真实证据缺口。
+
+**影响：** `src/host/preflight.ts`、`src/host/tools.ts`、`src/host/pearls/ledger.ts`、`src/host/verify/freshness.ts`、`src/host/verify/findings.ts`、`src/host/deliver-plan.ts`、`src/host/delivery-audit.ts`、`src/host/export-gate.ts`、`src/host/parts.ts`、对应 accept 脚本。

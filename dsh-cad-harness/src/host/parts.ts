@@ -27,7 +27,13 @@ import { withFileLock, writeJsonAtomic } from './file-lock.ts';
 // "this is not a printed part". Role is DECLARED, never inferred (same rule as part
 // identity): 'printed' is the default everything falls back to, and the audit exempts
 // only what was explicitly declared otherwise — visibly, as an info finding.
-export type PartRole = 'printed' | 'stock' | 'research';
+//
+// 2026-12-10: `purchased` joins `stock` as the explicit "bought, not made" role. The
+// assembly manifest already speaks `printed | purchased | reference`; before this the
+// parts store only understood `stock`, so an agent that naturally wrote
+// `role: "purchased"` was refused (or hand-edited past the validator) and the delivery
+// plan still counted the part as printed. The two vocabularies now share one word.
+export type PartRole = 'printed' | 'stock' | 'purchased' | 'research';
 
 export interface PartEntry {
   id: string;
@@ -35,7 +41,7 @@ export interface PartEntry {
   name: string;
   /** How the name was obtained — a migrated bucket must not look declared. */
   nameSource: 'agent' | 'intent';
-  /** printed (default) | stock (purchased hardware) | research (merged/analysis body). */
+  /** printed (default) | stock/purchased (bought hardware) | research (merged/analysis body). */
   role?: PartRole;
   createdAt: string;
   lastActiveAt: string;
@@ -60,7 +66,7 @@ export interface PartEntry {
   retiredBy?: string;
 }
 
-export const PART_ROLES: readonly PartRole[] = ['printed', 'stock', 'research'];
+export const PART_ROLES: readonly PartRole[] = ['printed', 'stock', 'purchased', 'research'];
 
 /** The effective role — the manifest may omit it, and omission means printed. */
 export function partRoleOf(entry: { role?: PartRole } | undefined): PartRole {

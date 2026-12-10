@@ -14,6 +14,8 @@ import { loadAssemblyManifest, flattenParts } from '../manifest.ts';
 import { projectStores } from '../project.ts';
 import { listParts } from '../parts.ts';
 import { listVersions } from '../version.ts';
+import { isRunRetired } from '../runs.ts';
+import { processCapability } from '../process-catalog.ts';
 import { manifestLocation, type PearlFailure } from './failure.ts';
 import { observeModel, type ModelObservation } from './model.ts';
 import { observeFit, type FitObservation, type FitTemplate } from './observe.ts';
@@ -40,7 +42,17 @@ export interface PearlLedger {
   overall: PearlStatus;
 }
 
-interface RunEntry { id: string; kind: string; timestamp: string; status?: string; summary?: string; sourceVersionIds?: string[] }
+interface RunEntry {
+  id: string;
+  kind: string;
+  timestamp: string;
+  status?: string;
+  judgement?: string;
+  summary?: string;
+  sourceVersionIds?: string[];
+  retiredAt?: string;
+  retiredReason?: string;
+}
 interface RunManifest { runs: RunEntry[] }
 
 async function readJson<T>(path: string): Promise<T> {
@@ -52,25 +64,39 @@ async function readRuns(projectRoot: string): Promise<RunEntry[]> {
   catch { return []; }
 }
 
-async function currentVersions(projectRoot: string): Promise<{ id: string; version: string; name: string }[]> {
+interface CurrentVersion {
+  id: string;
+  version: string;
+  name: string;
+  /** Declared process on the assembly node (`process.id`), when there is one. */
+  processId?: string;
+}
+
+async function currentVersions(projectRoot: string): Promise<CurrentVersion[]> {
   try {
     const manifest = await loadAssemblyManifest(join(projectRoot, 'assembly/assembly.json'));
     return flattenParts(manifest.root)
       .filter((p) => p.node.kind === 'part' && p.node.source !== 'stock' && p.node.version)
-      .map((p) => ({ id: p.id, version: p.node.version!, name: p.node.name }));
+      .map((p) => ({
+        id: p.id,
+        version: p.node.version!,
+        name: p.node.name,
+        ...(typeof p.node.process?.id === 'string' && p.node.process.id ? { processId: p.node.process.id } : {}),
+      }));
   } catch {
     return [];
   }
 }
 
 /**
- * Assembly parts that are actually printed. Stock/research parts are declared
- * in `cad-data/parts/manifest.json` (role), not in the assembly node; a project
- * may also omit the assembly `source` field. The delivery audit already honors
- * the role, so the make row must use the same rule or it asks for printability
- * runs on purchased refills and springs.
+ * Assembly parts that are actually fabricated. Stock/purchased/research parts
+ * are declared either in `cad-data/parts/manifest.json` (role) or on the
+ * assembly node (`source: "stock"` / `role: "purchased"`). Both must be honored:
+ * a project that writes only one of them used to have the make row demand FDM
+ * evidence for a bought motor (and the plan count it as an unassigned printed
+ * part). A project may also omit both, in which case printed is the default.
  */
-async function currentPrintedVersions(projectRoot: string): Promise<{ id: string; version: string; name: string }[]> {
+async function currentPrintedVersions(projectRoot: string): Promise<CurrentVersion[]> {
   const current = await currentVersions(projectRoot);
   try {
     const stores = projectStores(projectRoot);
@@ -84,6 +110,31 @@ async function currentPrintedVersions(projectRoot: string): Promise<{ id: string
     });
   } catch {
     return current;
+  }
+}
+
+type MakeKind = 'printability' | 'sheet2d' | 'turning' | 'machinability';
+
+/**
+ * Which evaluator actually decides this part's make evidence. The process is
+ * declared on the assembly node; without a process we keep the historical FDM
+ * fallback (the audit also treats an undeclared process as printed). A declared
+ * sheet/turning/CNC part must NOT be judged by the FDM wall rule.
+ */
+function makeRoute(processId: string | undefined): { kind: MakeKind | null; why?: string } {
+  if (!processId) return { kind: 'printability' };
+  const cap = processCapability(processId);
+  if (!cap) return { kind: 'printability' };
+  if (!cap.verification.built) {
+    return { kind: null, why: `${processId} has no built evaluator yet (${cap.verification.method})` };
+  }
+  switch (cap.verification.evaluator) {
+    case 'check_sheet2d': return { kind: 'sheet2d' };
+    case 'check_turning': return { kind: 'turning' };
+    case 'check_machinability': return { kind: 'machinability' };
+    case 'check_printability': return { kind: 'printability' };
+    default:
+      return { kind: null, why: `${processId} names evaluator ${String(cap.verification.evaluator)} — not wired into the make row` };
   }
 }
 
@@ -145,61 +196,111 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
     return { status: 'pass', failures: [], evidence: { cutlist: cutlistPath, stockMm: stock, parts: parts.length }, note: 'rough stock fits; grain/joinery not judged' };
   }
 
-  const runs = await readRuns(projectRoot);
+  // A retired run is history: the make row used to read `runs/manifest.json`
+  // raw, so a retired FDM failure on a sheet-metal part kept the delivery gate
+  // blocked forever. Filter it here, like the audit and the plan already do.
+  const runs = (await readRuns(projectRoot)).filter((r) => !isRunRetired(r));
   const current = [...new Map((await currentPrintedVersions(projectRoot)).map((p) => [p.version, p])).values()];
-  const byVersion = new Map<string, RunEntry>();
-  for (const r of runs.filter((x) => x.kind === 'printability')) {
-    const v = r.sourceVersionIds?.[0];
-    if (v && (!byVersion.has(v) || Date.parse(r.timestamp) > Date.parse(byVersion.get(v)!.timestamp))) byVersion.set(v, r);
-  }
   if (current.length === 0) {
-    return { status: 'unobserved', failures: [missing('make.no-parts', 'no current printed parts', ['assembly manifest missing or all parts stock'])], evidence: {} };
-  }
-  if (byVersion.size === 0) {
-    return { status: 'unobserved', failures: [missing('make.no-evidence', 'no printability run for the current print parts', ['check_printability was never run', 'parts are wood/stock, not FDM'])], evidence: { currentVersions: current.map((p) => p.version) } };
+    return { status: 'unobserved', failures: [missing('make.no-parts', 'no current fabricated parts', ['assembly manifest missing or all parts stock'])], evidence: {} };
   }
   const failures: PearlFailure[] = [];
   let status: PearlStatus = 'pass';
   const reports: Record<string, unknown> = {};
+  let anyRun = false;
   for (const p of current) {
-    const run = byVersion.get(p.version);
-    if (!run) {
-      status = status === 'pass' ? 'warn' : status;
+    const route = makeRoute(p.processId);
+    if (!route.kind) {
+      if (status === 'pass') status = 'warn';
       failures.push({
         code: 'make.coverage', severity: 'warn',
-        what: `${p.id} ${p.version} has no printability run`,
-        why: ['check_printability was not run for this version', 'the part was revised after the last check'],
+        what: `${p.id} ${p.version}: no evaluator for ${p.processId ?? 'the declared process'}`,
+        why: [route.why ?? 'the process has no built evaluator', 'a pass would be a rubber stamp'],
         location: { kind: 'part', parts: [p.id], approximate: true, note: `version ${p.version}` },
-        evidence: { part: p.id, version: p.version },
-        next: ['run check_printability on the current version'],
+        evidence: { part: p.id, version: p.version, process: p.processId },
+        next: ['implement/attach the named evaluator, or record a manual check'],
       });
       continue;
     }
-    const report = await readJson<any>(join(projectRoot, 'cad-data/runs', run.id, 'report.json'));
-    reports[p.version] = { run: run.id, verdict: report.verdict, minWallMm: report.minWallMm, minWallAtMm: report.minWallAtMm };
-    if (report.verdict === 'excluded') {
-      status = 'fail';
-      failures.push({
-        code: 'make.printability', severity: 'hard',
-        what: `${p.id} ${p.version}: ${report.verdict} (${run.id})`,
-        why: ['wall/overhang below the declared process profile', 'print orientation is not declared', 'thin feature is functional, not structural'],
-        location: { kind: 'part', parts: [p.id], point: report.minWallAtMm, center: report.minWallAtMm, approximate: true, note: `min-wall location reported by ${run.id}` },
-        evidence: { run: run.id, version: p.version, verdict: report.verdict, minWallMm: report.minWallMm, findings: report.findings },
-        next: ['inspect the reported min-wall/overhang location', 'change orientation/profile or declare an exemption'],
-      });
-    } else if (report.verdict === 'difficult') {
+    const kind = route.kind;
+    const candidates = runs
+      .filter((r) => r.kind === kind && (r.sourceVersionIds ?? []).includes(p.version))
+      .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    let picked: RunEntry | undefined = candidates[0];
+    let pickedReport: any = null;
+    // Prefer the run screened against the DECLARED process profile. Taking the
+    // newest run blindly let a later built-in-default fallback hide the
+    // calibrated run that actually answered the process question.
+    if (kind === 'printability' && p.processId) {
+      for (const candidate of candidates) {
+        const report = await readJson<any>(join(projectRoot, 'cad-data/runs', candidate.id, 'report.json')).catch(() => null);
+        const profiles = (report?.profiles ?? []).map((x: any) => x.profileId);
+        if (profiles.includes(p.processId)) {
+          picked = candidate;
+          pickedReport = report;
+          break;
+        }
+      }
+    }
+    if (!picked) {
       if (status === 'pass') status = 'warn';
       failures.push({
-        code: 'make.printability', severity: 'warn',
-        what: `${p.id} ${p.version}: difficult (${run.id})`,
-        why: ['thin wall/overhang may need support or reorientation', 'functional thin feature is intentional'],
-        location: { kind: 'part', parts: [p.id], point: report.minWallAtMm, center: report.minWallAtMm, approximate: true, note: `min-wall location reported by ${run.id}` },
-        evidence: { run: run.id, version: p.version, verdict: report.verdict, minWallMm: report.minWallMm, findings: report.findings },
-        next: ['inspect the reported min-wall/overhang location'],
+        code: 'make.coverage', severity: 'warn',
+        what: `${p.id} ${p.version} has no ${kind} run${p.processId ? ` for ${p.processId}` : ''}`,
+        why: [`check_${kind} was not run for this version`, 'the part was revised after the last check'],
+        location: { kind: 'part', parts: [p.id], approximate: true, note: `version ${p.version}` },
+        evidence: { part: p.id, version: p.version, process: p.processId, kind },
+        next: [`run check_${kind} on the current version${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`],
+      });
+      continue;
+    }
+    anyRun = true;
+    if (!pickedReport) pickedReport = await readJson<any>(join(projectRoot, 'cad-data/runs', picked.id, 'report.json')).catch(() => null);
+    const report = pickedReport ?? {};
+    const verdict = report.verdict ?? picked.judgement;
+    reports[p.version] = { run: picked.id, verdict, process: p.processId, kind, minWallMm: report.minWallMm, minWallAtMm: report.minWallAtMm };
+    const fallback = kind === 'printability' && report.profileSource === 'builtin-default';
+    if (verdict === 'excluded') {
+      status = 'fail';
+      failures.push({
+        code: `make.${kind}`, severity: 'hard',
+        what: `${p.id} ${p.version}: ${verdict} (${picked.id}${p.processId ? `, ${p.processId}` : ''})`,
+        why: [
+          kind === 'printability' ? 'wall/overhang below the declared process profile' : `${kind} screen found a witness below the declared limits`,
+          ...(fallback ? ['evaluated under the built-in fallback, not the declared process profile'] : []),
+          'the declared process is not the one this run measured',
+        ],
+        location: { kind: 'part', parts: [p.id], point: report.minWallAtMm, center: report.minWallAtMm, approximate: true, note: `reported by ${picked.id}` },
+        evidence: { run: picked.id, version: p.version, verdict, process: p.processId, kind, minWallMm: report.minWallMm, findings: report.findings },
+        next: [`inspect the reported ${kind} finding`, 'change orientation/profile or declare an exemption'],
+      });
+    } else if (verdict === 'difficult' || (Array.isArray(report.unevaluable) && report.unevaluable.length > 0)) {
+      if (status === 'pass') status = 'warn';
+      failures.push({
+        code: `make.${kind}`, severity: 'warn',
+        what: `${p.id} ${p.version}: difficult (${picked.id}${p.processId ? `, ${p.processId}` : ''})`,
+        why: [
+          kind === 'printability' ? 'thin wall/overhang may need support or reorientation' : `${kind} screen left a criterion unevaluable`,
+          ...(fallback ? ['evaluated under the built-in fallback, not the declared process profile'] : []),
+        ],
+        location: { kind: 'part', parts: [p.id], point: report.minWallAtMm, center: report.minWallAtMm, approximate: true, note: `reported by ${picked.id}` },
+        evidence: { run: picked.id, version: p.version, verdict, process: p.processId, kind, minWallMm: report.minWallMm, findings: report.findings, unevaluable: report.unevaluable },
+        next: [`inspect the reported ${kind} finding`],
       });
     }
   }
-  return { status, failures, evidence: { reports, currentVersions: current.map((p) => p.version) } };
+  if (!anyRun && failures.length === 0) {
+    return {
+      status: 'unobserved',
+      failures: [missing('make.no-evidence', 'no manufacturing run for the current fabricated parts', ['no check of the declared process was run', 'run the evaluator named by each part process'])],
+      evidence: { currentVersions: current.map((p) => p.version) },
+    };
+  }
+  return {
+    status: anyRun ? status : 'unobserved',
+    failures,
+    evidence: { reports, currentVersions: current.map((p) => p.version) },
+  };
 }
 
 async function observeReview(projectRoot: string): Promise<LedgerEntry> {

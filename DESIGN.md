@@ -1272,7 +1272,7 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 
 **契约是注销动作的一部分**：默认 `contract:"cascade"`——先算 impact（钉住该零件版本的节点 + 端点依赖这些节点的根接口），再通过 `writeAssemblyContract` 写**一个** revision（reason 同源进 `assembly/changes/`）；密封写入失败则什么都不注销。`contract:"keep"` 是显式例外：节点留下，`delivery_audit` 判 blocked，面板显示待清理。为什么不能"只报一条 finding"：幽灵节点仍通过 schema/端点校验，继续被 `flattenParts` 载入并参与两两检查（20 件 190 对 → 30 件 435 对），还计入 BOM/接口计数；拖到交付前就必然腐烂。为什么不能静默改 JSON：契约是密封的，`changes/` 是账本，静默改等于伪造历史。
 
-**拦截点**：`write_assembly` 拒绝**新增**指向注销零件的节点（`keep` 状态下其它编辑仍可进行）；`preflight` 只遍历 active 零件；审计不再要求注销件的最新版验证、不再把它的失败 run 算 current，并把契约里残留的注销节点判 blocked；面板导航折叠「已注销 (N)」、整机预览跳过并注明、零件页显示徽标；`unretire` 只清状态，**不**把节点塞回契约。
+**拦截点**：`write_assembly` 拒绝**新增**指向注销零件的节点（`keep` 状态下其它编辑仍可进行）；`preflight` 只遍历 active 的制造件（stock/purchased 不筛，非 FDM 工艺点名自己的评估器）；审计不再要求注销件的最新版验证、不再把它的失败 run 算 current，并把契约里残留的注销节点判 blocked；面板导航折叠「已注销 (N)」、整机预览跳过并注明、零件页显示徽标；`unretire` 只清状态，**不**把节点塞回契约。
 
 **边界**：`write_assembly remove` 目前只清根的直接子节点，子装配里的注销节点会明确报错并要求先手工清（当前示例都没有子装配）；`claims` 是自由文本，不自动改；语义上"关于这半台机器"但端点不指向注销件的接口，工具识别不了，必须看 cascade 的 diff。
 
@@ -3153,7 +3153,7 @@ HARNESS §11.14 已经把"注意力引导"定为**产出的义务**，判据是�
 
 | 入口 | 回答 | 产出 | 会阻止吗 |
 |---|---|---|---|
-| `preflight` | 能不能交 | 逐步骤三值 + `unevaluable` + `coverage.notCovered`（本 cut 不编排的步骤及原因）；`judgement` = 跑过的步骤的最劣值 | 可以（excluded） |
+| `preflight` | 能不能交 | 逐步骤三值 + `unevaluable` + `coverage.notCovered`（本 cut 不编排的步骤及原因）；只筛制造件：stock/purchased 不筛，非 FDM 工艺点名自己的评估器并列入 `notCovered`；`judgement` = 跑过的步骤的最劣值 | 可以（excluded） |
 | `analyze` | 该往哪看 | `\|u\|` 风险图（薄壁/再入角；strength 通过 `stressRunId` 接入：绝对风险 + 相对集中）+ 峰表 + `attention.json` 的 `fused` 层；打印悬垂面积/厚壁在 `partNotes` | 永不 |
 | `simulate_*` | 这种工况下会怎样 | 方向性读数 + 可靠性 + 证据（写 run，供 claim 检查） | 永不（由 `preflight` 判定） |
 

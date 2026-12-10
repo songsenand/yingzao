@@ -101,6 +101,20 @@ const info = r.findings.find((f) => f.code === 'role-exempt-parts');
 check(Boolean(info) && info.severity === 'info' && info.detail.includes('m3_screw_20') && info.detail.includes('stock'),
   'the exemption is VISIBLE as an info finding', info?.detail);
 
+// 2a. the manifest vocabulary (`purchased`) is accepted as the same declaration
+const purchased = await call('set_part_role', { part: 'm3_screw_20', role: 'purchased' });
+check(purchased.value.role === 'purchased', 'set_part_role accepts the manifest word "purchased"', purchased.value.role);
+const purchasedAudit = await audit([claim]);
+check(
+  !purchasedAudit.findings.some((f) => f.code === 'claim-without-evidence' && f.detail.includes('m3_screw_20')),
+  'purchased is exempt exactly like stock',
+);
+check(
+  purchasedAudit.findings.some((f) => f.code === 'role-exempt-parts' && f.detail.includes('purchased')),
+  'the exemption reports the word the project used',
+);
+await call('set_part_role', { part: 'm3_screw_20', role: 'stock' });
+
 // 2b. a CNC run is manufacturing evidence, not just a printability run
 const cncRun = await beginRun(projectStores(workspace).runStore, { kind: 'machinability', title: 'CNC bracket' });
 await cncRun.commit({

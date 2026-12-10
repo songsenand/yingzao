@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { preflightSummary, worstOf } from '../src/host/preflight.ts';
+import { preflightSummary, routePreflightPart, worstOf } from '../src/host/preflight.ts';
 import { CAD_TOOL_GROUPS } from '../src/host/tool-groups.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,6 +23,18 @@ check(s.judgement === 'difficult', 'a step that did NOT run cannot be averaged i
 check(s.notRun.length === 1 && s.notRun[0].step === 'assembly', 'it is listed in notRun');
 check(s.unevaluable[0].startsWith('assembly:'), 'and its reason reaches unevaluable');
 
+// ── per-part process routing ────────────────────────────────────────────────
+// A preflight that screens every part with the FDM wall rule turns a 0.3mm
+// stainless contact into "excluded" and a bought motor into a printability
+// question. The route is decided by the declared process, not by the part list.
+check(routePreflightPart({}).step === 'printability', 'undeclared process keeps the FDM default');
+check(routePreflightPart({ processId: 'fdm-pla-0.4' }).step === 'printability', 'FDM -> printability');
+check(routePreflightPart({ processId: 'sheet-metal-bend' }).step === 'sheet2d', 'sheet metal -> sheet2d');
+check(routePreflightPart({ processId: 'cnc-turning' }).step === 'turning', 'turning -> turning');
+check(routePreflightPart({ source: 'stock' }).step === 'none', 'source=stock is not fabricated');
+check(routePreflightPart({ role: 'purchased' }).step === 'none', 'role=purchased is not fabricated');
+check(routePreflightPart({ processId: 'no-such-process' }).step === 'printability', 'unknown process keeps the legacy fallback');
+
 const src = await readFile(join(ROOT, 'src/host/tools.ts'), 'utf8');
 check(/name: 'preflight'/.test(src), 'the tool is registered');
 check(/ran: false/.test(src) && /does not orchestrate/.test(src), 'un-orchestrated steps are declared, not skipped silently');
@@ -30,6 +42,8 @@ check(/'connectivity'/.test(src) && /mesh-health:/.test(src), 'mesh-health is or
 check(!/\['mesh-health', /.test(src), 'and it is no longer a declared gap');
 // assembly was the last declared gap; it is now orchestrated through the SAME job
 // check_assembly runs — and an absent manifest must stay a ran:false, never a pass.
+check(/routePreflightPart\(/.test(src), 'the tool routes each part by its declared process');
+check(/stockParts\.add\(/.test(src), 'stock/purchased parts are excluded from fabrication screening');
 check(/runAssemblyCheckJob\(undefined, project\)/.test(src), 'assembly is orchestrated through the same job check_assembly runs');
 check(/an absent manifest is NOT a pass/.test(src), 'and a missing manifest is declared, not silently green');
 check(CAD_TOOL_GROUPS.deliver.includes('preflight'), 'preflight is in the deliver group (a group-scoped session still sees it)');

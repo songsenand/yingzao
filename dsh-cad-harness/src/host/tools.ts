@@ -72,7 +72,7 @@ import { classifyError } from '../shared/error-envelope.ts';
 import { budgetPathFor } from './budget-bootstrap.ts';
 import { budgetVerdict } from './appearance-budget.ts';
 import { runSubject } from '../shared/labels.ts';
-import { preflightSummary, type PreflightStep } from './preflight.ts';
+import { preflightSummary, routePreflightPart, type PreflightStep } from './preflight.ts';
 import { deliveryRevision, writeDeliveryReceipt } from './delivery-state.ts';
 import { buildDeliveryPlan } from './deliver-plan.ts';
 import { exportVersionBytes, VersionExportError } from './version-export.ts';
@@ -2992,7 +2992,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'set_part_role',
     description:
-      'Declare what a part IS: printed (default — full printability and delivery expectations), stock (purchased hardware modelled for reference, e.g. an M3 screw), or research (an analysis/merged body, e.g. a kinematic stand-in). The delivery audit exempts stock/research parts from the printability-for-every-part claim and from the newest-version-unvalidated check, and reports the exemption as an info finding — a declared exemption, never an inference from the name. merge_parts marks its output research automatically. If a part actually ships as a printed part, its role must be printed.',
+      'Declare what a part IS: printed (default — full printability and delivery expectations), stock/purchased (bought hardware modelled for reference, e.g. an M3 screw or a motor), or research (an analysis/merged body, e.g. a kinematic stand-in). The delivery audit exempts stock/purchased/research parts from the printability-for-every-part claim and from the newest-version-unvalidated check, and reports the exemption as an info finding — a declared exemption, never an inference from the name. merge_parts marks its output research automatically. If a part actually ships as a printed part, its role must be printed.',
     parameters: {
       part: { type: 'string', required: true, description: 'Part name (as shown by the part picker) or part id, e.g. "m3_screw_20" or "p012".' },
       role: { type: 'string', required: true, description: `One of ${PART_ROLES.join(' | ')}.` },
@@ -3017,7 +3017,7 @@ export function registerCadTools(
       const role = a.role as PartRole;
       if (!PART_ROLES.includes(role)) {
         throw argError('set_part_role', 'role', 'is not a known role',
-          'one of printed | stock | research — the role decides what the delivery audit expects of this part',
+          'one of printed | stock | purchased | research — the role decides what the delivery audit expects of this part',
           { received: a?.role });
       }
       const { partStore } = await allStores(exec);
@@ -3025,7 +3025,7 @@ export function registerCadTools(
       if (!entry) {
         const known = await listParts(partStore);
         throw argError('set_part_role', 'part', 'does not match any part',
-          'a part name from the picker / parts manifest (role: printed | stock | research)',
+          'a part name from the picker / parts manifest (role: printed | stock | purchased | research)',
           { example: `set_part_role({ part: "${known[0]?.name ?? 'bracket'}", role: "stock" })`, received: { given: a.part, knownParts: known.slice(0, 8).map((p) => p.name) } });
       }
       const { previous } = await setPartRole(partStore, entry.id, role);
@@ -10359,13 +10359,16 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'preflight',
     description:
-      'Run the mandatory delivery sequence in one call: printability for every part (newest version, ' +
-      'against the `profileIds` you declare), mesh health, support cost, the assembly contract and the ' +
-      'corpus audit with your `claims`. `judgement` is the worst step that RAN; a step that was attempted ' +
-      'and failed forces `difficult`, and it never averages away. Steps this cut does not orchestrate at ' +
-      'all (simulation evidence, the assembly render) are listed in `coverage.notCovered` with a reason — ' +
-      'they are named, not silently green, and they do not enter the judgement. Read `unevaluable` before ' +
-      'claiming anything: not-excluded means "no counter-example", never "ok" and never "safe".',
+      'Run the mandatory delivery sequence in one call: printability for every FABRICATED part under its ' +
+      'declared process (the process profile is used when you do not pass `profileIds`), mesh health, FDM ' +
+      'support cost, the assembly contract and the corpus audit with your `claims`. Stock/purchased parts are ' +
+      'not fabricated and are not screened; a part whose declared process is sheet2d/turning is named in ' +
+      '`coverage.notCovered` instead of being judged by the FDM wall rule. `judgement` is the worst step that ' +
+      'RAN; a step that was attempted and failed forces `difficult`, and it never averages away. Steps this ' +
+      'cut does not orchestrate at all (simulation evidence, the assembly render, non-FDM evaluators) are ' +
+      'listed in `coverage.notCovered` with a reason — they are named, not silently green, and they do not ' +
+      'enter the judgement. Read `unevaluable` before claiming anything: not-excluded means "no counter-example", ' +
+      'never "ok" and never "safe".',
     parameters: {
       claims: {
         type: 'array',
@@ -10466,21 +10469,70 @@ export function registerCadTools(
         if (!cur || v.timestamp > curT) newest.set(v.partId, v.id);
       }
 
+      // The assembly node is where the process/role actually lives. Read it once;
+      // if there is no manifest, keep the historical printability-for-all path.
+      const nodeByVersion = new Map<string, { source?: string; role?: string; process?: { id?: string } }>();
+      try {
+        const resolved = await resolveAssemblyManifestPath(undefined, { workspace: project.cwd, dataRoot: project.root });
+        const manifest = await loadAssemblyManifest(resolved.path);
+        for (const fp of flattenParts((manifest as any).root ?? manifest)) {
+          if (fp.node.kind === 'part' && typeof fp.node.version === 'string') {
+            nodeByVersion.set(fp.node.version, fp.node as any);
+          }
+        }
+      } catch { /* no manifest: every part is treated as an undeclared printed part */ }
+
       const steps: PreflightStep[] = [];
+      const notCoveredSteps: { step: string; why: string }[] = [];
       const timings: Record<string, number> = {};
+      const stockParts = new Set<string>();
+      const fdmParts = new Set<string>();
       for (const part of parts) {
+        const partRole = partRoleOf(part);
+        if (partRole !== 'printed') {
+          stockParts.add(part.id);
+          notCoveredSteps.push({ step: `fabrication:${part.name}`, why: `parts-store role ${partRole}: not fabricated` });
+          continue;
+        }
         const vid = newest.get(part.id);
         if (!vid) {
           steps.push({ step: `printability:${part.name}`, ran: false, judgement: 'difficult', detail: 'no version for this part' });
           continue;
         }
+        const node = nodeByVersion.get(vid);
+        const route = routePreflightPart({
+          ...(node?.source ? { source: node.source } : {}),
+          ...(node?.role ? { role: node.role } : {}),
+          ...(node?.process?.id ? { processId: node.process.id } : {}),
+        });
+        if (route.step === 'none') {
+          if (route.reason === 'stock') stockParts.add(part.id);
+          notCoveredSteps.push({ step: `fabrication:${part.name}`, why: route.detail });
+          continue;
+        }
+        if (route.step !== 'printability') {
+          // A flat/turned part has its own evaluator and its own declared limits;
+          // preflight cannot invent the kerf/bar inputs, and must not fall back to
+          // the FDM wall rule. Name the evaluator instead of a false verdict.
+          notCoveredSteps.push({
+            step: `fabrication:${part.name}`,
+            why: `${route.step} is the declared evaluator; run check_${route.step} with the process inputs — preflight does not carry them`,
+          });
+          continue;
+        }
+        fdmParts.add(part.id);
+        // Use the declared process profile when the caller did not name one: a
+        // preflight that silently screens the built-in fallback is not a check of
+        // the process the assembly declares.
+        const declaredProfile = node?.process?.id;
+        const profileIds = a.profileIds?.length ? a.profileIds : (declaredProfile ? [declaredProfile] : undefined);
         // The SAME job check_printability runs (`screenVersionJob`), including the declared
         // profiles and the run record it writes. Screening with the low-level engine while
         // the caller named a process produced a verdict about a process nobody asked for —
         // and wrote no printability run, so preflight's own green could not back a claim
         // (2026-10-23 audit, FIX-B8).
         const r = await withDeadline(
-          screenVersionJob({ versionId: vid, ...(a.profileIds?.length ? { profileIds: a.profileIds } : {}) }, project),
+          screenVersionJob({ versionId: vid, ...(profileIds?.length ? { profileIds } : {}) }, project),
           45_000,
           `printability ${part.name}`,
         );
@@ -10506,7 +10558,7 @@ export function registerCadTools(
       const worker = await ensurePythonWorker();
       for (const part of parts) {
         const vid = newest.get(part.id);
-        if (!vid) continue;
+        if (!vid || stockParts.has(part.id)) continue;
         const modelPath = join(project.store.root, 'versions', vid, 'model.stl');
         try {
           const rConn = await withDeadline(worker.request<Record<string, unknown>>('connectivity', { path: modelPath }), 30_000, `connectivity ${part.name}`);
@@ -10542,10 +10594,9 @@ export function registerCadTools(
       // step, so a hanging plate on part B came back clean (2026-10-23 audit, FIX-B8).
       for (const part of parts) {
         const vid = newest.get(part.id);
-        if (!vid) {
-          steps.push({ step: `support:${part.name}`, ran: false, judgement: 'difficult', detail: 'no version for this part' });
-          continue;
-        }
+        // Support cost is an FDM question; a sheet-metal or bought part must not
+        // be asked for overhang mass.
+        if (!vid || !fdmParts.has(part.id)) continue;
         try {
           const rSup = await withDeadline(
             worker.request<{ regions?: { massG: number; atMm: number[] }[]; totals?: { massG?: number } }>('support_map', {
@@ -10624,6 +10675,7 @@ export function registerCadTools(
       const notCovered = [
         { step: 'simulation-evidence', why: 'simulations need a declared case; they produce evidence, preflight only checks for it (via claims)' },
         { step: 'render', why: 'the assembly render is a HUMAN look: preflight can check freshness, not content' },
+        ...notCoveredSteps,
       ];
 
       const summary = preflightSummary(steps, notCovered);

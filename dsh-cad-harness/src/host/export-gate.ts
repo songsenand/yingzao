@@ -161,6 +161,11 @@ export async function auditExport(project: ProjectStores): Promise<ExportGate> {
     // plan cannot claim a deliverable. Add the ones no verify/process finding
     // already names.
     for (const gap of plan.gaps) {
+      // `corpus-vs-plan` is diagnostic: the plan's own blocking rows are already
+      // in `processGateFindings`, and the corpus warnings are already findings.
+      // Turning their disagreement into ANOTHER blocker made a single missing
+      // run produce two blockers and an unbreakable loop.
+      if (gap.code === 'corpus-vs-plan') continue;
       const code = `plan.${gap.code}`;
       if (!findings.some((finding) => finding.code === code)) {
         findings.push({

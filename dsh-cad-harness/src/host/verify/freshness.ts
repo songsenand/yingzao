@@ -41,6 +41,16 @@ export function isFresh(
   versions: readonly string[],
   versionTimes: Map<string, string>,
   scope: RunScope,
+  opts: {
+    /**
+     * Assembly scope only: allow the run to cite EXTRA versions beyond the
+     * current set. A run over the whole assembly legitimately cites stock
+     * parts, while `currentVersionSet` is the fabricated set (stock versions
+     * are excluded). Requiring set equality made every assembly claim
+     * unprovable as soon as the machine had one bought part.
+     */
+    allowExtraVersions?: boolean;
+  } = {},
 ): FreshnessResult {
   const source = Array.isArray(run.sourceVersionIds) ? [...run.sourceVersionIds] : [];
   if (source.length === 0) return { fresh: false, reason: 'run has no sourceVersionIds' };
@@ -55,7 +65,10 @@ export function isFresh(
   if (!Number.isFinite(runTs)) return { fresh: false, unverifiable: true, reason: 'run timestamp is invalid' };
 
   if (scope === 'assembly') {
-    if (!setEqual(source, versions)) {
+    const covers = opts.allowExtraVersions
+      ? versions.every((v) => source.includes(v))
+      : setEqual(source, versions);
+    if (!covers) {
       return { fresh: false, reason: `run cites ${source.join(',')} but the current set is ${versions.join(',')}` };
     }
   } else {
@@ -80,12 +93,37 @@ export function latestFreshRun(
   versions: readonly string[],
   versionTimes: Map<string, string>,
   scope: RunScope,
+  opts: { allowExtraVersions?: boolean } = {},
 ): RunEntry | undefined {
   const candidates = runs
     .filter((r) => kinds.includes(r.kind) && !isRunRetired(r))
     .slice()
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
-  return candidates.find((r) => isFresh(r, versions, versionTimes, scope).fresh);
+  return candidates.find((r) => isFresh(r, versions, versionTimes, scope, opts).fresh);
+}
+
+/**
+ * A run for a mechanism/analysis claim does not have to cite every fabricated
+ * part: a motion case names the parts it moves, a retention run names the parts
+ * it shakes. The enforceable half is that the run cites at least one CURRENT
+ * version, is not retired, and is at or after that version. The audit already
+ * adds the joint-coverage and stale-evidence warnings on top.
+ */
+export function latestFreshRunAnyCurrent(
+  runs: readonly RunEntry[],
+  kinds: readonly string[],
+  currentSet: readonly string[],
+  versionTimes: Map<string, string>,
+): RunEntry | undefined {
+  const candidates = runs
+    .filter((r) => kinds.includes(r.kind) && !isRunRetired(r))
+    .slice()
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  return candidates.find((r) => {
+    const citedCurrent = (r.sourceVersionIds ?? []).filter((v) => currentSet.includes(v));
+    if (citedCurrent.length === 0) return false;
+    return isFresh(r, citedCurrent, versionTimes, 'part').fresh;
+  });
 }
 
 export interface ClaimCheck {
@@ -125,15 +163,18 @@ export function checkClaim(
       return { checked: true, ok: false, code: 'claim-kind-mismatch', detail: `run ${run.id} is ${run.kind}; claim "${claim.kind}" needs ${kinds.join('/')}` };
     }
     const scope = scopeOfKind(run.kind);
+    // An explicit runId with no versionIds: judge it against the versions it
+    // actually cites that are current. An assembly run may cite stock parts on
+    // top of the fabricated set, so extras are allowed; an explicit versionIds
+    // list remains an exact request.
     const versions = claim.versionIds?.length
       ? claim.versionIds
-      : scope === 'part'
-        ? (Array.isArray(run.sourceVersionIds) ? run.sourceVersionIds.filter((v) => currentSet.includes(v)) : [])
-        : currentSet;
+      : (Array.isArray(run.sourceVersionIds) ? run.sourceVersionIds.filter((v) => currentSet.includes(v)) : []);
     if (versions.length === 0) {
       return { checked: true, ok: false, code: 'claim-run-stale', detail: `run ${run.id} does not cite a current version`, run, scope };
     }
-    const fresh = isFresh(run, versions, versionTimes, scope);
+    const allowExtraVersions = !claim.versionIds?.length && scope === 'assembly';
+    const fresh = isFresh(run, versions, versionTimes, scope, { allowExtraVersions });
     if (!fresh.fresh) {
       return {
         checked: true, ok: false,
@@ -153,7 +194,26 @@ export function checkClaim(
   if (versions.length === 0) {
     return { checked: true, ok: false, code: 'claim-without-witness', detail: 'no current versions to compare' };
   }
-  const run = latestFreshRun(runs, kinds, versions, versionTimes, scope);
+
+  if (claim.versionIds?.length) {
+    const run = latestFreshRun(runs, kinds, versions, versionTimes, scope);
+    if (!run) {
+      return {
+        checked: true, ok: false, code: 'claim-without-witness',
+        detail: `no fresh ${kinds.join('/')} run for ${versions.join(',')}`,
+      };
+    }
+    return { checked: true, ok: true, run, scope };
+  }
+
+  // Assembly claims are about the delivered whole: the run must cover every
+  // current fabricated version, and extra stock versions are legitimate.
+  const covering = latestFreshRun(runs, kinds, currentSet, versionTimes, scope, {
+    allowExtraVersions: scope === 'assembly',
+  });
+  const run = covering ?? (scope === 'assembly' && claim.kind !== 'assembly' && claim.kind !== 'review'
+    ? latestFreshRunAnyCurrent(runs, kinds, currentSet, versionTimes)
+    : undefined);
   if (!run) {
     return {
       checked: true, ok: false, code: 'claim-without-witness',

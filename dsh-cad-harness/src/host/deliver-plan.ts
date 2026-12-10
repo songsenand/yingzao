@@ -138,13 +138,6 @@ async function readJson<T>(path: string): Promise<T | null> {
   }
 }
 
-function setEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  const sa = [...a].sort();
-  const sb = [...b].sort();
-  return sa.every((x, i) => x === sb[i]);
-}
-
 function statusOfRun(run: RunEntry): PlanStatus {
   if (run.status === 'fail') return 'fail';
   if (run.judgement === 'excluded') return 'fail';
@@ -163,6 +156,21 @@ function statusOfPrintability(report: RunReport | null, run: RunEntry): PlanStat
 function roleOfVersion(parts: readonly PartEntry[], version: string): string {
   const part = parts.find((p) => p.versionIds.includes(version));
   return partRoleOf(part);
+}
+
+/**
+ * The assembly node is the other place a bought part is declared (`source:
+ * "stock"`, `role: "purchased" | "reference"`). The parts-store role is the
+ * audit's canonical exemption, but a project that only writes the manifest must
+ * not have the plan count a bought motor as an unassigned printed part.
+ */
+function isStockNode(node: ManifestNode): boolean {
+  return node.source === 'stock' || node.role === 'purchased' || node.role === 'reference';
+}
+
+/** Every version in `versions` is cited (extra/stock versions are allowed). */
+function coversSet(source: readonly string[], versions: readonly string[]): boolean {
+  return versions.every((v) => source.includes(v));
 }
 
 type ProcessDecl = NonNullable<ManifestNode['process']>;
@@ -189,7 +197,10 @@ function latestForPart(runs: readonly RunEntry[], kind: string, version: string)
 }
 
 function latestForSet(runs: readonly RunEntry[], kind: string, versionSet: readonly string[]): RunEntry | null {
-  return runs.find((r) => r.kind === kind && setEqual(r.sourceVersionIds, versionSet)) ?? null;
+  // A whole-assembly run legitimately cites stock parts too; the current set is
+  // the fabricated set. Requiring equality made r058 (13 versions, 9 fabricated)
+  // invisible to the plan, so every interface row read "no check_assembly".
+  return runs.find((r) => r.kind === kind && coversSet(r.sourceVersionIds, versionSet)) ?? null;
 }
 
 function nextOf(check: string, args: Record<string, unknown>): string {
@@ -248,7 +259,8 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     && (!checkPointer?.manifestHash || !assembly?.manifestHash || checkPointer.manifestHash === assembly.manifestHash);
   const asmRun = latestForSet(runs, 'assembly', versionSet);
   const printedParts = assembly
-    ? flattenParts(assembly.root).filter((p) => p.node.kind === 'part' && typeof p.node.version === 'string')
+    ? flattenParts(assembly.root).filter((p) =>
+      p.node.kind === 'part' && typeof p.node.version === 'string' && !isStockNode(p.node))
     : [];
 
   // ── the one policy decision, not N part questions ─────────────────────────
@@ -279,7 +291,7 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     });
   }
 
-  // ── one mix decision (printed parts only) ────────────────────────────────
+  // ── one mix decision (fabricated parts only) ──────────────────────────────
   {
     const printed = printedParts.filter((p) => roleOfVersion(parts, p.node.version as string) === 'printed');
     if (printed.length > 0) {
@@ -293,10 +305,16 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
       }
       const mix = [...counts.entries()].map(([id, n]) => `${n}×${id}`).join(', ');
       const unassigned = counts.get('unassigned') ?? 0;
-      const mixApproved = !!(manufacturing?.mixApprovedBy || manufacturing?.mixApprovedAt) || allowedIds.length === 1;
+      // The policy IS the one user decision. Once it is approved and every part
+      // sits inside the allowed set, a per-part mix within that set is delegated
+      // (same rule as `processConfirmed`), not a second question. The old code
+      // demanded a separate mixApprovedBy forever.
+      const mixApproved = !!(manufacturing?.mixApprovedBy || manufacturing?.mixApprovedAt)
+        || allowedIds.length === 1
+        || (policyApproved && manufacturing?.delegate !== false && unassigned === 0 && outside === 0);
       rows.push({
         id: 'M:mix',
-        target: 'process mix (printed parts)',
+        target: 'process mix (fabricated parts)',
         check: 'manufacturing-mix',
         why: mix + (unassigned === 0 && outside === 0 && !mixApproved ? ' (within the approved set, not yet confirmed)' : ''),
         status: unassigned > 0 || outside > 0 || !mixApproved ? 'unobserved' : 'pass',
@@ -676,6 +694,10 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
       status = 'warn';
       why = result.detail ?? 'intent flag';
     } else if (result.verdict === 'skipped') {
+      // Skipped is not pass, but it is also not "nobody looked": the engine
+      // cannot express this operator yet. The audit already carries it as a
+      // warning, so the plan must not turn every legacy interface into a block.
+      status = 'warn';
       why = result.detail ?? 'skipped: no implementable operator or missing tolerance';
     } else {
       status = 'pass';
@@ -754,10 +776,36 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
         why = `${claim.checkId} returned ${check.status}`;
         next = 'inspect the check findings, then re-run it';
       }
+    } else if (claim.kind === 'manufacturability') {
+      // The audit owns the per-part manufacturability claim; the plan already
+      // has one P row per fabricated part, under the process's own evaluator.
+      // Deriving the claim from those rows keeps the two answers consistent.
+      const pRows = rows.filter((r) => r.id.startsWith('P:'));
+      if (pRows.length === 0) {
+        why = 'no fabricated part rows to back the manufacturability claim';
+        next = 'declare the assembly parts and their processes first';
+      } else if (pRows.some((r) => r.status === 'fail')) {
+        status = 'fail';
+        why = `manufacturability claim contradicted by ${pRows.filter((r) => r.status === 'fail').map((r) => r.id).join(', ')}`;
+      } else if (pRows.some((r) => r.status === 'unobserved' || r.status === 'blocked')) {
+        status = 'unobserved';
+        why = `manufacturability claim needs the unobserved part rows: ${pRows.filter((r) => r.status === 'unobserved' || r.status === 'blocked').map((r) => r.id).join(', ')}`;
+        next = 'fill the P rows (process assignment + its evaluator), then re-run the plan';
+      } else {
+        status = pRows.some((r) => r.status === 'warn') ? 'warn' : 'pass';
+        why = `${pRows.length} fabricated part(s) screened under their declared processes`;
+      }
     } else {
       const spec = CLAIM_EVIDENCE[claim.kind as DeliveryClaim['kind']];
       const kinds = spec?.kinds ?? [];
-      const run = runs.find((r) => kinds.includes(r.kind) && setEqual(r.sourceVersionIds, versionSet));
+      // Whole-assembly claims (assembly/review) need a run covering every
+      // fabricated version; a motion/retention/flow/strength claim may cite the
+      // subset it actually exercised. Extra stock versions in the run are fine:
+      // the current set is the fabricated set, not the geometry set.
+      const covering = runs.find((r) => kinds.includes(r.kind) && coversSet(r.sourceVersionIds, versionSet));
+      const run = covering ?? ((claim.kind === 'assembly' || claim.kind === 'review')
+        ? undefined
+        : runs.find((r) => kinds.includes(r.kind) && r.sourceVersionIds.some((v) => versionSet.includes(v))));
       if (run) {
         status = statusOfRun(run);
         why = `${spec?.label ?? claim.kind} witnessed by ${run.id}`;
@@ -820,7 +868,10 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     });
   }
   if (asmRun) {
-    const asmRuns = runs.filter((r) => r.kind === 'assembly' && r.sourceVersionIds.every((v) => versionSet.includes(v)));
+    // Count STATES, not attempts: a failed snapshot is history once a later
+    // run covers the same versions. Two PASS runs are a real ambiguity.
+    const asmRuns = runs.filter((r) =>
+      r.kind === 'assembly' && r.status !== 'fail' && coversSet(r.sourceVersionIds, versionSet));
     if (asmRuns.length > 1) {
       gaps.push({
         code: 'assembly-states',

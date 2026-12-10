@@ -21,6 +21,7 @@
 // death DESIGN §25.7 warns about: "每个真实语料都变 difficult，信号就死了").
 
 import type { Judgement } from '../shared/judgement.ts';
+import { processCapability } from './process-catalog.ts';
 
 export interface PreflightStep {
   /** Stable id: printability:<part> | assembly | mesh-health:<part> | support:<part> | audit */
@@ -36,6 +37,50 @@ export interface PreflightStep {
 export interface PreflightGap {
   step: string;
   why: string;
+}
+
+export type PreflightRoute =
+  | { step: 'printability' | 'sheet2d' | 'turning' | 'machinability' }
+  | { step: 'none'; reason: 'stock' | 'no-evaluator'; detail: string };
+
+/**
+ * What this cut should run for ONE part. `preflight` used to screen every part
+ * with the FDM wall rule; a 0.3 mm stainless contact then came back "excluded"
+ * and a bought motor was asked for printability. The process declared on the
+ * assembly node decides the evaluator; stock/purchased parts are not fabricated
+ * at all. A process whose evaluator is not built is reported as not covered,
+ * never silently screened with a different one.
+ */
+export function routePreflightPart(input: {
+  source?: string;
+  role?: string;
+  processId?: string;
+}): PreflightRoute {
+  if (input.source === 'stock' || input.role === 'purchased' || input.role === 'reference') {
+    return { step: 'none', reason: 'stock', detail: 'stock/purchased part: not fabricated' };
+  }
+  if (!input.processId) return { step: 'printability' };
+  const cap = processCapability(input.processId);
+  if (!cap) return { step: 'printability' };
+  if (!cap.verification.built) {
+    return {
+      step: 'none',
+      reason: 'no-evaluator',
+      detail: `${input.processId}: ${cap.verification.method} (evaluator not built)`,
+    };
+  }
+  switch (cap.verification.evaluator) {
+    case 'check_printability': return { step: 'printability' };
+    case 'check_sheet2d': return { step: 'sheet2d' };
+    case 'check_turning': return { step: 'turning' };
+    case 'check_machinability': return { step: 'machinability' };
+    default:
+      return {
+        step: 'none',
+        reason: 'no-evaluator',
+        detail: `${input.processId}: ${cap.verification.method} (evaluator not orchestrated by preflight)`,
+      };
+  }
 }
 
 /** excluded beats difficult beats not-excluded. Never the other way round. */

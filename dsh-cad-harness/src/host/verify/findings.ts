@@ -211,19 +211,34 @@ export function whyNext(code: string): WhyNext {
         why: ['wall/overhang is below the declared process profile', 'the print orientation is not declared'],
         next: ['inspect the reported min-wall/overhang location', 'change orientation/profile or declare an exemption'],
       };
+    case 'make.sheet2d':
+      return {
+        why: ['a 2D cut feature is below the declared kerf/feature limits'],
+        next: ['inspect the reported hole/wall/spacing witness', 'change the cut limits or the feature'],
+      };
+    case 'make.turning':
+      return {
+        why: ['the part does not fit the declared bar, L/D or symmetry limits'],
+        next: ['inspect the reported turning witness', 'change the bar/limits or the part'],
+      };
+    case 'make.machinability':
+      return {
+        why: ['CNC access/setup is outside the declared limits'],
+        next: ['inspect the reported access/setup witness', 'change the setup budget or the part'],
+      };
     case 'make.stock':
       return {
         why: ['the rough part is larger than the declared stock'],
         next: ['shrink the part or declare a larger stock'],
       };
     case 'make.coverage':
-      return { why: ['a current part has no printability run'], next: ['run check_printability on the current version'] };
+      return { why: ['a current part has no run for its declared process'], next: ['run the evaluator named by the part process'] };
     case 'make.no-cutlist':
       return { why: ['no wood cutlist was produced'], next: ['produce assembly/cutlist.json'] };
     case 'make.no-stock':
       return { why: ['the rule pack declares no stock size'], next: ['declare stockMm in the rule pack'] };
     case 'make.no-evidence':
-      return { why: ['no printability run exists for the current printed parts'], next: ['run check_printability'] };
+      return { why: ['no manufacturing run exists for the current fabricated parts'], next: ['run the evaluator named by each part process'] };
     case 'brief.missing':
       return { why: ['no requirements artifact was written down'], next: ['write PROMPT.md or claims.json'] };
     case 'no-claims-declared':
