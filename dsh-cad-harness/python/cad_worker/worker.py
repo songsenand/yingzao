@@ -9880,6 +9880,147 @@ def op_retention(params: dict) -> dict:
             raise ValueError("a zero-length direction was given")
         return v / n
 
+    # ── batch path planning (one worker call for many candidates) ───────────
+    #
+    # The agent asks for candidates (axis, side, twist, unseat); the engine
+    # answers each with free/blocked, the measured distance, the blocker and the
+    # transient (twist) peak. One load, many answers — the per-candidate cost is
+    # the geometry, not a worker start.
+    candidates = params.get("candidates") or []
+    if candidates:
+        from manifold3d import Mesh
+
+        def aabb_of(m):
+            mesh = m.to_mesh()
+            V = np.asarray(mesh.vert_properties, dtype=np.float64).reshape(-1, 3)
+            return V.min(axis=0), V.max(axis=0)
+
+        def rotate_about(m, point, axis, deg):
+            mesh = m.to_mesh()
+            V = np.asarray(mesh.vert_properties, dtype=np.float64).reshape(-1, 3)
+            r = math.radians(deg)
+            v = V - point
+            cross = np.cross(axis, v)
+            dot = v @ axis
+            W = v * math.cos(r) + cross * math.sin(r) + np.outer(dot, axis) * (1 - math.cos(r)) + point
+            out = Mesh(W.astype(np.float32), np.asarray(mesh.tri_verts, dtype=np.uint32))
+            out.merge()
+            return Manifold(out)
+
+        def hits_of(m, skip):
+            lo, hi = aabb_of(m)
+            found = []
+            for j in range(len(parts)):
+                if j == skip:
+                    continue
+                if np.any(lo > aabbs[j][1]) or np.any(hi < aabbs[j][0]):
+                    continue
+                v = abs((m ^ solids[j]).volume())
+                if v > contact_eps:
+                    found.append((str(parts[j]["name"]), float(v)))
+            return found
+
+        def sweep_posed(m, skip, direction, cap):
+            lo, hi = aabb_of(m)
+            env_lo = np.min([aabbs[j][0] for j in range(len(parts)) if j != skip], axis=0)
+            env_hi = np.max([aabbs[j][1] for j in range(len(parts)) if j != skip], axis=0)
+            steps = int(math.ceil(cap / step - 1e-9))
+            for k in range(1, steps + 1):
+                t = min(k * step, cap)
+                shift = direction * t
+                slo, shi = lo + shift, hi + shift
+                if np.any(slo > env_hi + margin) or np.any(shi < env_lo - margin):
+                    return None, round(float(t), 3), None, None
+                for j in range(len(parts)):
+                    if j == skip:
+                        continue
+                    if np.any(slo > aabbs[j][1]) or np.any(shi < aabbs[j][0]):
+                        continue
+                    v = abs((m.translate(tuple(shift)) ^ solids[j]).volume())
+                    if v > contact_eps:
+                        blockers = [str(parts[j]["name"])]
+                        # Report every part that blocks at the SAME first step:
+                        # a motor can touch the blade and the door at once.
+                        for jj in range(j + 1, len(parts)):
+                            if jj == skip:
+                                continue
+                            if np.any(slo > aabbs[jj][1]) or np.any(shi < aabbs[jj][0]):
+                                continue
+                            if abs((m.translate(tuple(shift)) ^ solids[jj]).volume()) > contact_eps:
+                                blockers.append(str(parts[jj]["name"]))
+                        return round(float(t), 3), None, blockers, None
+            return None, None, None, None
+
+        name_to_index = {str(p["name"]): i for i, p in enumerate(parts)}
+        results = []
+        for cand in candidates:
+            name = str(cand.get("part"))
+            if name not in name_to_index:
+                results.append({"part": name, "verdict": "error", "reason": "part not in the assembly"})
+                continue
+            idx = name_to_index[name]
+            axis = unit(np.array([float(v) for v in (cand.get("axis") or [0, 0, 1])], dtype=float))
+            point = np.array([float(v) for v in (cand.get("point") or [0, 0, 0])], dtype=float)
+            cap = float(cand.get("travelMm", travel))
+            twist = cand.get("twistDeg")
+            unseat = cand.get("unseatMm")
+            snap = cand.get("snapMaxMm3")
+            samples = int(cand.get("twistSamples", 8))
+            moving = solids[idx]
+            warning = None
+            failed = None
+            if unseat is not None:
+                moving = moving.translate(tuple(axis * float(unseat)))
+                hits = hits_of(moving, idx)
+                if hits:
+                    failed = ("blocked", f"the unseat ({float(unseat)}mm) collides: " +
+                              ", ".join(f'"{b}" {v:.2f}mm3' for b, v in hits))
+            peak = 0.0
+            peak_at = None
+            if failed is None and twist is not None:
+                for k in range(1, samples + 1):
+                    angle = float(twist) * k / samples
+                    posed = rotate_about(moving, point, axis, angle)
+                    hits = hits_of(posed, idx)
+                    if not hits:
+                        continue
+                    volume = sum(v for _, v in hits)
+                    who = ", ".join(f'"{b}" {v:.2f}mm3' for b, v in hits)
+                    if k == samples:
+                        failed = ("blocked", f"the final (locked) pose still intersects: {who}")
+                        break
+                    if snap is None:
+                        failed = ("blocked", f"the twist collides at {angle:.1f}°: {who}")
+                        break
+                    if volume > peak:
+                        peak = volume
+                        peak_at = round(angle, 1)
+                    if volume > float(snap):
+                        warning = (f"snapFit declared {float(snap)}mm3, transient measured "
+                                   f"{volume:.2f}mm3 (warning, strain unverified)")
+                if failed is None:
+                    moving = rotate_about(moving, point, axis, float(twist))
+            if failed is not None:
+                results.append({
+                    "part": name, "axis": [round(float(x), 4) for x in axis],
+                    "twistDeg": twist, "unseatMm": unseat, "verdict": failed[0],
+                    "reason": failed[1], "twistCollisionMm3": round(peak, 3) or None,
+                    "twistAtDeg": peak_at, "warning": warning,
+                })
+                continue
+            blocked_at, cleared_at, blocker, _ = sweep_posed(moving, idx, axis, cap)
+            results.append({
+                "part": name, "axis": [round(float(x), 4) for x in axis],
+                "twistDeg": twist, "unseatMm": unseat,
+                "verdict": "blocked" if blocked_at is not None else ("free" if cleared_at is not None else "unobserved"),
+                "blockedAt": blocked_at, "clearedAt": cleared_at,
+                "by": (blocker[0] if isinstance(blocker, list) and blocker else blocker),
+                "blockers": blocker if isinstance(blocker, list) else ([blocker] if blocker else []),
+                "twistCollisionMm3": round(peak, 3) or None, "twistAtDeg": peak_at,
+                "warning": warning,
+            })
+        return {"candidates": results, "contactEpsMm3": contact_eps}
+
     def add_unique(dirs, v):
         u = unit(v)
         for d in dirs:

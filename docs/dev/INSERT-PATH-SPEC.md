@@ -1,6 +1,6 @@
 # 装配路径（v1 直插）：在契约里声明「件怎么进去」
 
-> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（65 项）。本文件保留为施工图与承诺文本的出处。
+> 状态：**已实现（2026-12-10，`feat/insert-path`）**。D1–D4 按推荐拍板，结论见 `docs/DECISION-LOG.md` 2026-12-10；验收 `scripts/accept-insert-path.mjs`（65 项）；批量搜索 `scripts/accept-plan-paths.mjs`。本文件保留为施工图与承诺文本的出处。
 > 证据：2026-12-08 探针（万向节真实语料 + A/B/C 负例），数字见 §5；探针暴露的算子崩溃已修（`c44eb37`）。
 > 本文件是施工图，不是决策记录：拍板后结论进 `docs/DECISION-LOG.md`。
 
@@ -147,6 +147,13 @@ manifest 根部 `printInPlace: [{a, b, gapMinMm}]`：两件是**一个打印件*
 `{ twistDeg, snapFit: { maxVolumeMm3 } }`：转动途中的瞬时干涉允许到声明上限；检查报实测峰值，
 **应变不验**；锁止位姿必须清空（末端干涉仍阻断）；超上限警告不阻断；未声明仍阻断。v1 只把
 snapFit 用于转动段，直插的弹性变形不建模。
+
+### ⑬ 批量路径搜索：`plan_paths`（2026-12-10）
+
+`planPaths(store, manifest, specs)`：一次 worker 调用测多组候选（axis/side/twist/unseat/snap），
+返回 `free/blocked`、`clearedAt/blockedAt`、`blockers`、twist 峰值。引擎负责连续参数与验证，
+agent 只选路与解释。实测（风扇 13 件）：18 个候选一次调用 **104ms**（热）/约 2.9s（冷启动）；
+等价的 9 条声明循环 **8.7s**（每次都在重算拆卸序列）。43 件预计 1–2s，暂不需要并行化。
 
 ## 5. 证据（2026-12-08 探针）
 

@@ -9639,3 +9639,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 新 fixture（20° 限位块 + 42° 凸耳）：未声明 → 转动 −10.5° 撞 1.78mm³ 阻断；声明 8mm³ → free，实测峰值 4.00mm³；声明 1mm³ → free + 警告（transient measured 4.00）；`snapFit` 无 `twistDeg` 被结构校验拒绝。`accept-insert-path` 65 项全绿。
 
 **影响：** schema、`manifest.ts`、`insertions.ts`、验收、docs/llm 中英、skill、DESIGN、spec、TODO。
+
+## 2026-12-10：批量路径搜索算子——一次调用多个候选，连续参数归引擎
+
+**触发条件：** 第 2 条（用实测数据比较了逐个声明的循环与批量算子）、第 4 条（影响 agent 规划与后续工具面）。
+
+**要解决的问题：** `checkManifestInsertions` 每条声明一次 worker 调用，且每次都重算整台拆卸序列；给 agent 规划做搜索时，这个成本会随候选数线性膨胀。连续参数（角度/侧）也不该由 LLM 猜。
+
+**决策内容：**
+
+1. `op_retention` 增加 `candidates` 分支：一次加载，逐候选测 `axis/side/twist/unseat/snap`，返回 `free/blocked`、`clearedAt/blockedAt`、`blockers`（同一步撞到的所有件）、twist 峰值与角度。
+2. 新增 `planPaths(store, manifest, specs)`：agent 给 datum/axis/侧/角度候选，引擎解析轴点、批量调用、返回表；不写契约、不做决定。
+3. 暂不并行：单 worker 顺序处理；候选数由 agent 剪枝（1–3 条/件）。
+
+**理由：** 一次加载 + 一次调用把成本从"每条一次进程 + 一次全序列"降到"每候选几毫秒"；blockers 列表让 agent 能看到"同时撞到谁"；连续参数由引擎给，避免 LLM 猜角度。
+
+**依据：** 风扇 13 件、18 个候选：批量 **104ms**（热）/约 2.9s（冷启动），等价循环 9 条声明 **8.7s**（约 84×）；blockers 与循环的 on-axis 结果一致（批量更全：同一步所有件）；合成 fixture 的 ±Z 与 twist 断言全绿。`accept-plan-paths.mjs` 通过。
+
+**影响：** `worker.py`、`src/host/plan-paths.ts`、`accept-plan-paths.mjs`、spec、DESIGN、TODO。工具面（把 `plan_paths` 暴露给 agent）与 agent 规划提示词是后续。
