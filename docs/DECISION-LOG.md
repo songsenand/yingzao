@@ -9819,3 +9819,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 八仙桌语料（9 零件 / 4 运行）在 863×957 的浮层里一屏看完：最近 5 行、机器 1、零件 9、装配体 3、契约 1、仿真/检查空段各一行、版本 1 行（截图 `docs/images/design/nav-index-after.png`）。microscope5（16 零件 / 69 运行 / 有 `assembly.json`）：沙箱 `?assert=navmap` 全 PASS —— 段序 `recent > machine > parts > assemblies > contracts > sims > checks > versions`、最近恰 5 行、四段齐全、版本最后、空「检查」段有占位。`accept-browse-categories`（`visibleRunSections` 恰为 `assembly,contract,sim,check`）、`accept-ui` 的 `navrows/history/recent/machine` 全绿；`npm run typecheck` 通过。
 
 **影响：** `src/client/browse.ts`、`panel.ts`、`i18n.ts`、`recent.ts`、`scripts/accept-browse-categories.mjs`、`sandbox/preview/entry.tsx`（`assert=navmap`）、`scripts/accept-ui.mjs`、`DESIGN.md` §20.5、`docs/UI-EXECUTION.md`。**剩余风险：** 零件段仍不设上限（16 件已占约 430px），更大的项目会把运行段继续往下推；要压只能加「全部 N 件 ›」门槛或按最近活跃截断，属于下一步。
+
+## 2026-12-11：导航浮层第二次收敛——7 段、运行合并、待关注入口
+
+**触发条件：** 第 1 条（用户逐项拍板）+ 第 4 条（影响导航、运行筛选、注意力入口与后续收藏/库入口）。
+
+**要解决的问题：** 上一轮为了「每类都常驻」把运行拆成四段，加上最近/机器/零件/已注销/未登记/版本，用户数出「十几个」，要求合并到 7–8；待关注仍在视口下方的小条/独立浮层里，不在下拉中；「已注销」也不该夹在零件和运行之间。
+
+**决策内容：**
+
+1. **段序**：待关注行（有内容时）→ 最近（≤5）→ 机器 → 零件 → 运行 → 已注销 → 未登记 → 版本（最后）。最多 7 段。
+2. **四类运行合并为「运行 · N」一段**：默认「全部」按时间倒序列运行（最多 12 条 + 一行「只列最近…」）；段首 chip 全部 / 仿真 / 装配体 / 契约 / 检查带计数，**筛选不是前置门槛**；空类目点开只给一行「这一类还没有运行」。
+3. **已注销**移到未登记之前。
+4. **待关注入口**：最近上方新增「● 待关注 · N」行，N = live pin + 未读待阅；点击打开统一浮层——上半 Agent 提示（去看看 / 知道了），下半待阅队列。无内容时这一行不存在。
+5. **收藏 / 标准件库不单独占段**：收藏折进「最近」（置顶 3–5 条），标准件库折进「零件」（一行入口）；各占一段会把地图又推回 9–10 段。本轮只定结构，未做收藏/库的交互。
+
+**理由：** 段数不是目的，可扫读才是。运行合并后默认列表仍让每条运行一键可达（不用先选类别），chip 只承担「我想只看某类」的筛选；待关注是一行入口而不是一个空段，队列空时不存在，符合「核心内容一层点到」。收藏/标准件库如果各占一段，会把刚压下去的段数加回来，所以先折进已有段。
+
+**依据：** 八仙桌（9 零件 / 4 运行）在 863×957 一屏：待关注 3（1 提示 + 2 待阅）→ 最近 5 → 机器 → 零件 9 → 运行 4（全部 4 / 仿真 0 / 装配体 3 / 契约 1 / 检查 0，r004 + r003 + r002 + r001）→ 版本 1（`docs/images/design/nav-index-7-after.png`）。microscope5 的 `?assert=navmap` 全 PASS：段数 ≤8、最近恰 5、四类不再各占段、`运行` 在 `零件` 与 `版本` 之间、`已注销` 在 `未登记` 前、四个 chip 齐全、默认 12 条、空 `检查` chip 有提示、切回全部恢复；`queue=1` 时「待关注 · 2」打开 2 条待阅；`CAD_SANDBOX_ATTENTION=1` 时「待关注 · 3」打开 1 条 Agent 提示 + 2 条待阅（`docs/images/design/nav-queue-after.png`）。`accept-ui` 的 navmap/navrows/history/recent/machine/review 6/6、attention 1/1；`accept-browse-categories` 全绿；`npm run typecheck` / `npm run build` 通过。
+
+**影响：** `panel.ts`（运行段 / chips / 待关注行 / 统一浮层）、`browse.ts`（删除 `visibleRunSections`，保留 `RunSection`）、`i18n.ts`（运行 / 待关注新键，删空段键）、`accept-browse-categories.mjs`、`sandbox/preview/entry.tsx`（`assert=navmap` 改写）、`accept-ui.mjs`（`queue=1`）、`DESIGN.md` §20.5、`docs/images/design/nav-index-7-after.png` / `nav-queue-after.png`。**未做：** 收藏 / 置顶、标准件库（见第 5 条）；运行默认只列 12 条，更早靠搜索（与既有分类 cap 一致）。

@@ -58,7 +58,7 @@ const SCENARIOS = [
   // The index's shape: 最近 first and capped at five (more than five addresses
   // are seeded), 版本 last, and 装配体/契约/仿真/检查 all present under an
   // assembly manifest — the categories the old machine-conditional rule dropped.
-  { name: 'navmap', query: 'w=520&h=900&recent=p005,v030,p010,r003,p002,v066,p001,v001&assert=navmap&debug=0' },
+  { name: 'navmap', query: 'w=520&h=900&queue=1&recent=p005,v030,p010,r003,p002,v066,p001,v001&assert=navmap&debug=0' },
   { name: 'recent', query: 'w=380&h=900&recent=p005&assert=recent&expect=调焦滑座&debug=0' },
   { name: 'review', query: 'w=380&h=900&queue=1&recent=p005&assert=review&debug=0&slow=8000' },
   // `t` is filled in after the server is up: the newest contract run of whichever

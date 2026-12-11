@@ -14,7 +14,7 @@
 //
 //   node scripts/accept-browse-categories.mjs
 
-import { browseCategories, flattenRuns, isMachineEvidence, isPlayableRun, runRowLabel, visibleRunSections } from '../src/client/browse.ts';
+import { browseCategories, flattenRuns, isMachineEvidence, isPlayableRun, runRowLabel } from '../src/client/browse.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -89,15 +89,8 @@ check(cats.sim.length + cats.assembly.length + cats.contract.length + cats.check
     'an empty corpus yields four empty lists');
 }
 
-// ── 4. nav: every run category is always shown; playable rows say so ───────
+// ── 4. nav: run rows say which kinds play; the section merge is in the DOM ──
 {
-  // Two regressions are guarded here. (1) With assembly.json present the nav
-  // used to drop 装配体/契约/检查 entirely — the same corpus showed a different
-  // map depending on whether a manifest had been written. (2) A long 仿真 list
-  // must not sit before the short categories; 2026-12-11 put them first.
-  check(visibleRunSections().join(',') === 'assembly,contract,sim,check',
-    'all four run sections are ALWAYS registered, short categories first',
-    visibleRunSections().join(','));
   check(isPlayableRun({ kind: 'fluid' }) && isPlayableRun({ kind: 'motion' }) && isPlayableRun({ kind: 'physics' }),
     'the three replay kinds are marked playable');
   check(!isPlayableRun({ kind: 'assembly-check' }) && !isPlayableRun({ kind: 'printability' }),

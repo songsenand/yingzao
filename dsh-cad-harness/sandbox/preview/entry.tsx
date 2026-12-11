@@ -2031,17 +2031,18 @@ if (q.get('assert') === 'navrows') {
   })();
 }
 
-// ?assert=navmap — the index's SHAPE, not its pixels: 最近 first with at most
-// five rows, objects and run categories in the middle, 版本 last, and every run
-// category present even when an assembly manifest exists. Structural, so it
-// runs without WebGL. Seed `recent=` with more than five addresses to prove the
-// cap instead of merely reading a short list.
+// ?assert=navmap — the index's SHAPE, not its pixels. Since 2026-12-11 the
+// requirement is a SEVEN-section map (not thirteen): 最近 (≤5) / 机器 / 零件 /
+// 运行 / 已注销 / 未登记 / 版本, with the four run kinds merged into ONE 运行
+// section (chips keep their counts) and 版本 last. `queue=1` also proves the
+// 待关注 row opens the unified queue. Structural; no WebGL.
 if (q.get('assert') === 'navmap') {
   const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
     const t0 = performance.now();
     const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
     tick();
   });
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const show = (lines: string[]) => {
     const pre = document.createElement('pre');
     pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
@@ -2067,19 +2068,45 @@ if (q.get('assert') === 'navmap') {
     const sections = Array.from(document.querySelectorAll('[data-nav-section]'))
       .map((el) => el.getAttribute('data-nav-section') ?? '');
     const at = (id: string) => sections.indexOf(id);
-    lines.push(`${sections[0] === 'recent' ? 'PASS' : 'FAIL'}  最近 is first  [${sections.join(' > ')}]`);
+    lines.push(`${sections.length <= 8 ? 'PASS' : 'FAIL'}  the map is seven-ish sections, not thirteen  [${sections.join(' > ')}]`);
+    lines.push(`${sections[0] === 'recent' ? 'PASS' : 'FAIL'}  最近 is first`);
     lines.push(`${at('versions') === sections.length - 1 ? 'PASS' : 'FAIL'}  版本 is last`);
     const recentRows = document.querySelectorAll('[data-nav-section="recent"] [data-nav-id]').length;
     lines.push(`${recentRows === 5 ? 'PASS' : 'FAIL'}  最近 is capped at 5 rows (saw ${recentRows})`);
-    const core = ['parts', 'assemblies', 'contracts', 'sims', 'checks'];
+    const core = ['parts', 'runs', 'versions'];
     const missing = core.filter((id) => at(id) < 0);
-    lines.push(`${missing.length === 0 ? 'PASS' : 'FAIL'}  零件/装配体/契约/仿真/检查 all have a section${missing.length ? ` (missing ${missing.join(',')})` : ''}`);
-    lines.push(`${at('assemblies') < at('sims') && at('contracts') < at('sims') ? 'PASS' : 'FAIL'}  short evidence categories precede 仿真`);
-    lines.push(`${at('parts') < at('assemblies') && at('sims') < at('versions') ? 'PASS' : 'FAIL'}  versions follow every object/run section`);
-    // microscope5 has no printability/stress/analyze run: the 检查 section is
-    // exactly the case an always-registered category must handle.
-    const checkEmpty = Boolean(document.querySelector('[data-nav-section="checks"] [data-nav-empty="checks"]'));
-    lines.push(`${checkEmpty ? 'PASS' : 'FAIL'}  an empty category still announces itself (检查)`);
+    lines.push(`${missing.length === 0 ? 'PASS' : 'FAIL'}  零件/运行/版本 all have a section${missing.length ? ` (missing ${missing.join(',')})` : ''}`);
+    const oldSections = ['assemblies', 'contracts', 'sims', 'checks'].filter((id) => at(id) >= 0);
+    lines.push(`${oldSections.length === 0 ? 'PASS' : 'FAIL'}  the four run kinds no longer occupy four headers${oldSections.length ? ` (still: ${oldSections.join(',')})` : ''}`);
+    lines.push(`${at('parts') < at('runs') && at('runs') < at('versions') ? 'PASS' : 'FAIL'}  运行 sits between 零件 and 版本`);
+    const retiredAt = at('retired');
+    const unregAt = at('unregistered');
+    const retiredOk = retiredAt < 0 || (retiredAt > at('runs') && (unregAt < 0 ? true : retiredAt < unregAt) && retiredAt < at('versions'));
+    lines.push(`${retiredOk ? 'PASS' : 'FAIL'}  已注销 (when present) sits after 运行 and before 未登记/版本`);
+
+    const chips = Array.from(document.querySelectorAll('[data-nav-filter]')).map((el) => el.getAttribute('data-nav-filter'));
+    const wantChips = ['all', 'sim', 'assembly', 'contract', 'check'];
+    lines.push(`${wantChips.every((id) => chips.includes(id)) ? 'PASS' : 'FAIL'}  运行 keeps all four kinds as chips [${chips.join(', ')}]`);
+    const rowsNow = () => document.querySelectorAll('[data-nav-section="runs"] [data-nav-id]').length;
+    const allRows = rowsNow();
+    lines.push(`${allRows > 0 && allRows <= 12 ? 'PASS' : 'FAIL'}  the default 全部 list shows the newest runs (${allRows} rows)`);
+    (document.querySelector('[data-nav-filter="check"]') as HTMLElement | null)?.click();
+    await pause(180);
+    const emptyKind = Boolean(document.querySelector('[data-nav-section="runs"] [data-nav-run-empty]'));
+    lines.push(`${emptyKind ? 'PASS' : 'FAIL'}  choosing the empty 检查 chip says so instead of hiding the section`);
+    (document.querySelector('[data-nav-filter="all"]') as HTMLElement | null)?.click();
+    await pause(180);
+    lines.push(`${rowsNow() > 0 ? 'PASS' : 'FAIL'}  switching back to 全部 restores the runs`);
+
+    if (q.get('queue') === '1') {
+      const attention = document.querySelector('[data-nav-id="attention"]') as HTMLElement | null;
+      lines.push(`${attention ? 'PASS' : 'FAIL'}  待关注 row is present when the queue has items`);
+      lines.push(`${/待关注 · \d+/.test(attention?.textContent ?? '') ? 'PASS' : 'FAIL'}  it carries the count: ${(attention?.textContent ?? '').trim() || '(none)'}`);
+      attention?.click();
+      const opened = await waitFor(() => document.querySelectorAll('[data-review-row]').length >= 2, 5000);
+      lines.push(`${opened ? 'PASS' : 'FAIL'}  clicking it opens the queue (${document.querySelectorAll('[data-review-row]').length} review rows)`);
+      lines.push(`${attention && !document.querySelector('[data-nav-section]') ? 'PASS' : 'FAIL'}  the navigator closes behind the queue`);
+    }
     show(lines);
   })();
 }

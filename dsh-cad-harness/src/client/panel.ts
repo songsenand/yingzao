@@ -1,7 +1,7 @@
 /** React panel: product browser (versions + runs) with a preview-first Three.js viewport. */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { browseCategories, isMachineEvidence, runRowLabel, visibleRunSections } from './browse';
+import { browseCategories, isMachineEvidence, runRowLabel, type RunSection } from './browse';
 import { downloadExport } from './export-gate';
 import { t, t as tr, useLocaleRevision } from './i18n.ts';
 import {
@@ -1057,6 +1057,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // to answer before you could see anything.
   const [navOpen, setNavOpen] = useState(false);
   const [navQuery, setNavQuery] = useState('');
+  // The run section is ONE list (装配体/契约/仿真/检查 merged) with a filter chip
+  // row. `all` is the default: every run is one click away without first
+  // choosing a category. Reset with the query on close so reopening is stable.
+  const [runFilter, setRunFilter] = useState<'all' | RunSection>('all');
   // Which part's version list is expanded past the recent window. Keyed by part
   // id, so switching parts collapses it without an effect to reset it.
   const [expandedVersionsFor, setExpandedVersionsFor] = useState<string | null>(null);
@@ -5105,7 +5109,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const q = navQuery.trim().toLowerCase();
     return !q || text.toLowerCase().includes(q);
   };
-  const navClose = () => { setNavOpen(false); setNavQuery(''); };
+  const navClose = () => { setNavOpen(false); setNavQuery(''); setRunFilter('all'); };
   const navPickPart = (id: string) => {
     muteAttention();
     setRecent(pushRecent(id));
@@ -5336,17 +5340,90 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // A query searches EVERYTHING; without one the sections are the map (and each
     // long section is capped, with search as the way to reach the rest).
     //
-    // Order answers "what is one click away" (2026-12-11): five recent visits,
-    // then objects (machine / parts), then the run categories, then files — and
-    // versions LAST. 版本 used to sit directly under 最近, so a 47-version part
-    // pushed every run category below the fold. History is a detail of the part
-    // you are already on, not the index's front page.
+    // SEVEN sections, not thirteen (2026-12-11, user: "十几个太多了，合并到七八个"):
+    // 最近 / 机器 / 零件 / 运行 / 已注销 / 未登记 / 版本. The four run kinds are
+    // ONE section with filter chips instead of four headers: the default 全部
+    // list keeps every run one click away, and the chips keep 仿真/装配体/契约/检查
+    // visible with their counts (a chip is a filter, not a prerequisite). 已注销
+    // sits just before 未登记; 版本 is still last.
+    //
+    // ONE extra row sits above 最近 when anything is waiting: 待关注 · N opens
+    // the unified queue (agent pins + review items). It is an entry, not a
+    // section — a queue with nothing in it does not exist.
+    const reviewPending = review.items.filter((i) => i.status === 'unread').length;
+    const attentionCount = attentionLive.length + reviewPending;
+    const attentionRow = attentionCount > 0 ? React.createElement('div', {
+      key: 'attention-entry',
+      'data-nav-attention': '',
+      style: { marginBottom: 6 },
+    }, navRow(
+      'attention',
+      `● ${t('ui.attention.queue', { count: attentionCount })}`,
+      t('ui.attention.queueMeta', { pins: attentionLive.length, review: reviewPending }),
+      () => { setReviewOpen(true); void refreshReviewQueue(); navClose(); },
+    )) : null;
+
+    // ONE run section, with a kind filter. `all` is the default: choosing a
+    // category must never be the price of seeing the newest run.
+    const RUN_PAGE = 12;
+    const runOptions: { id: 'all' | RunSection; label: string; list: RunProduct[] }[] = [
+      { id: 'all', label: t('ui.nav.allRuns', { count: allRuns.length }), list: allRuns },
+      { id: 'sim', label: t('ui.nav.sims', { count: simRuns.length }), list: simRuns },
+      { id: 'assembly', label: t('ui.nav.assemblies', { count: assemblyRuns.length }), list: assemblyRuns },
+      { id: 'contract', label: t('ui.nav.contracts', { count: contractRuns.length }), list: contractRuns },
+      { id: 'check', label: t('ui.nav.checks', { count: checkRuns.length }), list: checkRuns },
+    ];
+    const activeRuns = runOptions.find((option) => option.id === runFilter) ?? runOptions[0]!;
+    const shownRuns = runRows(activeRuns.list, RUN_PAGE);
+    const runFilterRow = React.createElement('div', {
+      key: 'run-filters',
+      style: { display: 'flex', flexWrap: 'wrap', gap: 4, padding: '1px 6px 4px' },
+    }, ...runOptions.map((option) => React.createElement('button', {
+      key: option.id,
+      type: 'button',
+      'data-nav-filter': option.id,
+      'aria-pressed': runFilter === option.id,
+      onClick: () => setRunFilter(option.id),
+      // A chip is a menu row, not a second control language: same hover, and
+      // selection comes from `data-on`, never from inline paint.
+      ...btn({ variant: 'menu', size: 'xs', on: runFilter === option.id, accent: T.accent }, {
+        width: 'auto', padding: '1px 6px', fontSize: 11,
+      }),
+    }, option.label)));
+    const runBody: React.ReactNode[] = [];
+    if (allRuns.length > 0) {
+      runBody.push(runFilterRow);
+      if (activeRuns.list.length === 0) {
+        runBody.push(React.createElement('div', {
+          key: 'run-empty',
+          'data-nav-run-empty': '1',
+          style: { fontSize: 11, color: T.muted, padding: '2px 6px', lineHeight: '16px' },
+        }, t('ui.nav.emptyRunKind')));
+      } else {
+        runBody.push(...shownRuns);
+        if (activeRuns.list.length > shownRuns.length) {
+          runBody.push(React.createElement('div', {
+            key: 'run-cap',
+            'data-nav-run-cap': '1',
+            style: { fontSize: 10, color: T.muted, padding: '4px 6px 2px', lineHeight: '14px' },
+          }, t('ui.nav.runCap', { shown: shownRuns.length, total: activeRuns.list.length })));
+        }
+      }
+    }
+    const runSection = navSection(
+      'runs',
+      t('ui.nav.runs', { count: allRuns.length }),
+      runBody,
+      t('ui.nav.emptyRun'),
+    );
+
     const body = q
       ? [navSection('results', t('ui.nav.results', { q }), [
         ...versionRows, ...partRows, ...retiredPartRows, ...fileRows,
         ...runRows(assemblyRuns), ...runRows(contractRuns), ...runRows(simRuns), ...runRows(checkRuns),
       ])]
       : [
+        attentionRow,
         // 最近 first: after an interruption this is what you actually want, and it
         // is the one section that needs no knowledge of the corpus at all.
         navSection('recent', t('ui.nav.recent'), (() => {
@@ -5359,24 +5436,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           }
           return rows;
         })()),
-        // The machine is an OBJECT, not four run categories: its evidence lives
-        // on its own page. This row is the object; the categories below are the
-        // flat index of the same runs.
+        // The machine is an OBJECT, not a run category: its evidence lives on
+        // its own page. This row is the object; 运行 below is the flat index.
         machine
           ? navSection('machine', t('ui.nav.machineOne'), [navRow('machine', machine.name,
             t('ui.nav.machineMeta', { nodes: machine.nodes.length, runs: machineRuns.length }), navPickMachine, kind === 'machine')])
           : null,
         navSection('parts', t('ui.nav.parts', { count: activeParts.length }), partRows),
+        runSection,
         retiredSection,
-        // All four run categories are ALWAYS registered (see browse.ts). An
-        // empty one keeps its line: the map must not change shape just because
-        // this corpus has not run a fluid job yet.
-        ...visibleRunSections().map((section) => {
-          if (section === 'assembly') return navSection('assemblies', t('ui.nav.assemblies', { count: assemblyRuns.length }), runRows(assemblyRuns), t('ui.nav.emptyAssembly'));
-          if (section === 'contract') return navSection('contracts', t('ui.nav.contracts', { count: contractRuns.length }), runRows(contractRuns), t('ui.nav.emptyContract'));
-          if (section === 'sim') return navSection('sims', t('ui.nav.sims', { count: simRuns.length }), runRows(simRuns, 50), t('ui.nav.emptySim'));
-          return navSection('checks', t('ui.nav.checks', { count: checkRuns.length }), runRows(checkRuns), t('ui.nav.emptyCheck'));
-        }),
         navSection('unregistered', t('ui.nav.unregistered', { count: unregistered.length }), fileRows),
         // LAST by request: opening a version is a deliberate historical move,
         // and the gate inside this section already folds older revisions.
@@ -5436,6 +5504,40 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const settled = review.items.filter((i) => i.status !== 'unread');
     const card = { background: T.plate, borderRadius: 10, border: `1px solid ${T.line}`, padding: '6px 8px', display: 'flex', flexDirection: 'column' as const, gap: 3 };
     const tinyBtn = btn({ size: 'xs' }, { padding: '1px 7px' });
+
+    /** One agent pin, shown ABOVE the review items in the same queue. */
+    const pinRow = (pin: AttentionPinView) => React.createElement('div', {
+      key: `attention:${pin.key}`,
+      'data-attention-row': pin.key,
+      style: { ...card, borderColor: T.accentLine, background: T.accentSoft },
+    },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+        React.createElement('span', {
+          style: {
+            flex: 'none', fontSize: 10, lineHeight: '15px', padding: '0 5px', borderRadius: 3, fontWeight: 600,
+            color: T.accent, background: T.plate,
+          },
+        }, t('ui.attention.pinBadge')),
+        React.createElement('span', {
+          style: { flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: T.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        }, `${attentionName(pin)} · ${pin.id}`),
+        React.createElement('span', { style: { flex: 'none', fontSize: 10, color: T.muted } }, fmtTime(pin.at)),
+      ),
+      pin.note && React.createElement('div', {
+        style: { fontSize: 11, color: T.soft, lineHeight: '15px', whiteSpace: 'pre-wrap' },
+      }, pin.note),
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+        React.createElement('span', { style: { marginLeft: 'auto' } }),
+        React.createElement('button', {
+          type: 'button',
+          onClick: () => { goToAttention(pin); setReviewOpen(false); },
+          ...btn({ variant: 'info', size: 'xs' }, { padding: '1px 7px' }),
+        }, t('ui.attention.open')),
+        React.createElement('button', {
+          type: 'button', onClick: () => { void spendAttentionNow(pin.key); }, ...tinyBtn,
+        }, t('ui.attention.ack')),
+      ),
+    );
 
     const row = (item: ReviewItem) => React.createElement('div', {
       key: item.id,
@@ -5520,7 +5622,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         React.createElement('div', {
           style: { display: 'flex', alignItems: 'center', gap: 6, padding: '7px 9px', borderBottom: `1px solid ${T.edge}`, background: T.plate },
         },
-          React.createElement('span', { style: { fontSize: 13, fontWeight: 600, color: T.ink } }, tr('ui.review.title')),
+          React.createElement('span', { style: { fontSize: 13, fontWeight: 600, color: T.ink } },
+            t('ui.attention.title')),
+          attentionLive.length > 0 && React.createElement('span', { style: { fontSize: 11, color: T.muted } },
+            tr('ui.attention.pinCount', { count: attentionLive.length })),
           React.createElement('span', { style: { fontSize: 11, color: T.muted } },
             tr('ui.review.unreadCount', { pending: pending.length, settled: settled.length ? tr('ui.review.settled', { count: settled.length }) : '' })),
           review.error && React.createElement('span', { style: { fontSize: 10, color: T.danger } }, review.error),
@@ -5532,6 +5637,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         React.createElement('div', {
           style: { overflow: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minHeight: 0 },
         },
+          ...attentionLive.map(pinRow),
+          review.items.length > 0 && React.createElement('div', {
+            style: { fontSize: 11, color: T.muted, fontWeight: 600, padding: '6px 2px 2px' },
+          }, tr('ui.review.title')),
           review.items.length === 0
             ? React.createElement('div', { style: { color: T.muted, fontSize: 12, padding: 8 } },
               tr('ui.review.empty'))

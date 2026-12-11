@@ -87,33 +87,8 @@ export function runRowLabel(run: { id: string; kind: string }, title: string): s
   return `${isPlayableRun(run) ? '▶ ' : ''}${run.id} · ${title}`;
 }
 
-/** Sections of the nav that list runs, in display order. */
+/** The run categories the navigator can filter by. */
 export type RunSection = 'assembly' | 'contract' | 'sim' | 'check';
-
-/**
- * The run sections the navigator shows — all four, always.
- *
- * The old rule made the nav's map depend on the corpus: with `assembly.json`
- * present it showed 仿真 only, so 装配体/契约/检查 simply had no row (their
- * runs lived on the machine/part page, one more level down). The same project
- * therefore gained and lost sections when a manifest was written, and a run
- * could be reachable in one project and invisible in the next.
- *
- * The navigator is an INDEX, not the only door: listing a run that also appears
- * on the machine/part page is duplication by design. Every category keeps its
- * row here so "open the dropdown → click the thing" works without knowing
- * which page the corpus happens to put it on.
- *
- * Order is short categories first: 装配体 and 契约 are a handful of rows,
- * while 仿真 can hold dozens. Put the long list after the short ones so it
- * cannot push them below the fold — the exact failure that made this change
- * necessary.
- *
- * @returns the section ids to render, in display order.
- */
-export function visibleRunSections(): readonly RunSection[] {
-  return ['assembly', 'contract', 'sim', 'check'];
-}
 
 /**
  * Is this run evidence about the MACHINE (the 整机 page's list)?
