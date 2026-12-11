@@ -123,19 +123,23 @@ check('  …with clean inputs there are no warnings',
 console.log('\n--- P0-2  SKILL.md degrees/radians trap ---');
 const skillPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'cad-toolbox', 'SKILL.md');
 const skill = await readFile(skillPath, 'utf8');
-// CONTENT assertions read the WHOLE skills tree; only the "names every registered
-// tool" assertion stays pinned to the router, because naming every tool IS the
-// router's contract. The skill is layered now (tier-1 router + per-job skills +
-// reference files), so prose moves between files — a doc test pinned to one path
-// either breaks loudly for no reason or, worse, silently stops testing anything.
+// CONTENT assertions read the WHOLE skills tree AND the model-facing reference
+// docs; only the "names every registered tool" assertion stays pinned to the
+// router, because naming every tool IS the router's contract. The skill is
+// layered now (tier-1 router + per-job skills + docs/llm reference files), so
+// prose moves between files — a doc test pinned to one path either breaks
+// loudly for no reason or, worse, silently stops testing anything.
 const { readdirSync: rdSkills, statSync: stSkills } = await import('node:fs');
 const { join: joinSkills } = await import('node:path');
 const skillsRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+const docsRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'llm');
 const walkSkills = (dir) => rdSkills(dir).flatMap((e) => {
   const full = joinSkills(dir, e);
   return stSkills(full).isDirectory() ? walkSkills(full) : full.endsWith('.md') ? [full] : [];
 });
-const skillTree = (await Promise.all(walkSkills(skillsRoot).map((f) => readFile(f, 'utf8')))).join('\n');
+const skillTree = (await Promise.all(
+  [...walkSkills(skillsRoot), ...walkSkills(docsRoot)].map((f) => readFile(f, 'utf8')),
+)).join('\n');
 check('the skill set names the OpenSCAD degrees in / radians out trap',
   /DEGREES in/i.test(skillTree) && /inv\(α\)/.test(skillTree) && /d2r/.test(skillTree));
 check('the skill set orders watertight over pretty',
@@ -499,7 +503,7 @@ const clientDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cl
 const panelSrc = (await Promise.all(
   // The dialog copy moved to i18n.ts (commit 8fe4ee4) — read it too, or this
   // assertion silently turns permanently red (it did, unnoticed, until 2026-11-16).
-  ['panel.ts', 'shot-caption.ts', 'i18n.ts'].map((f) => readFile(join(clientDir, f), 'utf8')),
+  ['panel.ts', 'shot-caption.ts', 'i18n.ts', 'section.ts'].map((f) => readFile(join(clientDir, f), 'utf8')),
 )).join('\n');
 check('panel: 📸 opens a compose dialog (draft + send/park), text travels with the image',
   /shotDraft/.test(panelSrc) && /发送到会话/.test(panelSrc) && /只存托盘/.test(panelSrc) &&
