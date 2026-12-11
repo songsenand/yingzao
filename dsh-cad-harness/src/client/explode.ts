@@ -48,6 +48,66 @@ export interface ExplodeHint {
   axis?: [number, number, number];
 }
 
+/** One row of the assembly check's `insertions` (the fields the preview uses). */
+export interface CheckInsertionHint {
+  part: string;
+  verdict: string;
+  axisWorld?: number[];
+  clearedAt?: number;
+  entrySides?: string[];
+  removalDirection?: number[];
+  unseatMm?: number;
+  twist?: { angleDeg: number; axisPoint?: number[]; axisDir?: number[] };
+}
+
+/**
+ * Declared-path hints for the explosion preview, in `names` order.
+ *
+ * Pure, so the mapping from a check report to an animation can be asserted
+ * without a DOM. `free` and `blocked-until` both carry a direction and a clear
+ * distance; a blocked/skipped row gets no hint (the geometric planner runs).
+ * The span is floored by the part's own extent along the direction: a measured
+ * clear distance of 0.5mm would otherwise move a 10mm part by 0.5mm and look
+ * like nothing happened.
+ */
+export function hintsFromCheck(
+  insertions: readonly CheckInsertionHint[],
+  names: readonly string[],
+  boxes: readonly THREE.Box3[],
+  held: ReadonlySet<string>,
+): (ExplodeHint | undefined)[] {
+  const byName = new Map(insertions.map((i) => [i.part, i]));
+  return names.map((name, index) => {
+    if (held.has(name)) return { dir: new THREE.Vector3(), span: 0, hold: true };
+    const ins = byName.get(name);
+    if (!ins || (ins.verdict !== 'free' && ins.verdict !== 'blocked-until')) return undefined;
+    if (typeof ins.clearedAt !== 'number') return undefined;
+    let dir: THREE.Vector3 | null = null;
+    if (Array.isArray(ins.removalDirection) && ins.removalDirection.length === 3) {
+      dir = new THREE.Vector3(ins.removalDirection[0] ?? 0, ins.removalDirection[1] ?? 0, ins.removalDirection[2] ?? 0).normalize();
+    } else if (Array.isArray(ins.axisWorld) && ins.axisWorld.length === 3) {
+      const sign = ins.entrySides?.[0] === '-' ? -1 : 1;
+      dir = new THREE.Vector3(ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0)
+        .multiplyScalar(sign).normalize();
+    }
+    if (!dir || dir.lengthSq() === 0) return undefined;
+    const box = boxes[index];
+    const size = box ? box.getSize(new THREE.Vector3()) : new THREE.Vector3();
+    const extent = Math.abs(dir.x) * size.x + Math.abs(dir.y) * size.y + Math.abs(dir.z) * size.z;
+    return {
+      dir,
+      span: Math.max(ins.clearedAt, extent),
+      ...(Array.isArray(ins.axisWorld) && ins.axisWorld.length === 3
+        ? { axis: [ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0] as [number, number, number] }
+        : {}),
+      ...(typeof ins.unseatMm === 'number' ? { unseatMm: ins.unseatMm } : {}),
+      ...(ins.twist && Array.isArray(ins.twist.axisPoint) && Array.isArray(ins.twist.axisDir)
+        ? { twist: { angleDeg: ins.twist.angleDeg, axisPoint: ins.twist.axisPoint as [number, number, number], axisDir: ins.twist.axisDir as [number, number, number] } }
+        : {}),
+    };
+  });
+}
+
 /** Axis picked for a part, and how far it should travel at 100%. */
 const AXES = ['x', 'y', 'z'] as const;
 

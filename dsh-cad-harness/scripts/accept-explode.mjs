@@ -15,7 +15,7 @@
 //
 //   node scripts/accept-explode.mjs
 import * as THREE from 'three';
-import { planExplosion, explodeOffset, parseExplodePref, serializeExplodePref } from '../src/client/explode.ts';
+import { planExplosion, explodeOffset, parseExplodePref, serializeExplodePref, hintsFromCheck } from '../src/client/explode.ts';
 import { fitBoxDistance } from '../src/client/fit.ts';
 
 let pass = 0, fail = 0;
@@ -162,6 +162,24 @@ check('slider offsets are idempotent (base + f·span, not last position)',
   const clamped = parseExplodePref('{"on":true,"pct":999}');
   check('U18: pct is clamped to 100', clamped.pct === 100, JSON.stringify(clamped));
   check('U18: serialize clamps too', parseExplodePref(serializeExplodePref({ on: true, pct: -5 })).pct === 0, serializeExplodePref({ on: true, pct: -5 }));
+}
+
+// U19: declared-path hints (2026-12-11): free AND blocked-until, span floored by the part extent.
+{
+  const box = (sx, sy, sz) => new THREE.Box3(
+    new THREE.Vector3(-sx / 2, -sy / 2, -sz / 2),
+    new THREE.Vector3(sx / 2, sy / 2, sz / 2),
+  );
+  const hints = hintsFromCheck([
+    { part: 'pin', verdict: 'blocked-until', clearedAt: 0.5, removalDirection: [0, 0, 1] },
+    { part: 'cover', verdict: 'free', clearedAt: 0.5, axisWorld: [0, 0, 1], entrySides: ['+'] },
+    { part: 'welded', verdict: 'blocked', clearedAt: 5 },
+  ], ['pin', 'cover', 'welded'], [box(5.6, 5.6, 10), box(20, 20, 2), box(5, 5, 5)], new Set(['welded']));
+  check('U19: blocked-until gets a hint from the declared direction', hints[0]?.dir.z > 0.99 && hints[0]?.span === 10, JSON.stringify(hints[0]));
+  check('U19: the span is floored by the part extent (cover 2mm, clear 0.5)', hints[1]?.dir.z > 0.99 && hints[1]?.span === 2, JSON.stringify(hints[1]));
+  check('U19: a held part stays at home', hints[2]?.hold === true, JSON.stringify(hints[2]));
+  const negative = hintsFromCheck([{ part: 'x', verdict: 'blocked', clearedAt: 5 }], ['x'], [box(1, 1, 1)], new Set());
+  check('U19: a blocked row gets no hint (geometric fallback)', negative[0] === undefined, JSON.stringify(negative));
 }
 
 console.log(`\n${fail === 0 ? 'OK' : `${fail} FAILURE(S)`}  (${pass} passed)`);

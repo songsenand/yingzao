@@ -74,6 +74,8 @@ try {
       poses: [{ part: 'cover', axis: [1, 0, 0], translateMm: 20 }] },
     { part: 'part', along: '轴', travelMm: 40, sides: ['+'], snapMaxMm3: 2000 },
     { part: 'part', along: '轴', travelMm: 40, sides: ['+'], snapMaxMm3: 1 },
+    { part: 'part', along: '轴', travelMm: 30, sides: ['+'],
+      poses: [{ part: 'cover', axis: [0, 0, 1], translateMm: 30 }] },
   ]);
   const ms = Date.now() - t0;
   const up = rows.find((r) => r.axis[2] > 0.9 && (r.poses ?? []).length === 0);
@@ -92,7 +94,17 @@ try {
     JSON.stringify(snapped));
   check('an over-cap straight snap is free but warned', snapWarn?.verdict === 'free' && /snapFit declared 1(\.0)?mm3/.test(snapWarn?.warning ?? ''),
     snapWarn?.warning);
-  check('all six candidates are answered in the same call', rows.length === 6, `${rows.length} rows`);
+  const unobserved = rows.find((r) => r.verdict === 'unobserved');
+check('a travel that ends inside the envelope is unobserved, with the reason',
+  unobserved !== undefined && /inside the assembly envelope/.test(unobserved?.reason ?? ''),
+  JSON.stringify(unobserved));
+check('blockedAt is a sampled step and contactAt refines the first contact',
+  up?.stepMm === 0.5 && (up?.contactAt ?? 99) < (up?.blockedAt ?? 0) && (up?.contactAt ?? 0) >= (up?.blockedAt ?? 0) - 0.5,
+  JSON.stringify({ blockedAt: up?.blockedAt, contactAt: up?.contactAt, step: up?.stepMm }));
+check('clearedAt is a sampled step and clearAt refines the first clear',
+  posed?.stepMm === 0.5 && (posed?.clearAt ?? 0) < (posed?.clearedAt ?? 0) && (posed?.clearAt ?? 0) >= (posed?.clearedAt ?? 0) - 0.5,
+  JSON.stringify({ clearedAt: posed?.clearedAt, clearAt: posed?.clearAt, step: posed?.stepMm }));
+check('all seven candidates are answered in the same call', rows.length === 7, `${rows.length} rows`);
   console.log(`      one call, ${rows.length} candidates: ${ms}ms`);
 
   // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);

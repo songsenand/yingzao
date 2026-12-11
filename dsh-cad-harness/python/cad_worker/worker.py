@@ -9925,18 +9925,53 @@ def op_retention(params: dict) -> dict:
     if candidates:
         from manifold3d import Mesh
 
+        def _contact_at(m, skip, direction, t_lo, t_hi, solids_use, aabbs_use):
+            """Bisect the first contact in [t_lo, t_hi] (t_lo clear, t_hi blocked)."""
+            for _ in range(6):
+                mid = (t_lo + t_hi) / 2.0
+                sh = tuple(direction * mid)
+                vol = 0.0
+                for j in range(len(parts)):
+                    if j == skip:
+                        continue
+                    vol += max(0.0, abs((m.translate(sh) ^ solids_use[j]).volume()) - contact_eps)
+                if vol > 0:
+                    t_hi = mid
+                else:
+                    t_lo = mid
+            return t_hi
+
+        def _clear_at(m, skip, direction, t_lo, t_hi, aabbs_use, env_lo, env_hi):
+            """Bisect the first step OUTSIDE the other parts' AABB ENVELOPE.
+
+            This is the same condition the sweep's `clearedAt` sampled, so
+            `clearAt` refines that step rather than inventing an earlier one.
+            """
+            lo, hi = aabb_of(m)
+            for _ in range(6):
+                mid = (t_lo + t_hi) / 2.0
+                sh = direction * mid
+                slo, shi = lo + sh, hi + sh
+                if np.any(slo > env_hi + margin) or np.any(shi < env_lo - margin):
+                    t_hi = mid
+                else:
+                    t_lo = mid
+            return t_hi
+
         def sweep_posed(m, skip, direction, cap, solids_use, aabbs_use, snap=None):
             lo, hi = aabb_of(m)
             env_lo = np.min([aabbs_use[j][0] for j in range(len(parts)) if j != skip], axis=0)
             env_hi = np.max([aabbs_use[j][1] for j in range(len(parts)) if j != skip], axis=0)
             steps = int(math.ceil(cap / step - 1e-9))
             snap_peak = 0.0
+            prev_t = 0.0
             for k in range(1, steps + 1):
                 t = min(k * step, cap)
                 shift = direction * t
                 slo, shi = lo + shift, hi + shift
                 if np.any(slo > env_hi + margin) or np.any(shi < env_lo - margin):
-                    return None, round(float(t), 3), None, snap_peak
+                    clear_refined = _clear_at(m, skip, direction, prev_t, t, aabbs_use, env_lo, env_hi)
+                    return None, round(float(t), 3), None, snap_peak, None, round(float(clear_refined), 3)
                 for j in range(len(parts)):
                     if j == skip:
                         continue
@@ -9957,8 +9992,11 @@ def op_retention(params: dict) -> dict:
                                 continue
                             if abs((m.translate(tuple(shift)) ^ solids_use[jj]).volume()) > contact_eps:
                                 blockers.append(str(parts[jj]["name"]))
-                        return round(float(t), 3), None, blockers, snap_peak
-            return None, None, None, snap_peak
+                        contact_refined = _contact_at(m, skip, direction, prev_t, t, solids_use, aabbs_use)
+                        return (round(float(t), 3), None, blockers, snap_peak,
+                                round(float(contact_refined), 3), None)
+                prev_t = t
+            return None, None, None, snap_peak, None, None
 
         name_to_index = {str(p["name"]): i for i, p in enumerate(parts)}
         results = []
@@ -10043,7 +10081,7 @@ def op_retention(params: dict) -> dict:
                     "twistAtDeg": peak_at, "warning": warning,
                 })
                 continue
-            blocked_at, cleared_at, blocker, snap_peak_straight = sweep_posed(
+            blocked_at, cleared_at, blocker, snap_peak_straight, contact_at, clear_at = sweep_posed(
                 moving, idx, axis, cap, solids_use, aabbs_use, cand.get("snapMaxMm3"))
             if snap is not None and snap_peak_straight > float(snap):
                 w = (f"snapFit declared {float(snap)}mm3, transient measured "
@@ -10054,11 +10092,16 @@ def op_retention(params: dict) -> dict:
                 "twistDeg": twist, "unseatMm": unseat, "poses": pose_note,
                 "verdict": "blocked" if blocked_at is not None else ("free" if cleared_at is not None else "unobserved"),
                 "blockedAt": blocked_at, "clearedAt": cleared_at,
+                "stepMm": step,
+                "contactAt": contact_at, "clearAt": clear_at,
                 "by": (blocker[0] if isinstance(blocker, list) and blocker else blocker),
                 "blockers": blocker if isinstance(blocker, list) else ([blocker] if blocker else []),
                 "snapMeasuredMm3": round(float(snap_peak_straight), 3) or None,
                 "twistCollisionMm3": round(peak, 3) or None, "twistAtDeg": peak_at,
+                "stepMm": step,
                 "warning": warning,
+                **({"reason": f"travelMm {cap} ended inside the assembly envelope with no contact on the path; increase travelMm or move the part ahead"}
+                   if cleared_at is None and blocked_at is None else {}),
             })
         return {"candidates": results, "contactEpsMm3": contact_eps}
 

@@ -315,7 +315,7 @@ check(uj.every((r) => Math.abs((r.clearedAt ?? 0) - 11.5) < 0.51), 'the pins cle
 const axisOf = (id) => uj.find((r) => r.part === id)?.axisWorld ?? [];
 check(axisOf('pin_py')[1] > 0.99 && axisOf('pin_ny')[1] < -0.99, 'pin axes follow each node rotate (±Y)', JSON.stringify([axisOf('pin_py'), axisOf('pin_ny')]));
 check(axisOf('pin_pz')[2] > 0.99 && axisOf('pin_nz')[2] < -0.99, 'and ±Z for the other yoke', JSON.stringify([axisOf('pin_pz'), axisOf('pin_nz')]));
-check(/NECESSARY ONLY/.test(INSERTION_SCOPE) && /multi-segment/.test(INSERTION_SCOPE), 'the scope sentence is carried, not optional');
+check(/NECESSARY ONLY/.test(INSERTION_SCOPE) && /declared segment/.test(INSERTION_SCOPE) && /0\.5mm steps/.test(INSERTION_SCOPE), 'the scope sentence is carried, not optional');
 
 // ── 2. welded bracket: a real block ────────────────────────────────────────
 const a = await checkManifestInsertions(store, aPath);
@@ -515,6 +515,9 @@ check(seqLid?.verdict === 'free', 'the lid is free by its own declared path', se
 check(seqPin?.verdict === 'blocked-until' && seqPin?.order?.step === 1 && (seqPin?.order?.removedBefore ?? []).includes('lid'),
   'the pin becomes blocked-until because the declared sequence takes the lid out first',
   JSON.stringify({ verdict: seqPin?.verdict, order: seqPin?.order }));
+check(seqPin?.clearedAt !== undefined && (seqPin?.removalDirection?.[2] ?? 0) > 0.99 && seqPin?.entrySides?.[0] === '+',
+  'the blocked-until result carries the direction and distance the explosion preview needs',
+  JSON.stringify({ clearedAt: seqPin?.clearedAt, removalDirection: seqPin?.removalDirection, entrySides: seqPin?.entrySides }));
 
 // An undeclared lid cannot be sequenced away: the pin stays blocked.
 const seq2 = writeManifest('seq2.json', manifest('ord2', [

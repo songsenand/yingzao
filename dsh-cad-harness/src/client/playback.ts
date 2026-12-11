@@ -28,7 +28,7 @@ import {
 } from './lighting';
 import { withProject } from './project';
 import { placementEuler } from './placement';
-import { planExplosion } from './explode';
+import { hintsFromCheck, planExplosion } from './explode';
 import { sharedMeshCache } from './mesh-cache';
 import type { ShotFrame } from './shot-caption';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
@@ -2319,24 +2319,13 @@ export function PartsPreview(props: {
               }[];
               printInPlace?: { a: string; b: string }[];
             };
-            const byName = new Map((rep.insertions ?? []).map((i) => [i.part, i]));
             const held = new Set((rep.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
-            hints = loadedMeshes.map(({ name }) => {
-              if (held.has(name)) return { dir: new THREE.Vector3(), span: 0, hold: true };
-              const ins = byName.get(name);
-              if (!ins || ins.verdict !== 'free' || typeof ins.clearedAt !== 'number' || !Array.isArray(ins.axisWorld)) return undefined;
-              const sign = ins.entrySides?.[0] === '-' ? -1 : 1;
-              const dir = new THREE.Vector3(ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0)
-                .multiplyScalar(sign).normalize();
-              return {
-                dir, span: ins.clearedAt,
-                axis: [ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0] as [number, number, number],
-                ...(typeof ins.unseatMm === 'number' ? { unseatMm: ins.unseatMm } : {}),
-                ...(ins.twist && Array.isArray(ins.twist.axisPoint) && Array.isArray(ins.twist.axisDir)
-                  ? { twist: ins.twist as { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] } }
-                  : {}),
-              };
-            });
+            hints = hintsFromCheck(
+              rep.insertions ?? [],
+              loadedMeshes.map(({ name }) => name),
+              partBoxes,
+              held,
+            );
             for (const ins of rep.insertions ?? []) {
               for (const pose of ins.openedBy ?? []) {
                 if (poses.has(pose.part) || !Array.isArray(pose.axisPoint) || !Array.isArray(pose.axisDir)) continue;

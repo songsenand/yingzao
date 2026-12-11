@@ -55,6 +55,13 @@ guard 在**每一个角度**的锁止位姿都撞 head **7.37mm³**——说明�
 - motor + guard/blade/mdoor 三件让开：**free**（cleared 30.5mm）——拆装顺序假设成立；
 - blade 让开 guard 后仍被 motor 挡 0.5mm：这是**叶片 D 孔与电机轴的配合**（真实干涉/配合问题），不是让位问题。
 
+## 距离语义（2026-12-11）
+
+`blockedAt`/`clearedAt` 是 0.5mm 采样步；`contactAt`/`clearAt` 在末步二分（~0.01mm），
+`stepMm` 明示步长。`unobserved` 带 reason："travel 用尽仍在包络内"——不是“路径通”，是
+“走得不够远”。爆炸 hint 对 `free` 与 `blocked-until` 都给方向/距离，且 span 下限为件沿
+方向的自尺寸，避免 0.5mm 的“看不见的爆炸”。
+
 ## 已确认可用
 
 - 0.4s/条 → 批量 **104ms/18 候选**；92 候选 15.4s，仍在“秒级到十几秒”内，不需要并行。

@@ -86,9 +86,11 @@ export const CONTACT_EPS_MM3 = 0.5;
 
 /** The promise, repeated on every report so nobody reads `free` as "it assembles". */
 export const INSERTION_SCOPE =
-  'one straight segment, or a twist-then-pull segment, along the declared datum; ' +
-  'multi-segment paths (unseat+twist), assembly-order optimality, tolerances, flex, gravity, ' +
-  'press/snap mechanics are NOT tested — free is NECESSARY ONLY, never "it assembles"';
+  'one declared segment (straight, twist-then-pull, or unseat+twist) along the declared datum; ' +
+  'distances are sampled at 0.5mm steps (the true contact/clear is within one step; plan_paths ' +
+  'returns contactAt/clearAt); the removal order uses the DECLARED paths (not an optimal one); ' +
+  'tolerances, flex, gravity and press/snap strain are NOT tested — free is NECESSARY ONLY, ' +
+  'never "it assembles"';
 
 /**
  * Fold the sweep into the assembly-check report: counts, the scope sentence and
@@ -589,13 +591,21 @@ export async function checkManifestInsertions(
         const removed = new Set(stepEntry.removedBefore ?? []);
         const reduced = posed.filter((p) => !removed.has(p.name));
         let clearsAtStep = false;
-        if (reduced.length < 2) clearsAtStep = true;
+        let clearEntry: { direction: number[]; atMm: number } | undefined;
+        if (reduced.length < 2) {
+          // Only the moving part is left: the path is trivially clear, but the
+          // preview still needs a direction and a distance. The declared axis is
+          // the honest direction (the side is arbitrary when nothing is left).
+          clearsAtStep = true;
+          clearEntry = { direction: [axis[0], axis[1], axis[2]], atMm: 0.5 };
+        }
         else {
           try {
             const again = await sweep(reduced, true);
             const row2 = again.parts.find((p) => p.name === node.id);
-            clearsAtStep = (row2?.cleared ?? []).some((c) =>
+            clearEntry = (row2?.cleared ?? []).find((c) =>
               onAxis(c.direction) && wanted.includes(sideOf(c.direction, axis)));
+            clearsAtStep = clearEntry !== undefined;
           } catch {
             clearsAtStep = false;
           }
@@ -604,7 +614,11 @@ export async function checkManifestInsertions(
           results.push({
             ...base,
             verdict: 'blocked-until',
-            entrySides: [],
+            entrySides: clearEntry ? [sideOf(clearEntry.direction, axis)] : [],
+            ...(clearEntry ? {
+              clearedAt: clearEntry.atMm,
+              removalDirection: [clearEntry.direction[0], clearEntry.direction[1], clearEntry.direction[2]] as [number, number, number],
+            } : {}),
             order: { step: stepEntry.step, removedBefore: stepEntry.removedBefore ?? [] },
             ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
             ...(twist ? { twist } : {}),

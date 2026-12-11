@@ -11928,7 +11928,7 @@ export function registerCadTools(
           },
           insertions: {
             type: 'array',
-            description: 'Declared insertion paths. free = clear at the assembled pose; blocked-until = clear only at a later removal step (a valid order exists, NOT a defect); blocked = the design must change; skipped = unevaluable (no version, pose, missing datum, travel too short). Scope: straight, assembled pose only.',
+            description: 'Declared insertion paths. free = clear at the assembled pose; blocked-until = clear only after the declared removal order (a valid order exists, NOT a defect); blocked = the design must change; skipped = unevaluable (no version, pose, missing datum, travel too short). Scope: rigid, static, declared paths (straight/twist/unseat); free is NECESSARY ONLY. blockedAt/clearedAt are sampled at 0.5mm steps; contactAt/clearAt (plan_paths) refine the last step.',
             items: {
               type: 'object', additionalProperties: true,
               properties: {
@@ -11938,6 +11938,9 @@ export function registerCadTools(
                 travelMm: { type: 'number', required: true },
                 axisWorld: { type: 'array', items: { type: 'number' } },
                 entrySides: { type: 'array', items: { type: 'string' } },
+                clearedAt: { type: 'number' },
+                removalDirection: { type: 'array', items: { type: 'number' } },
+                order: { type: 'object', additionalProperties: true },
                 reason: { type: 'string' },
               },
             },
@@ -12150,6 +12153,9 @@ export function registerCadTools(
                 verdict: { type: 'string', required: true },
                 clearedAt: { type: 'number' },
                 blockedAt: { type: 'number' },
+                stepMm: { type: 'number', description: 'Sampling step of blockedAt/clearedAt (default 0.5mm).' },
+                contactAt: { type: 'number', description: 'Refined first-contact distance within the last step (blocked candidates).' },
+                clearAt: { type: 'number', description: 'Refined first-clear distance within the last step (free candidates).' },
                 by: { type: 'string' },
                 blockers: { type: 'array', items: { type: 'string' } },
                 twistDeg: { type: 'number' },

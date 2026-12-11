@@ -9761,3 +9761,20 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 合成 fixture：lid 声明 +Z 自由 → pin `blocked-until`（step 1，removedBefore 含 lid）；无声明但裸直线自由的 lid 也仍是步骤（兼容旧行为）；`accept-insert-path` 74/74。风扇：guard/mdoor 被顺序取出；motor 之后仍被 **blade** 挡 0.5mm、blade 仍被 **motor** 挡 0.5mm——**循环**指向叶片 D 孔/电机轴的配合，不再是顺序问题。
 
 **影响：** `worker.py`、`insertions.ts`、`tools.ts`/TOOL-CONTRACTS、技能、spec、AGENT-PATH-PLANNING、TODO。
+
+## 2026-12-11：路径距离给步长+精化；爆炸 hint 覆盖 blocked-until
+
+**触发条件：** 第 2、4 条（子代理端到端冒烟 D2/D3/D6）。
+
+**要解决的问题：** 冒烟发现：`blockedAt` 2.5 其实是 0.5mm 采样步（真接触 2.0）；posed 候选 `unobserved` 没有原因；爆炸 hint 只取 `free` 行，blocked-until 无方向、0.5mm 的 span 看不见。
+
+**决策内容：**
+
+1. `plan_paths` 的每行增加 `stepMm`、`contactAt`、`clearAt`（在阻断/清空的最后一步内二分 6 次，~0.01mm）；`blockedAt`/`clearedAt` 保留为采样步，兼容既有调用。
+2. `unobserved` 带 reason：`travelMm` 用尽仍在装配包络内、路径上无接触；提示加大 travel 或移开前方件。
+3. check 的 `blocked-until` 结果补 `clearedAt` / `removalDirection` / `entrySides`（取自顺序削减后的复测）；只有一个件剩下时用声明轴作为方向。
+4. 爆炸 hint 提取抽成纯函数 `hintsFromCheck`（可测），`free` 与 `blocked-until` 都给方向/距离；span 下限为件沿该方向的自尺寸，避免 0.5mm 的不可见位移。
+
+**依据：** 合成 fixture：`blockedAt 5.5 / contactAt 5.008`、`clearedAt 25.5 / clearAt 25.008`；posed `unobserved` 带原因；pin/lid 顺序结果带 `removalDirection +Z`；`accept-explode` 30 项（含 U19 hint 覆盖）；`accept-insert-path` 76 项全绿。
+
+**影响：** `worker.py`、`insertions.ts`、`client/explode.ts`、`client/playback.ts`、`tools.ts` 输出 schema、spec、AGENT-PATH-PLANNING、TODO。
