@@ -88,25 +88,31 @@ export function runRowLabel(run: { id: string; kind: string }, title: string): s
 }
 
 /** Sections of the nav that list runs, in display order. */
-export type RunSection = 'sim' | 'check' | 'assembly' | 'contract';
+export type RunSection = 'assembly' | 'contract' | 'sim' | 'check';
 
 /**
- * Which run sections the nav shows.
+ * The run sections the navigator shows — all four, always.
  *
- * `sim` is ALWAYS shown: the machine page lists only runs citing ≥2 parts
- * (`machineRuns`), so a fluid run on one body — and any single-body sweep — is
- * reachable there only by accident. Hiding the flat sections when a manifest
- * existed made the pitcher pump's r021–r023 unreachable: outside `machineRuns`
- * AND outside the 8-row cap of a section that was not rendered at all.
+ * The old rule made the nav's map depend on the corpus: with `assembly.json`
+ * present it showed 仿真 only, so 装配体/契约/检查 simply had no row (their
+ * runs lived on the machine/part page, one more level down). The same project
+ * therefore gained and lost sections when a manifest was written, and a run
+ * could be reachable in one project and invisible in the next.
  *
- * The other three stay machine-conditional: their runs are either on the
- * machine page (assembly) or on the part page (checks).
+ * The navigator is an INDEX, not the only door: listing a run that also appears
+ * on the machine/part page is duplication by design. Every category keeps its
+ * row here so "open the dropdown → click the thing" works without knowing
+ * which page the corpus happens to put it on.
  *
- * @param hasMachine - whether the project has an assembly manifest.
- * @returns the section ids to render, in order.
+ * Order is short categories first: 装配体 and 契约 are a handful of rows,
+ * while 仿真 can hold dozens. Put the long list after the short ones so it
+ * cannot push them below the fold — the exact failure that made this change
+ * necessary.
+ *
+ * @returns the section ids to render, in display order.
  */
-export function visibleRunSections(hasMachine: boolean): readonly RunSection[] {
-  return hasMachine ? ['sim'] : ['sim', 'check', 'assembly', 'contract'];
+export function visibleRunSections(): readonly RunSection[] {
+  return ['assembly', 'contract', 'sim', 'check'];
 }
 
 /**

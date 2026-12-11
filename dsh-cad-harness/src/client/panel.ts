@@ -63,7 +63,7 @@ import type {
 } from '../shared/types';
 import { judgementOf, versionVerdict } from './verdict';
 import { refreshProducts, subscribeProducts } from './products-store';
-import { loadRecent, pushRecent } from './recent';
+import { loadRecent, pushRecent, RECENT_MAX } from './recent';
 import { approveReviewItem, refreshReviewQueue, setReviewItemStatus, subscribeReviewQueue, type ReviewItem } from './review-store';
 import { parseMachine, type Machine } from './assembly';
 // The kind labels are ONE source (`shared/labels.ts`): the host authors titles
@@ -5223,10 +5223,30 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       }, meta),
     );
 
-  const navSection = (label: string, rows: React.ReactNode[]) =>
-    rows.length === 0 ? null : React.createElement('div', { key: label, style: { marginBottom: 6 } },
+  /**
+   * One labelled block of the index.
+   *
+   * `id` is a DOM anchor (`data-nav-section`), not a translation: the section
+   * order and the recent cap are asserted by the sandbox without reading Chinese
+   * labels. `empty` turns "no rows" into a one-line explanation instead of a
+   * missing section — 仿真/装配体/契约/检查 keep their place in the map even
+   * before the first run exists, so the human learns where things will appear.
+   */
+  const navSection = (id: string, label: string, rows: React.ReactNode[], empty?: string) =>
+    rows.length === 0 && !empty ? null : React.createElement('div', {
+      key: id,
+      'data-nav-section': id,
+      style: { marginBottom: 6 },
+    },
       React.createElement('div', { style: { fontSize: 11, color: T.muted, padding: '2px 6px' } }, label),
-      ...rows);
+      ...(rows.length
+        ? rows
+        : [React.createElement('div', {
+          key: 'empty',
+          'data-nav-empty': id,
+          style: { fontSize: 11, color: T.muted, padding: '2px 6px', lineHeight: '16px' },
+        }, empty)]),
+    );
 
   const navOverlay = () => {
     const q = navQuery.trim();
@@ -5243,6 +5263,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       .map((p) => navRow(`p:${p.id}`, `${p.name}${p.nameSource === 'intent' ? ' ∗' : ''}`,
         tr('ui.nav.retiredBadge'), () => navPickPart(p.id), kind === 'part' && subjectId === p.id, true));
     const retiredSection = retiredParts.length === 0 ? null : navSection(
+      'retired',
       t('ui.nav.retired', { count: retiredParts.length }),
       [
         navRow('retired-toggle',
@@ -5314,50 +5335,59 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
     // A query searches EVERYTHING; without one the sections are the map (and each
     // long section is capped, with search as the way to reach the rest).
+    //
+    // Order answers "what is one click away" (2026-12-11): five recent visits,
+    // then objects (machine / parts), then the run categories, then files — and
+    // versions LAST. 版本 used to sit directly under 最近, so a 47-version part
+    // pushed every run category below the fold. History is a detail of the part
+    // you are already on, not the index's front page.
     const body = q
-      ? [navSection(t('ui.nav.results', { q }), [
+      ? [navSection('results', t('ui.nav.results', { q }), [
         ...versionRows, ...partRows, ...retiredPartRows, ...fileRows,
-        ...runRows(simRuns), ...runRows(checkRuns), ...runRows(assemblyRuns), ...runRows(contractRuns),
+        ...runRows(assemblyRuns), ...runRows(contractRuns), ...runRows(simRuns), ...runRows(checkRuns),
       ])]
       : [
         // 最近 first: after an interruption this is what you actually want, and it
         // is the one section that needs no knowledge of the corpus at all.
-        navSection(t('ui.nav.recent'), (() => {
+        navSection('recent', t('ui.nav.recent'), (() => {
           const rows: React.ReactNode[] = [];
-          for (const id of recent) {
+          // RECENT_MAX, not the whole MRU: see recent.ts. The slice also covers
+          // a list seeded by an older build / a test.
+          for (const id of recent.slice(0, RECENT_MAX)) {
             const hit = resolveAddress(id);
             if (hit) rows.push(navRow(`recent:${id}`, hit.title, hit.meta, hit.apply));
           }
           return rows;
         })()),
+        // The machine is an OBJECT, not four run categories: its evidence lives
+        // on its own page. This row is the object; the categories below are the
+        // flat index of the same runs.
+        machine
+          ? navSection('machine', t('ui.nav.machineOne'), [navRow('machine', machine.name,
+            t('ui.nav.machineMeta', { nodes: machine.nodes.length, runs: machineRuns.length }), navPickMachine, kind === 'machine')])
+          : null,
+        navSection('parts', t('ui.nav.parts', { count: activeParts.length }), partRows),
+        retiredSection,
+        // All four run categories are ALWAYS registered (see browse.ts). An
+        // empty one keeps its line: the map must not change shape just because
+        // this corpus has not run a fluid job yet.
+        ...visibleRunSections().map((section) => {
+          if (section === 'assembly') return navSection('assemblies', t('ui.nav.assemblies', { count: assemblyRuns.length }), runRows(assemblyRuns), t('ui.nav.emptyAssembly'));
+          if (section === 'contract') return navSection('contracts', t('ui.nav.contracts', { count: contractRuns.length }), runRows(contractRuns), t('ui.nav.emptyContract'));
+          if (section === 'sim') return navSection('sims', t('ui.nav.sims', { count: simRuns.length }), runRows(simRuns, 50), t('ui.nav.emptySim'));
+          return navSection('checks', t('ui.nav.checks', { count: checkRuns.length }), runRows(checkRuns), t('ui.nav.emptyCheck'));
+        }),
+        navSection('unregistered', t('ui.nav.unregistered', { count: unregistered.length }), fileRows),
+        // LAST by request: opening a version is a deliberate historical move,
+        // and the gate inside this section already folds older revisions.
         navSection(
+          'versions',
           currentPart
             ? t('ui.nav.versionsOf', { name: currentPart.name })
-              + (!q && older.length && !versionsExpanded ? t('ui.nav.versionCount', { head: head.length, all: versionsAll.length }) : '')
+              + (older.length && !versionsExpanded ? t('ui.nav.versionCount', { head: head.length, all: versionsAll.length }) : '')
             : t('ui.nav.versions'),
           [...versionRows, versionToggle],
         ),
-        // The machine is an OBJECT, not four run categories: its evidence lives
-        // on its own page. Without a manifest there is nothing to group under, so
-        // the flat sections stay as the fallback.
-        machine
-          ? navSection(t('ui.nav.machineOne'), [navRow('machine', machine.name,
-            t('ui.nav.machineMeta', { nodes: machine.nodes.length, runs: machineRuns.length }), navPickMachine, kind === 'machine')])
-          : null,
-        navSection(t('ui.nav.parts', { count: activeParts.length }), partRows),
-        retiredSection,
-        // 仿真 is NOT part of the machine-only fallback: the machine page lists
-        // runs that cite ≥2 parts, so a fluid run on one body (and any
-        // single-body sweep) has no row there. The rule lives in browse.ts so it
-        // is testable; hiding it whenever a manifest existed made the pitcher
-        // pump's r021–r023 reachable only through search.
-        ...visibleRunSections(Boolean(machine)).map((section) => {
-          if (section === 'sim') return navSection(t('ui.nav.sims', { count: simRuns.length }), runRows(simRuns, 50));
-          if (section === 'check') return navSection(t('ui.nav.checks', { count: checkRuns.length }), runRows(checkRuns));
-          if (section === 'assembly') return navSection(t('ui.nav.assemblies', { count: assemblyRuns.length }), runRows(assemblyRuns));
-          return navSection(t('ui.nav.contracts', { count: contractRuns.length }), runRows(contractRuns));
-        }),
-        navSection(t('ui.nav.unregistered', { count: unregistered.length }), fileRows),
       ];
 
     return React.createElement('div', {

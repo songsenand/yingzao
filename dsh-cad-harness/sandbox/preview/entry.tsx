@@ -2031,6 +2031,59 @@ if (q.get('assert') === 'navrows') {
   })();
 }
 
+// ?assert=navmap — the index's SHAPE, not its pixels: 最近 first with at most
+// five rows, objects and run categories in the middle, 版本 last, and every run
+// category present even when an assembly manifest exists. Structural, so it
+// runs without WebGL. Seed `recent=` with more than five addresses to prove the
+// cap instead of merely reading a short list.
+if (q.get('assert') === 'navmap') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  const show = (lines: string[]) => {
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  };
+  void (async () => {
+    const lines: string[] = [`navigator map (dock ${w}×${h})`];
+    if (!(await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]'))))) {
+      lines.push('FAIL  the breadcrumb navigator never appeared');
+      show(lines);
+      return;
+    }
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement).click();
+    // The overlay can open before the restored subject lands; wait for the
+    // versions section (which only exists on a part) rather than a row count.
+    if (!(await waitFor(() => Boolean(document.querySelector('[data-nav-section="versions"]'))))) {
+      lines.push('FAIL  no 版本 section — the subject never landed on a part');
+      show(lines);
+      return;
+    }
+    const sections = Array.from(document.querySelectorAll('[data-nav-section]'))
+      .map((el) => el.getAttribute('data-nav-section') ?? '');
+    const at = (id: string) => sections.indexOf(id);
+    lines.push(`${sections[0] === 'recent' ? 'PASS' : 'FAIL'}  最近 is first  [${sections.join(' > ')}]`);
+    lines.push(`${at('versions') === sections.length - 1 ? 'PASS' : 'FAIL'}  版本 is last`);
+    const recentRows = document.querySelectorAll('[data-nav-section="recent"] [data-nav-id]').length;
+    lines.push(`${recentRows === 5 ? 'PASS' : 'FAIL'}  最近 is capped at 5 rows (saw ${recentRows})`);
+    const core = ['parts', 'assemblies', 'contracts', 'sims', 'checks'];
+    const missing = core.filter((id) => at(id) < 0);
+    lines.push(`${missing.length === 0 ? 'PASS' : 'FAIL'}  零件/装配体/契约/仿真/检查 all have a section${missing.length ? ` (missing ${missing.join(',')})` : ''}`);
+    lines.push(`${at('assemblies') < at('sims') && at('contracts') < at('sims') ? 'PASS' : 'FAIL'}  short evidence categories precede 仿真`);
+    lines.push(`${at('parts') < at('assemblies') && at('sims') < at('versions') ? 'PASS' : 'FAIL'}  versions follow every object/run section`);
+    // microscope5 has no printability/stress/analyze run: the 检查 section is
+    // exactly the case an always-registered category must handle.
+    const checkEmpty = Boolean(document.querySelector('[data-nav-section="checks"] [data-nav-empty="checks"]'));
+    lines.push(`${checkEmpty ? 'PASS' : 'FAIL'}  an empty category still announces itself (检查)`);
+    show(lines);
+  })();
+}
+
 // ?assert=ghost — the comparison control must name the version it overlays and
 // actually toggle. (Whether the two meshes DIFFER is a property of the corpus:
 // the server logs each STL id it served, so `stl v030` + `stl v066` is the
