@@ -341,7 +341,7 @@ validateAssembly(parts, thresholdMm = 0.75): Promise<AssemblyReport>
 
 **职责**：BOM + 可执行 ICD —— 把「谁和谁配合、什么类型、名义值、容差」写成 `assembly.json`，由引擎逐条核对，并反向发现未声明的邻近零件对。（2026-11-14 补：根节点可带 `brief` —— 建模**之前**的开工对齐记录：buyVsMake 逐项 `by: user|assumed`、允许的工艺**集合**、`verify`（装配/运动/强度）、以及所有假设。`assumed` 条目与缺失的 `brief` 在审计里只作 `info`；但 **`verify` 是硬要求**（2026-11-15）：声明 `motion`/`strength` 而缺新鲜 run 即 `blocked`，且**未声明时**只要 ICD 有 `转动副`/`滑动副`/`弹簧` 就按 `motion` 要求——用户要缩小范围必须显式写 `verify`，审计打印 `verify-waived`。2026-11-28 补：`brief` 同时是**设计/证据工具的硬前置**——缺 `processes` / `verify` / `buyVsMake` / `limits` 时 `cad_part` / `cad_check` / `cad_simulate` / `cad_assembly` 被拒绝，审计口径不变（仍是 `info`）。2026-12-02 补：`limits` 存**外廓尺寸**（`maxX`/`maxY`/`maxZ`，逐轴可选；无限制写 `source:"none"` + `note`），并由 `check_appearance` 的 `sizeLimit` 消费——用实测整场景外廓（含外购件）对比，超界走 `budget.json` 三态，**界内不翻成通过**。见 DECISION-LOG 2026-11-28 补记、2026-12-02 补记与 `src/host/brief-gate.ts`。）设计见 `docs/archive/ASSEMBLY-SCHEMA-PROPOSAL.md`，交付记录见 v2.7。
 
-**插入路径（2026-12-10）**：`node.insertions[{along, travelMm, from?}]` 把「件怎么进去」写进同一份契约（part-local datum，v1 只做直插）；`cad_assembly` check 在装配位姿下沿该轴把件从外面滑进来（复用 worker 的 `retention` 扫掠），给 `free` / `blocked-until`（只在某个拆卸步骤后同轴可通，报告见证顺序，**不算缺陷**）/ `blocked`（任何顺序都不通 → `overallStatus=fail` → `latest-*-failing` 挡住交付）/ `skipped`（无版本、pose 件、datum 缺失、travel 短于**清空距离**）；`twistDeg` 的旋锁路径先转（8 段采样验转动）再沿轴拔出；`unseatMm` 的预行程先沿轴让开（正拉/负推）再转/拔；`snapFit` 允许转动途中的声明弹性干涉（不验应变）；
+**插入路径（2026-12-11 必选）**：所有清单默认 `insertionPolicy: required`——每个 part 必须有至少一条 `insertions[{along|axis, travelMm, from?, by?}]` 或一条人签 `insertionWaived`（`no-geometry`/`printed-in-place`/`subassembly`/`no-solid`）；`insertions: []` 不是路径，缺路径 `overallStatus=fail`、交付审计 `insertion-missing`。没有 datum 的版本用 world `axis`（`twistDeg` 时加 `point`），单零件装配短路为 `free`（`clearedAt:0`），`transform.pose` 先烘焙再扫掠；保留旧行为要显式 `insertionPolicy:{mode:"legacy",by:"user",note}`（测试 fixture 也显式这样标）。`plan_paths` 支持 `part:"*"` 批量给缺路径件出候选。`node.insertions[{along, travelMm, from?}]` 把「件怎么进去」写进同一份契约（part-local datum，v1 只做直插）；`cad_assembly` check 在装配位姿下沿该轴把件从外面滑进来（复用 worker 的 `retention` 扫掠），给 `free` / `blocked-until`（只在某个拆卸步骤后同轴可通，报告见证顺序，**不算缺陷**）/ `blocked`（任何顺序都不通 → `overallStatus=fail` → `latest-*-failing` 挡住交付）/ `skipped`（无网格、不可放置的 pose、datum 缺失、travel 短于**清空距离**）；`twistDeg` 的旋锁路径先转（8 段采样验转动）再沿轴拔出；`unseatMm` 的预行程先沿轴让开（正拉/负推）再转/拔；`snapFit` 允许转动途中的声明弹性干涉（不验应变）；
 `printInPlace [{a,b,gapMinMm}]` 的件是打印成形件：不进拆卸顺序、不能被拆掉、按最小间隙验；
 `plan_paths` 批量算子（`cad_assembly` 的 action）一次调用测多组候选（agent 提议、引擎搜索/验证，free 仍只是必要条件）；
 整机爆炸视图消费最新 check 报告的 `axisWorld`/`clearedAt`/`openedBy`/`printInPlace`（无报告时回退几何猜测）；
@@ -2630,8 +2630,14 @@ host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错
 
 **当前形状**：
 
-- **「仿真 · N」常驻**（`browse.ts` 的 `visibleRunSections`）：有装配也不隐藏；该段最多列
-  50 条（其余仍可搜索到达）。检查/组件/契约三段仍随装配收起——它们的入口在整机页与零件页。
+- **四类运行段常驻**（`browse.ts` 的 `visibleRunSections`）：装配体 / 契约 / 仿真 / 检查
+  永远各占一段，不再随 `assembly.json` 是否存在而增减——旧规则让同一项目在写清单前后显示
+  不同的地图。段序按「短段在前、长段在后」：装配体 → 契约 → 仿真（最多 50 条）→ 检查，
+  50 条仿真不可能再把装配体/契约推到折叠线以下；空段留一行「还没有…」占位，地图形状不随
+  语料变化。
+- **一层到底**（2026-12-11，用户拍板）：导航浮层顺序 = 最近（≤5）→ 机器 → 零件 → 已注销 →
+  装配体 → 契约 → 仿真 → 检查 → 未登记 → **版本（最后）**。版本是当前对象的细节，不再是
+  「最近」之后的第二段；`recent.ts` 的 `RECENT_MAX` 从 8 降到 5，最近只做快捷方式，不做第二份索引。
 - **可回放的 run 行带 `▶`**（`isPlayableRun` / `runRowLabel`）：motion / physics / fluid 三种
   kind 的点击进回放；契约报告与逐件检查不带。
 - **run 可被点名**（`pinAttention({kind:'run'})` → `PanelTarget.runId`）：`simulate_motion` /

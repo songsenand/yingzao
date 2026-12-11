@@ -531,12 +531,53 @@ export async function auditDelivery(
     if (checkRun) {
       try {
         const checkReport = JSON.parse(await readFile(join(project.root, 'runs', checkRun.id, 'report.json'), 'utf8')) as {
-          insertions?: { part?: unknown; warning?: unknown }[];
+          insertions?: { part?: unknown; verdict?: unknown; warning?: unknown; reason?: unknown }[];
+          insertionCoverage?: {
+            policy?: unknown; enforced?: unknown; missing?: unknown;
+            missingParts?: unknown; missingDetails?: unknown; waivedParts?: unknown;
+          };
         };
+        const enforcedCoverage = checkReport.insertionCoverage?.enforced !== false;
         for (const ins of checkReport.insertions ?? []) {
           if (typeof ins.warning === 'string' && ins.warning.trim()) {
             push('warn', 'insertion-warning',
               `${typeof ins.part === 'string' ? ins.part : '?'}: ${ins.warning}`);
+          }
+          if (ins.verdict === 'skipped') {
+            push(enforcedCoverage ? 'blocked' : 'warn', 'insertion-skipped',
+              `${typeof ins.part === 'string' ? ins.part : '?'}: a declared path was not evaluated` +
+              `${typeof ins.reason === 'string' ? ` — ${ins.reason}` : ''}. Fix the declaration or waive the part.`);
+          }
+        }
+        const cov = checkReport.insertionCoverage;
+        if (cov && typeof cov === 'object') {
+          const missing = typeof cov.missing === 'number' ? cov.missing : 0;
+          const enforced = cov.enforced === true;
+          const names = Array.isArray(cov.missingParts)
+            ? cov.missingParts.filter((p): p is string => typeof p === 'string')
+            : [];
+          const details = Array.isArray(cov.missingDetails)
+            ? cov.missingDetails.filter((d): d is { part: string; reason: string } =>
+              Boolean(d) && typeof d === 'object' && typeof (d as { part?: unknown }).part === 'string')
+            : [];
+          if (missing > 0) {
+            const why = details.length > 0
+              ? details.slice(0, 6).map((d) => `${d.part}: ${d.reason}`).join('; ')
+              : names.slice(0, 6).join(', ');
+            push(enforced ? 'blocked' : 'warn',
+              enforced ? 'insertion-missing' : 'insertion-missing-legacy',
+              `${missing} part(s) have neither an insertion path nor a valid insertionWaived` +
+              `${why ? ` — ${why}` : ''}` +
+              (enforced ? '. Declare a path (cad_assembly plan_paths can search one) or a human-signed waiver.' : ' (legacy policy: visible, not blocking).'));
+          }
+          if (Array.isArray(cov.waivedParts)) {
+            for (const w of cov.waivedParts.slice(0, 20)) {
+              if (!w || typeof w !== 'object') continue;
+              const part = typeof (w as { part?: unknown }).part === 'string' ? (w as { part: string }).part : '?';
+              const kind = typeof (w as { kind?: unknown }).kind === 'string' ? (w as { kind: string }).kind : '?';
+              const reason = typeof (w as { reason?: unknown }).reason === 'string' ? (w as { reason: string }).reason : '';
+              push('info', 'insertion-waived', `${part}: ${kind}${reason ? ` — ${reason}` : ''} (a decision, not a pass)`);
+            }
           }
         }
       } catch { /* an unreadable old report is not a warning source */ }

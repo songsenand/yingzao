@@ -3262,7 +3262,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'write_assembly',
     description:
-      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, the external size limit `limits`, and every assumption) — delivery_audit prints the assumed ones. A brief is written WHOLE: `merge` replaces the object, so a partial `brief` is refused instead of silently dropping fields. A real write also creates `assembly/budget.json` next to the manifest when it is missing (groups from the manifest, exposure mixed, envelope derived from `brief.limits`); it never overwrites one, and `info` carries non-finding notes such as a printed part with no group. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
+      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, the external size limit `limits`, and every assumption) — delivery_audit prints the assumed ones. A brief is written WHOLE: `merge` replaces the object, so a partial `brief` is refused instead of silently dropping fields. Insertion paths are a required disposition: the default is `insertionPolicy: required` (every part needs `insertions` or a human-signed `insertionWaived`); a missing path makes `check_assembly` fail. Set `patch.insertionPolicy = {mode:"legacy",by:"user",note:"…"}` only as a migration escape. A real write also creates `assembly/budget.json` next to the manifest when it is missing (groups from the manifest, exposure mixed, envelope derived from `brief.limits`); it never overwrites one, and `info` carries non-finding notes such as a printed part with no group. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
     parameters: {
       manifestPath: { type: 'string', description: 'Workspace-relative manifest path; default assembly/assembly.json. Must stay inside the project workspace.' },
       mode: { type: 'string', enum: ['create', 'merge', 'replace'], description: 'Default merge. merge/replace require expectedRevision (from the last write/check).' },
@@ -11726,8 +11726,13 @@ export function registerCadTools(
     // to change, so it turns the run red (and the delivery gate already blocks a
     // red latest assembly-check). `blocked-until` is NOT a defect: the removal
     // sequence reaches it in a different order.
-    const { checkManifestInsertions, applyInsertionResults } = await import('./insertions.ts');
-    applyInsertionResults(report as Parameters<typeof applyInsertionResults>[0], await checkManifestInsertions(store, path));
+    const { checkManifestInsertionsDetailed, applyInsertionResults } = await import('./insertions.ts');
+    const insertionCheck = await checkManifestInsertionsDetailed(store, path);
+    applyInsertionResults(
+      report as Parameters<typeof applyInsertionResults>[0],
+      insertionCheck.results,
+      insertionCheck.coverage,
+    );
 
     // Provenance: manifest part nodes name their version, so the check is tied
     // to exactly the versions it audited.
@@ -11758,7 +11763,9 @@ export function registerCadTools(
         : (report.results.length === 0 ||
            report.results.some((r) => r.verdict === 'skipped' || r.verdict === 'intent-flag') ||
            (report.features ?? []).some((f) => f.verdict === 'skipped') ||
-           (report.insertions ?? []).some((i) => i.verdict === 'skipped'))
+           (report.insertions ?? []).some((i) => i.verdict === 'skipped') ||
+           (report.insertionCoverage?.missing ?? 0) > 0 ||
+           (report.insertionCoverage?.waived ?? 0) > 0)
           ? 'difficult'
           : 'not-excluded',
       status: report.overallStatus,
@@ -11774,6 +11781,8 @@ export function registerCadTools(
             `${report.summary.insertions.blocked} 堵死` +
             (report.summary.insertions.skipped ? ` / ${report.summary.insertions.skipped} 跳过` : '') +
             (report.summary.insertions.warnings ? ` / ${report.summary.insertions.warnings} 压装警告` : '') +
+            (report.summary.insertions.waived ? ` / ${report.summary.insertions.waived} 豁免` : '') +
+            (report.summary.insertions.missing ? ` / ${report.summary.insertions.missing} 缺路径` : '') +
             (report.summary.printInPlace ? ` / 套打 ${report.summary.printInPlace.pass}过 ${report.summary.printInPlace.fail}败` : '')
           : ''),
       // The manifest IS the subject of a contract check: re-running it after a
@@ -11799,7 +11808,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'check_assembly',
     description:
-      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Declared `insertions` (part-local datum) are swept: each part is slid in from outside along its own axis against every pinned part and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part). A `twistDeg` rotates the part about the same axis (8 sampled angles, the turn itself is checked) before the pull; `unseatMm` moves it along the axis first; `snapFit` tolerates a declared transient interference during the turn (strain not verified). The verdict is a NECESSARY condition only (rigid, static): order optimality, tolerances, flex, force and gravity are not tested. Use plan_paths to batch-search candidates before declaring one. The removal sequence itself uses the DECLARED path of each part (twist/unseat/snap/press), so a part behind a twist-open door becomes blocked-until instead of blocked. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
+      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Insertion paths are a REQUIRED disposition (2026-12-11): every part node needs at least one `insertions` entry (a part-local datum `along`, or a world `axis` for a version without an axis/cylinder datum) or an `insertionWaived` exception. A part with neither makes the check `fail` under the default `insertionPolicy: required`; `insertionPolicy: {mode:"legacy", by:"user", note}` is a migration escape. Each declared path is swept from outside to the assembled pose and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part). Printed-in-place parts are covered automatically and cannot declare a path. `by` says who asserted a path (absent = assumed; the audit lists assumed/agent paths). A `twistDeg` rotates the part about the same axis (8 sampled angles, the turn itself is checked) before the pull; `unseatMm` moves it along the axis first; `snapFit` tolerates a declared transient interference during the turn (strain not verified). The verdict is a NECESSARY condition only (rigid, static): order optimality, tolerances, flex, force and gravity are not tested. Use plan_paths to batch-search candidates before declaring one. The removal sequence itself uses the DECLARED path of each part (twist/unseat/snap/press), so a part behind a twist-open door becomes blocked-until instead of blocked. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
     parameters: {
       manifestPath: {
         type: 'string',
@@ -11882,7 +11891,7 @@ export function registerCadTools(
               },
               insertions: {
                 type: 'object', additionalProperties: false,
-                description: 'Declared insertion paths (straight, one per declaration), when the manifest declares any.',
+                description: 'Insertion-path summary. `total` counts declarations; `parts`/`declared`/`waived`/`missing` count PART nodes. A missing part fails a required insertionPolicy.',
                 properties: {
                   total: { type: 'integer', required: true },
                   free: { type: 'integer', required: true },
@@ -11890,6 +11899,10 @@ export function registerCadTools(
                   blocked: { type: 'integer', required: true },
                   skipped: { type: 'integer', required: true },
                   warnings: { type: 'integer', required: true },
+                  parts: { type: 'integer' },
+                  declared: { type: 'integer' },
+                  waived: { type: 'integer' },
+                  missing: { type: 'integer' },
                 },
               },
             },
@@ -11933,7 +11946,9 @@ export function registerCadTools(
               type: 'object', additionalProperties: true,
               properties: {
                 part: { type: 'string', required: true },
-                along: { type: 'string', required: true },
+                along: { type: 'string' },
+                axis: { type: 'array', items: { type: 'number' } },
+                by: { type: 'string' },
                 verdict: { type: 'string', required: true },
                 travelMm: { type: 'number', required: true },
                 axisWorld: { type: 'array', items: { type: 'number' } },
@@ -11943,6 +11958,22 @@ export function registerCadTools(
                 order: { type: 'object', additionalProperties: true },
                 reason: { type: 'string' },
               },
+            },
+          },
+          insertionCoverage: {
+            type: 'object', additionalProperties: false,
+            description: 'Per-PART coverage. missing>0 fails a required policy; waived parts are decisions, not passes. printed parts are not an assembly step.',
+            properties: {
+              policy: { type: 'string', required: true },
+              enforced: { type: 'boolean', required: true },
+              parts: { type: 'integer', required: true },
+              declared: { type: 'integer', required: true },
+              waived: { type: 'integer', required: true },
+              missing: { type: 'integer', required: true },
+              missingParts: { type: 'array', items: { type: 'string' } },
+              missingDetails: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              waivedParts: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              notAnAssemblyStep: { type: 'array', items: { type: 'string' } },
             },
           },
           insertionScope: { type: 'string' },
@@ -12044,6 +12075,7 @@ export function registerCadTools(
         ...(report.features ? { features: report.features as unknown as never } : {}),
         ...(report.printInPlace ? { printInPlace: report.printInPlace as unknown as never } : {}),
         ...(report.insertions ? { insertions: report.insertions as unknown as never } : {}),
+        ...(report.insertionCoverage ? { insertionCoverage: report.insertionCoverage as unknown as never } : {}),
         ...(report.insertionScope ? { insertionScope: report.insertionScope } : {}),
         hardViolations: report.results.filter((r) => r.verdict === 'hard-violation').map(trim),
         intentFlags: report.results.filter((r) => r.verdict === 'intent-flag').map(trim),
@@ -12060,7 +12092,9 @@ export function registerCadTools(
           : (report.results.length === 0 ||
              report.results.some((r) => r.verdict === 'skipped' || r.verdict === 'intent-flag') ||
              (report.features ?? []).some((f) => f.verdict === 'skipped') ||
-             (report.insertions ?? []).some((i) => i.verdict === 'skipped'))
+             (report.insertions ?? []).some((i) => i.verdict === 'skipped') ||
+             (report.insertionCoverage?.missing ?? 0) > 0 ||
+             (report.insertionCoverage?.waived ?? 0) > 0)
             ? 'difficult'   // an EMPTY contract is an unevaluated one, not a satisfied one
             : 'not-excluded',
         judgedBy: {
@@ -12099,7 +12133,7 @@ export function registerCadTools(
       'blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and ' +
       'reads the table; the engine owns the continuous parameters. A `poses` entry moves ANOTHER part aside (rotate/translate) as a hypothetical service pose. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment ' +
       'or twist/unseat); strain, force, gravity, fixtures and order optimality are NOT verified. After choosing, declare the path with ' +
-      'cad_assembly write and re-run the check.',
+      'cad_assembly write and re-run the check. Use part:"*" to expand to every part that still lacks a path or waiver (backfill mode; one call returns candidates for the whole assembly).',
     parameters: {
       manifestPath: {
         type: 'string',
@@ -12111,7 +12145,7 @@ export function registerCadTools(
         items: {
           type: 'object', additionalProperties: false,
           properties: {
-            part: { type: 'string', required: true, description: 'Part id in the manifest.' },
+            part: { type: 'string', required: true, description: 'Part id in the manifest, or "*" for every part that still needs a path/waiver (backfill).' },
             along: { type: 'string', description: 'Datum name on the part (axis/cylinder).' },
             axis: { type: 'array', items: { type: 'number' }, description: 'World axis when no datum exists.' },
             point: { type: 'array', items: { type: 'number' }, description: 'World point on the axis (needed for a twist without `along`).' },

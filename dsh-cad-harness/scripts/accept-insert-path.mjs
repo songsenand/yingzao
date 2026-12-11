@@ -56,6 +56,9 @@ const brief = {
 };
 const manifest = (name, children, interfaces = [], printInPlace = []) => ({
   schemaVersion: 1, name, unit: 'mm', up: 'z',
+  // These fixtures exercise GEOMETRY on the parts they declare; the other parts
+  // are set-dressing. Coverage has its own section below with a required policy.
+  insertionPolicy: { mode: 'legacy', by: 'user', note: 'acceptance fixture: geometry test, coverage asserted separately' },
   ...(printInPlace.length > 0 ? { printInPlace } : {}),
   root: {
     id: 'machine', kind: 'assembly', brief, children,
@@ -207,6 +210,7 @@ for (const child of ujManifest.root.children ?? []) {
   if (child.id.startsWith('pin')) child.insertions = [{ along: '销轴', travelMm: 13 }];
 }
 ujManifest.root.brief = brief;
+ujManifest.insertionPolicy = { mode: 'legacy', by: 'user', note: 'acceptance fixture: only the pins declare paths' };
 const ujPath = writeManifest('u.json', ujManifest);
 
 // ── manifests for 2–4 ──────────────────────────────────────────────────────
@@ -302,7 +306,7 @@ const o6 = writeManifest('o6.json', manifest('fan-pip', [
    [{ a: 'blade', b: 'base', gapMinMm: 0.2 }]));
 
 const store = { root: storeRoot };
-const { checkManifestInsertions, applyInsertionResults, INSERTION_SCOPE } =
+const { checkManifestInsertions, checkManifestInsertionsDetailed, applyInsertionResults, INSERTION_SCOPE } =
   await import('../src/host/insertions.ts');
 const verdicts = (rs) => rs.map((r) => `${r.part}:${r.verdict}`).join(', ');
 
@@ -539,7 +543,11 @@ check(badDatum[0]?.verdict === 'skipped' && /not found/.test(badDatum[0]?.reason
 const short = await checkManifestInsertions(store, skipManifest([{ along: '轴', travelMm: 3 }]));
 check(short[0]?.verdict === 'skipped' && /shorter/.test(short[0]?.reason ?? ''), 'a travel shorter than the part is refused', short[0]?.reason);
 const posed = await checkManifestInsertions(store, skipManifest([{ along: '轴', travelMm: 13 }], { transform: { pose: { datum: '轴', angleDeg: 45 } } }));
-check(posed[0]?.verdict === 'skipped' && /pose/.test(posed[0]?.reason ?? ''), 'a posed part is skipped (the sweep cannot place it)', posed[0]?.reason);
+check(posed[0]?.verdict !== 'skipped' && posed[0]?.axisWorld?.some((v) => v !== 0),
+  'a posed part is baked into world space and still gets a verdict', JSON.stringify(posed[0]));
+const badPose = await checkManifestInsertions(store, skipManifest([{ along: '轴', travelMm: 13 }], { transform: { pose: { datum: '不存在', angleDeg: 45 } } }));
+check(badPose[0]?.verdict === 'skipped' && /pose/.test(badPose[0]?.reason ?? ''),
+  'an unplaceable pose is skipped, never guessed', badPose[0]?.reason);
 
 // A pin clears at 11.5mm; a declaration of 10 would start inside the ear.
 const shortUj = JSON.parse(JSON.stringify(ujManifest));
@@ -548,6 +556,81 @@ const shortPath = writeManifest('u-short.json', shortUj);
 const shortPins = await checkManifestInsertions(store, shortPath);
 check(shortPins.every((r) => r.verdict === 'skipped' && /shorter than the clear distance/.test(r.reason ?? '')),
   'a travel shorter than the clear distance is refused, not reported free', shortPins[0]?.reason);
+
+// ── 5b. required coverage: every part has a path or a human waiver ─────────
+putVersion('v130', join(generated, 'base_no_bar.stl'), { points: [], planes: [], cylinders: [], axes: [] });
+const strictManifest = (name, children, extra = {}) => ({
+  schemaVersion: 1, name, unit: 'mm', up: 'z',
+  insertionPolicy: { mode: 'required' }, ...extra,
+  root: { id: 'cov', kind: 'assembly', children },
+});
+const covPath = (file, children, extra = {}) =>
+  writeManifest(file, strictManifest(file, children, extra));
+
+const missingPath = covPath('cov-missing.json', [
+  { id: 'base', kind: 'part', version: 'v003' },
+  { id: 'shaft', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 13 }] },
+]);
+const missingCheck = await checkManifestInsertionsDetailed(store, missingPath);
+check(missingCheck.coverage.missing === 1 && missingCheck.coverage.missingParts.includes('base'),
+  'a part with neither a path nor a waiver is counted as missing', JSON.stringify(missingCheck.coverage));
+const missingReport = { overallStatus: 'pass', summary: {} };
+applyInsertionResults(missingReport, missingCheck.results, missingCheck.coverage);
+check(missingReport.overallStatus === 'fail', 'a missing path fails the required policy', missingReport.overallStatus);
+
+const legacyPath = covPath('cov-legacy.json', [
+  { id: 'base', kind: 'part', version: 'v003' },
+  { id: 'shaft', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 13 }] },
+], { insertionPolicy: { mode: 'legacy', by: 'user', note: 'acceptance fixture' } });
+const legacyCheck = await checkManifestInsertionsDetailed(store, legacyPath);
+check(legacyCheck.coverage.policy === 'legacy' && legacyCheck.coverage.enforced === false && legacyCheck.coverage.missing === 1,
+  'legacy still REPORTS missing, it just does not fail', JSON.stringify(legacyCheck.coverage));
+const legacyReport = { overallStatus: 'pass', summary: {} };
+applyInsertionResults(legacyReport, legacyCheck.results, legacyCheck.coverage);
+check(legacyReport.overallStatus !== 'fail', 'legacy does not turn the run red', legacyReport.overallStatus);
+
+const singlePath = covPath('cov-single.json', [
+  { id: 'only', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 5 }] },
+]);
+const singleCheck = await checkManifestInsertionsDetailed(store, singlePath);
+check(singleCheck.results[0]?.verdict === 'free' && singleCheck.results[0]?.clearedAt === 0 &&
+  singleCheck.coverage.parts === 1 && singleCheck.coverage.missing === 0,
+  'a one-part assembly gets a real path (free, clearedAt 0), not a skipped worker call', JSON.stringify(singleCheck.results[0]));
+
+const axisPath = covPath('cov-axis.json', [
+  { id: 'only', kind: 'part', version: 'v130', insertions: [{ axis: [0, 0, 1], travelMm: 5, by: 'agent', note: 'v130 has no axis/cylinder datum' }] },
+]);
+const axisCheck = await checkManifestInsertionsDetailed(store, axisPath);
+check(axisCheck.results[0]?.verdict === 'free' && axisCheck.results[0]?.axis?.join(',') === '0,0,1' &&
+  axisCheck.results[0]?.by === 'agent',
+  'a world axis is a real path for a version with no axis/cylinder datum', JSON.stringify(axisCheck.results[0]));
+
+const waivedPath = covPath('cov-waived.json', [
+  { id: 'base', kind: 'part', version: 'v003', insertionWaived: { kind: 'no-solid', by: 'user', reason: 'fixture: not a solid' } },
+  { id: 'shaft', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 13 }] },
+]);
+const waivedCheck = await checkManifestInsertionsDetailed(store, waivedPath);
+check(waivedCheck.coverage.waived === 1 && waivedCheck.coverage.missing === 0,
+  'a human-signed waiver covers a part and is counted separately', JSON.stringify(waivedCheck.coverage));
+const waivedReport = { overallStatus: 'pass', summary: {} };
+applyInsertionResults(waivedReport, waivedCheck.results, waivedCheck.coverage);
+check(waivedReport.overallStatus === 'check', 'a waiver is a decision, not a pass', waivedReport.overallStatus);
+
+const badWaiverPath = covPath('cov-bad-waiver.json', [
+  { id: 'base', kind: 'part', version: 'v003', insertionWaived: { kind: 'no-geometry', by: 'user', reason: 'wrong precondition' } },
+]);
+const badWaiver = await checkManifestInsertionsDetailed(store, badWaiverPath);
+check(badWaiver.coverage.missing === 1 && /HAS a version and a model\.stl/.test(badWaiver.coverage.missingDetails[0]?.reason ?? ''),
+  'a no-geometry waiver on a part WITH geometry is rejected, not honoured', JSON.stringify(badWaiver.coverage.missingDetails));
+
+const pipCovPath = covPath('cov-pip.json', [
+  { id: 'a', kind: 'part', version: 'v114' },
+  { id: 'b', kind: 'part', version: 'v115' },
+], { printInPlace: [{ a: 'a', b: 'b', gapMinMm: 0.2 }] });
+const pipCov = await checkManifestInsertionsDetailed(store, pipCovPath);
+check(pipCov.coverage.waived === 2 && pipCov.coverage.missing === 0 &&
+  pipCov.coverage.notAnAssemblyStep.includes('a') && pipCov.coverage.notAnAssemblyStep.includes('b'),
+  'printInPlace parts are covered by the contract, not by a user waiver', JSON.stringify(pipCov.coverage));
 
 // ── 6. the structural rules (manifest validator, no geometry) ───────────────
 const { validateManifest } = await import('../src/host/manifest.ts');
@@ -571,6 +654,45 @@ const onAssembly = validateManifest({
   root: { id: 'm', kind: 'assembly', insertions: [{ along: '轴', travelMm: 5 }], children: [] },
 });
 check(onAssembly.some((i) => i.path.endsWith('/insertions')), 'an insertion on an assembly node is a structural error');
+const emptyArray = validateManifest(docWith({ insertions: [] }));
+check(emptyArray.some((i) => i.path.endsWith('/insertions') && /at least one/.test(i.expected)),
+  'an empty insertions array is not a path', JSON.stringify(emptyArray));
+const axisPathDoc = validateManifest(docWith({ insertions: [{ axis: [0, 0, 1], travelMm: 5, note: 'no datum in this version' }] }));
+check(axisPathDoc.length === 0, 'a world-axis path (with a note) is structurally valid', JSON.stringify(axisPathDoc));
+const axisNoNote = validateManifest(docWith({ insertions: [{ axis: [0, 0, 1], travelMm: 5 }] }));
+check(axisNoNote.some((i) => i.path.endsWith('/note')), 'a world axis must say why there is no datum', JSON.stringify(axisNoNote));
+const twistNoPoint = validateManifest(docWith({ insertions: [{ axis: [0, 0, 1], travelMm: 5, twistDeg: 30, note: 'no datum' }] }));
+check(twistNoPoint.some((i) => i.path.endsWith('/point')), 'a twist about a world axis needs a point', JSON.stringify(twistNoPoint));
+const badBy = validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 5, by: 'robot' }] }));
+check(badBy.some((i) => i.path.endsWith('/by')), 'by only accepts user/agent/assumed', JSON.stringify(badBy));
+const both = validateManifest(docWith({
+  insertions: [{ along: '轴', travelMm: 5 }],
+  insertionWaived: { kind: 'no-solid', by: 'user', reason: 'x' },
+}));
+check(both.some((i) => i.path.endsWith('/insertionWaived')), 'a part cannot both travel and be waived', JSON.stringify(both));
+const badWaiverKind = validateManifest(docWith({ insertionWaived: { kind: 'because', by: 'user', reason: 'x' } }));
+check(badWaiverKind.some((i) => i.path.endsWith('/insertionWaived/kind')), 'the waiver kind is a closed set');
+const agentWaiver = validateManifest(docWith({ insertionWaived: { kind: 'no-solid', by: 'agent', reason: 'x' } }));
+check(agentWaiver.some((i) => i.path.endsWith('/insertionWaived/by')), 'an agent cannot sign a waiver');
+const legacyBad = validateManifest({
+  schemaVersion: 1,
+  insertionPolicy: { mode: 'legacy' },
+  root: { id: 'm', kind: 'assembly', children: [] },
+});
+check(legacyBad.some((i) => i.path === '/insertionPolicy/note'), 'legacy needs a human note (a migration decision)');
+const printedWithPath = validateManifest({
+  schemaVersion: 1,
+  printInPlace: [{ a: 'p', b: 'q', gapMinMm: 0.2 }],
+  root: {
+    id: 'm', kind: 'assembly',
+    children: [
+      { id: 'p', kind: 'part', version: 'v001', insertions: [{ along: '轴', travelMm: 5 }] },
+      { id: 'q', kind: 'part', version: 'v001' },
+    ],
+  },
+});
+check(printedWithPath.some((i) => i.path.endsWith('/printInPlace/0/a')),
+  'a printed-in-place part cannot also declare a path', JSON.stringify(printedWithPath));
 
 // ── 6. the status rules and the tool wiring ────────────────────────────────
 const fake = () => ({ overallStatus: 'pass', summary: {} });
@@ -605,13 +727,21 @@ await call('init_project', { dir: root });
 const toolReport = await call('check_assembly', { manifestPath: 'assembly/u.json' });
 check(toolReport?.insertions?.length === 4, 'check_assembly carries report.insertions', String(toolReport?.insertions?.length));
 check(toolReport.insertions.every((r) => r.verdict === 'free'), 'and the tool path agrees with the function path', verdicts(toolReport.insertions));
+const covToolPath = covPath('cov-tool.json', [
+  { id: 'base', kind: 'part', version: 'v003' },
+  { id: 'shaft', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 13 }] },
+]);
+const covTool = await call('check_assembly', { manifestPath: 'assembly/cov-tool.json' });
+check(covTool?.overallStatus === 'fail' && covTool?.insertionCoverage?.missing === 1 &&
+  covTool?.summary?.insertions?.missing === 1,
+  'the tool path reports coverage and fails a missing part', JSON.stringify({ status: covTool?.overallStatus, coverage: covTool?.insertionCoverage, summary: covTool?.summary?.insertions }));
 const pipTool = await call('check_assembly', { manifestPath: 'assembly/q1.json' });
 check(pipTool?.printInPlace?.[0]?.verdict === 'pass' && pipTool?.summary?.printInPlace?.total === 1,
   'check_assembly carries report.printInPlace (and its summary)', JSON.stringify(pipTool?.printInPlace));
 const toolsSource = readFileSync(join(REPO, 'dsh-cad-harness', 'src', 'host', 'tools.ts'), 'utf8');
 check(/\(report\.insertions \?\? \[\]\)\.some\(\(i\) => i\.verdict === 'blocked'\)/.test(toolsSource),
   'the run judgement treats a blocked path as excluded');
-check(/applyInsertionResults\(report/.test(toolsSource), 'the check handler applies the results to the report');
+check(/applyInsertionResults\(\s*report/.test(toolsSource), 'the check handler applies the results to the report');
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

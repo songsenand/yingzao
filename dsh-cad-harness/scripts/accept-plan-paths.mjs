@@ -105,6 +105,18 @@ check('clearedAt is a sampled step and clearAt refines the first clear',
   posed?.stepMm === 0.5 && (posed?.clearAt ?? 0) < (posed?.clearedAt ?? 0) && (posed?.clearAt ?? 0) >= (posed?.clearedAt ?? 0) - 0.5,
   JSON.stringify({ clearedAt: posed?.clearedAt, clearAt: posed?.clearAt, step: posed?.stepMm }));
 check('all seven candidates are answered in the same call', rows.length === 7, `${rows.length} rows`);
+  // Backfill mode: '*' expands to every part that still needs a path. base and
+  // cover have no datum, so they get world-axis candidates; part has '轴'.
+  const backfill = await planPaths(project.store, manifestPath, [{ part: '*', travelMm: 40, sides: ['+'] }]);
+  const backfillParts = new Set(backfill.map((r) => r.part));
+  check('part:"*" expands to every part that still needs a path',
+    backfillParts.has('base') && backfillParts.has('part') && backfillParts.has('cover') &&
+      backfill.every((r) => r.verdict !== 'error'),
+    JSON.stringify([...backfillParts]));
+  check('a no-datum part gets world-axis candidates in backfill mode',
+    backfill.some((r) => r.part === 'base' && Math.abs(r.axis[2]) > 0.9) &&
+      backfill.some((r) => r.part === 'part' && Math.abs(r.axis[2]) > 0.9),
+    JSON.stringify(backfill.filter((r) => r.part === 'base').slice(0, 2)));
   console.log(`      one call, ${rows.length} candidates: ${ms}ms`);
 
   // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);

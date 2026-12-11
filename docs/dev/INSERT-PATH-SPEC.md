@@ -69,7 +69,7 @@
 | `free` | 声明轴在装配位姿下全程无阻挡 | 通过 |
 | `blocked-until` | 位姿下该轴不通，但拆卸序列的**某一步**沿**同一轴**可通 | 报告见证顺序；**不算缺陷** |
 | `blocked` | 该轴在任何一步都不通 | **hard violation**：`overallStatus=fail` → run `fail` → 交付被 `latest-assembly-check-failing` 挡住 |
-| `skipped` | datum 缺失 / 件无版本 / 该件是 pose 件 | 不算通过；`overallStatus` 退到 `check` |
+| `skipped` | datum 缺失 / 件无版本 / pose 无法放置 / travel 太短 | 不算覆盖；`overallStatus` 退到 `check`（交付审计 `insertion-skipped`） |
 
 `blocked-until` 是探针逼出来的：C 配置（横档是独立件）在装配位姿下同样插不进，但「先轴、后横档」是合法顺序。只做二态会把正确设计误判成缺陷。
 
@@ -195,7 +195,7 @@ A 与 B 只差一个横档，判定翻转 → 判据不是盖章；C → 三态�
 | 层 | 改动 | 估时 |
 |---|---|---|
 | schema | `node.insertions`（可选，part-only） | 0.5d |
-| 结构校验 | `manifest.ts` 一个分支：datum 名、`from` 枚举、`travelMm>0`、pose 件拒绝 | 0.2d |
+| 结构校验 | `manifest.ts` 一个分支：datum 名、`from` 枚举、`travelMm>0`、`along`/`axis` 二选一、waiver | 0.2d |
 | 检查 | 解析 datum→世界轴、组 parts、调 `retention`、映射三态 | 0.6d |
 | 报告/判定 | `report.insertions[]`、`summary`、`overallStatus`、`judgement`（四处一行级） | 0.1d |
 | run / 证据 | **0**（复用 `assembly-check`） | 0 |
@@ -227,7 +227,7 @@ D3 与「不能装必须改设计」有张力：不强制 = 没人声明就不�
 | 承诺写过头（把「直插可行」说成「能装」） | 高 / 高 | §3 的承诺/不承诺逐字进 schema 与文档；A/B/C 进验收 |
 | 顺序型设计被误判成缺陷 | 中 / 中 | 三态 + 见证顺序（§4-②） |
 | travel 过短 → 假通过 | 中 / 高 | §4-③ 的 minTravel 规则，拒绝而不是猜 |
-| pose 件位姿丢失 | 低 / 高 | v1 直接 `skipped`，不猜 |
+| pose 件位姿丢失 | 低 / 高 | 烘焙失败直接 `skipped`，不猜（2026-12-11 起 pose 件参与扫掠） |
 | 误用聚合 `freeParts` | 中 / 中 | 验收断言「只看声明轴那一行」 |
 | 建模过盈 → 假 blocked | 中 / 中 | §4-⑥ 的报告措辞；文档写明 |
 | 未声明 = opt-in | 中 / 中 | D3；skill 触发条件；TODO 留痕 |
@@ -248,7 +248,7 @@ S3 的断言（可证伪的出口）：
 - A：`blocked` 且 `overallStatus=fail`（这是"不能装 → 改设计"的唯一触发条件）；
 - B：`free`（负对照）；
 - C：`blocked-until`，见证顺序 `bar → shaft`，且 **`overallStatus` 不为 fail**；
-- 坏 datum / travel 短于沿轴投影 / pose 件：`skipped`，不是 pass；
+- 坏 datum / travel 短于沿轴投影 / pose 无法放置：`skipped`，不是 pass；
 - 把 ±X/±Y 的阻挡误算进结论（聚合 `freeParts`）必须让断言变红。
 | S4 | 文档 / skill / DESIGN / TODO / 决策记录 | docs parity、token 预算 |
 
@@ -268,3 +268,14 @@ S3 的断言（可证伪的出口）：
 - 门禁：`src/host/delivery-audit.ts:783`（`latest-*-failing`）
 - 待办：`docs/dev/TODO.md` P2-10（可装入性）、U26 ①（爆炸方向）
 - 探针修复：`c44eb37`（拆卸序列走到最后一件时的空 `present` 崩溃）
+
+## 12. 2026-12-11 修订：从可选改为必选
+
+> 本节覆盖 §7 的 D3 结论；决策理由见 `docs/DECISION-LOG.md` 2026-12-11。
+
+1. **默认必选**：所有清单默认 `insertionPolicy: required`；每个 part 必须有 `insertions`（≥1）或 `insertionWaived`。`insertions: []` 结构错误，缺路径 fail。`legacy` 只是迁移逃生口，必须 `by:"user"` + `note`。
+2. **路径形状**：`along`（本件 datum）或 `axis`（世界方向）二选一；`twistDeg` + `axis` 时必须给 `point`，且 `axis` 必须带 `note` 说明为什么没有 datum。`by: "user" | "agent" | "assumed"`，缺省按 assumed。
+3. **例外闭集**：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、`subassembly`（在子装配节点下）、`no-solid`（网格不可扫）。`by` 只能是 `user`；有网格的件不能因为“找不到路径”而豁免。
+4. **判定**：required 下 `missing > 0` → `fail`，审计 `insertion-missing` blocked；`skipped` 不算覆盖，审计 `insertion-skipped` blocked；豁免让状态到 `check`，审计 `insertion-waived` info。
+5. **单件与 pose**：单零件短路 `free` / `clearedAt 0`；`transform.pose` 烘焙后扫掠。
+6. **补路径入口**：`plan_paths` 支持 `part:"*"`，一次返回所有缺路径件的候选（datum 或 ±X/±Y/±Z），仍只读。

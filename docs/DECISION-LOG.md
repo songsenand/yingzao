@@ -9778,3 +9778,44 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 合成 fixture：`blockedAt 5.5 / contactAt 5.008`、`clearedAt 25.5 / clearAt 25.008`；posed `unobserved` 带原因；pin/lid 顺序结果带 `removalDirection +Z`；`accept-explode` 30 项（含 U19 hint 覆盖）；`accept-insert-path` 76 项全绿。
 
 **影响：** `worker.py`、`insertions.ts`、`client/explode.ts`、`client/playback.ts`、`tools.ts` 输出 schema、spec、AGENT-PATH-PLANNING、TODO。
+
+## 2026-12-11：装配路径从“可选”改为“必选”——每件一条路径或一条人签豁免
+
+**触发条件：** 第 1 条（用户明确要求装配路径必选，并拍板“豁免是例外”）、第 3 条（契约语义与门禁，回退代价高）、第 4 条（影响 schema、检查、交付审计、plan_paths 与整个语料）。
+
+**要解决的问题：** 2026-12-10 的 D3 选择“不强制”，结果是：一件都没有声明的装配仍然 `pass`；单零件装配甚至不会调用扫掠；28 份语料、508 个零件、0 条路径，报告里看不出任何缺口。用户要求“装配路径不是可选项；哪怕是 1 个零件，装配路径为空也要有路径”。同时，强制字段会制造“假绿”（随手写一个自由轴就通过），所以必须把“来源”和“例外”一起设计。
+
+**决策内容：**
+
+1. **默认必选**：所有清单默认 `insertionPolicy: required`；每个 part 节点必须有 `insertions`（≥1）或 `insertionWaived`。`insertions: []` 是结构错误，缺路径 fail。`legacy` 只是迁移逃生口，必须由人显式签署 `by:"user"` + `note`，不是静默默认；测试 fixture 也用它显式标注。
+2. **真实路径优先**：`along`（part-local datum）与 `axis`（world 方向）二选一。88 个有网格但没有 axis/cylinder datum 的零件用 world axis，不补 datum；只有无网格/打印成形/子装配/不可扫网格四类可以豁免。`insertionWaived` 必须 `by:"user"`，`kind` 是闭集，且 `no-geometry` 只允许真的没有 version/model.stl 的件。
+3. **缺路径 fail**：required 下 `missing > 0` → `overallStatus=fail`，交付审计 `insertion-missing` blocked；`skipped` 路径不算覆盖，审计 `insertion-skipped` blocked。豁免只让状态到 `check`，审计 `insertion-waived` 是 info，不是 pass。
+4. **单零件与 pose**：单零件短路为 `free`（`clearedAt: 0`），不再让 worker 的“至少两件”拒绝；`transform.pose` 用 `partWorldAffine` 烘焙后参与扫掠，不再因一个 pose 件把全部声明跳过。
+5. **假绿控制**：每条路径有 `by: "user" | "agent" | "assumed"`（缺省按 assumed）；审计逐条列出 assumed/agent；world axis 要求 `note`；`plan_paths` 新增 `part:"*"`，只对没有路径/豁免的件批量出候选，仍是只读。
+6. **打印成形**：`printInPlace` 的件由契约事实自动覆盖，不要求用户写 waiver，也不允许再声明 `insertions`（路径与“不是装配步骤”矛盾）。
+
+**理由：** 只要求“字段存在”会把空白洗成绿色；只要求“人能豁免”会让豁免变成默认。默认必选 + 闭集豁免 + 来源审计，才能让“空白”和“决定”分开。world axis 是对“没有 datum 的网格”最诚实的真实路径，避免把 20% 的零件推给豁免。单零件短路与 pose 烘焙是让“每件都有路径”在几何上成立，而不是靠豁免绕开。
+
+**依据：** 仓库 28 份 `assembly.json`、508 个 part、0 条声明；其中 16 个无 version、68 个无 `datums.json`、20 个无 axis/cylinder（合计 104 个今天无法声明 `along`）。风扇 13 件、0 条声明、3 件无 axis/cylinder。`accept-insert-path` 新增断言：empty array 拒绝、world axis 通过、单零件 `free/clearedAt 0`、required missing→fail、legacy 只报告、printInPlace 自动覆盖、waiver 前置条件、pose 烘焙、tool path 的 `insertionCoverage.missing`；原 76 项仍全绿。`accept-plan-paths` 新增 `part:"*"` 展开。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`（类型与结构校验）、`src/host/insertions.ts`（coverage/单件/world axis/pose/waiver）、`src/host/assembly-check.ts`（报告类型）、`src/host/tools.ts`（report/summary/judgement/description）、`src/host/write-assembly.ts`（非阻断 warning）、`src/host/delivery-audit.ts`（missing/skipped/waived findings）、`src/host/plan-paths.ts`（`part:"*"`）、`accept-insert-path.mjs`、`accept-plan-paths.mjs`、docs/llm 中英、skill、DESIGN、TODO、本 spec。**迁移：** 有 brief 的旧合同会在补路径前变红；这是清单不是回归。要临时保留旧行为，显式写 `insertionPolicy: {mode:"legacy", by:"user", note:"…"}`。
+
+## 2026-12-11：导航浮层改成一层索引——最近≤5、版本置底、四类运行常驻
+
+**触发条件：** 第 1 条（用户拍板：最近最多 5、版本压到最后、仿真/契约/装配体/零件都要有、核心内容点一次到达）+ 第 4 条（影响导航、版本入口与后续检索入口）。
+
+**要解决的问题：** 八仙桌语料的导航浮层把「版本 · 桌腿」直接放在「最近」之后：版本多的零件会占住首屏，把运行类目推下去；有 `assembly.json` 时 `visibleRunSections` 只返回 `sim`，装配体、契约、检查连段都不出现，同一个项目在写清单前后换了一张地图；「最近」也没有界（存储上限 8），继续把核心分类往下推。用户要的是：打开浮层 → 一层里点到东西，不要先猜该进哪一层。
+
+**决策内容：**
+
+1. 「最近」显示与存储上限都改为 **5**（`recent.ts` 的 `RECENT_MAX`）。最近是快捷方式，不做第二份索引。
+2. 默认段序：**最近 → 机器 → 零件 → 已注销 → 装配体 → 契约 → 仿真 → 检查 → 未登记 → 版本（最后）**。版本原有的门槛（最近 5 版直列 + 更早折叠）不变。
+3. `visibleRunSections()` **永远返回四段**：装配体 → 契约 → 仿真 → 检查，不再看有没有装配清单；短段在前、50 条的仿真在后，长列表不能把短分类推下折叠线。
+4. 空运行段不消失：留一行「还没有仿真运行 / 还没有装配运行 / 还没有契约检查 / 还没有逐件检查」，地图形状不随语料变化。
+5. 「组件」统一叫「装配体」（导航段、面包屑、证据筛选 chip），与用户词汇一致。
+
+**理由：** 导航是**索引**，不是唯一入口；同一运行在整机页/零件页再出现一次是索引的职责，不是重复的罪。旧规则让同一份语料在写清单前后显示不同的段，人只能猜；版本是当前对象的细节，不是项目地图的首页。把短分类排在长仿真之前，是把「一屏里能看到多少类」当作约束，而不是让数据量决定地图。
+
+**依据：** 八仙桌语料（9 零件 / 4 运行）在 863×957 的浮层里一屏看完：最近 5 行、机器 1、零件 9、装配体 3、契约 1、仿真/检查空段各一行、版本 1 行（截图 `docs/images/design/nav-index-after.png`）。microscope5（16 零件 / 69 运行 / 有 `assembly.json`）：沙箱 `?assert=navmap` 全 PASS —— 段序 `recent > machine > parts > assemblies > contracts > sims > checks > versions`、最近恰 5 行、四段齐全、版本最后、空「检查」段有占位。`accept-browse-categories`（`visibleRunSections` 恰为 `assembly,contract,sim,check`）、`accept-ui` 的 `navrows/history/recent/machine` 全绿；`npm run typecheck` 通过。
+
+**影响：** `src/client/browse.ts`、`panel.ts`、`i18n.ts`、`recent.ts`、`scripts/accept-browse-categories.mjs`、`sandbox/preview/entry.tsx`（`assert=navmap`）、`scripts/accept-ui.mjs`、`DESIGN.md` §20.5、`docs/UI-EXECUTION.md`。**剩余风险：** 零件段仍不设上限（16 件已占约 430px），更大的项目会把运行段继续往下推；要压只能加「全部 N 件 ›」门槛或按最近活跃截断，属于下一步。

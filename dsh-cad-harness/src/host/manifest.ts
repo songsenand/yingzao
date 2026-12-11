@@ -182,8 +182,17 @@ export type ManifestFeature = HolePatternFeature;
  * and nothing about twist, order optimality, tolerances or flex.
  */
 export interface ManifestInsertion {
-  /** Datum name in THIS part's version datums.json (kind axis or cylinder). */
-  along: string;
+  /**
+   * Datum name in THIS part's version datums.json (kind axis or cylinder).
+   * Exactly one of `along` / `axis` is required. Prefer `along`: it follows the
+   * part's own frame. `axis` is the fallback for a part whose version has no
+   * axis/cylinder datum (a REAL path, not a waiver).
+   */
+  along?: string;
+  /** World-space direction (assembly frame) when `along` is not available. */
+  axis?: [number, number, number];
+  /** World-space point on the axis; required for `twistDeg` when using `axis`. */
+  point?: [number, number, number];
   /** From outside to the assembled pose, mm; must reach past the part's extent. */
   travelMm: number;
   /** Entry side relative to the datum's dir; absent = either side. */
@@ -225,6 +234,32 @@ export interface ManifestInsertion {
     by?: 'user' | 'assumed';
     note?: string;
   };
+  /**
+   * Who asserted this path. Absent = `assumed` (the audit lists assumed/agent
+   * paths, so a machine guess never reads as a user decision).
+   */
+  by?: 'user' | 'agent' | 'assumed';
+  note?: string;
+}
+
+/**
+ * The EXCEPTION to "every part has a path". Only the four kinds below are
+ * legal, each with a precondition checked by the reader; `by` must be a human
+ * decision. A part with geometry does NOT get a waiver just because the agent
+ * could not find a path.
+ */
+export interface ManifestInsertionWaiver {
+  kind: 'no-geometry' | 'printed-in-place' | 'subassembly' | 'no-solid';
+  by: 'user';
+  reason: string;
+  note?: string;
+}
+
+export interface InsertionPolicy {
+  /** `required` (default when absent): every part needs a path or a waiver. */
+  mode: 'required' | 'legacy';
+  /** `legacy` is a migration escape; it must be a human decision with a note. */
+  by?: 'user' | 'agent';
   note?: string;
 }
 
@@ -381,8 +416,10 @@ export interface ManifestNode {
   datums?: ManifestDatumDecl[];     // documentation index; truth lives in datums.json
   /** Check-only feature declarations (v1: hole-pattern). Never a modelling instruction. */
   features?: ManifestFeature[];
-  /** Check-only insertion paths (v1: one straight segment along a datum of this part). */
+  /** Check-only insertion paths (v1: one straight segment along a datum or a world axis). */
   insertions?: ManifestInsertion[];
+  /** The exceptional declaration for a part that has no assembly step at all. */
+  insertionWaived?: ManifestInsertionWaiver;
   children?: ManifestNode[];
   interfaces?: ManifestInterface[];
 }
@@ -419,6 +456,12 @@ export interface AssemblyManifest {
    * process minimum the printed pair must keep.
    */
   printInPlace?: { a: string; b: string; gapMinMm: number; note?: string }[];
+  /**
+   * Whether every part must account for how it goes in. Absent = `required`.
+   * `legacy` is a migration escape for a contract written before paths were
+   * mandatory; it must name the human and the reason.
+   */
+  insertionPolicy?: InsertionPolicy;
   /** Project-level manufacturing policy (one user decision, N delegated parts). */
   manufacturing?: ManufacturingPolicy;
   /**
@@ -1006,27 +1049,68 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
   });
 }
 
+function checkVec3(v: unknown): boolean {
+  return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+}
+
 function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): void {
   if (value === undefined) return;
   if (!Array.isArray(value)) {
     issues.push({ path: ptr, expected: 'an array of insertion-path declarations', got: got(value) });
     return;
   }
+  if (value.length === 0) {
+    issues.push({
+      path: ptr,
+      expected: 'at least one insertion path (an empty array is not a path)',
+      got: '[]',
+      hint: 'omit the field while the contract is a draft, or declare one path / insertionWaived',
+    });
+    return;
+  }
   value.forEach((raw, i) => {
     const p = `${ptr}[${i}]`;
     if (!isObj(raw)) {
-      issues.push({ path: p, expected: 'an insertion object {along, travelMm}', got: got(raw) });
+      issues.push({ path: p, expected: 'an insertion object {along|axis, travelMm}', got: got(raw) });
       return;
     }
-    if (typeof raw.along !== 'string' || !raw.along.trim()) {
-      issues.push({ path: `${p}/along`, expected: 'a datum name on THIS part, e.g. "销轴"', got: got(raw.along) });
-    } else if (raw.along.includes('.')) {
+    const along = typeof raw.along === 'string' ? raw.along : '';
+    const hasAlong = Boolean(along.trim());
+    const hasAxis = raw.axis !== undefined;
+    if (hasAlong && hasAxis) {
       issues.push({
-        path: `${p}/along`,
-        expected: 'a datum name on THIS part, not a cross-part address',
-        got: got(raw.along),
-        hint: 'write "销轴", not "pin_py.销轴": the part is the node carrying the declaration',
+        path: p,
+        expected: 'exactly one of along / axis',
+        got: 'both',
+        hint: 'along is the part-local datum; axis is the world-space fallback for a version without an axis datum',
       });
+    } else if (!hasAlong && !hasAxis) {
+      issues.push({
+        path: p,
+        expected: 'one of along (part-local datum) or axis (world-space direction)',
+        got: 'neither',
+        hint: 'use along when datums.json has an axis/cylinder; otherwise declare axis (and point for a twist)',
+      });
+    }
+    if (hasAlong) {
+      if (along.includes('.')) {
+        issues.push({
+          path: `${p}/along`,
+          expected: 'a datum name on THIS part, not a cross-part address',
+          got: got(along),
+          hint: 'write "销轴", not "pin_py.销轴": the part is the node carrying the declaration',
+        });
+      }
+    }
+    if (hasAxis) {
+      if (!checkVec3(raw.axis)) {
+        issues.push({ path: `${p}/axis`, expected: 'an array of 3 finite numbers (world direction)', got: got(raw.axis) });
+      } else if (Math.hypot(...(raw.axis as number[])) < 1e-9) {
+        issues.push({ path: `${p}/axis`, expected: 'a non-zero direction', got: got(raw.axis) });
+      }
+    }
+    if (raw.point !== undefined && !checkVec3(raw.point)) {
+      issues.push({ path: `${p}/point`, expected: 'an array of 3 finite numbers (world point)', got: got(raw.point) });
     }
     if (typeof raw.travelMm !== 'number' || !Number.isFinite(raw.travelMm) || raw.travelMm <= 0) {
       issues.push({ path: `${p}/travelMm`, expected: 'a finite number > 0 (mm)', got: got(raw.travelMm) });
@@ -1034,8 +1118,26 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
     if (raw.from !== undefined && raw.from !== '+' && raw.from !== '-') {
       issues.push({ path: `${p}/from`, expected: '"+", "-" or absent', got: got(raw.from) });
     }
+    if (raw.by !== undefined && raw.by !== 'user' && raw.by !== 'agent' && raw.by !== 'assumed') {
+      issues.push({ path: `${p}/by`, expected: '"user", "agent", "assumed" or absent', got: got(raw.by) });
+    }
+    // A twist about a world axis needs a point (a part-local datum supplies one).
+    if (raw.twistDeg !== undefined && hasAxis && !hasAlong && raw.point === undefined) {
+      issues.push({
+        path: `${p}/point`,
+        expected: 'a world point on the axis when twistDeg is used with axis',
+        got: 'undefined',
+        hint: 'add point, or use along so the datum supplies the axis point',
+      });
+    }
     if (raw.note !== undefined && typeof raw.note !== 'string') {
       issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
+    } else if (hasAxis && !hasAlong && (typeof raw.note !== 'string' || !raw.note.trim())) {
+      issues.push({
+        path: `${p}/note`,
+        expected: 'a note explaining why this version has no axis/cylinder datum (a world axis is an exception to part-local)',
+        got: got(raw.note),
+      });
     }
     if (raw.twistDeg !== undefined) {
       if (typeof raw.twistDeg !== 'number' || !Number.isFinite(raw.twistDeg)) {
@@ -1122,6 +1224,30 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
   });
 }
 
+function checkInsertionWaiver(value: unknown, ptr: string, issues: ManifestIssue[]): void {
+  const kinds = ['no-geometry', 'printed-in-place', 'subassembly', 'no-solid'] as const;
+  if (!isObj(value)) {
+    issues.push({ path: ptr, expected: 'an object {kind, by:"user", reason}', got: got(value) });
+    return;
+  }
+  if (!kinds.includes(value.kind as typeof kinds[number])) {
+    issues.push({ path: `${ptr}/kind`, expected: kinds.map((k) => `"${k}"`).join(' | '), got: got(value.kind) });
+  }
+  if (value.by !== 'user') {
+    issues.push({
+      path: `${ptr}/by`,
+      expected: '"user" (an exemption is a human decision, not an agent default)',
+      got: got(value.by),
+    });
+  }
+  if (typeof value.reason !== 'string' || !value.reason.trim()) {
+    issues.push({ path: `${ptr}/reason`, expected: 'a non-empty reason', got: got(value.reason) });
+  }
+  if (value.note !== undefined && typeof value.note !== 'string') {
+    issues.push({ path: `${ptr}/note`, expected: 'a string', got: got(value.note) });
+  }
+}
+
 function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>, issues: ManifestIssue[]): void {
   if (!isObj(node)) {
     issues.push({ path: ptr, expected: 'an assembly node object', got: got(node) });
@@ -1195,6 +1321,26 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
     }
   }
 
+  if (node.insertionWaived !== undefined) {
+    if (node.kind !== 'part') {
+      issues.push({
+        path: `${ptr}/insertionWaived`,
+        expected: 'a part node (only a part can be exempt from an assembly step)',
+        got: `kind "${got(node.kind)}"`,
+      });
+    } else {
+      checkInsertionWaiver(node.insertionWaived, `${ptr}/insertionWaived`, issues);
+    }
+  }
+  if (node.insertions !== undefined && node.insertionWaived !== undefined) {
+    issues.push({
+      path: `${ptr}/insertionWaived`,
+      expected: 'either insertions or insertionWaived, not both',
+      got: 'both',
+      hint: 'a part that travels has a path; a part that is not an assembly step has a waiver',
+    });
+  }
+
   if (node.datums !== undefined) {
     if (!Array.isArray(node.datums)) {
       issues.push({ path: `${ptr}/datums`, expected: 'an array of {name, kind} declarations', got: got(node.datums) });
@@ -1244,6 +1390,66 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
  * Structural checks only — no geometry. Returns path-addressed issues;
  * an empty list means the manifest is well-formed.
  */
+function checkInsertionPolicy(value: unknown, issues: ManifestIssue[]): void {
+  if (value === undefined) return; // absent = required
+  if (!isObj(value)) {
+    issues.push({ path: '/insertionPolicy', expected: 'an object {mode: "required" | "legacy"}', got: got(value) });
+    return;
+  }
+  if (value.mode !== 'required' && value.mode !== 'legacy') {
+    issues.push({ path: '/insertionPolicy/mode', expected: '"required" or "legacy"', got: got(value.mode) });
+    return;
+  }
+  if (value.by !== undefined && value.by !== 'user' && value.by !== 'agent') {
+    issues.push({ path: '/insertionPolicy/by', expected: '"user", "agent" or absent', got: got(value.by) });
+  }
+  if (value.note !== undefined && typeof value.note !== 'string') {
+    issues.push({ path: '/insertionPolicy/note', expected: 'a string', got: got(value.note) });
+  }
+  if (value.mode === 'legacy') {
+    if (value.by !== 'user') {
+      issues.push({
+        path: '/insertionPolicy/by',
+        expected: '"user" (legacy is a migration decision, not an agent default)',
+        got: got(value.by),
+      });
+    }
+    if (typeof value.note !== 'string' || !value.note.trim()) {
+      issues.push({
+        path: '/insertionPolicy/note',
+        expected: 'a non-empty reason for keeping this contract on the legacy policy',
+        got: got(value.note),
+      });
+    }
+  }
+}
+
+/** A part in a printInPlace pair is not an assembly step: it cannot also declare a path. */
+function checkPrintedPartsHaveNoInsertion(printInPlace: unknown, root: Json, issues: ManifestIssue[]): void {
+  if (!Array.isArray(printInPlace)) return;
+  const withPath = new Map<string, Json>();
+  const walk = (n: Json) => {
+    if (!isObj(n)) return;
+    if (n.kind === 'part' && typeof n.id === 'string' && n.insertions !== undefined) withPath.set(n.id, n);
+    for (const c of Array.isArray(n.children) ? n.children : []) walk(c);
+  };
+  walk(root);
+  printInPlace.forEach((pair, i) => {
+    if (!isObj(pair)) return;
+    for (const key of ['a', 'b'] as const) {
+      const id = pair[key];
+      if (typeof id === 'string' && withPath.has(id)) {
+        issues.push({
+          path: `/printInPlace/${i}/${key}`,
+          expected: `a part that is not an assembly step (remove insertions from "${id}")`,
+          got: 'the part also declares insertions',
+          hint: 'printed-in-place parts are covered automatically; a path would contradict the declaration',
+        });
+      }
+    }
+  });
+}
+
 export function validateManifest(m: unknown): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
   if (!isObj(m)) {
@@ -1253,6 +1459,7 @@ export function validateManifest(m: unknown): ManifestIssue[] {
   if (m.schemaVersion !== 1) {
     issues.push({ path: '/schemaVersion', expected: '1', got: got(m.schemaVersion) });
   }
+  checkInsertionPolicy(m.insertionPolicy, issues);
   if (m.root === undefined) {
     issues.push({
       path: '/root',
@@ -1267,6 +1474,7 @@ export function validateManifest(m: unknown): ManifestIssue[] {
   }
   checkNode(m.root, '/root', true, new Set(), issues);
   checkPrintInPlace(m.printInPlace, '/printInPlace', collectPartIds(m.root), issues);
+  checkPrintedPartsHaveNoInsertion(m.printInPlace, m.root, issues);
   return issues;
 }
 

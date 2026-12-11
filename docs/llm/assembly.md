@@ -129,9 +129,19 @@ from the inline list alone. When an endpoint resolves only against the version, 
 ```
 
 `along` 必须是该版本 `datums.json` 里的 `axis` / `cylinder`（写本件的 datum 名，不写 `件.datum`）；
+没有 datum 的版本改用 `axis`（世界方向；带 `twistDeg` 时还要 `point`），并写 `note` 说明为什么没有 datum——这是真实路径，不是豁免。
 `travelMm` 是"从外面到装配位"的距离，但它是**下限**：检查会沿轴一直扫到该件离开**所有其他件的
 包络盒**，并把清空距离 `clearedAt` 报回来；声明短于它会被拒绝（skipped），不会报 free。`from` 可选
 （`+` / `-`，相对 datum 的 dir），缺省两侧都测、至少一侧可进。
+
+**必选（2026-12-11）。** 每个 part 必须有至少一条 `insertions` 或一条 `insertionWaived`；`insertions: []`
+不是路径。所有清单默认 `insertionPolicy: required`，缺路径直接 `fail`，交付审计出
+`insertion-missing`。要保留旧行为必须显式写
+`insertionPolicy: { "mode": "legacy", "by": "user", "note": "为什么" }`。每条路径写 `by`
+（`user` / `agent` / `assumed`，缺省 assumed），审计会逐条列出 assumed/agent——机器猜的路径不读作人的决定。
+只有四类可豁免：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、
+`subassembly`（在子装配节点下）、`no-solid`（网格不可扫）；`by` 只能是 `user`，有网格的件不能因为
+"找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。
 
 "清空"是相对整个装配的包络盒，不是逐对零件：一个件待在有间隙的空腔里时与谁都不接触，但它仍在
 盒子里面——所以"零相交"不等于"在外面"，只有离开包络盒才算。
@@ -143,7 +153,7 @@ from the inline list alone. When an endpoint resolves only against the version, 
 | `free` | 装配位姿下，声明轴的那一侧全程无阻挡 | 通过 |
 | `blocked-until` | 位姿下不通，但拆卸序列的某一步沿**同一轴**可通 | 报告见证顺序；**不是缺陷** |
 | `blocked` | 任何一步都不通 | 硬失败：run 变红，交付被 `latest-assembly-check-failing` 挡住 |
-| `skipped` | 无版本 / pose 件 / datum 缺失 / travel 太短 | 不算通过 |
+| `skipped` | 无网格 / 不可放置的 pose / datum 缺失 / travel 太短 | 不算覆盖；交付审计 `insertion-skipped` |
 
 `blocked-until` 是必要的：横档是独立件时，装配位姿下同样插不进，但"先轴、后横档"是合法顺序；
 把它报成失败会否掉正确设计。**只有 `blocked` 需要改设计**，报告会给出每个受阻侧最近的阻挡件与距离。

@@ -166,11 +166,23 @@ contract, and the same `cad_assembly` (`action: "check"`) sweeps it.
 ```
 
 `along` must be an `axis` / `cylinder` in that version's `datums.json` (a name of THIS part, not
-`part.datum`); `travelMm` is the distance from outside to the assembled pose, but it is a MINIMUM:
-the checker sweeps along the axis until the part leaves the envelope of every other part and reports
-that clear distance as `clearedAt`; a shorter declaration is refused (skipped), never reported as
-free. `from` is optional (`+` / `-` relative to the datum's dir); when absent both sides are tested
-and at least one must be clear.
+`part.datum`); a version with no datum uses `axis` (world direction; add `point` with a `twistDeg`)
+and a `note` saying why there is no datum — a real path, not a waiver. `travelMm` is the distance from outside to the assembled pose, but
+it is a MINIMUM: the checker sweeps along the axis until the part leaves the envelope of every other
+part and reports that clear distance as `clearedAt`; a shorter declaration is refused (skipped), never
+reported as free. `from` is optional (`+` / `-` relative to the datum's dir); when absent both sides
+are tested and at least one must be clear.
+
+**Required (2026-12-11).** Every part must have at least one `insertions` entry or an
+`insertionWaived`; `insertions: []` is not a path. Every manifest defaults to `insertionPolicy: required`:
+a missing path makes the check `fail` and the delivery audit emits `insertion-missing`. To keep the
+old behavior, write `insertionPolicy: { "mode": "legacy", "by": "user", "note": "why" }`.
+Each path carries `by` (`user` / `agent` / `assumed`; absent = assumed) and the audit lists assumed/agent
+paths — a machine guess never reads as a user decision. Only four waiver kinds are legal: `no-geometry`
+(no version/model.stl), `printed-in-place` (in a `printInPlace` pair; covered automatically),
+`subassembly` (under a child assembly), `no-solid` (mesh cannot be swept). `by` must be `user`; a
+part with geometry cannot be waived because the agent did not find a path. A one-part assembly is
+short-circuited to `free` (`clearedAt: 0`) and still needs a path.
 
 "Clear" is relative to the assembly envelope, not to pairs: a part sitting in a cavity with clearance
 touches nothing yet is still inside the box — so "no contact" is not "outside"; only leaving the
@@ -183,7 +195,7 @@ envelope is.
 | `free` | the declared side is clear all the way at the assembled pose | pass |
 | `blocked-until` | not clear at the pose, but a later removal step clears the SAME axis | reports the witness order; **not a defect** |
 | `blocked` | no step clears that axis | hard failure: the run goes red and delivery is blocked by `latest-assembly-check-failing` |
-| `skipped` | no version / pose part / missing datum / travel too short | not a pass |
+| `skipped` | no mesh / unplaceable pose / missing datum / travel too short | not coverage; audit `insertion-skipped` |
 
 `blocked-until` matters: with the bracket as a separate part the pose is still blocked, yet
 "shaft first, bracket last" is a valid order; reporting it as a failure would reject a correct

@@ -185,6 +185,7 @@ await mkdir(join(workspace, 'assembly'), { recursive: true });
 const manifestWith = async (ifaces, children) => {
   const m = {
     schemaVersion: 1, name: 'P2 fixture', unit: 'mm', up: 'z',
+    insertionPolicy: { mode: 'legacy', by: 'user', note: 'acceptance fixture: geometry test' },
     root: { id: 'fx', name: 'P2 fixture', kind: 'assembly', children, interfaces: ifaces },
   };
   await writeFile(join(workspace, 'assembly', 'assembly.json'), JSON.stringify(m));

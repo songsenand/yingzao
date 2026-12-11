@@ -137,7 +137,7 @@ export function translateVec(v: Vec3, t: Vec3 | undefined): Vec3 {
 // ---------- affine helpers (for manifest `pose`: rotate about a datum axis) ----------
 
 export type Mat3 = readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
-interface Affine { m: Mat3; t: Vec3 }
+export interface Affine { m: Mat3; t: Vec3 }
 const IDENTITY: Mat3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const mv = (m: Mat3, v: Vec3): Vec3 => [
   m[0]![0]! * v[0] + m[0]![1]! * v[1] + m[0]![2]! * v[2],
@@ -171,7 +171,7 @@ const composeAffine = (a: Affine, b: Affine): Affine => ({
   t: mv(a.m, b.t).map((v, i) => v + a.t[i]!) as Vec3,
 });
 
-const applyAffine = (a: Affine, p: Vec3): Vec3 => mv(a.m, p).map((v, i) => v + a.t[i]!) as Vec3;
+export const applyAffine = (a: Affine, p: Vec3): Vec3 => mv(a.m, p).map((v, i) => v + a.t[i]!) as Vec3;
 
 /** Euler XYZ degrees → matrix (same convention as rotateVec). */
 export function eulerMatrix(rot: [number, number, number]): Mat3 {
@@ -278,7 +278,7 @@ export async function loadPartWorld(store: VersionStore, node: ManifestNode): Pr
  * datums.json); a pose that names nothing resolvable is reported as a warning
  * and skipped — the check proceeds on the unposed geometry rather than dying.
  */
-async function partWorldAffine(
+export async function partWorldAffine(
   store: VersionStore,
   node: ManifestNode,
 ): Promise<{ affine: Affine; matrix: Mat3 | null; matrixTranslate?: Vec3; poseError?: string }> {
@@ -540,6 +540,8 @@ export interface AssemblyCheckReport {
   printInPlace?: { a: string; b: string; gapMinMm: number; gapMm: number | null; verdict: 'pass' | 'fail' | 'skipped'; reason?: string }[];
   /** Declared insertion paths, one result per declaration (v1: straight segment). */
   insertions?: import('./insertions.ts').InsertionResult[];
+  /** Per-PART accounting: declared / waived / missing. A missing part fails a required policy. */
+  insertionCoverage?: import('./insertions.ts').InsertionCoverage;
   /** What those verdicts do and do not promise (straight/pose-only/not twist). */
   insertionScope?: string;
   /** Gap below which a pair counts as "near" in the undeclared-adjacency pass. */
@@ -548,7 +550,10 @@ export interface AssemblyCheckReport {
     interfaces: number; pass: number; hardViolations: number; intentFlags: number; skipped: number; undeclared: number;
     features?: { total: number; pass: number; fail: number; skipped: number };
     printInPlace?: { total: number; pass: number; fail: number; skipped: number };
-    insertions?: { total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number };
+    insertions?: {
+      total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number;
+      parts?: number; declared?: number; waived?: number; missing?: number;
+    };
   };
   overallStatus: 'pass' | 'check' | 'fail';
 }

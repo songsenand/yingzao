@@ -24,6 +24,17 @@
         }
       }
     },
+    "insertionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "description": "Whether every part must account for how it goes in. Absent = required. `legacy` is a migration escape for a contract written before paths were mandatory; it must name the human (by:\"user\") and a note. In required mode a part with neither insertions nor insertionWaived fails check_assembly.",
+      "properties": {
+        "mode": { "enum": ["required", "legacy"] },
+        "by": { "enum": ["user", "agent"] },
+        "note": { "type": "string" }
+      }
+    },
     "root": { "$ref": "#/$defs/node" },
     "manufacturing": {
       "type": "object",
@@ -291,15 +302,26 @@
         },
         "insertions": {
           "type": "array",
-          "description": "CHECK-ONLY insertion-path declarations (v1: ONE straight segment along one of THIS part's datums). cad_assembly check slides the part along that axis from outside to its assembled pose against every other pinned part and reports free / blocked-until (clear only after a later removal step) / blocked. It promises nothing about twist or multi-segment paths, order optimality, tolerances, flex, gravity or press-fit mechanics; the verdict belongs to the pose recorded in this manifest. Datum existence and travel length are judged at check time, not here.",
+          "minItems": 1,
+          "description": "REQUIRED DISPOSITION (2026-12-11): every part needs at least one path or an insertionWaived declaration. An empty array is not a path. Each entry is ONE straight segment, along a part-local datum (`along`) or a world axis (`axis`). cad_assembly check slides the part from outside to its assembled pose against every other pinned part and reports free / blocked-until / blocked / skipped; a part with neither a path nor a waiver makes the check fail. Datum existence and travel length are judged at check time, not here.",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["along", "travelMm"],
+            "required": ["travelMm"],
+            "oneOf": [
+              { "required": ["along"] },
+              { "required": ["axis"] }
+            ],
+            "allOf": [
+              { "if": { "required": ["axis"] }, "then": { "required": ["note"] } }
+            ],
             "properties": {
-              "along": { "type": "string", "minLength": 1, "description": "Name of a datum ON THIS PART (its version's datums.json) of kind axis or cylinder. Not a cross-part address: no dot." },
+              "along": { "type": "string", "minLength": 1, "description": "Name of a datum ON THIS PART (its version's datums.json) of kind axis or cylinder. Not a cross-part address: no dot. Exactly one of along / axis is required; prefer along because it follows the part's own frame." },
+              "axis": { "$ref": "#/$defs/vec3", "description": "WORLD-space direction (assembly frame), the fallback when the version has no axis/cylinder datum. This is a real path, not a waiver; it requires a `note` saying why there is no datum. Exactly one of along / axis is required." },
+              "point": { "$ref": "#/$defs/vec3", "description": "WORLD-space point on the axis. Required when twistDeg is used with axis (a part-local datum supplies its own point)." },
               "travelMm": { "type": "number", "exclusiveMinimum": 0, "description": "From outside to the assembled pose, mm — a MINIMUM, not a guess at the path length. The checker sweeps along the axis until the part leaves the envelope of every other part and reports that clear distance; a declaration shorter than it is refused (skipped), never reported as free." },
               "from": { "enum": ["+", "-"], "description": "Optional entry side relative to the datum's dir: '+' or '-'. Absent = both sides are tested and at least one must be clear; declared = only that side counts." },
+              "by": { "enum": ["user", "agent", "assumed"], "description": "Who asserted this path. Absent = assumed; the audit lists assumed/agent paths, so a machine guess never reads as a user decision." },
               "twistDeg": { "type": "number", "description": "Bayonet/twist-lock: rotate the part about the SAME datum axis by this many degrees (right-handed) before the straight pull. The rotation sweep is checked for collisions, then the twisted pose is swept. Absent = straight path. Not valid for a path that is only a rotation." },
               "unseatMm": { "type": "number", "description": "Pre-travel along the SAME datum axis before the twist/pull: positive = outward (pull to unseat), negative = inward (push to unload). The unseated pose itself must be collision-free; this is what makes a preloaded/pressed joint expressible without pretending the rigid twist is free." },
               "snapFit": {
@@ -340,6 +362,18 @@
               },
               "note": { "type": "string" }
             }
+          }
+        },
+        "insertionWaived": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "by", "reason"],
+          "description": "The EXCEPTION to 'every part has a path'. Only for a part that has no assembly step at all. A part with geometry does NOT get this because the agent could not find a path; that is a missing path and fails the check. Allowed kinds and preconditions: no-geometry (no version or no model.stl), printed-in-place (part is in a root printInPlace pair; covered automatically even without this field), subassembly (part lives under a child assembly), no-solid (the mesh cannot be swept as a solid). by must be \"user\": an exemption is a human decision.",
+          "properties": {
+            "kind": { "enum": ["no-geometry", "printed-in-place", "subassembly", "no-solid"] },
+            "by": { "const": "user", "description": "An exemption is a human decision; the agent may propose it but cannot sign it." },
+            "reason": { "type": "string", "minLength": 1, "description": "Why this part has no assembly step (not 'the agent did not find a path')." },
+            "note": { "type": "string" }
           }
         },
         "children": {

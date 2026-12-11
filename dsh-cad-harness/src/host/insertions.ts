@@ -23,8 +23,15 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { flattenParts, loadAssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
-import { rotateVec } from './assembly-check.ts';
+import {
+  flattenParts,
+  loadAssemblyManifest,
+  type FlatPart,
+  type ManifestInsertion,
+  type ManifestInterface,
+  type ManifestNode,
+} from './manifest.ts';
+import { applyAffine, partWorldAffine, rotateVec, type Affine } from './assembly-check.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
 import { parseBinaryStl, writeBinaryStl, boundingBox } from './mesh.ts';
 import { validateAssembly } from './assembly.ts';
@@ -37,8 +44,12 @@ export interface InsertionResult {
   /** Manifest node id of the part that travels. */
   part: string;
   version: string | null;
-  /** The declared datum name. */
-  along: string;
+  /** The declared datum name (absent when the path uses a world axis). */
+  along?: string;
+  /** The declared world axis (absent when the path uses a part-local datum). */
+  axis?: [number, number, number];
+  /** Who asserted the path; absent in the declaration reads as `assumed`. */
+  by: 'user' | 'agent' | 'assumed';
   from?: InsertionSide;
   /** World-space unit axis the sweep used (the datum dir after the node rotate). */
   axisWorld: [number, number, number];
@@ -79,6 +90,36 @@ export interface InsertionResult {
   note?: string;
 }
 
+/**
+ * Per-PART accounting, not per declaration. This is the "is every part
+ * accounted for?" answer: declared paths, explicit waivers, automatic
+ * printed-in-place waivers, and the parts nobody accounted for. `missing` is
+ * what turns the check red under the default (`required`) policy.
+ */
+export interface InsertionCoverage {
+  policy: 'required' | 'legacy';
+  /** True when `missing > 0` fails the run (required policy). */
+  enforced: boolean;
+  /** Leaf part nodes in the manifest. */
+  parts: number;
+  /** Parts with at least one insertion declaration. */
+  declared: number;
+  /** Parts covered by a waiver or by printInPlace (not an assembly step). */
+  waived: number;
+  /** Parts with neither a path nor a valid waiver. */
+  missing: number;
+  missingParts: string[];
+  missingDetails: { part: string; reason: string }[];
+  waivedParts: { part: string; kind: 'no-geometry' | 'printed-in-place' | 'subassembly' | 'no-solid'; reason?: string }[];
+  /** Printed-in-place parts: covered by the contract, never a user waiver. */
+  notAnAssemblyStep: string[];
+}
+
+export interface InsertionCheck {
+  results: InsertionResult[];
+  coverage: InsertionCoverage;
+}
+
 /** Measurement tolerance for "contact, not interference", mm3. This is noise
  *  (tessellation/contact), not a product threshold; press/thermal volumes are
  *  USER-DECLARED per insertion. */
@@ -86,7 +127,8 @@ export const CONTACT_EPS_MM3 = 0.5;
 
 /** The promise, repeated on every report so nobody reads `free` as "it assembles". */
 export const INSERTION_SCOPE =
-  'one declared segment (straight, twist-then-pull, or unseat+twist) along the declared datum; ' +
+  'every part needs a path or a human-signed waiver (a missing path fails a required policy); ' +
+  'one declared segment (straight, twist-then-pull, or unseat+twist) per declaration; ' +
   'distances are sampled at 0.5mm steps (the true contact/clear is within one step; plan_paths ' +
   'returns contactAt/clearAt); the removal order uses the DECLARED paths (not an optimal one); ' +
   'tolerances, flex, gravity and press/snap strain are NOT tested — free is NECESSARY ONLY, ' +
@@ -101,14 +143,24 @@ export const INSERTION_SCOPE =
 export function applyInsertionResults(
   report: {
     insertions?: InsertionResult[];
+    insertionCoverage?: InsertionCoverage;
     insertionScope?: string;
     overallStatus: 'pass' | 'check' | 'fail';
-    summary: { insertions?: { total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number } };
+    summary: {
+      insertions?: {
+        total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number;
+        parts?: number; declared?: number; waived?: number; missing?: number;
+      };
+    };
   },
   results: InsertionResult[],
+  coverage?: InsertionCoverage,
 ): void {
-  if (results.length === 0) return;
-  report.insertions = results;
+  // Without coverage this is the geometry-only helper the older tests call; with
+  // coverage it is the contract gate (a part nobody accounted for is not a pass).
+  if (results.length === 0 && coverage === undefined) return;
+  if (results.length > 0) report.insertions = results;
+  if (coverage) report.insertionCoverage = coverage;
   report.insertionScope = INSERTION_SCOPE;
   const count = (v: InsertionVerdict): number => results.filter((r) => r.verdict === v).length;
   report.summary.insertions = {
@@ -118,9 +170,22 @@ export function applyInsertionResults(
     blocked: count('blocked'),
     skipped: count('skipped'),
     warnings: results.filter((r) => r.warning).length,
+    ...(coverage
+      ? {
+          parts: coverage.parts,
+          declared: coverage.declared,
+          waived: coverage.waived,
+          missing: coverage.missing,
+        }
+      : {}),
   };
   if (report.summary.insertions.blocked > 0) report.overallStatus = 'fail';
-  else if (report.summary.insertions.skipped > 0 && report.overallStatus === 'pass') report.overallStatus = 'check';
+  else if (coverage?.enforced && coverage.missing > 0) report.overallStatus = 'fail';
+  else if ((report.summary.insertions.skipped > 0 || (coverage?.waived ?? 0) > 0) && report.overallStatus === 'pass') {
+    // A skipped declaration was never evaluated; a waiver is a decision, not a
+    // pass. Neither turns the run red, but neither may read as "verified".
+    report.overallStatus = 'check';
+  }
 }
 
 interface SweepPart {
@@ -140,42 +205,162 @@ const sideOf = (v: readonly number[], axis: readonly number[]): InsertionSide =>
   dot(v, axis) >= 0 ? '+' : '-';
 
 /**
+ * Why a declared waiver is NOT valid for this part, or null when it is. The
+ * preconditions are what keep "waiver" from becoming "the agent did not find a
+ * path": a part with geometry cannot be excused by `no-geometry`, and a
+ * non-printable part cannot claim `printed-in-place`.
+ */
+function waiverProblem(
+  flat: { node: ManifestNode; path: string[] },
+  store: VersionStore,
+  printed: ReadonlySet<string>,
+): string | null {
+  const waiver = flat.node.insertionWaived;
+  if (!waiver) return 'no insertionWaived declaration';
+  if (waiver.by !== 'user') return 'insertionWaived.by must be "user"';
+  if (typeof waiver.reason !== 'string' || !waiver.reason.trim()) return 'insertionWaived.reason is empty';
+  switch (waiver.kind) {
+    case 'no-geometry':
+      if (flat.node.version && existsSync(join(store.root, 'versions', flat.node.version, 'model.stl'))) {
+        return 'no-geometry waiver, but this part HAS a version and a model.stl — declare a path instead';
+      }
+      return null;
+    case 'printed-in-place':
+      return printed.has(flat.node.id)
+        ? null
+        : 'printed-in-place waiver, but this part is not in root.printInPlace';
+    case 'subassembly':
+      return flat.path.length > 2
+        ? null
+        : 'subassembly waiver, but this part is a direct child of the root assembly';
+    case 'no-solid':
+      return null;
+    default:
+      return `unknown insertionWaived.kind "${String((waiver as { kind?: unknown }).kind)}"`;
+  }
+}
+
+/** Per-PART accounting. Missing is the only thing that can fail the run. */
+function computeInsertionCoverage(
+  store: VersionStore,
+  manifest: {
+    insertionPolicy?: { mode?: 'required' | 'legacy' };
+    printInPlace?: { a: string; b: string }[];
+    root?: { brief?: unknown };
+  },
+  flats: { node: ManifestNode; path: string[] }[],
+): InsertionCoverage {
+  // Required is the default for EVERY manifest (2026-12-11): a manifest without
+  // paths is not a pass, whether or not it has a brief. `legacy` exists only as
+  // an explicit, human-signed migration escape.
+  const policy: 'required' | 'legacy' = manifest.insertionPolicy?.mode === 'legacy' ? 'legacy' : 'required';
+  const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
+  const missingParts: string[] = [];
+  const missingDetails: { part: string; reason: string }[] = [];
+  const waivedParts: InsertionCoverage['waivedParts'] = [];
+  const notAnAssemblyStep: string[] = [];
+  let declared = 0;
+  let waived = 0;
+  for (const flat of flats) {
+    const node = flat.node;
+    if ((node.insertions ?? []).length > 0) {
+      declared++;
+      continue;
+    }
+    if (node.insertionWaived) {
+      const problem = waiverProblem(flat, store, printed);
+      if (problem) {
+        missingParts.push(node.id);
+        missingDetails.push({ part: node.id, reason: problem });
+      } else {
+        waived++;
+        waivedParts.push({ part: node.id, kind: node.insertionWaived.kind, reason: node.insertionWaived.reason });
+      }
+      continue;
+    }
+    if (printed.has(node.id)) {
+      waived++;
+      waivedParts.push({ part: node.id, kind: 'printed-in-place', reason: 'declared in root.printInPlace' });
+      notAnAssemblyStep.push(node.id);
+      continue;
+    }
+    missingParts.push(node.id);
+    missingDetails.push({ part: node.id, reason: 'no insertions and no insertionWaived' });
+  }
+  return {
+    policy,
+    enforced: policy === 'required',
+    parts: flats.length,
+    declared,
+    waived,
+    missing: missingParts.length,
+    missingParts,
+    missingDetails,
+    waivedParts,
+    notAnAssemblyStep,
+  };
+}
+
+/**
  * Evaluate every declared insertion path in one manifest.
  *
  * Returns [] when nothing is declared (the common case), so the check pays the
  * sweep only for assemblies that ask for it.
  */
-export async function checkManifestInsertions(
+export async function checkManifestInsertionsDetailed(
   store: VersionStore,
   manifestPath: string,
-): Promise<InsertionResult[]> {
+): Promise<InsertionCheck> {
   const manifest = await loadAssemblyManifest(manifestPath);
   const flats = flattenParts(manifest.root);
+  const coverage = computeInsertionCoverage(store, manifest, flats);
   const declarations = flats.filter((f) => (f.node.insertions ?? []).length > 0);
-  if (declarations.length === 0) return [];
   // Printed-in-place parts are never removal steps: keeping them present is the
   // point (a part blocked only by a printed pair is blocked, not blocked-until).
   const nonRemovable = [...new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]))];
   const interfaces = collectInterfaces(manifest.root);
   const poseCache = new Map<string, { bytes: Uint8Array; aabb: { min: [number, number, number]; max: [number, number, number] } }>();
 
-  // One shared view of the placed geometry. A pose part cannot be expressed in
-  // the retention op's rotate+translate contract, and a part without bytes on
-  // disk would silently stop blocking — both make a sweep a lie, so the whole
-  // declaration is skipped rather than answered on partial geometry.
+  // Nothing declared: the coverage rows are the answer, and no sweep is needed.
+  if (declarations.length === 0) return { results: [], coverage };
+
+  // A lone part has nothing to collide with, so a worker call would be rejected
+  // ("retention needs at least two parts"). Answer it here: the path is clear by
+  // definition, which is exactly why a single-part assembly must still declare one.
+  if (flats.length === 1) {
+    return { results: await singlePartInsertions(store, flats[0]!), coverage };
+  }
+
+  // One shared view of the placed geometry. A posed part is baked into world
+  // coordinates (the worker contract is rotate+translate only); a part without
+  // bytes on disk would silently stop blocking, so that declaration is skipped
+  // rather than answered on partial geometry.
   const sweepParts: SweepPart[] = [];
-  let posePart: string | null = null;
+  const poseAffines = new Map<string, Affine>();
   let missingPart: string | null = null;
+  let poseProblem: string | null = null;
   for (const flat of flats) {
     const node = flat.node;
     if (node.version === undefined || node.version === '') continue;
     const path = join(store.root, 'versions', node.version, 'model.stl');
-    if (flat.transform?.pose) {
-      posePart ??= node.id;
-      continue;
-    }
+    // A human-signed no-solid waiver says the mesh cannot be swept; including it
+    // would make the worker reject the whole scene. A valid no-geometry waiver
+    // with no bytes is the same: leave it out, the coverage row names it.
+    if (node.insertionWaived?.kind === 'no-solid') continue;
+    if (node.insertionWaived?.kind === 'no-geometry' && !existsSync(path)) continue;
     if (!existsSync(path)) {
       missingPart ??= node.id;
+      continue;
+    }
+    if (flat.transform?.pose) {
+      const world = await partWorldAffine(store, node);
+      if (world.poseError) {
+        poseProblem ??= world.poseError;
+        continue;
+      }
+      poseAffines.set(node.id, world.affine);
+      const baked = await bakeWorldPart(path, world.affine, node.id);
+      sweepParts.push({ name: node.id, path: baked, rotate: [0, 0, 0], translate: [0, 0, 0] });
       continue;
     }
     sweepParts.push({
@@ -202,15 +387,12 @@ export async function checkManifestInsertions(
     bandMm?: number;
   }> = {};
   for (const flat of declarations) {
-    if (flat.transform?.pose) continue;
     for (const decl of flat.node.insertions ?? []) {
-      const holes = await resolveAxis(store, flat.node, decl.along);
+      const holes = await resolveDeclaredAxis(store, flat, decl, poseAffines);
       if ('error' in holes) continue;
-      const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
-      const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
       declaredPaths[flat.node.id] = {
-        axis: norm(rotateVec(holes.dir, rot)),
-        point: add3(rotateVec(holes.point, rot), tr),
+        axis: holes.dir,
+        point: holes.point,
         travelMm: decl.travelMm,
         ...(decl.twistDeg !== undefined ? { twistDeg: decl.twistDeg } : {}),
         ...(decl.unseatMm !== undefined ? { unseatMm: decl.unseatMm } : {}),
@@ -227,7 +409,9 @@ export async function checkManifestInsertions(
       const base: InsertionResult = {
         part: node.id,
         version: node.version ?? null,
-        along: decl.along,
+        ...(decl.along ? { along: decl.along } : {}),
+        ...(decl.axis ? { axis: norm(decl.axis) } : {}),
+        by: decl.by ?? 'assumed',
         ...(decl.from ? { from: decl.from } : {}),
         axisWorld: [0, 0, 0],
         travelMm: decl.travelMm,
@@ -236,8 +420,8 @@ export async function checkManifestInsertions(
         ...(decl.note ? { note: decl.note } : {}),
       };
       const skip = (reason: string): InsertionResult => ({ ...base, verdict: 'skipped', reason });
-      if (posePart) {
-        results.push(skip(`part "${posePart}" uses transform.pose; v1 sweeps only translate/rotate placement`));
+      if (poseProblem) {
+        results.push(skip(`a transform.pose cannot be placed (${poseProblem}); the sweep would lie`));
         continue;
       }
       if (missingPart) {
@@ -248,15 +432,13 @@ export async function checkManifestInsertions(
         results.push(skip('the part has no version (BOM-only), so there is no mesh to slide'));
         continue;
       }
-      const holes = await resolveAxis(store, node, decl.along);
+      const holes = await resolveDeclaredAxis(store, flat, decl, poseAffines);
       if ('error' in holes) {
         results.push(skip(holes.error));
         continue;
       }
-      const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
-      const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
-      const axis = norm(rotateVec(holes.dir, rot));
-      const axisPoint = add3(rotateVec(holes.point, rot), tr);
+      const axis = holes.dir;
+      const axisPoint = holes.point;
       base.axisWorld = axis;
 
       // Configuration moves: rotate a joint endpoint to open the path. The pose
@@ -684,10 +866,111 @@ export async function checkManifestInsertions(
       });
     }
   }
-  return results;
+  return { results, coverage };
+}
+
+/** Geometry-only view kept for callers that do not judge coverage. */
+export async function checkManifestInsertions(
+  store: VersionStore,
+  manifestPath: string,
+): Promise<InsertionResult[]> {
+  return (await checkManifestInsertionsDetailed(store, manifestPath)).results;
 }
 
 const norm3 = (p: readonly number[]): [number, number, number] => [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0];
+
+/**
+ * Resolve a declaration to a WORLD direction + point. `along` is part-local and
+ * follows the node's rotate/translate (and its pose affine); `axis` is already
+ * world-space, which is why it needs no node transform.
+ */
+async function resolveDeclaredAxis(
+  store: VersionStore,
+  flat: FlatPart,
+  decl: ManifestInsertion,
+  poseAffines: ReadonlyMap<string, Affine>,
+): Promise<{ dir: [number, number, number]; point: [number, number, number] } | { error: string }> {
+  if (decl.along) {
+    const raw = await resolveAxis(store, flat.node, decl.along);
+    if ('error' in raw) return raw;
+    const affine = poseAffines.get(flat.node.id);
+    if (affine) {
+      return {
+        dir: norm(applyAffine({ m: affine.m, t: [0, 0, 0] }, raw.dir)),
+        point: applyAffine(affine, raw.point),
+      };
+    }
+    const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
+    const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
+    return { dir: norm(rotateVec(raw.dir, rot)), point: add3(rotateVec(raw.point, rot), tr) };
+  }
+  if (decl.axis) {
+    const dir = norm(decl.axis);
+    if (dir[0] === 0 && dir[1] === 0 && dir[2] === 0) return { error: 'the declared axis is zero-length' };
+    return { dir, point: decl.point ? [...decl.point] as [number, number, number] : [0, 0, 0] };
+  }
+  return { error: 'the declaration has neither along nor axis' };
+}
+
+/**
+ * A lone part cannot collide with anything, so the worker's "at least two
+ * parts" guard does not apply: the path is clear at t=0. This is still a real
+ * declaration — it is what makes a one-part assembly have a path at all.
+ */
+async function singlePartInsertions(store: VersionStore, flat: FlatPart): Promise<InsertionResult[]> {
+  const node = flat.node;
+  const poseAffines = new Map<string, Affine>();
+  if (flat.transform?.pose) {
+    const world = await partWorldAffine(store, node);
+    if (world.poseError) return (node.insertions ?? []).map((decl) => ({
+      part: node.id, version: node.version ?? null, ...(decl.along ? { along: decl.along } : {}),
+      ...(decl.axis ? { axis: norm(decl.axis) } : {}), by: decl.by ?? 'assumed',
+      axisWorld: [0, 0, 0], travelMm: decl.travelMm, verdict: 'skipped', entrySides: [],
+      reason: `a transform.pose cannot be placed (${world.poseError})`,
+    }));
+    poseAffines.set(node.id, world.affine);
+  }
+  const out: InsertionResult[] = [];
+  for (const decl of node.insertions ?? []) {
+    const base: InsertionResult = {
+      part: node.id, version: node.version ?? null,
+      ...(decl.along ? { along: decl.along } : {}),
+      ...(decl.axis ? { axis: norm(decl.axis) } : {}),
+      by: decl.by ?? 'assumed',
+      ...(decl.from ? { from: decl.from } : {}),
+      axisWorld: [0, 0, 0], travelMm: decl.travelMm, verdict: 'skipped', entrySides: [],
+      ...(decl.note ? { note: decl.note } : {}),
+    };
+    const holes = await resolveDeclaredAxis(store, flat, decl, poseAffines);
+    if ('error' in holes) {
+      out.push({ ...base, reason: holes.error });
+      continue;
+    }
+    out.push({
+      ...base,
+      verdict: 'free',
+      axisWorld: holes.dir,
+      entrySides: decl.from ? [decl.from] : ['+', '-'],
+      clearedAt: 0,
+      reason: 'the assembly has only this part; the path is clear by definition',
+    });
+  }
+  return out;
+}
+
+/** Bake a parsed placement (rotate ∘ pose) into world-space vertices for the worker. */
+async function bakeWorldPart(path: string, affine: Affine, name: string): Promise<string> {
+  const mesh = parseBinaryStl(await readFile(path));
+  const out = new Float32Array(mesh.vertProperties.length);
+  for (let i = 0; i < mesh.vertProperties.length; i += 3) {
+    const p = applyAffine(affine, [mesh.vertProperties[i]!, mesh.vertProperties[i + 1]!, mesh.vertProperties[i + 2]!]);
+    out[i] = p[0]; out[i + 1] = p[1]; out[i + 2] = p[2];
+  }
+  const baked = { vertProperties: out, triVerts: mesh.triVerts };
+  const outPath = join(await workerScratchDir(), `posed-${name}-${randomUUID()}.stl`);
+  await writeFile(outPath, writeBinaryStl(baked, 'dsh-cad posed part'));
+  return outPath;
+}
 
 /**
  * Resolve `along` to a unit direction in the part's own frame. Only `axis` and

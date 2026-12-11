@@ -330,3 +330,20 @@ npm run build
 3. `docs/dev/INSERT-PATH-SPEC.md` 的判据与 scope；
 4. `docs/DECISION-LOG.md` 最近 8 条（2026-12-10 ~ 12-11）；
 5. 复现 §7 的命令，先确认 75/10/27/30 全绿再改。
+
+## 10. 2026-12-11 后续：装配路径改为必选
+
+本报告 §4.1 的“未强制”已被推翻。当前口径见 `docs/DECISION-LOG.md` 2026-12-11 与
+`INSERT-PATH-SPEC.md` §12：
+
+- 所有清单默认 `insertionPolicy: required`；每个 part 必须有 `insertions`（≥1）或
+  `insertionWaived`；`insertions: []` 结构错误，缺路径 `fail`，交付审计 `insertion-missing`；
+- 无 datum 的版本用 world `axis`（`twistDeg` 时加 `point`）；豁免闭集为 `no-geometry` /
+  `printed-in-place` / `subassembly` / `no-solid`，必须 `by:"user"`；
+- 单零件装配短路为 `free`（`clearedAt: 0`）；`transform.pose` 烘焙后扫掠；
+- `plan_paths` 新增 `part:"*"`，只对没有路径/豁免的件批量出候选；
+- `accept-insert-path` 新增覆盖/豁免/world-axis/单件/pose 断言；`accept-plan-paths` 新增 `*` 展开。
+
+**迁移代价**：28 份语料、508 个 part、0 条声明；其中 104 个无法声明 `along`（16 无 version、68 无
+`datums.json`、20 无 axis/cylinder）。有 brief 的旧合同会在补路径前变红；临时保留旧行为要显式写
+`insertionPolicy: {mode:"legacy", by:"user", note:"…"}`（测试 fixture 也显式这样标）。

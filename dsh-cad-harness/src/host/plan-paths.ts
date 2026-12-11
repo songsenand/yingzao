@@ -77,6 +77,49 @@ export async function planPaths(
   const flats = flattenParts(manifest.root);
   const byId = new Map(flats.map((f) => [f.node.id, f]));
 
+  const errors: PlannedPath[] = [];
+  // `part: "*"` expands to every part that still needs a path (no insertions,
+  // no waiver, not printed-in-place). This is the backfill entry point: one
+  // call returns candidates for the whole assembly, the agent picks and writes.
+  const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
+  const effective: PlanPathSpec[] = [];
+  for (const spec of specs) {
+    if (spec.part !== '*') {
+      effective.push(spec);
+      continue;
+    }
+    for (const flat of flats) {
+      if ((flat.node.insertions ?? []).length > 0 || flat.node.insertionWaived || printed.has(flat.node.id)) continue;
+      if (!flat.node.version) {
+        errors.push({ part: flat.node.id, axis: [0, 0, 0], verdict: 'error', reason: 'part has no version (declare insertionWaived no-geometry)' });
+        continue;
+      }
+      const modelPath = join(store.root, 'versions', flat.node.version, 'model.stl');
+      if (!existsSync(modelPath)) {
+        errors.push({ part: flat.node.id, axis: [0, 0, 0], verdict: 'error', reason: 'part has no model.stl (declare insertionWaived no-geometry)' });
+        continue;
+      }
+      const raw = await readVersionDatums(store, flat.node.version);
+      const names = [...raw.axes, ...raw.cylinders].map((d) => d.name);
+      const common = {
+        travelMm: spec.travelMm,
+        ...(spec.sides ? { sides: spec.sides } : {}),
+        ...(spec.twistDeg !== undefined ? { twistDeg: spec.twistDeg } : {}),
+        ...(spec.unseatMm !== undefined ? { unseatMm: spec.unseatMm } : {}),
+        ...(spec.snapMaxMm3 !== undefined ? { snapMaxMm3: spec.snapMaxMm3 } : {}),
+      };
+      if (names.length > 0) {
+        for (const name of names.slice(0, 2)) effective.push({ part: flat.node.id, ...common, along: name });
+      } else {
+        // No datum: the world axes are the honest fallback (the same axes the
+        // contract can store as `axis`). Six signed directions, one per spec.
+        for (const axis of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+          effective.push({ part: flat.node.id, ...common, axis: axis as [number, number, number] });
+        }
+      }
+    }
+  }
+
   const parts: { name: string; path: string; rotate: number[]; translate: number[] }[] = [];
   for (const flat of flats) {
     const version = flat.node.version;
@@ -92,11 +135,18 @@ export async function planPaths(
   }
 
   const candidates: Record<string, unknown>[] = [];
-  const errors: PlannedPath[] = [];
-  for (const spec of specs) {
+  for (const spec of effective) {
     const flat = byId.get(spec.part);
     if (!flat?.node.version) {
       errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'part has no version' });
+      continue;
+    }
+    if (flat.transform?.pose) {
+      errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'transform.pose is not supported by plan_paths; declare the path and let check_assembly bake it' });
+      continue;
+    }
+    if (!existsSync(join(store.root, 'versions', flat.node.version, 'model.stl'))) {
+      errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'part has no model.stl' });
       continue;
     }
     let dir: [number, number, number] | null = null;

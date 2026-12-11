@@ -391,6 +391,44 @@ if (!existsSync(join(m5, 'cad-data', 'runs', 'manifest.json'))) {
   }
 }
 
+// ── 9. insertion coverage: missing/skipped block, a waiver is info ───────────
+{
+  const ws = mkdtempSync(join(tmpdir(), 'cad-audit-coverage-'));
+  const { createProjectMarker, projectStores } = await import('../src/host/project.ts');
+  const { beginRun } = await import('../src/host/runs.ts');
+  const { mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  try {
+    await createProjectMarker(ws, 'insertion coverage fixture');
+    const p2 = projectStores(ws);
+    const run = await beginRun(p2.runStore, { kind: 'assembly-check', title: 'coverage', sourceVersionIds: [] });
+    await run.commit({ status: 'fail', summary: 'missing path', hasGeometry: false, sourceVersionIds: [] });
+    mkdirSync(join(p2.root, 'runs', run.id), { recursive: true });
+    writeFileSync(join(p2.root, 'runs', run.id, 'report.json'), JSON.stringify({
+      insertions: [
+        { part: 'pin', verdict: 'free', warning: '' },
+        { part: 'lid', verdict: 'skipped', reason: 'travel too short' },
+      ],
+      insertionCoverage: {
+        policy: 'required', enforced: true, parts: 3, declared: 2, waived: 0, missing: 1,
+        missingParts: ['base'], missingDetails: [{ part: 'base', reason: 'no insertions and no insertionWaived' }],
+        waivedParts: [{ part: 'motor', kind: 'no-geometry', reason: 'BOM-only' }],
+      },
+    }));
+    const audit = await auditDelivery(p2);
+    const missing = audit.findings.find((f) => f.code === 'insertion-missing');
+    const skipped = audit.findings.find((f) => f.code === 'insertion-skipped');
+    const waived = audit.findings.find((f) => f.code === 'insertion-waived');
+    check(missing?.severity === 'blocked' && /base/.test(missing.detail),
+      'a missing path blocks delivery and names the part', JSON.stringify(missing));
+    check(skipped?.severity === 'blocked' && /travel too short/.test(skipped.detail),
+      'a skipped declaration blocks delivery (not evaluated is not a pass)', JSON.stringify(skipped));
+    check(waived?.severity === 'info' && /motor/.test(waived.detail),
+      'a waiver is visible as info, never a pass', JSON.stringify(waived));
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+}
+
 console.log(`\n${failures === 0 ? 'OK' : `${failures} FAILURE(S)`}`);
 process.exit(failures === 0 ? 0 : 1);
 
