@@ -255,14 +255,6 @@ export interface ManifestInsertionWaiver {
   note?: string;
 }
 
-export interface InsertionPolicy {
-  /** `required` (default when absent): every part needs a path or a waiver. */
-  mode: 'required' | 'legacy';
-  /** `legacy` is a migration escape; it must be a human decision with a note. */
-  by?: 'user' | 'agent';
-  note?: string;
-}
-
 /** Where a declared size limit comes from. `none` = "there really is no box". */
 export const BRIEF_LIMIT_SOURCES = ['space', 'mating', 'user-spec', 'none'] as const;
 /** The three extent fields. Size, not position — see ManifestBriefLimits. */
@@ -456,12 +448,6 @@ export interface AssemblyManifest {
    * process minimum the printed pair must keep.
    */
   printInPlace?: { a: string; b: string; gapMinMm: number; note?: string }[];
-  /**
-   * Whether every part must account for how it goes in. Absent = `required`.
-   * `legacy` is a migration escape for a contract written before paths were
-   * mandatory; it must name the human and the reason.
-   */
-  insertionPolicy?: InsertionPolicy;
   /** Project-level manufacturing policy (one user decision, N delegated parts). */
   manufacturing?: ManufacturingPolicy;
   /**
@@ -1068,6 +1054,14 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
     });
     return;
   }
+  if (value.length > 1) {
+    issues.push({
+      path: ptr,
+      expected: 'one path per part',
+      got: `${value.length} paths`,
+      hint: 'search alternatives with plan_paths, then write the chosen one; a part with several declarations cannot be judged (a blocked alternative would fail the run)',
+    });
+  }
   value.forEach((raw, i) => {
     const p = `${ptr}[${i}]`;
     if (!isObj(raw)) {
@@ -1390,40 +1384,6 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
  * Structural checks only — no geometry. Returns path-addressed issues;
  * an empty list means the manifest is well-formed.
  */
-function checkInsertionPolicy(value: unknown, issues: ManifestIssue[]): void {
-  if (value === undefined) return; // absent = required
-  if (!isObj(value)) {
-    issues.push({ path: '/insertionPolicy', expected: 'an object {mode: "required" | "legacy"}', got: got(value) });
-    return;
-  }
-  if (value.mode !== 'required' && value.mode !== 'legacy') {
-    issues.push({ path: '/insertionPolicy/mode', expected: '"required" or "legacy"', got: got(value.mode) });
-    return;
-  }
-  if (value.by !== undefined && value.by !== 'user' && value.by !== 'agent') {
-    issues.push({ path: '/insertionPolicy/by', expected: '"user", "agent" or absent', got: got(value.by) });
-  }
-  if (value.note !== undefined && typeof value.note !== 'string') {
-    issues.push({ path: '/insertionPolicy/note', expected: 'a string', got: got(value.note) });
-  }
-  if (value.mode === 'legacy') {
-    if (value.by !== 'user') {
-      issues.push({
-        path: '/insertionPolicy/by',
-        expected: '"user" (legacy is a migration decision, not an agent default)',
-        got: got(value.by),
-      });
-    }
-    if (typeof value.note !== 'string' || !value.note.trim()) {
-      issues.push({
-        path: '/insertionPolicy/note',
-        expected: 'a non-empty reason for keeping this contract on the legacy policy',
-        got: got(value.note),
-      });
-    }
-  }
-}
-
 /** A part in a printInPlace pair is not an assembly step: it cannot also declare a path. */
 function checkPrintedPartsHaveNoInsertion(printInPlace: unknown, root: Json, issues: ManifestIssue[]): void {
   if (!Array.isArray(printInPlace)) return;
@@ -1459,7 +1419,6 @@ export function validateManifest(m: unknown): ManifestIssue[] {
   if (m.schemaVersion !== 1) {
     issues.push({ path: '/schemaVersion', expected: '1', got: got(m.schemaVersion) });
   }
-  checkInsertionPolicy(m.insertionPolicy, issues);
   if (m.root === undefined) {
     issues.push({
       path: '/root',

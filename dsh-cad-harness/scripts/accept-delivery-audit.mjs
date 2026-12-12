@@ -409,7 +409,7 @@ if (!existsSync(join(m5, 'cad-data', 'runs', 'manifest.json'))) {
         { part: 'lid', verdict: 'skipped', reason: 'travel too short' },
       ],
       insertionCoverage: {
-        policy: 'required', enforced: true, parts: 3, declared: 2, waived: 0, missing: 1,
+        parts: 3, declared: 2, waived: 0, missing: 1,
         missingParts: ['base'], missingDetails: [{ part: 'base', reason: 'no insertions and no insertionWaived' }],
         waivedParts: [{ part: 'motor', kind: 'no-geometry', reason: 'BOM-only' }],
       },

@@ -185,15 +185,18 @@ await mkdir(join(workspace, 'assembly'), { recursive: true });
 const manifestWith = async (ifaces, children) => {
   const m = {
     schemaVersion: 1, name: 'P2 fixture', unit: 'mm', up: 'z',
-    insertionPolicy: { mode: 'legacy', by: 'user', note: 'acceptance fixture: geometry test' },
     root: { id: 'fx', name: 'P2 fixture', kind: 'assembly', children, interfaces: ifaces },
   };
   await writeFile(join(workspace, 'assembly', 'assembly.json'), JSON.stringify(m));
   return m;
 };
+const fixturePath = {
+  axis: [0, 0, 1], travelMm: 200, by: 'user',
+  note: 'P2 fixture: a trivial path so the insertion coverage gate does not mask the interface checks',
+};
 const children = [
-  { id: 'lower', name: '底座', kind: 'part', version: vBase },
-  { id: 'upper', name: '立柱', kind: 'part', version: vTop, transform: { translate: [0, 0, 30] } },
+  { id: 'lower', name: '底座', kind: 'part', version: vBase, insertions: [fixturePath] },
+  { id: 'upper', name: '立柱', kind: 'part', version: vTop, transform: { translate: [0, 0, 30] }, insertions: [fixturePath] },
 ];
 
 // (a) motion-clearance, no evidence cited
@@ -281,8 +284,8 @@ check('  …and the skipped item is lossless JSON (no undefined `measured`)',
 
 // (e) adjacency threshold is a parameter now (P2-10)
 const gapChildren = [
-  { id: 'lower', name: '底座', kind: 'part', version: vBase },
-  { id: 'upper', name: '立柱', kind: 'part', version: vTop, transform: { translate: [0, 0, 21] } },
+  { id: 'lower', name: '底座', kind: 'part', version: vBase, insertions: [fixturePath] },
+  { id: 'upper', name: '立柱', kind: 'part', version: vTop, transform: { translate: [0, 0, 21] }, insertions: [fixturePath] },
 ];
 await manifestWith([], gapChildren);
 const atDefault = await call('check_assembly', {});

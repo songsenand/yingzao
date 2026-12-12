@@ -336,8 +336,8 @@ npm run build
 本报告 §4.1 的“未强制”已被推翻。当前口径见 `docs/DECISION-LOG.md` 2026-12-11 与
 `INSERT-PATH-SPEC.md` §12：
 
-- 所有清单默认 `insertionPolicy: required`；每个 part 必须有 `insertions`（≥1）或
-  `insertionWaived`；`insertions: []` 结构错误，缺路径 `fail`，交付审计 `insertion-missing`；
+- 每个 part 必须有且只能有一条 `insertions` 或 `insertionWaived`；`insertions: []` 和“一件多条”
+  都是结构错误；缺路径 `fail`，交付审计 `insertion-missing`；整单 `legacy` 逃生口已删除；
 - 无 datum 的版本用 world `axis`（`twistDeg` 时加 `point`）；豁免闭集为 `no-geometry` /
   `printed-in-place` / `subassembly` / `no-solid`，必须 `by:"user"`；
 - 单零件装配短路为 `free`（`clearedAt: 0`）；`transform.pose` 烘焙后扫掠；
@@ -346,4 +346,4 @@ npm run build
 
 **迁移代价**：28 份语料、508 个 part、0 条声明；其中 104 个无法声明 `along`（16 无 version、68 无
 `datums.json`、20 无 axis/cylinder）。有 brief 的旧合同会在补路径前变红；临时保留旧行为要显式写
-`insertionPolicy: {mode:"legacy", by:"user", note:"…"}`（测试 fixture 也显式这样标）。
+契约里只写选中那一条；测试 fixture 用真实路径或逐件豁免，不再有整单后门。

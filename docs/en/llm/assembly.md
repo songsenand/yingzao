@@ -173,11 +173,11 @@ part and reports that clear distance as `clearedAt`; a shorter declaration is re
 reported as free. `from` is optional (`+` / `-` relative to the datum's dir); when absent both sides
 are tested and at least one must be clear.
 
-**Required (2026-12-11).** Every part must have at least one `insertions` entry or an
-`insertionWaived`; `insertions: []` is not a path. Every manifest defaults to `insertionPolicy: required`:
-a missing path makes the check `fail` and the delivery audit emits `insertion-missing`. To keep the
-old behavior, write `insertionPolicy: { "mode": "legacy", "by": "user", "note": "why" }`.
-Each path carries `by` (`user` / `agent` / `assumed`; absent = assumed) and the audit lists assumed/agent
+**Required (2026-12-11).** Every part must have exactly one `insertions` entry or one
+`insertionWaived`; `insertions: []` and more than one path are structural errors (search alternatives
+with `plan_paths`, then write the chosen one). A missing path makes the check `fail` and the delivery
+audit emits `insertion-missing`. Each path carries `by` (`user` / `agent` / `assumed`; absent = assumed)
+and the audit lists assumed/agent
 paths — a machine guess never reads as a user decision. Only four waiver kinds are legal: `no-geometry`
 (no version/model.stl), `printed-in-place` (in a `printInPlace` pair; covered automatically),
 `subassembly` (under a child assembly), `no-solid` (mesh cannot be swept). `by` must be `user`; a

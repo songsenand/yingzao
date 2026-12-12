@@ -97,9 +97,6 @@ export interface InsertionResult {
  * what turns the check red under the default (`required`) policy.
  */
 export interface InsertionCoverage {
-  policy: 'required' | 'legacy';
-  /** True when `missing > 0` fails the run (required policy). */
-  enforced: boolean;
   /** Leaf part nodes in the manifest. */
   parts: number;
   /** Parts with at least one insertion declaration. */
@@ -180,7 +177,7 @@ export function applyInsertionResults(
       : {}),
   };
   if (report.summary.insertions.blocked > 0) report.overallStatus = 'fail';
-  else if (coverage?.enforced && coverage.missing > 0) report.overallStatus = 'fail';
+  else if ((coverage?.missing ?? 0) > 0) report.overallStatus = 'fail';
   else if ((report.summary.insertions.skipped > 0 || (coverage?.waived ?? 0) > 0) && report.overallStatus === 'pass') {
     // A skipped declaration was never evaluated; a waiver is a decision, not a
     // pass. Neither turns the run red, but neither may read as "verified".
@@ -243,17 +240,9 @@ function waiverProblem(
 /** Per-PART accounting. Missing is the only thing that can fail the run. */
 function computeInsertionCoverage(
   store: VersionStore,
-  manifest: {
-    insertionPolicy?: { mode?: 'required' | 'legacy' };
-    printInPlace?: { a: string; b: string }[];
-    root?: { brief?: unknown };
-  },
+  manifest: { printInPlace?: { a: string; b: string }[] },
   flats: { node: ManifestNode; path: string[] }[],
 ): InsertionCoverage {
-  // Required is the default for EVERY manifest (2026-12-11): a manifest without
-  // paths is not a pass, whether or not it has a brief. `legacy` exists only as
-  // an explicit, human-signed migration escape.
-  const policy: 'required' | 'legacy' = manifest.insertionPolicy?.mode === 'legacy' ? 'legacy' : 'required';
   const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
   const missingParts: string[] = [];
   const missingDetails: { part: string; reason: string }[] = [];
@@ -288,8 +277,6 @@ function computeInsertionCoverage(
     missingDetails.push({ part: node.id, reason: 'no insertions and no insertionWaived' });
   }
   return {
-    policy,
-    enforced: policy === 'required',
     parts: flats.length,
     declared,
     waived,

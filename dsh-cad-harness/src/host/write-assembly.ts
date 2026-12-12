@@ -23,7 +23,6 @@ import {
   type ManifestInterface,
   type ManifestNode,
   type ManufacturingPolicy,
-  type InsertionPolicy,
   type Quantity,
 } from './manifest.ts';
 
@@ -42,8 +41,6 @@ export interface WriteAssemblyInput {
    * unobserved. `undefined` preserves what the file already has.
    */
   manufacturing?: ManufacturingPolicy;
-  /** Root-level insertion policy (absent = required; legacy is a migration escape). */
-  insertionPolicy?: InsertionPolicy;
   /** Declared delivery claims, persisted with the contract (audit reads them back). */
   claims?: ManifestClaim[];
   remove?: { children?: string[]; interfaces?: string[] };
@@ -456,9 +453,6 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
     ...(input.manufacturing !== undefined
       ? { manufacturing: input.manufacturing }
       : top?.manufacturing !== undefined ? { manufacturing: top.manufacturing } : {}),
-    ...(input.insertionPolicy !== undefined
-      ? { insertionPolicy: input.insertionPolicy }
-      : top?.insertionPolicy !== undefined ? { insertionPolicy: top.insertionPolicy } : {}),
     ...(input.claims !== undefined
       ? { claims: input.claims }
       : top?.claims !== undefined ? { claims: top.claims } : {}),
@@ -509,7 +503,6 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
  * next check will fail on rather than letting it surprise the agent one call away.
  */
 function insertionCoverageWarnings(manifest: AssemblyManifest): string[] {
-  if (manifest.insertionPolicy?.mode === 'legacy') return [];
   const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
   const missing = flattenParts(manifest.root)
     .filter((f) => (f.node.insertions ?? []).length === 0 && !f.node.insertionWaived && !printed.has(f.node.id))
@@ -518,7 +511,7 @@ function insertionCoverageWarnings(manifest: AssemblyManifest): string[] {
   return [
     `${missing.length} part(s) have neither an insertion path nor an insertionWaived: ` +
     `${missing.slice(0, 10).join(', ')}${missing.length > 10 ? `, … (+${missing.length - 10})` : ''}. ` +
-    'cad_assembly check will fail on them (insertionPolicy defaults to required); declare paths or human-signed waivers before delivery.',
+    'cad_assembly check will fail on them; declare paths or human-signed waivers before delivery.',
   ];
 }
 

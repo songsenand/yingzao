@@ -134,11 +134,10 @@ from the inline list alone. When an endpoint resolves only against the version, 
 包络盒**，并把清空距离 `clearedAt` 报回来；声明短于它会被拒绝（skipped），不会报 free。`from` 可选
 （`+` / `-`，相对 datum 的 dir），缺省两侧都测、至少一侧可进。
 
-**必选（2026-12-11）。** 每个 part 必须有至少一条 `insertions` 或一条 `insertionWaived`；`insertions: []`
-不是路径。所有清单默认 `insertionPolicy: required`，缺路径直接 `fail`，交付审计出
-`insertion-missing`。要保留旧行为必须显式写
-`insertionPolicy: { "mode": "legacy", "by": "user", "note": "为什么" }`。每条路径写 `by`
-（`user` / `agent` / `assumed`，缺省 assumed），审计会逐条列出 assumed/agent——机器猜的路径不读作人的决定。
+**必选（2026-12-11）。** 每个 part 必须有且只能有一条 `insertions` 或一条 `insertionWaived`；
+`insertions: []` 和“一件多条”都是结构错误（候选先用 `plan_paths` 搜，契约只写选中那一条）。缺路径直接
+`fail`，交付审计出 `insertion-missing`。每条路径写 `by`（`user` / `agent` / `assumed`，缺省 assumed），
+审计会逐条列出 assumed/agent——机器猜的路径不读作人的决定。
 只有四类可豁免：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、
 `subassembly`（在子装配节点下）、`no-solid`（网格不可扫）；`by` 只能是 `user`，有网格的件不能因为
 "找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。

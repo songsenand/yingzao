@@ -9839,3 +9839,24 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 八仙桌（9 零件 / 4 运行）在 863×957 一屏：待关注 3（1 提示 + 2 待阅）→ 最近 5 → 机器 → 零件 9 → 运行 4（全部 4 / 仿真 0 / 装配体 3 / 契约 1 / 检查 0，r004 + r003 + r002 + r001）→ 版本 1（`docs/images/design/nav-index-7-after.png`）。microscope5 的 `?assert=navmap` 全 PASS：段数 ≤8、最近恰 5、四类不再各占段、`运行` 在 `零件` 与 `版本` 之间、`已注销` 在 `未登记` 前、四个 chip 齐全、默认 12 条、空 `检查` chip 有提示、切回全部恢复；`queue=1` 时「待关注 · 2」打开 2 条待阅；`CAD_SANDBOX_ATTENTION=1` 时「待关注 · 3」打开 1 条 Agent 提示 + 2 条待阅（`docs/images/design/nav-queue-after.png`）。`accept-ui` 的 navmap/navrows/history/recent/machine/review 6/6、attention 1/1；`accept-browse-categories` 全绿；`npm run typecheck` / `npm run build` 通过。
 
 **影响：** `panel.ts`（运行段 / chips / 待关注行 / 统一浮层）、`browse.ts`（删除 `visibleRunSections`，保留 `RunSection`）、`i18n.ts`（运行 / 待关注新键，删空段键）、`accept-browse-categories.mjs`、`sandbox/preview/entry.tsx`（`assert=navmap` 改写）、`accept-ui.mjs`（`queue=1`）、`DESIGN.md` §20.5、`docs/images/design/nav-index-7-after.png` / `nav-queue-after.png`。**未做：** 收藏 / 置顶、标准件库（见第 5 条）；运行默认只列 12 条，更早靠搜索（与既有分类 cap 一致）。
+
+## 2026-12-12：删掉装配路径的整单 legacy，并限定一件一条
+
+**触发条件：** 第 1 条（用户拍板“接着做”第 1+2 条）、第 3 条（契约语义与门禁，回退代价高）、第 4 条（影响 schema、检查、审计、测试与文档）。
+
+**要解决的问题：** 2026-12-11 的必选留了两个口子：
+
+1. `insertionPolicy: {mode:"legacy"}` 可以整单绕过“缺路径 fail”。它是显式人签，但和“必选”冲突；测试 fixture 也靠它，导致生产口径不纯。
+2. `insertions` 是数组，schema 允许多条，但 `applyInsertionResults` 只要任意一条 `blocked` 就整机 fail。agent 把 `plan_paths` 的多个候选都写进契约时，一条 blocked 会把另一条 free 也判死。
+
+**决策内容：**
+
+1. **删除整单 `legacy`**：schema、`manifest.ts`、`insertions.ts`、`write-assembly.ts`、`delivery-audit.ts`、工具描述与文档都不再有 `insertionPolicy`。缺路径就是 fail；保留旧行为只能逐件签 `insertionWaived`，不能整单豁免。
+2. **一件一条**：`insertions` 加 `maxItems: 1`，`manifest.ts` 对 `length > 1` 报“one path per part”。多候选用 `plan_paths` 搜，选中后再写契约；契约不存备选。
+3. 判定简化：`missing > 0` → fail；`skipped` → 审计 blocked；`waived` → 状态到 check、审计 info；不再有“legacy 只报告”的分支。
+
+**理由：** “必选”如果允许整单退回可选，就不是必选；一件多条让“有没有路径”变成“哪条算数”，而当前状态规则根本没有按件聚合。先删逃生口、再限定一条，是把语义钉死的两条最小改动。
+
+**依据：** `accept-insert-path` 新增“two paths on one part are a structural error”断言并全绿；删除 legacy 断言后 `accept-insert-path` 全绿；`accept-p2` 的两个 fixture 改成 world-axis 真实路径（`lower` blocked-until、`upper` free），P2 全绿；`accept-delivery-audit` 去掉 `policy/enforced` 后全绿；`accept-docs-consistency` 93/93、`accept-token-budget`、`npm run build` 通过。`accept-p3` 另修了路径漂移（见同日 commit），`accept-sim-verdict` 带本机 runtime 全绿。
+
+**影响：** schema、`manifest.ts`、`insertions.ts`、`assembly-check.ts`、`tools.ts`、`write-assembly.ts`、`delivery-audit.ts`、`accept-insert-path.mjs`、`accept-delivery-audit.mjs`、`accept-p2.mjs`、docs/llm 中英、spec、报告、DESIGN、TOOL-CONTRACTS。**迁移：** 旧契约要保留必须逐件写 `insertionWaived`（且满足闭集前置条件），不再有整单后门。

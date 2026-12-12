@@ -57,8 +57,7 @@ const brief = {
 const manifest = (name, children, interfaces = [], printInPlace = []) => ({
   schemaVersion: 1, name, unit: 'mm', up: 'z',
   // These fixtures exercise GEOMETRY on the parts they declare; the other parts
-  // are set-dressing. Coverage has its own section below with a required policy.
-  insertionPolicy: { mode: 'legacy', by: 'user', note: 'acceptance fixture: geometry test, coverage asserted separately' },
+  // are set-dressing. Coverage has its own section below.
   ...(printInPlace.length > 0 ? { printInPlace } : {}),
   root: {
     id: 'machine', kind: 'assembly', brief, children,
@@ -210,7 +209,6 @@ for (const child of ujManifest.root.children ?? []) {
   if (child.id.startsWith('pin')) child.insertions = [{ along: '销轴', travelMm: 13 }];
 }
 ujManifest.root.brief = brief;
-ujManifest.insertionPolicy = { mode: 'legacy', by: 'user', note: 'acceptance fixture: only the pins declare paths' };
 const ujPath = writeManifest('u.json', ujManifest);
 
 // ── manifests for 2–4 ──────────────────────────────────────────────────────
@@ -560,8 +558,7 @@ check(shortPins.every((r) => r.verdict === 'skipped' && /shorter than the clear 
 // ── 5b. required coverage: every part has a path or a human waiver ─────────
 putVersion('v130', join(generated, 'base_no_bar.stl'), { points: [], planes: [], cylinders: [], axes: [] });
 const strictManifest = (name, children, extra = {}) => ({
-  schemaVersion: 1, name, unit: 'mm', up: 'z',
-  insertionPolicy: { mode: 'required' }, ...extra,
+  schemaVersion: 1, name, unit: 'mm', up: 'z', ...extra,
   root: { id: 'cov', kind: 'assembly', children },
 });
 const covPath = (file, children, extra = {}) =>
@@ -576,18 +573,7 @@ check(missingCheck.coverage.missing === 1 && missingCheck.coverage.missingParts.
   'a part with neither a path nor a waiver is counted as missing', JSON.stringify(missingCheck.coverage));
 const missingReport = { overallStatus: 'pass', summary: {} };
 applyInsertionResults(missingReport, missingCheck.results, missingCheck.coverage);
-check(missingReport.overallStatus === 'fail', 'a missing path fails the required policy', missingReport.overallStatus);
-
-const legacyPath = covPath('cov-legacy.json', [
-  { id: 'base', kind: 'part', version: 'v003' },
-  { id: 'shaft', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 13 }] },
-], { insertionPolicy: { mode: 'legacy', by: 'user', note: 'acceptance fixture' } });
-const legacyCheck = await checkManifestInsertionsDetailed(store, legacyPath);
-check(legacyCheck.coverage.policy === 'legacy' && legacyCheck.coverage.enforced === false && legacyCheck.coverage.missing === 1,
-  'legacy still REPORTS missing, it just does not fail', JSON.stringify(legacyCheck.coverage));
-const legacyReport = { overallStatus: 'pass', summary: {} };
-applyInsertionResults(legacyReport, legacyCheck.results, legacyCheck.coverage);
-check(legacyReport.overallStatus !== 'fail', 'legacy does not turn the run red', legacyReport.overallStatus);
+check(missingReport.overallStatus === 'fail', 'a missing path fails the check', missingReport.overallStatus);
 
 const singlePath = covPath('cov-single.json', [
   { id: 'only', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 5 }] },
@@ -657,6 +643,9 @@ check(onAssembly.some((i) => i.path.endsWith('/insertions')), 'an insertion on a
 const emptyArray = validateManifest(docWith({ insertions: [] }));
 check(emptyArray.some((i) => i.path.endsWith('/insertions') && /at least one/.test(i.expected)),
   'an empty insertions array is not a path', JSON.stringify(emptyArray));
+const twoPaths = validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 5 }, { along: '轴', travelMm: 9 }] }));
+check(twoPaths.some((i) => i.path.endsWith('/insertions') && /one path per part/.test(i.expected)),
+  'two paths on one part are a structural error (alternatives are searched, not stored)', JSON.stringify(twoPaths));
 const axisPathDoc = validateManifest(docWith({ insertions: [{ axis: [0, 0, 1], travelMm: 5, note: 'no datum in this version' }] }));
 check(axisPathDoc.length === 0, 'a world-axis path (with a note) is structurally valid', JSON.stringify(axisPathDoc));
 const axisNoNote = validateManifest(docWith({ insertions: [{ axis: [0, 0, 1], travelMm: 5 }] }));
@@ -674,12 +663,6 @@ const badWaiverKind = validateManifest(docWith({ insertionWaived: { kind: 'becau
 check(badWaiverKind.some((i) => i.path.endsWith('/insertionWaived/kind')), 'the waiver kind is a closed set');
 const agentWaiver = validateManifest(docWith({ insertionWaived: { kind: 'no-solid', by: 'agent', reason: 'x' } }));
 check(agentWaiver.some((i) => i.path.endsWith('/insertionWaived/by')), 'an agent cannot sign a waiver');
-const legacyBad = validateManifest({
-  schemaVersion: 1,
-  insertionPolicy: { mode: 'legacy' },
-  root: { id: 'm', kind: 'assembly', children: [] },
-});
-check(legacyBad.some((i) => i.path === '/insertionPolicy/note'), 'legacy needs a human note (a migration decision)');
 const printedWithPath = validateManifest({
   schemaVersion: 1,
   printInPlace: [{ a: 'p', b: 'q', gapMinMm: 0.2 }],

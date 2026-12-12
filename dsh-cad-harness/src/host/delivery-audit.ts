@@ -533,18 +533,17 @@ export async function auditDelivery(
         const checkReport = JSON.parse(await readFile(join(project.root, 'runs', checkRun.id, 'report.json'), 'utf8')) as {
           insertions?: { part?: unknown; verdict?: unknown; warning?: unknown; reason?: unknown }[];
           insertionCoverage?: {
-            policy?: unknown; enforced?: unknown; missing?: unknown;
+            missing?: unknown;
             missingParts?: unknown; missingDetails?: unknown; waivedParts?: unknown;
           };
         };
-        const enforcedCoverage = checkReport.insertionCoverage?.enforced !== false;
         for (const ins of checkReport.insertions ?? []) {
           if (typeof ins.warning === 'string' && ins.warning.trim()) {
             push('warn', 'insertion-warning',
               `${typeof ins.part === 'string' ? ins.part : '?'}: ${ins.warning}`);
           }
           if (ins.verdict === 'skipped') {
-            push(enforcedCoverage ? 'blocked' : 'warn', 'insertion-skipped',
+            push('blocked', 'insertion-skipped',
               `${typeof ins.part === 'string' ? ins.part : '?'}: a declared path was not evaluated` +
               `${typeof ins.reason === 'string' ? ` — ${ins.reason}` : ''}. Fix the declaration or waive the part.`);
           }
@@ -552,7 +551,6 @@ export async function auditDelivery(
         const cov = checkReport.insertionCoverage;
         if (cov && typeof cov === 'object') {
           const missing = typeof cov.missing === 'number' ? cov.missing : 0;
-          const enforced = cov.enforced === true;
           const names = Array.isArray(cov.missingParts)
             ? cov.missingParts.filter((p): p is string => typeof p === 'string')
             : [];
@@ -564,11 +562,10 @@ export async function auditDelivery(
             const why = details.length > 0
               ? details.slice(0, 6).map((d) => `${d.part}: ${d.reason}`).join('; ')
               : names.slice(0, 6).join(', ');
-            push(enforced ? 'blocked' : 'warn',
-              enforced ? 'insertion-missing' : 'insertion-missing-legacy',
+            push('blocked', 'insertion-missing',
               `${missing} part(s) have neither an insertion path nor a valid insertionWaived` +
               `${why ? ` — ${why}` : ''}` +
-              (enforced ? '. Declare a path (cad_assembly plan_paths can search one) or a human-signed waiver.' : ' (legacy policy: visible, not blocking).'));
+              '. Declare a path (cad_assembly plan_paths can search one) or a human-signed waiver.');
           }
           if (Array.isArray(cov.waivedParts)) {
             for (const w of cov.waivedParts.slice(0, 20)) {
