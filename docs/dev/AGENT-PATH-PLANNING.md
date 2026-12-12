@@ -16,7 +16,7 @@
 2. **候选**：每件 1–3 条轴（datum/关节/世界轴）× 两侧；疑似旋锁加 `twistDeg`（±15° 步进窗口）；疑似预紧加 `unseatMm`（±0.5/1）；疑似弹性加 `snapMaxMm3`（声明值）。
 3. **搜索**：一次 `cad_assembly plan_paths` 传全部候选；引擎返回 `free/blocked`、`clearedAt/blockedAt`、`blockers`、twist 峰值。
 4. **解读**：`free` 只说明“没有刚体阻挡”；`blocked` 分三类——路径接触（0.5mm）、转动瞬态（snap 可覆盖）、锁止位姿（静态，snap 不能覆盖）。blockers 指向下一轮候选（换侧/换轴/让路位姿）。
-5. **落契约**：从候选中选中**一条**写进 `insertions`（必要时 `openedBy`/`pressFit`/`snapFit`/`unseatMm`），再跑 `cad_assembly check`；`by: agent` 的路径在交付审计里是“需人确认”。没有 datum 的件用 `axis`（世界方向；`twistDeg` 时加 `point`）。补全装配时用 `plan_paths {part:"*"}`：一次返回所有缺路径件的候选，仍只读，选中后再写契约。
+5. **落契约**：从候选中选中**一条**写进 `insertions`（必要时 `openedBy`/`pressFit`/`snapFit`/`unseatMm`），再跑 `cad_assembly check`；`by: agent` 的路径在交付审计里是“需人确认”。没有 datum 的件用 `axis`（世界方向；`twistDeg` 时加 `point`）。补全装配时用 `plan_paths {part:"*"}`：一次返回所有缺路径件的候选，仍只读，选中后再写契约；`transform.pose` 件也会被烘焙后参与搜索（与 check 同口径）。
 
 ## 风扇 benchmark（13 件，2026-12-10）
 

@@ -9860,3 +9860,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-insert-path` 新增“two paths on one part are a structural error”断言并全绿；删除 legacy 断言后 `accept-insert-path` 全绿；`accept-p2` 的两个 fixture 改成 world-axis 真实路径（`lower` blocked-until、`upper` free），P2 全绿；`accept-delivery-audit` 去掉 `policy/enforced` 后全绿；`accept-docs-consistency` 93/93、`accept-token-budget`、`npm run build` 通过。`accept-p3` 另修了路径漂移（见同日 commit），`accept-sim-verdict` 带本机 runtime 全绿。
 
 **影响：** schema、`manifest.ts`、`insertions.ts`、`assembly-check.ts`、`tools.ts`、`write-assembly.ts`、`delivery-audit.ts`、`accept-insert-path.mjs`、`accept-delivery-audit.mjs`、`accept-p2.mjs`、docs/llm 中英、spec、报告、DESIGN、TOOL-CONTRACTS。**迁移：** 旧契约要保留必须逐件写 `insertionWaived`（且满足闭集前置条件），不再有整单后门。
+
+## 2026-12-12：`no-solid` 要验网格；`plan_paths` 支持 pose 件
+
+**触发条件：** 第 1 条（用户拍板继续做 1+2）、第 3 条（豁免语义与搜索/检查同口径）、第 4 条（影响 insertions、plan-paths、验收与文档）。
+
+**要解决的问题：**
+
+1. `no-solid` 豁免此前在 `sweepParts` 里被**无条件**跳过：如果网格其实是 watertight 实体，人签一个 `no-solid` 就能把它从扫掠里移除，阻挡消失，审计只给一条 info。这是“例外”被当成“隐身”的口子。
+2. `check_assembly` 已经用 `partWorldAffine` 烘焙 `transform.pose`，但 `plan_paths` 对 pose 件直接报 error。搜索和检查口径不一致：能验的件不能搜，pose 项目只能手写路径再 check。
+
+**决策内容：**
+
+1. `waiverProblem` 对 `no-solid` 读 `model.stl`，用 `isWatertight` + `meshVolume` 判定：watertight 且体积 > 1e-6 → 拒绝该豁免（missing，提示改声明路径）；开放面/零体积/不可解析 → 接受。`sweepParts` 只跳过**被 coverage 接受**的 no-solid 件；被拒绝的件留在场景里，它的 missing 是真实信号。
+2. `plan_paths` 对 pose 件做与 check 相同的烘焙：`partWorldAffine` → 世界坐标 STL + 零 rotate/translate；`along` datum 用同一 affine 变换，world `axis` 不变；`poses` 目标件也走同一解析。`part:"*"` 不再把 pose 件排除在候选之外。
+
+**理由：** 豁免必须能被审计验证，而不是把件从几何里删掉；搜索与检查必须用同一个位姿，否则 agent 搜出来的候选在 check 里对不上。
+
+**依据：** `accept-insert-path` 新增：开放面 `no-solid` 接受（waived=1）、watertight 实体 `no-solid` 拒绝（missing=1，reason 含 “watertight solid”）；`accept-plan-paths` 新增：pose 件候选不是 error、wildcard 包含 pose 件；两脚本全绿。`accept-p3`、`accept-sim-verdict`（带本机 runtime）、`npm run build` 全绿。
+
+**影响：** `src/host/insertions.ts`（异步 coverage + 网格校验）、`src/host/plan-paths.ts`（pose 烘焙与 datum 解析）、`accept-insert-path.mjs`、`accept-plan-paths.mjs`、docs/llm 中英、spec、AGENT-PATH-PLANNING、DECISION-LOG。

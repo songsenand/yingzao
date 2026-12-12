@@ -29,6 +29,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { resolveRuntimeDir, venvPython } from './lib/runtime-dir.mjs';
+import { writeBinaryStl } from '../src/host/mesh.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const localRuntime = resolveRuntimeDir(REPO);
@@ -159,6 +160,13 @@ const generated = join(root, 'generated');
 mkdirSync(generated, { recursive: true });
 execFileSync(py, ['-c', GENERATOR, generated], { stdio: 'inherit' });
 
+// A genuinely open surface: the one case `no-solid` exists for. A watertight
+// solid claiming no-solid must be rejected (tested below).
+const openStl = join(generated, 'open-surface.stl');
+writeFileSync(openStl, writeBinaryStl({
+  vertProperties: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]),
+  triVerts: new Uint32Array([0, 1, 2]),
+}));
 const putVersion = (id, stlPath, datums) => {
   const dir = join(versionsDir, id);
   mkdirSync(dir, { recursive: true });
@@ -557,6 +565,7 @@ check(shortPins.every((r) => r.verdict === 'skipped' && /shorter than the clear 
 
 // ── 5b. required coverage: every part has a path or a human waiver ─────────
 putVersion('v130', join(generated, 'base_no_bar.stl'), { points: [], planes: [], cylinders: [], axes: [] });
+putVersion('v131', openStl, { points: [], planes: [], cylinders: [], axes: [] });
 const strictManifest = (name, children, extra = {}) => ({
   schemaVersion: 1, name, unit: 'mm', up: 'z', ...extra,
   root: { id: 'cov', kind: 'assembly', children },
@@ -592,7 +601,7 @@ check(axisCheck.results[0]?.verdict === 'free' && axisCheck.results[0]?.axis?.jo
   'a world axis is a real path for a version with no axis/cylinder datum', JSON.stringify(axisCheck.results[0]));
 
 const waivedPath = covPath('cov-waived.json', [
-  { id: 'base', kind: 'part', version: 'v003', insertionWaived: { kind: 'no-solid', by: 'user', reason: 'fixture: not a solid' } },
+  { id: 'base', kind: 'part', version: 'v131', insertionWaived: { kind: 'no-solid', by: 'user', reason: 'fixture: open surface, cannot be swept' } },
   { id: 'shaft', kind: 'part', version: 'v002', insertions: [{ along: '轴', travelMm: 13 }] },
 ]);
 const waivedCheck = await checkManifestInsertionsDetailed(store, waivedPath);
@@ -608,6 +617,12 @@ const badWaiverPath = covPath('cov-bad-waiver.json', [
 const badWaiver = await checkManifestInsertionsDetailed(store, badWaiverPath);
 check(badWaiver.coverage.missing === 1 && /HAS a version and a model\.stl/.test(badWaiver.coverage.missingDetails[0]?.reason ?? ''),
   'a no-geometry waiver on a part WITH geometry is rejected, not honoured', JSON.stringify(badWaiver.coverage.missingDetails));
+const solidNoSolidPath = covPath('cov-solid-no-solid.json', [
+  { id: 'base', kind: 'part', version: 'v003', insertionWaived: { kind: 'no-solid', by: 'user', reason: 'not actually open' } },
+]);
+const solidNoSolid = await checkManifestInsertionsDetailed(store, solidNoSolidPath);
+check(solidNoSolid.coverage.missing === 1 && /watertight solid/.test(solidNoSolid.coverage.missingDetails[0]?.reason ?? ''),
+  'a no-solid waiver on a watertight solid is rejected (it cannot hide a blocker)', JSON.stringify(solidNoSolid.coverage.missingDetails));
 
 const pipCovPath = covPath('cov-pip.json', [
   { id: 'a', kind: 'part', version: 'v114' },

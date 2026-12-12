@@ -12126,7 +12126,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'plan_paths',
     description:
-      'Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?, poses?[]} ' +
+      'Batch-search candidate assembly paths for a manifest: for each spec {part, along|axis, sides?, travelMm, twistDeg?, unseatMm?, snapMaxMm3?, poses?[]} (transform.pose parts are baked like check_assembly) ' +
       'the engine tests the candidate in ONE call and returns per-candidate free/blocked, clearedAt/blockedAt, the blockers at the first ' +
       'blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and ' +
       'reads the table; the engine owns the continuous parameters. A `poses` entry moves ANOTHER part aside (rotate/translate) as a hypothetical service pose. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment ' +

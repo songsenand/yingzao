@@ -180,8 +180,9 @@ audit emits `insertion-missing`. Each path carries `by` (`user` / `agent` / `ass
 and the audit lists assumed/agent
 paths — a machine guess never reads as a user decision. Only four waiver kinds are legal: `no-geometry`
 (no version/model.stl), `printed-in-place` (in a `printInPlace` pair; covered automatically),
-`subassembly` (under a child assembly), `no-solid` (mesh cannot be swept). `by` must be `user`; a
-part with geometry cannot be waived because the agent did not find a path. A one-part assembly is
+`subassembly` (under a child assembly), `no-solid` (mesh cannot be swept; the check reads the mesh,
+so a watertight solid claiming no-solid is rejected — it cannot hide a blocker). `by` must be `user`;
+a part with geometry cannot be waived because the agent did not find a path. A one-part assembly is
 short-circuited to `free` (`clearedAt: 0`) and still needs a path.
 
 "Clear" is relative to the assembly envelope, not to pairs: a part sitting in a cavity with clearance

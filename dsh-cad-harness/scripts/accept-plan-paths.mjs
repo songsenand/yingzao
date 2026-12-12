@@ -64,6 +64,13 @@ try {
   const manifestPath = join(root, 'assembly.json');
   const { writeFileSync } = await import('node:fs');
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  // A pose part: check_assembly bakes it; plan_paths must use the same placement
+  // instead of rejecting it (otherwise the search and the verdict disagree).
+  const poseManifest = JSON.parse(JSON.stringify(manifest));
+  const poseChild = poseManifest.root.children.find((c) => c.id === 'part');
+  poseChild.transform.pose = { datum: '轴', angleDeg: 45 };
+  const posePath = join(root, 'assembly-pose.json');
+  writeFileSync(posePath, JSON.stringify(poseManifest, null, 2));
 
   const t0 = Date.now();
   const rows = await planPaths(project.store, manifestPath, [
@@ -117,6 +124,14 @@ check('all seven candidates are answered in the same call', rows.length === 7, `
     backfill.some((r) => r.part === 'base' && Math.abs(r.axis[2]) > 0.9) &&
       backfill.some((r) => r.part === 'part' && Math.abs(r.axis[2]) > 0.9),
     JSON.stringify(backfill.filter((r) => r.part === 'base').slice(0, 2)));
+  const poseRows = await planPaths(project.store, posePath, [{ part: 'part', along: '轴', travelMm: 40, sides: ['+'] }]);
+  check('a transform.pose part is baked and searched, not rejected',
+    poseRows.length === 1 && poseRows[0].verdict !== 'error' && Math.abs(poseRows[0].axis[2]) > 0.9,
+    JSON.stringify(poseRows));
+  const poseBackfill = await planPaths(project.store, posePath, [{ part: '*', travelMm: 40, sides: ['+'] }]);
+  check('the pose part is included in backfill mode',
+    poseBackfill.some((r) => r.part === 'part' && r.verdict !== 'error'),
+    JSON.stringify(poseBackfill.filter((r) => r.part === 'part').slice(0, 2)));
   console.log(`      one call, ${rows.length} candidates: ${ms}ms`);
 
   // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);

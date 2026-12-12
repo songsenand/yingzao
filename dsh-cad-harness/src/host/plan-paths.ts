@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { flattenParts, loadAssemblyManifest } from './manifest.ts';
 import { readVersionDatums, type VersionStore } from './version.ts';
-import { ensurePythonWorker } from './python-worker.ts';
-import { rotateVec } from './assembly-check.ts';
+import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
+import { parseBinaryStl, writeBinaryStl } from './mesh.ts';
+import { applyAffine, partWorldAffine, rotateVec, type Affine } from './assembly-check.ts';
 
 /**
  * Batch path search: one worker call, many candidates. This is the ENGINE half
@@ -68,6 +71,44 @@ const norm = (v: readonly number[]): [number, number, number] => {
 const add = (a: readonly number[], b: readonly number[]): [number, number, number] =>
   [(a[0] ?? 0) + (b[0] ?? 0), (a[1] ?? 0) + (b[1] ?? 0), (a[2] ?? 0) + (b[2] ?? 0)];
 
+/** Resolve a datum to world space, including a pose affine when the part has one. */
+async function datumWorldAxis(
+  store: VersionStore,
+  flat: { node: { version?: string; id: string }; transform?: { rotate?: number[]; translate?: number[] } },
+  name: string,
+  poseAffines: ReadonlyMap<string, Affine>,
+): Promise<{ dir: [number, number, number]; point: [number, number, number] } | { error: string }> {
+  const raw = await readVersionDatums(store, flat.node.version ?? '');
+  const hit = raw.axes.find((d) => d.name === name) ?? raw.cylinders.find((d) => d.name === name);
+  if (!hit) return { error: `datum "${name}" not found` };
+  const dir = hit.dir as unknown as [number, number, number];
+  const point = hit.point as unknown as [number, number, number];
+  const affine = poseAffines.get(flat.node.id);
+  if (affine) {
+    return {
+      dir: norm(applyAffine({ m: affine.m, t: [0, 0, 0] }, dir)),
+      point: applyAffine(affine, point),
+    };
+  }
+  const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
+  const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
+  return { dir: norm(rotateVec(dir, rot)), point: add(rotateVec(point, rot), tr) };
+}
+
+/** Bake rotate∘pose into world-space vertices so the worker sees one rigid pose. */
+async function bakeWorldPart(path: string, affine: Affine, name: string): Promise<string> {
+  const mesh = parseBinaryStl(await readFile(path));
+  const out = new Float32Array(mesh.vertProperties.length);
+  for (let i = 0; i < mesh.vertProperties.length; i += 3) {
+    const p = applyAffine(affine, [mesh.vertProperties[i]!, mesh.vertProperties[i + 1]!, mesh.vertProperties[i + 2]!]);
+    out[i] = p[0]; out[i + 1] = p[1]; out[i + 2] = p[2];
+  }
+  const baked = { vertProperties: out, triVerts: mesh.triVerts };
+  const outPath = join(await workerScratchDir(), `plan-posed-${name}-${randomUUID()}.stl`);
+  await writeFile(outPath, writeBinaryStl(baked, 'dsh-cad plan posed part'));
+  return outPath;
+}
+
 export async function planPaths(
   store: VersionStore,
   manifestPath: string,
@@ -121,11 +162,22 @@ export async function planPaths(
   }
 
   const parts: { name: string; path: string; rotate: number[]; translate: number[] }[] = [];
+  const poseAffines = new Map<string, Affine>();
   for (const flat of flats) {
     const version = flat.node.version;
     if (!version) continue;
     const path = join(store.root, 'versions', version, 'model.stl');
     if (!existsSync(path)) continue;
+    if (flat.transform?.pose) {
+      const world = await partWorldAffine(store, flat.node);
+      if (world.poseError) {
+        errors.push({ part: flat.node.id, axis: [0, 0, 0], verdict: 'error', reason: `pose cannot be placed: ${world.poseError}` });
+        continue;
+      }
+      poseAffines.set(flat.node.id, world.affine);
+      parts.push({ name: flat.node.id, path: await bakeWorldPart(path, world.affine, flat.node.id), rotate: [0, 0, 0], translate: [0, 0, 0] });
+      continue;
+    }
     parts.push({
       name: flat.node.id,
       path,
@@ -141,10 +193,6 @@ export async function planPaths(
       errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'part has no version' });
       continue;
     }
-    if (flat.transform?.pose) {
-      errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'transform.pose is not supported by plan_paths; declare the path and let check_assembly bake it' });
-      continue;
-    }
     if (!existsSync(join(store.root, 'versions', flat.node.version, 'model.stl'))) {
       errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'part has no model.stl' });
       continue;
@@ -152,16 +200,13 @@ export async function planPaths(
     let dir: [number, number, number] | null = null;
     let point: [number, number, number] = spec.point ?? [0, 0, 0];
     if (spec.along) {
-      const raw = await readVersionDatums(store, flat.node.version);
-      const hit = raw.axes.find((d) => d.name === spec.along) ?? raw.cylinders.find((d) => d.name === spec.along);
-      if (!hit) {
-        errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `datum "${spec.along}" not found` });
+      const hit = await datumWorldAxis(store, flat, spec.along, poseAffines);
+      if ('error' in hit) {
+        errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: hit.error });
         continue;
       }
-      const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
-      const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
-      dir = norm(rotateVec(hit.dir as unknown as [number, number, number], rot));
-      point = add(rotateVec(hit.point as unknown as [number, number, number], rot), tr);
+      dir = hit.dir;
+      point = hit.point;
     } else if (spec.axis) {
       dir = norm(spec.axis);
       if (spec.twistDeg !== undefined && !spec.point) {
@@ -183,16 +228,13 @@ export async function planPaths(
       let pdir: [number, number, number] | null = null;
       let ppoint: [number, number, number] = pose.point ?? [0, 0, 0];
       if (pose.along) {
-        const raw = await readVersionDatums(store, pf.node.version);
-        const hit = raw.axes.find((d) => d.name === pose.along) ?? raw.cylinders.find((d) => d.name === pose.along);
-        if (!hit) {
+        const hit = await datumWorldAxis(store, pf, pose.along, poseAffines);
+        if ('error' in hit) {
           errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose datum "${pose.along}" not found on "${pose.part}"` });
           break;
         }
-        const rot = (pf.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
-        const tr = (pf.transform?.translate ?? [0, 0, 0]) as [number, number, number];
-        pdir = norm(rotateVec(hit.dir as unknown as [number, number, number], rot));
-        ppoint = add(rotateVec(hit.point as unknown as [number, number, number], rot), tr);
+        pdir = hit.dir;
+        ppoint = hit.point;
       } else if (pose.axis) {
         pdir = norm(pose.axis);
       }

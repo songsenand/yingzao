@@ -33,7 +33,7 @@ import {
 } from './manifest.ts';
 import { applyAffine, partWorldAffine, rotateVec, type Affine } from './assembly-check.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
-import { parseBinaryStl, writeBinaryStl, boundingBox } from './mesh.ts';
+import { isWatertight, meshVolume, parseBinaryStl, writeBinaryStl, boundingBox } from './mesh.ts';
 import { validateAssembly } from './assembly.ts';
 import { readVersionDatums, type VersionStore } from './version.ts';
 
@@ -207,11 +207,11 @@ const sideOf = (v: readonly number[], axis: readonly number[]): InsertionSide =>
  * path": a part with geometry cannot be excused by `no-geometry`, and a
  * non-printable part cannot claim `printed-in-place`.
  */
-function waiverProblem(
+async function waiverProblem(
   flat: { node: ManifestNode; path: string[] },
   store: VersionStore,
   printed: ReadonlySet<string>,
-): string | null {
+): Promise<string | null> {
   const waiver = flat.node.insertionWaived;
   if (!waiver) return 'no insertionWaived declaration';
   if (waiver.by !== 'user') return 'insertionWaived.by must be "user"';
@@ -230,19 +230,33 @@ function waiverProblem(
       return flat.path.length > 2
         ? null
         : 'subassembly waiver, but this part is a direct child of the root assembly';
-    case 'no-solid':
-      return null;
+    case 'no-solid': {
+      const model = flat.node.version ? join(store.root, 'versions', flat.node.version, 'model.stl') : '';
+      if (!model || !existsSync(model)) {
+        return 'no-solid waiver, but this part has no model.stl — use no-geometry';
+      }
+      try {
+        const mesh = parseBinaryStl(await readFile(model));
+        if (isWatertight(mesh).watertight && Math.abs(meshVolume(mesh)) > 1e-6) {
+          return 'no-solid waiver, but this mesh is a watertight solid — declare a path instead';
+        }
+        return null;
+      } catch {
+        // Unparseable bytes are exactly the case no-solid exists for.
+        return null;
+      }
+    }
     default:
       return `unknown insertionWaived.kind "${String((waiver as { kind?: unknown }).kind)}"`;
   }
 }
 
 /** Per-PART accounting. Missing is the only thing that can fail the run. */
-function computeInsertionCoverage(
+async function computeInsertionCoverage(
   store: VersionStore,
   manifest: { printInPlace?: { a: string; b: string }[] },
   flats: { node: ManifestNode; path: string[] }[],
-): InsertionCoverage {
+): Promise<InsertionCoverage> {
   const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
   const missingParts: string[] = [];
   const missingDetails: { part: string; reason: string }[] = [];
@@ -257,7 +271,7 @@ function computeInsertionCoverage(
       continue;
     }
     if (node.insertionWaived) {
-      const problem = waiverProblem(flat, store, printed);
+      const problem = await waiverProblem(flat, store, printed);
       if (problem) {
         missingParts.push(node.id);
         missingDetails.push({ part: node.id, reason: problem });
@@ -300,7 +314,7 @@ export async function checkManifestInsertionsDetailed(
 ): Promise<InsertionCheck> {
   const manifest = await loadAssemblyManifest(manifestPath);
   const flats = flattenParts(manifest.root);
-  const coverage = computeInsertionCoverage(store, manifest, flats);
+  const coverage = await computeInsertionCoverage(store, manifest, flats);
   const declarations = flats.filter((f) => (f.node.insertions ?? []).length > 0);
   // Printed-in-place parts are never removal steps: keeping them present is the
   // point (a part blocked only by a printed pair is blocked, not blocked-until).
@@ -331,9 +345,10 @@ export async function checkManifestInsertionsDetailed(
     if (node.version === undefined || node.version === '') continue;
     const path = join(store.root, 'versions', node.version, 'model.stl');
     // A human-signed no-solid waiver says the mesh cannot be swept; including it
-    // would make the worker reject the whole scene. A valid no-geometry waiver
-    // with no bytes is the same: leave it out, the coverage row names it.
-    if (node.insertionWaived?.kind === 'no-solid') continue;
+    // would make the worker reject the whole scene. Only a waiver the coverage
+    // pass ACCEPTED gets that treatment — a watertight solid claiming no-solid
+    // stays in the scene (and its missing-path verdict is the real signal).
+    if (coverage.waivedParts.some((w) => w.part === node.id && w.kind === 'no-solid')) continue;
     if (node.insertionWaived?.kind === 'no-geometry' && !existsSync(path)) continue;
     if (!existsSync(path)) {
       missingPart ??= node.id;

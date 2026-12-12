@@ -275,7 +275,7 @@ S3 的断言（可证伪的出口）：
 
 1. **必选且一件一条**：每个 part 必须有且只能有一条 `insertions` 或一条 `insertionWaived`；`insertions: []` 和“一件多条”都是结构错误。候选先用 `plan_paths` 搜，契约只写选中那一条。缺路径 fail。整单 `legacy` 逃生口已删除（2026-12-12）。
 2. **路径形状**：`along`（本件 datum）或 `axis`（世界方向）二选一；`twistDeg` + `axis` 时必须给 `point`，且 `axis` 必须带 `note` 说明为什么没有 datum。`by: "user" | "agent" | "assumed"`，缺省按 assumed。
-3. **例外闭集**：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、`subassembly`（在子装配节点下）、`no-solid`（网格不可扫）。`by` 只能是 `user`；有网格的件不能因为“找不到路径”而豁免。
+3. **例外闭集**：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、`subassembly`（在子装配节点下）、`no-solid`（网格不可扫；check 用 `isWatertight`+`meshVolume` 验，watertight 实体签 no-solid 会被拒绝）。`by` 只能是 `user`；有网格的件不能因为“找不到路径”而豁免。
 4. **判定**：`missing > 0` → `fail`，审计 `insertion-missing` blocked；`skipped` 不算覆盖，审计 `insertion-skipped` blocked；豁免让状态到 `check`，审计 `insertion-waived` info。
 5. **单件与 pose**：单零件短路 `free` / `clearedAt 0`；`transform.pose` 烘焙后扫掠。
 6. **补路径入口**：`plan_paths` 支持 `part:"*"`，一次返回所有缺路径件的候选（datum 或 ±X/±Y/±Z），仍只读。

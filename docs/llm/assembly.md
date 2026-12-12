@@ -139,8 +139,8 @@ from the inline list alone. When an endpoint resolves only against the version, 
 `fail`，交付审计出 `insertion-missing`。每条路径写 `by`（`user` / `agent` / `assumed`，缺省 assumed），
 审计会逐条列出 assumed/agent——机器猜的路径不读作人的决定。
 只有四类可豁免：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、
-`subassembly`（在子装配节点下）、`no-solid`（网格不可扫）；`by` 只能是 `user`，有网格的件不能因为
-"找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。
+`subassembly`（在子装配节点下）、`no-solid`（网格不可扫；check 会读网格，watertight 实体签 no-solid
+会被拒绝，不能拿它把实体从扫掠里藏掉）；`by` 只能是 `user`，有网格的件不能因为"找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。
 
 "清空"是相对整个装配的包络盒，不是逐对零件：一个件待在有间隙的空腔里时与谁都不接触，但它仍在
 盒子里面——所以"零相交"不等于"在外面"，只有离开包络盒才算。
