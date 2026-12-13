@@ -9900,3 +9900,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-insert-path` 新增：成员被 host 覆盖（`grouped=1`、`missing=0`）、host 路径用合并刚体扫出 `free`、成员没有独立结果、host 缺路径时组 fail；结构上 unknown/self/cycle/attach+path/assembly-node 全部拒绝。`accept-plan-paths` 新增：组 host 用合并刚体搜出 `free`、wildcard 不把成员当候选。两脚本全绿；`accept-p3`、`accept-sim-verdict`（带本机 runtime）、`accept-docs-consistency`、`accept-token-budget`、`npm run build` 全绿。
 
 **影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`（类型 + 图校验）、`src/host/groups.ts`（新：组解析与 `merge_solids` union）、`src/host/insertions.ts`（覆盖 + 合并扫掠）、`src/host/plan-paths.ts`（host union + 成员不出候选）、`src/host/write-assembly.ts`（成员不告警缺路径）、`src/host/tools.ts`（输出/描述）、`accept-insert-path.mjs`、`accept-plan-paths.mjs`、docs/llm 中英、spec、DESIGN、skill、TODO。
+
+## 2026-12-13：D8——显式 `views: []` 就是“不附图”，不再强制 top+iso
+
+**触发条件：** 第 1 条（用户给出验收原则并明确“D8 压根不是问题”）、第 3 条（改变生成/证据策略的行为）、第 4 条（影响 generate、文档、验收与交付叙事）。
+
+**要解决的问题：** `cad_part.generate` 的参数说明一直写着“传 `[]` 不附图”，代码却把 `[]` 覆盖成 top+iso 并加一条 warning。发条青蛙的 D 孔事故导致了这次覆盖，但覆盖本身违反了一个更基本的原则：**人（和模型）的验收只应发生在有判断空间的地方**——主观是否符合要求、仿真/现实条件下无法判断的边界、多条可行路径的权衡；不是用看图代替仿真或 agent 判断，也不是对每个数字迭代做无意义的看。数字迭代显式传 `[]` 是一个决定，不是遗漏。
+
+**决策内容：**
+
+1. `views: []` **尊重为不附任何图**；省略 `views` 仍默认四视图（新形状的默认，形状变化值得看）。
+2. 删除 generate 里的 override 与 warning；参数说明本来就承诺了这个行为，代码向文档对齐。
+3. `review_visual` 仍是**独立的逐版本记录**：它不靠“生成时有没有图”推断，也不会因为 `[]` 被洗成“看过”；交付审计的 visual-review 门禁暂不改变。
+4. 视觉复核门禁是否按“有决策空间才 review”收窄，是下一步政策决定，不在本条偷改。
+
+**理由：** 显式空数组是人的决定；把它覆盖成“为你好”的看，会让每次数字迭代都付图片预算，且把“看过”与“有判断”混为一谈。真正的安全网是独立、可引用的 `review_visual` 记录，不是强迫每次生成附图。
+
+**依据：** `accept-render-attachments`（`[] -> NONE`、无 warning）、`accept-check-parts`（generate 尊重 `[]`、无 override 警告）、`accept-p3`、`accept-docs-consistency` 93/93、`accept-tool-contracts` 全绿。`accept-generate-screen` 的 4 项失败是既有的 process 未声明，与本次无关。
+
+**影响：** `src/host/tools.ts`、`accept-check-parts.mjs`、docs/llm/conventions 中英、本决策。**遗留：** `review_visual` 门禁仍要求每个打印件逐版本 review；是否按“主观/不可仿真/多路径权衡才需要人看”收窄，另立决策。

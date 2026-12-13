@@ -1662,24 +1662,13 @@ export function registerCadTools(
         result.warnings.push(`geometry validation skipped: ${String((error as Error)?.message ?? error)}`);
       }
 
-      // View selection: every attached image spends the session's image budget,
-      // and a numeric iteration does not need four pictures of an unchanged
-      // silhouette. An explicit [] means "register the version, spend no image
-      // budget" — the panel still loads model.stl, so the human still sees it.
-      // A version registered with NO image is a version the model never saw. The
-      // wind-up-frog key shipped a cut-through D hole because `views: []` was used
-      // 37/40 times to save image budget; the top view would have shown the slot.
-      // `views: []` is therefore no longer a way to skip the review channel for a
-      // NEW version: override it to the two views that catch plan and 3D defects.
-      const requestedNoViews = Array.isArray(a.views) && a.views.length === 0;
-      const requestedViews = requestedNoViews ? ['top', 'iso'] : a.views;
-      if (requestedNoViews) {
-        result.warnings.push(
-          'views: [] was overridden — a version registered with no image is a shape nobody looked at. ' +
-          'Attached top+iso; call cad_see({ action: "review" }) with a note before delivery (cad_deliver({ action: "audit" }) blocks an unreviewed newest part).',
-        );
-      }
-      const selection = selectAttachedViews(result.renders, requestedViews);
+      // View selection: every attached image spends the session's image budget.
+      // An explicit [] means "register the version, attach no image" — that is a
+      // legitimate choice for a numeric iteration, and the panel still loads
+      // model.stl. Omitted views keep the all-four shape-review default. The
+      // review gate (review_visual) is a separate, per-version record; it is not
+      // inferred from images and is not forced here.
+      const selection = selectAttachedViews(result.renders, a.views);
       if (selection.warning) result.warnings.push(selection.warning);
       // G5: say the binding OUT LOUD in the turn that wrote it — a wrong bind
       // (roberval: corpus landed at the repo root) used to be silent forever.

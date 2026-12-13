@@ -231,17 +231,17 @@ const shortNote = await tools.get('review_visual').execute({
 check(typeof shortNote === 'string' && /substantive note/.test(shortNote),
   'a bare "ok" note is refused (the tool demands an articulation)', shortNote ?? 'accepted');
 
-// `views: []` must no longer be a way to register a shape the model never saw.
+// `views: []` is an explicit choice: register the version, attach no image.
 const generated = await tools.get('generate_part').execute({
-  part: '视图覆盖测试',
+  part: '视块',
   scadCode: 'cube([6,6,6], center=true);',
-  userIntent: 'prove views: [] is overridden for a new shape',
+  userIntent: 'prove views: [] is respected (no images, no override)',
   views: [],
 }, exec);
-check(generated.success === true && generated.views.includes('top') && generated.views.includes('iso'),
-  'generate_part overrides views:[] and attaches top+iso', JSON.stringify(generated.views));
-check(generated.warnings.some((w) => /views: \[\] was overridden/.test(w)),
-  'the override is said out loud in warnings', JSON.stringify(generated.warnings));
+check(generated.success === true && generated.views.length === 0,
+  'generate_part respects views:[] and attaches no image', JSON.stringify(generated.views));
+check(!generated.warnings.some((w) => /views: \[\] was overridden/.test(w)),
+  'no override warning is invented for an explicit choice', JSON.stringify(generated.warnings));
 
 // The lifecycle tools: a project must be SELECTED explicitly; there is no cwd
 // default. (The function-level cases live in accept-project-cwd.mjs.)
