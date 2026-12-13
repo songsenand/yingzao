@@ -505,7 +505,7 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
 function insertionCoverageWarnings(manifest: AssemblyManifest): string[] {
   const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
   const missing = flattenParts(manifest.root)
-    .filter((f) => (f.node.insertions ?? []).length === 0 && !f.node.insertionWaived && !printed.has(f.node.id))
+    .filter((f) => !f.node.attachedTo && (f.node.insertions ?? []).length === 0 && !f.node.insertionWaived && !printed.has(f.node.id))
     .map((f) => f.node.id);
   if (missing.length === 0) return [];
   return [

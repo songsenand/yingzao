@@ -71,6 +71,12 @@ try {
   poseChild.transform.pose = { datum: '轴', angleDeg: 45 };
   const posePath = join(root, 'assembly-pose.json');
   writeFileSync(posePath, JSON.stringify(poseManifest, null, 2));
+  // A group: the cover travels with `part`; searching the host must use the
+  // union, and the member must not become a separate candidate.
+  const groupManifest = JSON.parse(JSON.stringify(manifest));
+  groupManifest.root.children.find((c) => c.id === 'cover').attachedTo = 'part';
+  const groupPath = join(root, 'assembly-group.json');
+  writeFileSync(groupPath, JSON.stringify(groupManifest, null, 2));
 
   const t0 = Date.now();
   const rows = await planPaths(project.store, manifestPath, [
@@ -132,6 +138,15 @@ check('all seven candidates are answered in the same call', rows.length === 7, `
   check('the pose part is included in backfill mode',
     poseBackfill.some((r) => r.part === 'part' && r.verdict !== 'error'),
     JSON.stringify(poseBackfill.filter((r) => r.part === 'part').slice(0, 2)));
+  const groupRows = await planPaths(project.store, groupPath, [{ part: 'part', along: '轴', travelMm: 40, sides: ['+'] }]);
+  check('a group host is searched as its union, not as the bare host',
+    groupRows.length === 1 && groupRows[0].verdict !== 'error',
+    JSON.stringify(groupRows));
+  const groupBackfill = await planPaths(project.store, groupPath, [{ part: '*', travelMm: 40, sides: ['+'] }]);
+  check('a group member is not offered as its own candidate',
+    !groupBackfill.some((r) => r.part === 'cover') &&
+      groupBackfill.some((r) => r.part === 'part' && r.verdict !== 'error'),
+    JSON.stringify(groupBackfill.map((r) => r.part)));
   console.log(`      one call, ${rows.length} candidates: ${ms}ms`);
 
   // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);

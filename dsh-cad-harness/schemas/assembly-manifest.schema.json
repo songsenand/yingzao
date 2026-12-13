@@ -366,6 +366,11 @@
             "note": { "type": "string" }
           }
         },
+        "attachedTo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Group membership (a PART id): this part is assembled onto the host BEFORE the group enters, moves with it during insertion/removal, and is covered by the host's path. Transitive (the root host travels). A member cannot also declare insertions/insertionWaived, cannot attach to itself, and a cycle is refused. A printInPlace pair is already one piece, so it cannot also be a group."
+        },
         "children": {
           "type": "array",
           "items": { "$ref": "#/$defs/node" },

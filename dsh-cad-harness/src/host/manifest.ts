@@ -412,6 +412,13 @@ export interface ManifestNode {
   insertions?: ManifestInsertion[];
   /** The exceptional declaration for a part that has no assembly step at all. */
   insertionWaived?: ManifestInsertionWaiver;
+  /**
+   * Group membership (v1: assembled onto another part BEFORE the group enters).
+   * The member moves with this host during insertion/removal and is covered by
+   * the host's path; it cannot declare its own top-level insertion. Transitive:
+   * the root host is the one that travels. See `groups.ts`.
+   */
+  attachedTo?: string;
   children?: ManifestNode[];
   interfaces?: ManifestInterface[];
 }
@@ -1334,6 +1341,27 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
       hint: 'a part that travels has a path; a part that is not an assembly step has a waiver',
     });
   }
+  if (node.attachedTo !== undefined) {
+    if (node.kind !== 'part') {
+      issues.push({
+        path: `${ptr}/attachedTo`,
+        expected: 'a part node (a group member is a part assembled onto another part)',
+        got: `kind "${got(node.kind)}"`,
+      });
+    } else if (typeof node.attachedTo !== 'string' || !node.attachedTo.trim()) {
+      issues.push({ path: `${ptr}/attachedTo`, expected: 'the id of another part in this manifest', got: got(node.attachedTo) });
+    } else if (node.attachedTo === node.id) {
+      issues.push({ path: `${ptr}/attachedTo`, expected: 'another part (not itself)', got: got(node.attachedTo) });
+    }
+    if (node.insertions !== undefined || node.insertionWaived !== undefined) {
+      issues.push({
+        path: `${ptr}/attachedTo`,
+        expected: 'a group member has no top-level path (it moves with its host)',
+        got: 'attachedTo together with insertions/insertionWaived',
+        hint: 'put the path on the root host; remove insertions/insertionWaived from this member',
+      });
+    }
+  }
 
   if (node.datums !== undefined) {
     if (!Array.isArray(node.datums)) {
@@ -1410,6 +1438,83 @@ function checkPrintedPartsHaveNoInsertion(printInPlace: unknown, root: Json, iss
   });
 }
 
+/** Part id → node/pointer, for graph-like checks (attachedTo). */
+function collectPartNodes(root: Json): Map<string, { node: Json; ptr: string }> {
+  const out = new Map<string, { node: Json; ptr: string }>();
+  const walk = (n: Json, ptr: string) => {
+    if (!isObj(n)) return;
+    if (n.kind === 'part' && typeof n.id === 'string') out.set(n.id, { node: n, ptr });
+    const children = Array.isArray(n.children) ? n.children : [];
+    children.forEach((c, i) => walk(c as Json, `${ptr}/children/${i}`));
+  };
+  walk(root, '/root');
+  return out;
+}
+
+/**
+ * `attachedTo` is a directed graph over part ids. It must point at a real part,
+ * not itself, and have no cycle (the root host is the part that travels).
+ * A printInPlace pair is already one printed piece; attaching it would
+ * double-count it in a group.
+ */
+function checkAttachedTo(root: Json, printInPlace: unknown, issues: ManifestIssue[]): void {
+  const parts = collectPartNodes(root);
+  const printed = new Set<string>();
+  if (Array.isArray(printInPlace)) {
+    for (const pair of printInPlace) {
+      if (!isObj(pair)) continue;
+      for (const key of ['a', 'b'] as const) if (typeof pair[key] === 'string') printed.add(pair[key] as string);
+    }
+  }
+  for (const [id, { node, ptr }] of parts) {
+    const target = node.attachedTo;
+    if (target === undefined) continue;
+    if (typeof target !== 'string' || !target.trim()) continue; // checkNode already named it
+    if (!parts.has(target)) {
+      issues.push({
+        path: `${ptr}/attachedTo`,
+        expected: 'the id of another part in this manifest',
+        got: target,
+        hint: 'a group member attaches to a PART; an assembly node cannot be a host',
+      });
+      continue;
+    }
+    const depthOf = (p: string) => (p.match(/\/children\//g) ?? []).length;
+    const targetPtr = parts.get(target)!.ptr;
+    if (depthOf(ptr) > 1 || depthOf(targetPtr) > 1) {
+      issues.push({
+        path: `${ptr}/attachedTo`,
+        expected: 'a root-level part group (v1 does not compose nested-assembly transforms)',
+        got: `member depth ${depthOf(ptr)}, host depth ${depthOf(targetPtr)}`,
+        hint: 'flatten the group to the root for now; nested assemblies need assemblyStage',
+      });
+    }
+    if (printed.has(id) || printed.has(target)) {
+      issues.push({
+        path: `${ptr}/attachedTo`,
+        expected: 'a part that is not in printInPlace (a printed pair is already one piece)',
+        got: `${id} -> ${target}`,
+        hint: 'remove the printInPlace pair or the attachedTo; do not model the same pair twice',
+      });
+    }
+    const seen = new Set<string>([id]);
+    let cur: string | undefined = target;
+    while (cur !== undefined) {
+      if (seen.has(cur)) {
+        issues.push({
+          path: `${ptr}/attachedTo`,
+          expected: 'an acyclic group (the root host is the part that travels)',
+          got: `cycle through "${cur}"`,
+          hint: 'pick one host and attach the other parts to it; do not make a ring',
+        });
+        break;
+      }
+      seen.add(cur);
+      cur = parts.get(cur)?.node.attachedTo as string | undefined;
+    }
+  }
+}
+
 export function validateManifest(m: unknown): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
   if (!isObj(m)) {
@@ -1434,6 +1539,7 @@ export function validateManifest(m: unknown): ManifestIssue[] {
   checkNode(m.root, '/root', true, new Set(), issues);
   checkPrintInPlace(m.printInPlace, '/printInPlace', collectPartIds(m.root), issues);
   checkPrintedPartsHaveNoInsertion(m.printInPlace, m.root, issues);
+  checkAttachedTo(m.root, m.printInPlace, issues);
   return issues;
 }
 

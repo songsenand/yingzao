@@ -7,6 +7,7 @@ import { readVersionDatums, type VersionStore } from './version.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
 import { parseBinaryStl, writeBinaryStl } from './mesh.ts';
 import { applyAffine, partWorldAffine, rotateVec, type Affine } from './assembly-check.ts';
+import { collectGroups, groupMemberIds, groupUnion } from './groups.ts';
 
 /**
  * Batch path search: one worker call, many candidates. This is the ENGINE half
@@ -130,6 +131,7 @@ export async function planPaths(
       continue;
     }
     for (const flat of flats) {
+      if (flat.node.attachedTo) continue; // covered by the root host's path
       if ((flat.node.insertions ?? []).length > 0 || flat.node.insertionWaived || printed.has(flat.node.id)) continue;
       if (!flat.node.version) {
         errors.push({ part: flat.node.id, axis: [0, 0, 0], verdict: 'error', reason: 'part has no version (declare insertionWaived no-geometry)' });
@@ -163,7 +165,28 @@ export async function planPaths(
 
   const parts: { name: string; path: string; rotate: number[]; translate: number[] }[] = [];
   const poseAffines = new Map<string, Affine>();
+  const groups = collectGroups(flats);
+  const memberIds = groupMemberIds(groups);
   for (const flat of flats) {
+    if (memberIds.has(flat.node.id)) continue;
+    if (groups.has(flat.node.id)) {
+      const node = flat.node;
+      if (flat.transform?.pose) {
+        const world = await partWorldAffine(store, node);
+        if (world.poseError) {
+          errors.push({ part: node.id, axis: [0, 0, 0], verdict: 'error', reason: `pose cannot be placed: ${world.poseError}` });
+          continue;
+        }
+        poseAffines.set(node.id, world.affine);
+      }
+      const union = await groupUnion(store, groups.get(flat.node.id)!);
+      if ('error' in union) {
+        errors.push({ part: node.id, axis: [0, 0, 0], verdict: 'error', reason: union.error });
+        continue;
+      }
+      parts.push({ name: node.id, path: union.path, rotate: [0, 0, 0], translate: [0, 0, 0] });
+      continue;
+    }
     const version = flat.node.version;
     if (!version) continue;
     const path = join(store.root, 'versions', version, 'model.stl');
@@ -191,6 +214,10 @@ export async function planPaths(
     const flat = byId.get(spec.part);
     if (!flat?.node.version) {
       errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'part has no version' });
+      continue;
+    }
+    if (flat.node.attachedTo) {
+      errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `part is attached to "${flat.node.attachedTo}"; plan the root host's path instead` });
       continue;
     }
     if (!existsSync(join(store.root, 'versions', flat.node.version, 'model.stl'))) {
@@ -223,6 +250,10 @@ export async function planPaths(
       const pf = byId.get(pose.part);
       if (!pf?.node.version) {
         errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose part "${pose.part}" has no version` });
+        break;
+      }
+      if (pf.node.attachedTo) {
+        errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose target "${pose.part}" is a group member; pose the root host instead` });
         break;
       }
       let pdir: [number, number, number] | null = null;

@@ -185,6 +185,13 @@ so a watertight solid claiming no-solid is rejected — it cannot hide a blocker
 a part with geometry cannot be waived because the agent did not find a path. A one-part assembly is
 short-circuited to `free` (`clearedAt: 0`) and still needs a path.
 
+**Groups (`attachedTo`).** A part can say `attachedTo: "host"`: it is assembled onto the host BEFORE
+the group enters and travels with it. It needs no top-level path; coverage counts it as `grouped`.
+Membership is transitive (only the root host moves); a member cannot also declare
+`insertions`/`insertionWaived`, attach in a cycle, or double up with `printInPlace`. The check unions
+host+members into one world-space rigid body (`merge_solids`) before sweeping; `plan_paths` offers
+candidates only for the host, never for a member.
+
 "Clear" is relative to the assembly envelope, not to pairs: a part sitting in a cavity with clearance
 touches nothing yet is still inside the box — so "no contact" is not "outside"; only leaving the
 envelope is.

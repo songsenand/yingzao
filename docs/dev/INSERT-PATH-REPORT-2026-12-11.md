@@ -342,6 +342,9 @@ npm run build
   `printed-in-place` / `subassembly` / `no-solid`，必须 `by:"user"`；
 - 单零件装配短路为 `free`（`clearedAt: 0`）；`transform.pose` 烘焙后扫掠；
 - `plan_paths` 新增 `part:"*"`，只对没有路径/豁免的件批量出候选；
+- 2026-12-13：`attachedTo` 成组——成员先装到 host、随 host 进出，覆盖计 `grouped`；检查用
+  `merge_solids` 合并成世界刚体，`plan_paths` 只对 host 出候选（`accept-insert-path` /
+  `accept-plan-paths` 有新断言）；
 - `accept-insert-path` 新增覆盖/豁免/world-axis/单件/pose 断言；`accept-plan-paths` 新增 `*` 展开。
 
 **迁移代价**：28 份语料、508 个 part、0 条声明；其中 104 个无法声明 `along`（16 无 version、68 无

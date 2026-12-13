@@ -142,6 +142,11 @@ from the inline list alone. When an endpoint resolves only against the version, 
 `subassembly`（在子装配节点下）、`no-solid`（网格不可扫；check 会读网格，watertight 实体签 no-solid
 会被拒绝，不能拿它把实体从扫掠里藏掉）；`by` 只能是 `user`，有网格的件不能因为"找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。
 
+**成组（`attachedTo`）。** 一个件可以写 `attachedTo: "host"`，表示它**先装到 host 上，随 host 一起进出**：
+它不需要自己的顶层路径，覆盖计数是 `grouped`。组是传递的，只有根 host 真正移动；成员不能再声明
+`insertions`/`insertionWaived`，不能成环，也不能和 `printInPlace` 重复建模。check 用 `merge_solids` 把
+host+成员并成一个世界坐标刚体再扫；`plan_paths` 也只对 host 出候选，不会给成员单独出路径。
+
 "清空"是相对整个装配的包络盒，不是逐对零件：一个件待在有间隙的空腔里时与谁都不接触，但它仍在
 盒子里面——所以"零相交"不等于"在外面"，只有离开包络盒才算。
 

@@ -9880,3 +9880,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-insert-path` 新增：开放面 `no-solid` 接受（waived=1）、watertight 实体 `no-solid` 拒绝（missing=1，reason 含 “watertight solid”）；`accept-plan-paths` 新增：pose 件候选不是 error、wildcard 包含 pose 件；两脚本全绿。`accept-p3`、`accept-sim-verdict`（带本机 runtime）、`npm run build` 全绿。
 
 **影响：** `src/host/insertions.ts`（异步 coverage + 网格校验）、`src/host/plan-paths.ts`（pose 烘焙与 datum 解析）、`accept-insert-path.mjs`、`accept-plan-paths.mjs`、docs/llm 中英、spec、AGENT-PATH-PLANNING、DECISION-LOG。
+
+## 2026-12-13：成组 `attachedTo`——成员随 host 进出，检查用合并刚体
+
+**触发条件：** 第 1 条（用户拍板“按照成组/子装配做”）、第 3 条（契约数据模型与检查语义，回退代价高）、第 4 条（影响 schema、insertions、plan_paths、审计、测试与文档）。
+
+**要解决的问题：** 风扇的触片、开关这类件不是独立走整机路径的：它们先装到 bdoor / handle 上，随 host 一起进出。没有组字段时，只能给它们各自写一条整机路径（几何上必然被贴着的件挡住），或者逐件豁免——前者是假路径，后者把“成组”降级成“不管”。真实语料报告已明确：batL/batR/bdoor 需成组、sw 需子装配。
+
+**决策内容：**
+
+1. part 节点新增 `attachedTo: "<part id>"`：成员先装到 host 上，随 host 进出，**不需要自己的顶层路径**；覆盖计数为 `grouped`，不是 `waived`。
+2. 组是**传递**的：`a → b → c` 的根 host 是 `c`，只有根 host 移动。成员不能再声明 `insertions`/`insertionWaived`；不能自指、不能成环；不能和 `printInPlace` 重复建模（一个打印件已经是“一体”）。
+3. 几何：`checkManifestInsertions` 用 worker 的 `merge_solids` 把 host+成员按各自 `rotate/translate/pose` 并成一个**世界坐标刚体**，再沿 host 的 datum 轴扫掠；成员不再作为独立扫掠件。`plan_paths` 同样只对 host 出候选，成员不出候选。
+4. 覆盖：未声明路径的成员不算 missing；host 缺路径仍然 fail（组整体没有路径）。`insertionCoverage` 增 `grouped / groupedParts / groups`，summary 增 `grouped`，运行摘要显示“随组”。
+5. v1 不做的：嵌套 `kind:"assembly"` 作为可插拔子装配、`assemblyStage` 分阶段顺序、组级 `openedBy`。这些留到后续；本条的 `attachedTo` 解决的是“随 host 移动”的成组，不是“整台子装配的独立坐标系”。
+
+**理由：** 成员与 host 的几何关系在装配位姿下是固定的；并成一个刚体后，扫掠/拆卸顺序/爆炸都只需要一个单位，既不发明成员路径，也不把成员当独立阻挡。传递与环检测让“根 host 是谁”唯一；与 `printInPlace` 互斥避免同一对件被建模两次。
+
+**依据：** `accept-insert-path` 新增：成员被 host 覆盖（`grouped=1`、`missing=0`）、host 路径用合并刚体扫出 `free`、成员没有独立结果、host 缺路径时组 fail；结构上 unknown/self/cycle/attach+path/assembly-node 全部拒绝。`accept-plan-paths` 新增：组 host 用合并刚体搜出 `free`、wildcard 不把成员当候选。两脚本全绿；`accept-p3`、`accept-sim-verdict`（带本机 runtime）、`accept-docs-consistency`、`accept-token-budget`、`npm run build` 全绿。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`（类型 + 图校验）、`src/host/groups.ts`（新：组解析与 `merge_solids` union）、`src/host/insertions.ts`（覆盖 + 合并扫掠）、`src/host/plan-paths.ts`（host union + 成员不出候选）、`src/host/write-assembly.ts`（成员不告警缺路径）、`src/host/tools.ts`（输出/描述）、`accept-insert-path.mjs`、`accept-plan-paths.mjs`、docs/llm 中英、spec、DESIGN、skill、TODO。

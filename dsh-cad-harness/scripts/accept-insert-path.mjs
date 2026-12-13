@@ -624,6 +624,35 @@ const solidNoSolid = await checkManifestInsertionsDetailed(store, solidNoSolidPa
 check(solidNoSolid.coverage.missing === 1 && /watertight solid/.test(solidNoSolid.coverage.missingDetails[0]?.reason ?? ''),
   'a no-solid waiver on a watertight solid is rejected (it cannot hide a blocker)', JSON.stringify(solidNoSolid.coverage.missingDetails));
 
+const groupCovPath = covPath('cov-group.json', [
+  { id: 'base', kind: 'part', version: 'v125',
+    insertions: [{ axis: [0, 0, -1], travelMm: 30, by: 'user', note: 'fixture: group test base' }] },
+  { id: 'host', kind: 'part', version: 'v126', insertions: [{ along: '轴', travelMm: 30 }] },
+  { id: 'member', kind: 'part', version: 'v127', attachedTo: 'host' },
+]);
+const groupCov = await checkManifestInsertionsDetailed(store, groupCovPath);
+check(groupCov.coverage.grouped === 1 && groupCov.coverage.missing === 0 &&
+  groupCov.coverage.groupedParts.includes('member') &&
+  groupCov.coverage.groups.some((g) => g.host === 'host' && g.members.includes('member')),
+  'a member attached to a host is covered by the host, not counted as missing', JSON.stringify(groupCov.coverage));
+check(groupCov.results.length === 2 && groupCov.results.some((r) => r.part === 'host' && r.verdict === 'free') &&
+  !groupCov.results.some((r) => r.part === 'member'),
+  'the host path is swept with the member in its union; the member is not a separate result',
+  JSON.stringify(groupCov.results));
+const groupMissingPath = covPath('cov-group-missing.json', [
+  { id: 'base', kind: 'part', version: 'v125',
+    insertions: [{ axis: [0, 0, -1], travelMm: 30, by: 'user', note: 'fixture: group test base' }] },
+  { id: 'host', kind: 'part', version: 'v126' },
+  { id: 'member', kind: 'part', version: 'v127', attachedTo: 'host' },
+]);
+const groupMissing = await checkManifestInsertionsDetailed(store, groupMissingPath);
+const groupMissingReport = { overallStatus: 'pass', summary: {} };
+applyInsertionResults(groupMissingReport, groupMissing.results, groupMissing.coverage);
+check(groupMissing.coverage.grouped === 1 && groupMissing.coverage.missing === 1 &&
+  groupMissing.coverage.missingParts.includes('host') && groupMissingReport.overallStatus === 'fail',
+  'an unpathed host fails the group even though its member is covered',
+  JSON.stringify({ coverage: groupMissing.coverage, status: groupMissingReport.overallStatus }));
+
 const pipCovPath = covPath('cov-pip.json', [
   { id: 'a', kind: 'part', version: 'v114' },
   { id: 'b', kind: 'part', version: 'v115' },
@@ -691,6 +720,41 @@ const printedWithPath = validateManifest({
 });
 check(printedWithPath.some((i) => i.path.endsWith('/printInPlace/0/a')),
   'a printed-in-place part cannot also declare a path', JSON.stringify(printedWithPath));
+const groupDoc = (children) => ({
+  schemaVersion: 1,
+  root: { id: 'g', kind: 'assembly', children },
+});
+const unknownAttach = validateManifest(groupDoc([
+  { id: 'a', kind: 'part', version: 'v001', attachedTo: 'nope' },
+]));
+check(unknownAttach.some((i) => i.path.endsWith('/attachedTo')),
+  'attachedTo must name a real part', JSON.stringify(unknownAttach));
+const selfAttach = validateManifest(groupDoc([
+  { id: 'a', kind: 'part', version: 'v001', attachedTo: 'a' },
+]));
+check(selfAttach.some((i) => i.path.endsWith('/attachedTo')),
+  'a part cannot attach to itself', JSON.stringify(selfAttach));
+const cycleAttach = validateManifest(groupDoc([
+  { id: 'a', kind: 'part', version: 'v001', attachedTo: 'b' },
+  { id: 'b', kind: 'part', version: 'v002', attachedTo: 'a' },
+]));
+check(cycleAttach.some((i) => /cycle/.test(i.got)),
+  'a group cycle is refused (there would be no root host)', JSON.stringify(cycleAttach));
+const attachWithPath = validateManifest(groupDoc([
+  { id: 'a', kind: 'part', version: 'v001', attachedTo: 'b', insertions: [{ along: '轴', travelMm: 5 }] },
+  { id: 'b', kind: 'part', version: 'v002' },
+]));
+check(attachWithPath.some((i) => i.path.endsWith('/attachedTo') && /no top-level path/.test(i.expected)),
+  'a group member cannot also declare a top-level path', JSON.stringify(attachWithPath));
+const attachOnAssembly = validateManifest({
+  schemaVersion: 1,
+  root: { id: 'g', kind: 'assembly', children: [
+    { id: 'sub', kind: 'assembly', attachedTo: 'a', children: [] },
+    { id: 'a', kind: 'part', version: 'v001' },
+  ] },
+});
+check(attachOnAssembly.some((i) => i.path.endsWith('/attachedTo') && /part node/.test(i.expected)),
+  'attachedTo is part-only', JSON.stringify(attachOnAssembly));
 
 // ── 6. the status rules and the tool wiring ────────────────────────────────
 const fake = () => ({ overallStatus: 'pass', summary: {} });

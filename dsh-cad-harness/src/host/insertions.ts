@@ -32,6 +32,7 @@ import {
   type ManifestNode,
 } from './manifest.ts';
 import { applyAffine, partWorldAffine, rotateVec, type Affine } from './assembly-check.ts';
+import { collectGroups, groupMemberIds, groupUnion } from './groups.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
 import { isWatertight, meshVolume, parseBinaryStl, writeBinaryStl, boundingBox } from './mesh.ts';
 import { validateAssembly } from './assembly.ts';
@@ -103,6 +104,10 @@ export interface InsertionCoverage {
   declared: number;
   /** Parts covered by a waiver or by printInPlace (not an assembly step). */
   waived: number;
+  /** Parts covered by `attachedTo`: they travel with their root host. */
+  grouped: number;
+  groupedParts: string[];
+  groups: { host: string; members: string[] }[];
   /** Parts with neither a path nor a valid waiver. */
   missing: number;
   missingParts: string[];
@@ -146,7 +151,7 @@ export function applyInsertionResults(
     summary: {
       insertions?: {
         total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number;
-        parts?: number; declared?: number; waived?: number; missing?: number;
+        parts?: number; declared?: number; waived?: number; grouped?: number; missing?: number;
       };
     };
   },
@@ -172,6 +177,7 @@ export function applyInsertionResults(
           parts: coverage.parts,
           declared: coverage.declared,
           waived: coverage.waived,
+          grouped: coverage.grouped,
           missing: coverage.missing,
         }
       : {}),
@@ -255,9 +261,13 @@ async function waiverProblem(
 async function computeInsertionCoverage(
   store: VersionStore,
   manifest: { printInPlace?: { a: string; b: string }[] },
-  flats: { node: ManifestNode; path: string[] }[],
+  flats: FlatPart[],
 ): Promise<InsertionCoverage> {
   const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
+  const groups = collectGroups(flats);
+  const groupedParts = [...groups.values()].flatMap((g) => g.members.map((m) => m.node.id));
+  const groupedSet = new Set(groupedParts);
+  const groupSummary = [...groups.values()].map((g) => ({ host: g.host.node.id, members: g.members.map((m) => m.node.id) }));
   const missingParts: string[] = [];
   const missingDetails: { part: string; reason: string }[] = [];
   const waivedParts: InsertionCoverage['waivedParts'] = [];
@@ -266,6 +276,7 @@ async function computeInsertionCoverage(
   let waived = 0;
   for (const flat of flats) {
     const node = flat.node;
+    if (groupedSet.has(node.id)) continue;
     if ((node.insertions ?? []).length > 0) {
       declared++;
       continue;
@@ -294,6 +305,9 @@ async function computeInsertionCoverage(
     parts: flats.length,
     declared,
     waived,
+    grouped: groupedParts.length,
+    groupedParts,
+    groups: groupSummary,
     missing: missingParts.length,
     missingParts,
     missingDetails,
@@ -338,10 +352,34 @@ export async function checkManifestInsertionsDetailed(
   // rather than answered on partial geometry.
   const sweepParts: SweepPart[] = [];
   const poseAffines = new Map<string, Affine>();
+  const groups = collectGroups(flats);
+  const memberIds = groupMemberIds(groups);
   let missingPart: string | null = null;
   let poseProblem: string | null = null;
+  let groupProblem: string | null = null;
   for (const flat of flats) {
     const node = flat.node;
+    if (memberIds.has(node.id)) continue;
+    if (groups.has(node.id)) {
+      // The host's path is the group's path; the union is what travels. A host
+      // with a waiver or no declaration has nothing to sweep.
+      if ((node.insertions ?? []).length === 0) continue;
+      if (flat.transform?.pose) {
+        const world = await partWorldAffine(store, node);
+        if (world.poseError) {
+          poseProblem ??= world.poseError;
+          continue;
+        }
+        poseAffines.set(node.id, world.affine);
+      }
+      const union = await groupUnion(store, groups.get(node.id)!);
+      if ('error' in union) {
+        groupProblem ??= union.error;
+        continue;
+      }
+      sweepParts.push({ name: node.id, path: union.path, rotate: [0, 0, 0], translate: [0, 0, 0] });
+      continue;
+    }
     if (node.version === undefined || node.version === '') continue;
     const path = join(store.root, 'versions', node.version, 'model.stl');
     // A human-signed no-solid waiver says the mesh cannot be swept; including it
@@ -371,6 +409,17 @@ export async function checkManifestInsertionsDetailed(
       rotate: (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number],
       translate: (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number],
     });
+  }
+
+  // A group can leave exactly ONE moving unit (host + members) even though the
+  // manifest has several part nodes. With no other sweepable part there is
+  // nothing to collide with, so the host's declared path is clear at t=0.
+  if (sweepParts.length === 1 && declarations.length > 0) {
+    const only = sweepParts[0]!.name;
+    const onlyFlat = flats.find((f) => f.node.id === only);
+    if (onlyFlat && flats.every((f) => f.node.id === only || memberIds.has(f.node.id))) {
+      return { results: await singlePartInsertions(store, onlyFlat), coverage };
+    }
   }
 
   // The declared paths, for the removal sequence: a part whose insertion is
@@ -422,6 +471,10 @@ export async function checkManifestInsertionsDetailed(
         ...(decl.note ? { note: decl.note } : {}),
       };
       const skip = (reason: string): InsertionResult => ({ ...base, verdict: 'skipped', reason });
+      if (groupProblem) {
+        results.push(skip(`a part group cannot be merged (${groupProblem}); the sweep would miss what travels with its host`));
+        continue;
+      }
       if (poseProblem) {
         results.push(skip(`a transform.pose cannot be placed (${poseProblem}); the sweep would lie`));
         continue;
