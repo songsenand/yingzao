@@ -552,7 +552,7 @@ export interface AssemblyCheckReport {
     printInPlace?: { total: number; pass: number; fail: number; skipped: number };
     insertions?: {
       total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number;
-      parts?: number; declared?: number; waived?: number; grouped?: number; missing?: number;
+      parts?: number; declared?: number; waived?: number; grouped?: number; units?: number; missing?: number;
     };
   };
   overallStatus: 'pass' | 'check' | 'fail';

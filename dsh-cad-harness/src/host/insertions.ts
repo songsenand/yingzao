@@ -32,7 +32,7 @@ import {
   type ManifestNode,
 } from './manifest.ts';
 import { applyAffine, partWorldAffine, rotateVec, type Affine } from './assembly-check.ts';
-import { collectGroups, groupMemberIds, groupUnion } from './groups.ts';
+import { assemblyUnits, collectGroups, groupMemberIds, groupUnion, unitLeafIds, unitUnion } from './groups.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
 import { isWatertight, meshVolume, parseBinaryStl, writeBinaryStl, boundingBox } from './mesh.ts';
 import { validateAssembly } from './assembly.ts';
@@ -108,6 +108,11 @@ export interface InsertionCoverage {
   grouped: number;
   groupedParts: string[];
   groups: { host: string; members: string[] }[];
+  /** Root-level subassembly units (assembly nodes with insertions). */
+  units: number;
+  unitHosts: string[];
+  /** Leaf parts covered by a subassembly unit (they travel with it). */
+  unitParts: string[];
   /** Parts with neither a path nor a valid waiver. */
   missing: number;
   missingParts: string[];
@@ -151,7 +156,7 @@ export function applyInsertionResults(
     summary: {
       insertions?: {
         total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number;
-        parts?: number; declared?: number; waived?: number; grouped?: number; missing?: number;
+        parts?: number; declared?: number; waived?: number; grouped?: number; units?: number; missing?: number;
       };
     };
   },
@@ -178,6 +183,7 @@ export function applyInsertionResults(
           declared: coverage.declared,
           waived: coverage.waived,
           grouped: coverage.grouped,
+          units: coverage.units,
           missing: coverage.missing,
         }
       : {}),
@@ -260,13 +266,16 @@ async function waiverProblem(
 /** Per-PART accounting. Missing is the only thing that can fail the run. */
 async function computeInsertionCoverage(
   store: VersionStore,
-  manifest: { printInPlace?: { a: string; b: string }[] },
+  manifest: { root: ManifestNode; printInPlace?: { a: string; b: string }[] },
   flats: FlatPart[],
 ): Promise<InsertionCoverage> {
   const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
   const groups = collectGroups(flats);
   const groupedParts = [...groups.values()].flatMap((g) => g.members.map((m) => m.node.id));
   const groupedSet = new Set(groupedParts);
+  const units = assemblyUnits(manifest.root);
+  const unitParts = units.flatMap((u) => unitLeafIds(u));
+  const unitSet = new Set(unitParts);
   const groupSummary = [...groups.values()].map((g) => ({ host: g.host.node.id, members: g.members.map((m) => m.node.id) }));
   const missingParts: string[] = [];
   const missingDetails: { part: string; reason: string }[] = [];
@@ -276,7 +285,7 @@ async function computeInsertionCoverage(
   let waived = 0;
   for (const flat of flats) {
     const node = flat.node;
-    if (groupedSet.has(node.id)) continue;
+    if (groupedSet.has(node.id) || unitSet.has(node.id)) continue;
     if ((node.insertions ?? []).length > 0) {
       declared++;
       continue;
@@ -301,6 +310,13 @@ async function computeInsertionCoverage(
     missingParts.push(node.id);
     missingDetails.push({ part: node.id, reason: 'no insertions and no insertionWaived' });
   }
+  for (const unit of units) {
+    if ((unit.insertions ?? []).length === 0) {
+      missingParts.push(unit.id);
+      missingDetails.push({ part: unit.id, reason: 'root-level subassembly unit has no insertions path' });
+    }
+  }
+
   return {
     parts: flats.length,
     declared,
@@ -308,6 +324,9 @@ async function computeInsertionCoverage(
     grouped: groupedParts.length,
     groupedParts,
     groups: groupSummary,
+    units: units.length,
+    unitHosts: units.map((u) => u.id),
+    unitParts,
     missing: missingParts.length,
     missingParts,
     missingDetails,
@@ -330,6 +349,12 @@ export async function checkManifestInsertionsDetailed(
   const flats = flattenParts(manifest.root);
   const coverage = await computeInsertionCoverage(store, manifest, flats);
   const declarations = flats.filter((f) => (f.node.insertions ?? []).length > 0);
+  const units = assemblyUnits(manifest.root);
+  const unitLeaves = new Set(units.flatMap((u) => unitLeafIds(u)));
+  const targets: FlatPart[] = [
+    ...declarations,
+    ...units.filter((u) => (u.insertions ?? []).length > 0).map((u) => ({ id: u.id, node: u, path: [u.id], transform: undefined })),
+  ];
   // Printed-in-place parts are never removal steps: keeping them present is the
   // point (a part blocked only by a printed pair is blocked, not blocked-until).
   const nonRemovable = [...new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]))];
@@ -337,7 +362,7 @@ export async function checkManifestInsertionsDetailed(
   const poseCache = new Map<string, { bytes: Uint8Array; aabb: { min: [number, number, number]; max: [number, number, number] } }>();
 
   // Nothing declared: the coverage rows are the answer, and no sweep is needed.
-  if (declarations.length === 0) return { results: [], coverage };
+  if (targets.length === 0) return { results: [], coverage };
 
   // A lone part has nothing to collide with, so a worker call would be rejected
   // ("retention needs at least two parts"). Answer it here: the path is clear by
@@ -357,8 +382,18 @@ export async function checkManifestInsertionsDetailed(
   let missingPart: string | null = null;
   let poseProblem: string | null = null;
   let groupProblem: string | null = null;
+  let unitProblem: string | null = null;
+  for (const unit of units) {
+    const u = await unitUnion(store, unit);
+    if ('error' in u) {
+      unitProblem ??= u.error;
+      continue;
+    }
+    sweepParts.push({ name: unit.id, path: u.path, rotate: [0, 0, 0], translate: [0, 0, 0] });
+  }
   for (const flat of flats) {
     const node = flat.node;
+    if (unitLeaves.has(node.id)) continue;
     if (memberIds.has(node.id)) continue;
     if (groups.has(node.id)) {
       // The host's path is the group's path; the union is what travels. A host
@@ -414,10 +449,12 @@ export async function checkManifestInsertionsDetailed(
   // A group can leave exactly ONE moving unit (host + members) even though the
   // manifest has several part nodes. With no other sweepable part there is
   // nothing to collide with, so the host's declared path is clear at t=0.
-  if (sweepParts.length === 1 && declarations.length > 0) {
+  if (sweepParts.length === 1 && targets.length > 0) {
     const only = sweepParts[0]!.name;
+    const unit = units.find((u) => u.id === only);
+    if (unit) return { results: singleUnitInsertions(unit), coverage };
     const onlyFlat = flats.find((f) => f.node.id === only);
-    if (onlyFlat && flats.every((f) => f.node.id === only || memberIds.has(f.node.id))) {
+    if (onlyFlat && flats.every((f) => f.node.id === only || memberIds.has(f.node.id) || unitLeaves.has(f.node.id))) {
       return { results: await singlePartInsertions(store, onlyFlat), coverage };
     }
   }
@@ -437,7 +474,7 @@ export async function checkManifestInsertionsDetailed(
     pressMm3?: number;
     bandMm?: number;
   }> = {};
-  for (const flat of declarations) {
+  for (const flat of targets) {
     for (const decl of flat.node.insertions ?? []) {
       const holes = await resolveDeclaredAxis(store, flat, decl, poseAffines);
       if ('error' in holes) continue;
@@ -454,7 +491,7 @@ export async function checkManifestInsertionsDetailed(
   }
 
   const results: InsertionResult[] = [];
-  for (const flat of declarations) {
+  for (const flat of targets) {
     const node = flat.node;
     for (const decl of node.insertions ?? []) {
       const base: InsertionResult = {
@@ -471,6 +508,10 @@ export async function checkManifestInsertionsDetailed(
         ...(decl.note ? { note: decl.note } : {}),
       };
       const skip = (reason: string): InsertionResult => ({ ...base, verdict: 'skipped', reason });
+      if (unitProblem) {
+        results.push(skip(`a subassembly unit cannot be merged (${unitProblem}); the sweep would miss what travels inside it`));
+        continue;
+      }
       if (groupProblem) {
         results.push(skip(`a part group cannot be merged (${groupProblem}); the sweep would miss what travels with its host`));
         continue;
@@ -483,7 +524,7 @@ export async function checkManifestInsertionsDetailed(
         results.push(skip(`part "${missingPart}" has no model.stl on disk — the sweep would miss a blocker`));
         continue;
       }
-      if (node.version === undefined || node.version === '') {
+      if (node.kind === 'part' && (node.version === undefined || node.version === '')) {
         results.push(skip('the part has no version (BOM-only), so there is no mesh to slide'));
         continue;
       }
@@ -1008,6 +1049,43 @@ async function singlePartInsertions(store: VersionStore, flat: FlatPart): Promis
       entrySides: decl.from ? [decl.from] : ['+', '-'],
       clearedAt: 0,
       reason: 'the assembly has only this part; the path is clear by definition',
+    });
+  }
+  return out;
+}
+
+/** A lone root-level assembly unit has nothing to collide with: its path is clear at t=0. */
+function singleUnitInsertions(unit: ManifestNode): InsertionResult[] {
+  const out: InsertionResult[] = [];
+  for (const decl of unit.insertions ?? []) {
+    const base: InsertionResult = {
+      part: unit.id,
+      version: null,
+      ...(decl.axis ? { axis: norm(decl.axis) } : {}),
+      by: decl.by ?? 'assumed',
+      ...(decl.from ? { from: decl.from } : {}),
+      axisWorld: [0, 0, 0],
+      travelMm: decl.travelMm,
+      verdict: 'skipped',
+      entrySides: [],
+      ...(decl.note ? { note: decl.note } : {}),
+    };
+    if (!decl.axis) {
+      out.push({ ...base, reason: 'a subassembly unit needs a world axis (an assembly has no datum)' });
+      continue;
+    }
+    const dir = norm(decl.axis);
+    if (dir[0] === 0 && dir[1] === 0 && dir[2] === 0) {
+      out.push({ ...base, reason: 'the declared axis is zero-length' });
+      continue;
+    }
+    out.push({
+      ...base,
+      verdict: 'free',
+      axisWorld: dir,
+      entrySides: decl.from ? [decl.from] : ['+', '-'],
+      clearedAt: 0,
+      reason: 'the assembly has only this unit; the path is clear by definition',
     });
   }
   return out;

@@ -116,3 +116,98 @@ export async function groupUnion(
     return { error: `group "${group.host.node.id}" could not be merged: ${(e as Error).message}` };
   }
 }
+
+/**
+ * A root-level assembly node used as a subassembly unit (v1: a direct child of
+ * the root may declare `insertions`; nested assemblies are containers inside it).
+ */
+export function assemblyUnits(root: FlatPart['node']): FlatPart['node'][] {
+  return (root.children ?? []).filter((n) => n.kind === 'assembly');
+}
+
+export function unitLeafIds(unit: FlatPart['node']): string[] {
+  const out: string[] = [];
+  const walk = (n: FlatPart['node']) => {
+    if (n.kind === 'part') out.push(n.id);
+    for (const c of n.children ?? []) walk(c);
+  };
+  walk(unit);
+  return out;
+}
+
+type MeshPart = { name: string; path: string; transform?: { rotate?: number[]; translate?: number[] } };
+
+async function mergeParts(parts: MeshPart[], label: string): Promise<{ path: string } | { error: string }> {
+  if (parts.length === 0) return { error: `${label} has no geometry to merge` };
+  try {
+    const worker = await ensurePythonWorker();
+    const out = join(await workerScratchDir(), `unit-${label}-${randomUUID()}.stl`);
+    await worker.request('merge_solids', { parts, out, header: `dsh-cad unit ${label}` });
+    return { path: out };
+  } catch (e) {
+    return { error: `${label} could not be merged: ${(e as Error).message}` };
+  }
+}
+
+async function partMesh(store: VersionStore, node: FlatPart['node']): Promise<MeshPart | { error: string }> {
+  if (!node.version) return { error: `part "${node.id}" has no version` };
+  const path = join(store.root, 'versions', node.version, 'model.stl');
+  if (!existsSync(path)) return { error: `part "${node.id}" has no model.stl` };
+  if (node.transform?.pose) {
+    const world = await partWorldAffine(store, node);
+    if (world.poseError) return { error: `part "${node.id}": ${world.poseError}` };
+    return { name: node.id, path: await bakeWorldPart(path, world.affine, node.id) };
+  }
+  return {
+    name: node.id,
+    path,
+    transform: {
+      rotate: (node.transform?.rotate ?? [0, 0, 0]) as number[],
+      translate: (node.transform?.translate ?? [0, 0, 0]) as number[],
+    },
+  };
+}
+
+/**
+ * Mesh of an assembly node IN ITS PARENT FRAME. Children parts carry their own
+ * local transform; a child assembly is recursively placed in this frame, so the
+ * result composes arbitrary nesting without a separate affine walk. The node's
+ * own transform is applied last, which puts the unit in the parent frame.
+ */
+async function assemblyMeshInParent(
+  store: VersionStore,
+  node: FlatPart['node'],
+): Promise<{ path: string } | { error: string }> {
+  const childParts: MeshPart[] = [];
+  for (const child of node.children ?? []) {
+    if (child.kind === 'part') {
+      const p = await partMesh(store, child);
+      if ('error' in p) return p;
+      childParts.push(p);
+    } else {
+      const u = await assemblyMeshInParent(store, child);
+      if ('error' in u) return u;
+      // Already in this node's frame: no second placement.
+      childParts.push({ name: child.id, path: u.path });
+    }
+  }
+  const union = await mergeParts(childParts, `${node.id}-local`);
+  if ('error' in union) return union;
+  const t = node.transform;
+  if (!t || ((t.rotate ?? [0, 0, 0]).every((v) => v === 0) && (t.translate ?? [0, 0, 0]).every((v) => v === 0))) {
+    return union;
+  }
+  return mergeParts([{
+    name: node.id,
+    path: union.path,
+    transform: { rotate: (t.rotate ?? [0, 0, 0]) as number[], translate: (t.translate ?? [0, 0, 0]) as number[] },
+  }], `${node.id}-placed`);
+}
+
+/** World-frame union of a root-level subassembly unit. */
+export async function unitUnion(
+  store: VersionStore,
+  node: FlatPart['node'],
+): Promise<{ path: string } | { error: string }> {
+  return assemblyMeshInParent(store, node);
+}

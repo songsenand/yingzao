@@ -280,3 +280,4 @@ S3 的断言（可证伪的出口）：
 5. **单件与 pose**：单零件短路 `free` / `clearedAt 0`；`transform.pose` 烘焙后扫掠。
 6. **补路径入口**：`plan_paths` 支持 `part:"*"`，一次返回所有缺路径件的候选（datum 或 ±X/±Y/±Z），仍只读。
 7. **成组（`attachedTo`，2026-12-13）**：成员先装到 host 上、随 host 进出，不需要自己的顶层路径；覆盖计数为 `grouped`。传递到根 host；成员不能有 `insertions`/`insertionWaived`，不能成环，不能与 `printInPlace` 重复。检查用 `merge_solids` 并成世界刚体再扫；`plan_paths` 只对 host 出候选。
+8. **子装配单元（v1，2026-12-13）**：root 的直接子 assembly 是一条路径的单元（只能 `axis`，不能 `along`）；其全部后代由单元覆盖，不能再声明顶层路径/waiver/attachedTo。单元按嵌套 transform 用 `merge_solids` 合成世界刚体；嵌套 assembly 只是容器。内部零件的装配路径 v1 不检查，`plan_paths` 只对单元出候选。

@@ -7,7 +7,7 @@ import { readVersionDatums, type VersionStore } from './version.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
 import { parseBinaryStl, writeBinaryStl } from './mesh.ts';
 import { applyAffine, partWorldAffine, rotateVec, type Affine } from './assembly-check.ts';
-import { collectGroups, groupMemberIds, groupUnion } from './groups.ts';
+import { assemblyUnits, collectGroups, groupMemberIds, groupUnion, unitLeafIds, unitUnion } from './groups.ts';
 
 /**
  * Batch path search: one worker call, many candidates. This is the ENGINE half
@@ -118,6 +118,9 @@ export async function planPaths(
   const manifest = await loadAssemblyManifest(manifestPath);
   const flats = flattenParts(manifest.root);
   const byId = new Map(flats.map((f) => [f.node.id, f]));
+  const units = assemblyUnits(manifest.root);
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  const unitLeaves = new Set(units.flatMap((u) => unitLeafIds(u)));
 
   const errors: PlannedPath[] = [];
   // `part: "*"` expands to every part that still needs a path (no insertions,
@@ -131,6 +134,7 @@ export async function planPaths(
       continue;
     }
     for (const flat of flats) {
+      if (unitLeaves.has(flat.node.id)) continue; // covered by the subassembly unit
       if (flat.node.attachedTo) continue; // covered by the root host's path
       if ((flat.node.insertions ?? []).length > 0 || flat.node.insertionWaived || printed.has(flat.node.id)) continue;
       if (!flat.node.version) {
@@ -161,13 +165,36 @@ export async function planPaths(
         }
       }
     }
+    // A root-level subassembly without a stored unit path: search it as a unit.
+    for (const unit of units) {
+      if ((unit.insertions ?? []).length > 0) continue;
+      const common = {
+        travelMm: spec.travelMm,
+        ...(spec.sides ? { sides: spec.sides } : {}),
+        ...(spec.twistDeg !== undefined ? { twistDeg: spec.twistDeg } : {}),
+        ...(spec.unseatMm !== undefined ? { unseatMm: spec.unseatMm } : {}),
+        ...(spec.snapMaxMm3 !== undefined ? { snapMaxMm3: spec.snapMaxMm3 } : {}),
+      };
+      for (const axis of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        effective.push({ part: unit.id, ...common, axis: axis as [number, number, number] });
+      }
+    }
   }
 
   const parts: { name: string; path: string; rotate: number[]; translate: number[] }[] = [];
   const poseAffines = new Map<string, Affine>();
   const groups = collectGroups(flats);
   const memberIds = groupMemberIds(groups);
+  for (const unit of units) {
+    const u = await unitUnion(store, unit);
+    if ('error' in u) {
+      errors.push({ part: unit.id, axis: [0, 0, 0], verdict: 'error', reason: u.error });
+      continue;
+    }
+    parts.push({ name: unit.id, path: u.path, rotate: [0, 0, 0], translate: [0, 0, 0] });
+  }
   for (const flat of flats) {
+    if (unitLeaves.has(flat.node.id)) continue;
     if (memberIds.has(flat.node.id)) continue;
     if (groups.has(flat.node.id)) {
       const node = flat.node;
@@ -211,9 +238,98 @@ export async function planPaths(
 
   const candidates: Record<string, unknown>[] = [];
   for (const spec of effective) {
+    const unit = unitById.get(spec.part);
+    if (unit) {
+      if (spec.along) {
+        errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'an assembly unit has no datum; pass axis instead of along' });
+        continue;
+      }
+      if (!spec.axis) {
+        errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'an assembly unit needs a world axis' });
+        continue;
+      }
+      const dir = norm(spec.axis);
+      if (spec.twistDeg !== undefined && !spec.point) {
+        errors.push({ part: spec.part, axis: dir, verdict: 'error', reason: 'a twist needs a point on the axis' });
+        continue;
+      }
+      const poses: Record<string, unknown>[] = [];
+      for (const pose of spec.poses ?? []) {
+        const pu = unitById.get(pose.part);
+        if (pu) {
+          if (pose.along) {
+            errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose target "${pose.part}" is an assembly unit; use axis` });
+            break;
+          }
+          if (!pose.axis) {
+            errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose on unit "${pose.part}" needs axis` });
+            break;
+          }
+          poses.push({
+            part: pose.part, axis: norm(pose.axis), point: pose.point ?? [0, 0, 0],
+            ...(pose.angleDeg !== undefined ? { angleDeg: pose.angleDeg } : {}),
+            ...(pose.translateMm !== undefined ? { translateMm: pose.translateMm } : {}),
+          });
+          continue;
+        }
+        const pf = byId.get(pose.part);
+        if (!pf?.node.version) {
+          errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose part "${pose.part}" has no version` });
+          break;
+        }
+        if (unitLeaves.has(pf.node.id)) {
+          errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose target "${pose.part}" is inside a subassembly unit; pose the unit instead` });
+          break;
+        }
+        if (pf.node.attachedTo) {
+          errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose target "${pose.part}" is a group member; pose the root host instead` });
+          break;
+        }
+        let pdir: [number, number, number] | null = null;
+        let ppoint: [number, number, number] = pose.point ?? [0, 0, 0];
+        if (pose.along) {
+          const hit = await datumWorldAxis(store, pf, pose.along, poseAffines);
+          if ('error' in hit) {
+            errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose datum "${pose.along}" not found on "${pose.part}"` });
+            break;
+          }
+          pdir = hit.dir;
+          ppoint = hit.point;
+        } else if (pose.axis) {
+          pdir = norm(pose.axis);
+        }
+        if (!pdir) {
+          errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: `pose on "${pose.part}" needs along or axis` });
+          break;
+        }
+        poses.push({
+          part: pose.part, axis: pdir, point: ppoint,
+          ...(pose.angleDeg !== undefined ? { angleDeg: pose.angleDeg } : {}),
+          ...(pose.translateMm !== undefined ? { translateMm: pose.translateMm } : {}),
+        });
+      }
+      for (const side of spec.sides ?? ['+', '-']) {
+        const signed = dir.map((x) => (side === '-' ? -x : x)) as [number, number, number];
+        candidates.push({
+          part: spec.part,
+          axis: signed,
+          point: spec.point ?? [0, 0, 0],
+          travelMm: spec.travelMm,
+          ...(spec.twistDeg !== undefined ? { twistDeg: spec.twistDeg } : {}),
+          ...(spec.unseatMm !== undefined ? { unseatMm: spec.unseatMm } : {}),
+          ...(spec.snapMaxMm3 !== undefined ? { snapMaxMm3: spec.snapMaxMm3 } : {}),
+          ...(poses.length > 0 ? { poses } : {}),
+        });
+      }
+      continue;
+    }
     const flat = byId.get(spec.part);
     if (!flat?.node.version) {
       errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'part has no version' });
+      continue;
+    }
+    if (unitLeaves.has(flat.node.id)) {
+      errors.push({ part: spec.part, axis: [0, 0, 0], verdict: 'error', reason: 'part is inside a subassembly unit; plan the unit\'s path instead' });
       continue;
     }
     if (flat.node.attachedTo) {

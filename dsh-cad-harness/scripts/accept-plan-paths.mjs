@@ -77,6 +77,18 @@ try {
   groupManifest.root.children.find((c) => c.id === 'cover').attachedTo = 'part';
   const groupPath = join(root, 'assembly-group.json');
   writeFileSync(groupPath, JSON.stringify(groupManifest, null, 2));
+  // A root-level subassembly unit: its leaves are one body, and the leaves must
+  // never be offered as separate candidates.
+  const unitManifest = JSON.parse(JSON.stringify(manifest));
+  const baseNode = unitManifest.root.children.find((c) => c.id === 'base');
+  const partNode = unitManifest.root.children.find((c) => c.id === 'part');
+  const coverNode = unitManifest.root.children.find((c) => c.id === 'cover');
+  unitManifest.root.children = [
+    baseNode,
+    { id: 'sub', kind: 'assembly', children: [partNode, coverNode] },
+  ];
+  const unitPath = join(root, 'assembly-unit.json');
+  writeFileSync(unitPath, JSON.stringify(unitManifest, null, 2));
 
   const t0 = Date.now();
   const rows = await planPaths(project.store, manifestPath, [
@@ -147,6 +159,15 @@ check('all seven candidates are answered in the same call', rows.length === 7, `
     !groupBackfill.some((r) => r.part === 'cover') &&
       groupBackfill.some((r) => r.part === 'part' && r.verdict !== 'error'),
     JSON.stringify(groupBackfill.map((r) => r.part)));
+  const unitRows = await planPaths(project.store, unitPath, [{ part: 'sub', axis: [0, 0, 1], travelMm: 40, sides: ['+'] }]);
+  check('a subassembly unit is searched as one body',
+    unitRows.length === 1 && unitRows[0].part === 'sub' && unitRows[0].verdict !== 'error',
+    JSON.stringify(unitRows));
+  const unitBackfill = await planPaths(project.store, unitPath, [{ part: '*', travelMm: 40, sides: ['+'] }]);
+  check('a unit leaf is not offered as its own candidate; the unit is',
+    !unitBackfill.some((r) => r.part === 'part' || r.part === 'cover') &&
+      unitBackfill.some((r) => r.part === 'sub' && r.verdict !== 'error'),
+    JSON.stringify(unitBackfill.map((r) => r.part)));
   console.log(`      one call, ${rows.length} candidates: ${ms}ms`);
 
   // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);

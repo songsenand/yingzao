@@ -3251,7 +3251,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'write_assembly',
     description:
-      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, the external size limit `limits`, and every assumption) — delivery_audit prints the assumed ones. A brief is written WHOLE: `merge` replaces the object, so a partial `brief` is refused instead of silently dropping fields. Insertion paths are a required disposition: every part needs exactly one `insertions` entry or a human-signed `insertionWaived`; a missing path makes `check_assembly` fail. Search alternatives with `plan_paths`, then write the chosen one. A real write also creates `assembly/budget.json` next to the manifest when it is missing (groups from the manifest, exposure mixed, envelope derived from `brief.limits`); it never overwrites one, and `info` carries non-finding notes such as a printed part with no group. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
+      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, the external size limit `limits`, and every assumption) — delivery_audit prints the assumed ones. A brief is written WHOLE: `merge` replaces the object, so a partial `brief` is refused instead of silently dropping fields. Insertion paths are a required disposition: every part needs exactly one `insertions` entry or a human-signed `insertionWaived`; a missing path makes `check_assembly` fail. A DIRECT child `kind:"assembly"` is a subassembly unit: it needs one axis-only `insertions` path, all of its descendants are covered by it, and a nested assembly is a container that cannot declare its own path. Search alternatives with `plan_paths`, then write the chosen one. A real write also creates `assembly/budget.json` next to the manifest when it is missing (groups from the manifest, exposure mixed, envelope derived from `brief.limits`); it never overwrites one, and `info` carries non-finding notes such as a printed part with no group. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
     parameters: {
       manifestPath: { type: 'string', description: 'Workspace-relative manifest path; default assembly/assembly.json. Must stay inside the project workspace.' },
       mode: { type: 'string', enum: ['create', 'merge', 'replace'], description: 'Default merge. merge/replace require expectedRevision (from the last write/check).' },
@@ -11772,6 +11772,7 @@ export function registerCadTools(
             (report.summary.insertions.warnings ? ` / ${report.summary.insertions.warnings} 压装警告` : '') +
             (report.summary.insertions.waived ? ` / ${report.summary.insertions.waived} 豁免` : '') +
             (report.summary.insertions.grouped ? ` / ${report.summary.insertions.grouped} 随组` : '') +
+            (report.summary.insertions.units ? ` / ${report.summary.insertions.units} 子装配` : '') +
             (report.summary.insertions.missing ? ` / ${report.summary.insertions.missing} 缺路径` : '') +
             (report.summary.printInPlace ? ` / 套打 ${report.summary.printInPlace.pass}过 ${report.summary.printInPlace.fail}败` : '')
           : ''),
@@ -11893,6 +11894,7 @@ export function registerCadTools(
                   declared: { type: 'integer' },
                   waived: { type: 'integer' },
                   grouped: { type: 'integer' },
+                  units: { type: 'integer' },
                   missing: { type: 'integer' },
                 },
               },
@@ -11953,12 +11955,15 @@ export function registerCadTools(
           },
           insertionCoverage: {
             type: 'object', additionalProperties: false,
-            description: 'Per-PART coverage. missing>0 fails the check; waived parts are decisions, not passes; grouped parts (attachedTo) travel with their host. printed parts are not an assembly step.',
+            description: 'Per-body coverage. missing>0 fails the check; waived parts are decisions, not passes; grouped parts (attachedTo) travel with their host; units (root-level assembly nodes) travel with their leaves. printed parts are not an assembly step.',
             properties: {
               parts: { type: 'integer', required: true },
               declared: { type: 'integer', required: true },
               waived: { type: 'integer', required: true },
               grouped: { type: 'integer', required: true },
+              units: { type: 'integer', required: true },
+              unitHosts: { type: 'array', items: { type: 'string' } },
+              unitParts: { type: 'array', items: { type: 'string' } },
               groupedParts: { type: 'array', items: { type: 'string' } },
               groups: { type: 'array', items: { type: 'object', additionalProperties: true } },
               missing: { type: 'integer', required: true },
@@ -12125,7 +12130,7 @@ export function registerCadTools(
       'blocking step, and the twist collision peak. This is the ENGINE half of agent planning: the agent proposes axes/sides/twist/unseat and ' +
       'reads the table; the engine owns the continuous parameters. A `poses` entry moves ANOTHER part aside (rotate/translate) as a hypothetical service pose. It writes nothing. free is NECESSARY ONLY (rigid, static, single segment ' +
       'or twist/unseat); strain, force, gravity, fixtures and order optimality are NOT verified. After choosing, declare the path with ' +
-      'cad_assembly write and re-run the check. Use part:"*" to expand to every part that still lacks a path or waiver (backfill mode; one call returns candidates for the whole assembly). `attachedTo` groups are searched as the host union; members are not offered as separate candidates.',
+      'cad_assembly write and re-run the check. Use part:"*" to expand to every part that still lacks a path or waiver, and every root-level subassembly unit that lacks one (backfill mode; one call returns candidates for the whole assembly). `attachedTo` groups and subassembly units are searched as one union; members/leaves are not offered as separate candidates. A subassembly unit has no datum: pass axis, not along.',
     parameters: {
       manifestPath: {
         type: 'string',

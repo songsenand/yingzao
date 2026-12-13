@@ -9938,3 +9938,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-insert-path` 新增“snapFit 缺 by 被结构拒绝”；`accept-delivery-audit` 新增 `insertion-snap-cap` / `insertion-snap-assumed` / `insertion-snap` 三条断言（cap 1000、measured 49.2 → 两条 warn + 一条 info），全绿；`accept-p3`、`accept-docs-consistency`、`accept-token-budget`、`npm run build` 全绿。
 
 **影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`、`src/host/insertions.ts`、`src/host/delivery-audit.ts`、`accept-insert-path.mjs`、`accept-delivery-audit.mjs`、docs/llm 中英、spec。**边界：** cap 仍是人的声明；审计只让差距可见，不替人做“这是不是卡扣”的判断。
+
+## 2026-12-13：子装配单元 v1——root 直接子 assembly 作为一条路径的刚体
+
+**触发条件：** 第 1 条（用户批准“成组/子装配”并继续）、第 3 条（契约数据模型与检查语义，回退代价高）、第 4 条（影响 schema、insertions、plan_paths、审计、测试与文档）。
+
+**要解决的问题：** 真实装配里有一整台子装配（电机+齿轮+壳）先装好、再整体装进主机。只做 `attachedTo` 的“零件随 host”覆盖不了“子装配自身是一条路径”；把它的每个叶子都写整机路径又必然被彼此挡住。
+
+**决策内容：**
+
+1. root 的**直接子** `kind:"assembly"` 是一个单元；单元必须有一条 `insertions`，且只能用世界 `axis`（assembly 没有 datum，不能用 `along`）。
+2. 单元的全部后代由这条路径覆盖：它们不能再声明 `insertions`/`insertionWaived`/`attachedTo`。嵌套的 assembly 只是容器，不能再声明自己的路径。
+3. 几何：单元按嵌套 `transform`（translate/rotate/pose）用 `merge_solids` 递归合成一个**世界坐标刚体**，扫描时像一件一样移动；`plan_paths` 对单元出候选，不把叶子单独当候选。
+4. 覆盖：单元没有路径时计 `missing`（不是结构错误，`plan_paths` 仍能读取并补路径）；`insertionCoverage` 增 `units/unitHosts/unitParts`，summary 增 `units`。
+5. **v1 不检查内部装配**：叶子怎么装进子装配、内部拆卸顺序、子装配自己的 `assemblyStage` 都不在本条；本条只保证“整台子装配怎么进出主机”。
+
+**理由：** 子装配作为一个刚体进出时，主机检查只需要一个移动单位；把内部叶子也放进同一场景会重复计算并制造假阻挡。内部路径是另一个层级的检查，先把“整体进出”做对，边界写清楚，比假装递归检查更诚实。
+
+**依据：** `accept-insert-path` 新增：单元覆盖叶子（`units=1`、`unitParts=[pin,lid]`、`missing=0`）、单元作为一个刚体扫出 `free`、叶子无独立结果、只有单元时 `clearedAt=0`、单元无路径时 `missing` 计在单元、assembly `along`/嵌套 assembly 路径/单元内叶子路径全部拒绝；`accept-plan-paths` 新增：单元按刚体搜索 `free`、wildcard 不列叶子。两脚本全绿；`accept-write-assembly`、`accept-delivery-audit`、`accept-p2`、`accept-check-assembly-branches`、`accept-delivery-gate`、`accept-manifest-errors`、`accept-tool-*`、`accept-p3`、`accept-docs-consistency`、`accept-token-budget`、`npm run build` 全绿。
+
+**影响：** `manifest.ts`（assembly insertions/单元结构）、`groups.ts`（递归 unit union）、`insertions.ts`（单元覆盖/扫掠/单单元短路）、`plan-paths.ts`（单元搜索）、`write-assembly.ts`（单元叶子不告警）、schema、tools 输出、两套 acceptance、docs/llm 中英、spec、DESIGN。**遗留：** 内部装配路径、`assemblyStage` 分阶段顺序、嵌套单元自身作为第二层路径（v1 只允许 root 直接子）。

@@ -293,7 +293,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 1,
-          "description": "REQUIRED DISPOSITION (2026-12-11): every part needs EXACTLY ONE path or an insertionWaived declaration. An empty array is not a path; more than one is a structural error (search alternatives with plan_paths, then write the chosen one). Each entry is ONE straight segment, along a part-local datum (`along`) or a world axis (`axis`). cad_assembly check slides the part from outside to its assembled pose against every other pinned part and reports free / blocked-until / blocked / skipped; a part with neither a path nor a waiver makes the check fail. Datum existence and travel length are judged at check time, not here.",
+          "description": "REQUIRED DISPOSITION (2026-12-11): every part needs EXACTLY ONE path or an insertionWaived declaration; a root-level assembly unit (a direct child of the root) needs EXACTLY ONE path whose descendants are covered by it (v1). An empty array is not a path; more than one is a structural error (search alternatives with plan_paths, then write the chosen one). Each entry is ONE straight segment, along a part-local datum (`along`) or a world axis (`axis`). An assembly has no datum: its path must use `axis` with a `note`; a nested assembly is a container and cannot declare one. cad_assembly check slides the part/unit from outside to its assembled pose against every other pinned body and reports free / blocked-until / blocked / skipped; a part or unit with neither a path nor a waiver makes the check fail. Datum existence and travel length are judged at check time, not here.",
           "items": {
             "type": "object",
             "additionalProperties": false,

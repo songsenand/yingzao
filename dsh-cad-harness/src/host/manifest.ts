@@ -1050,7 +1050,7 @@ function checkVec3(v: unknown): boolean {
   return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 }
 
-function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): void {
+function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[], allowAlong = true): void {
   if (value === undefined) return;
   if (!Array.isArray(value)) {
     issues.push({ path: ptr, expected: 'an array of insertion-path declarations', got: got(value) });
@@ -1082,6 +1082,13 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
     const along = typeof raw.along === 'string' ? raw.along : '';
     const hasAlong = Boolean(along.trim());
     const hasAxis = raw.axis !== undefined;
+    if (hasAlong && !allowAlong) {
+      issues.push({
+        path: `${p}/along`,
+        expected: 'an assembly has no datum; use axis (world direction) for a subassembly path',
+        got: got(along),
+      });
+    }
     if (hasAlong && hasAxis) {
       issues.push({
         path: p,
@@ -1319,14 +1326,20 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
   }
 
   if (node.insertions !== undefined) {
-    if (node.kind !== 'part') {
+    if (isRoot) {
       issues.push({
         path: `${ptr}/insertions`,
-        expected: 'a part node (an insertion path belongs to the part that travels)',
+        expected: 'a part or a direct-child assembly node (the root is the world frame, it is not inserted)',
+        got: 'root insertions',
+      });
+    } else if (node.kind !== 'part' && node.kind !== 'assembly') {
+      issues.push({
+        path: `${ptr}/insertions`,
+        expected: 'a part node, or a direct-child assembly node used as a subassembly unit',
         got: `kind "${got(node.kind)}"`,
       });
     } else {
-      checkInsertions(node.insertions, `${ptr}/insertions`, issues);
+      checkInsertions(node.insertions, `${ptr}/insertions`, issues, node.kind === 'part');
     }
   }
 
@@ -1523,6 +1536,70 @@ function checkAttachedTo(root: Json, printInPlace: unknown, issues: ManifestIssu
   }
 }
 
+/**
+ * Subassembly units (v1): a DIRECT child assembly of the root may declare an
+ * `insertions` path (axis only) and is swept as one union of its descendants.
+ * A nested assembly is a container, not a second unit; its parts are covered by
+ * the root unit and may not declare their own top-level paths. This keeps the
+ * check's "one moving unit at the root" model while still allowing arbitrary
+ * nesting inside the unit's mesh.
+ */
+function checkAssemblyUnits(root: Json, issues: ManifestIssue[]): void {
+  const walk = (node: Json, ptr: string, insideUnit: boolean): void => {
+    if (!isObj(node)) return;
+    const isRoot = ptr === '/root';
+    const directChild = /^\/root\/children\/\d+$/.test(ptr);
+    if (!isRoot && node.kind === 'assembly') {
+      if (node.transform && isObj(node.transform) && node.transform.pose !== undefined) {
+        issues.push({
+          path: `${ptr}/transform/pose`,
+          expected: 'a part pose (an assembly node has no version datum to pose about)',
+          got: 'pose on an assembly node',
+        });
+      }
+      if (directChild) {
+        // A root-level assembly is a unit even before its path is written: the
+        // coverage pass reports the missing path (so plan_paths can still load
+        // the manifest and search), rather than making the file unreadable.
+      } else {
+        if (node.insertions !== undefined) {
+          issues.push({
+            path: `${ptr}/insertions`,
+            expected: 'a container assembly (only a direct child of the root is a unit; nested assemblies travel inside it)',
+            got: 'insertions on a nested assembly',
+          });
+        }
+        if (node.insertionWaived !== undefined) {
+          issues.push({ path: `${ptr}/insertionWaived`, expected: 'a part waiver (not an assembly container)', got: 'insertionWaived' });
+        }
+        if (node.attachedTo !== undefined) {
+          issues.push({ path: `${ptr}/attachedTo`, expected: 'a part node (an assembly container cannot attach to a part)', got: 'attachedTo' });
+        }
+      }
+    }
+    if (insideUnit && node.kind === 'part') {
+      if (node.insertions !== undefined) {
+        issues.push({
+          path: `${ptr}/insertions`,
+          expected: 'no top-level path inside a subassembly unit (it travels with the unit)',
+          got: 'insertions inside a unit',
+          hint: 'internal assembly paths are not checked in v1; put the path on the root-level unit',
+        });
+      }
+      if (node.insertionWaived !== undefined) {
+        issues.push({ path: `${ptr}/insertionWaived`, expected: 'no waiver inside a subassembly unit (covered by the unit)', got: 'insertionWaived inside a unit' });
+      }
+      if (node.attachedTo !== undefined) {
+        issues.push({ path: `${ptr}/attachedTo`, expected: 'no group inside a subassembly unit (the unit is already one rigid body)', got: 'attachedTo inside a unit' });
+      }
+    }
+    const children = Array.isArray(node.children) ? node.children : [];
+    const childrenInside = insideUnit || (node.kind === 'assembly' && !isRoot);
+    children.forEach((c, i) => walk(c as Json, `${ptr}/children/${i}`, childrenInside));
+  };
+  walk(root, '/root', false);
+}
+
 export function validateManifest(m: unknown): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
   if (!isObj(m)) {
@@ -1548,6 +1625,7 @@ export function validateManifest(m: unknown): ManifestIssue[] {
   checkPrintInPlace(m.printInPlace, '/printInPlace', collectPartIds(m.root), issues);
   checkPrintedPartsHaveNoInsertion(m.printInPlace, m.root, issues);
   checkAttachedTo(m.root, m.printInPlace, issues);
+  checkAssemblyUnits(m.root, issues);
   return issues;
 }
 

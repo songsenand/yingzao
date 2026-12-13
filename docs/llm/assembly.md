@@ -142,6 +142,13 @@ from the inline list alone. When an endpoint resolves only against the version, 
 `subassembly`（在子装配节点下）、`no-solid`（网格不可扫；check 会读网格，watertight 实体签 no-solid
 会被拒绝，不能拿它把实体从扫掠里藏掉）；`by` 只能是 `user`，有网格的件不能因为"找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。
 
+**子装配单元（v1）。** root 的**直接子** `kind:"assembly"` 是一个单元：它必须有一条 `insertions`
+（只能用世界 `axis`，assembly 没有 datum），它的所有后代由这条路径覆盖，不能再声明自己的
+`insertions`/`insertionWaived`/`attachedTo`；单元按嵌套 `transform`（rotate/translate/pose）用
+`merge_solids` 合成一个世界刚体，像一件一样扫。嵌套的 assembly 只是**容器**，不能再声明自己的路径。
+内部零件怎么装进子装配，v1 **不检查**（只保证整台子装配的进出）；`plan_paths` 对单元出候选，
+不会把单元里的零件单独当候选。单元没有路径时覆盖计 `missing`（不是结构错误，`plan_paths` 仍能读）。
+
 **成组（`attachedTo`）。** 一个件可以写 `attachedTo: "host"`，表示它**先装到 host 上，随 host 一起进出**：
 它不需要自己的顶层路径，覆盖计数是 `grouped`。组是传递的，只有根 host 真正移动；成员不能再声明
 `insertions`/`insertionWaived`，不能成环，也不能和 `printInPlace` 重复建模。check 用 `merge_solids` 把
