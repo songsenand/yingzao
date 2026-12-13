@@ -9958,3 +9958,24 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-insert-path` 新增：单元覆盖叶子（`units=1`、`unitParts=[pin,lid]`、`missing=0`）、单元作为一个刚体扫出 `free`、叶子无独立结果、只有单元时 `clearedAt=0`、单元无路径时 `missing` 计在单元、assembly `along`/嵌套 assembly 路径/单元内叶子路径全部拒绝；`accept-plan-paths` 新增：单元按刚体搜索 `free`、wildcard 不列叶子。两脚本全绿；`accept-write-assembly`、`accept-delivery-audit`、`accept-p2`、`accept-check-assembly-branches`、`accept-delivery-gate`、`accept-manifest-errors`、`accept-tool-*`、`accept-p3`、`accept-docs-consistency`、`accept-token-budget`、`npm run build` 全绿。
 
 **影响：** `manifest.ts`（assembly insertions/单元结构）、`groups.ts`（递归 unit union）、`insertions.ts`（单元覆盖/扫掠/单单元短路）、`plan-paths.ts`（单元搜索）、`write-assembly.ts`（单元叶子不告警）、schema、tools 输出、两套 acceptance、docs/llm 中英、spec、DESIGN。**遗留：** 内部装配路径、`assemblyStage` 分阶段顺序、嵌套单元自身作为第二层路径（v1 只允许 root 直接子）。
+
+## 2026-12-13：子装配内部路径递归——每一层都是一个局部装配
+
+**触发条件：** 第 1 条（用户继续并明确要“内外都检查”）、第 3 条（检查语义与覆盖模型，回退代价高）、第 4 条（影响 check、coverage、plan_paths、writer、测试与文档）。
+
+**要解决的问题：** v1 只把子装配当一个刚体整体进出，内部零件怎么装进子装配没有检查；一个“先装好”的子装配仍可能内部装不进去。要真正回答“内外都能装”，必须递归到每一层。
+
+**决策内容：**
+
+1. 任何**非 root 的 assembly** 都是它父级里的一个单元；它需要一条 `insertions`（只能 `axis`，assembly 没有 datum）。
+2. 单元的直接子（part 或更内层 assembly）在**单元自己的层**里各自需要 path/waiver；不再由父单元路径自动覆盖。嵌套 assembly 在自己的层里也是单元，可以声明自己的路径。
+3. 检查递归：每一层用该层的局部坐标建场景，直接子作为移动体；单元在父层用 `merge_solids` 合成刚体。实现上把单元写成 synthetic root，复用同一个 check/plan 函数，避免第二套几何语义。
+4. `plan_paths` 也按层：spec 路由到目标的**直接父 assembly**；`part:"*"` 每层各展开一次；leaf 不再被 root 层错误地当候选。
+5. 覆盖递归：每层 direct child 缺 path/waiver 都计 `missing`；`declared`/`units`/`missing` 跨层累加，`parts` 只由 root 统计一次。
+6. **没有单独的 `assemblyStage` 字段**：层级本身就是阶段；要表达“先装 A 再装 B”就是 A/B 在子装配层、整台在父层。显式 stage 顺序仍留到以后。
+
+**理由：** 一个子装配的“外部可进入”与“内部可装配”是两个不同的几何问题；只查外层会把内部装不进去的件放行。用局部坐标逐层检查，既不需要把整棵树摊平到世界坐标，也不会让内部路径被外层兄弟误挡。
+
+**依据：** `accept-insert-path` 新增：单元叶子内部路径计 `declared`、内部结果与外部结果各一条、单元/内部缺路径都计 `missing`、嵌套 assembly 路径与 leaf 路径合法；`accept-plan-paths` 新增：wildcard 在 root 与 unit 两层出候选、leaf spec 路由到自己的层。两脚本全绿；其余 acceptance/build 通过。
+
+**影响：** `manifest.ts`（去掉“嵌套不能声明路径/单元内不能声明”的旧限制）、`insertions.ts`（synthetic root 递归 + coverage 合并）、`plan-paths.ts`（按层路由 + synthetic root）、`write-assembly.ts`（递归缺路径告警）、docs/llm 中英、spec、DESIGN、TODO、两套 acceptance。**遗留：** 显式 `assemblyStage` 顺序、跨层 `poses`、内部 `attachedTo`。

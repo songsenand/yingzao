@@ -660,34 +660,40 @@ const unitCovPath = covPath('cov-unit.json', [
     id: 'sub', kind: 'assembly',
     insertions: [{ axis: [0, 0, 1], travelMm: 30, by: 'user', note: 'fixture: subassembly unit' }],
     children: [
-      { id: 'pin', kind: 'part', version: 'v126' },
-      { id: 'lid', kind: 'part', version: 'v127' },
+      { id: 'pin', kind: 'part', version: 'v126',
+        insertions: [{ axis: [0, 0, -1], travelMm: 30, by: 'user', note: 'internal pin path' }] },
+      { id: 'lid', kind: 'part', version: 'v127',
+        insertions: [{ axis: [0, 0, 1], travelMm: 30, by: 'user', note: 'internal lid path' }] },
     ],
   },
 ]);
 const unitCov = await checkManifestInsertionsDetailed(store, unitCovPath);
 check(unitCov.coverage.units === 1 && unitCov.coverage.unitHosts.includes('sub') &&
   unitCov.coverage.unitParts.includes('pin') && unitCov.coverage.unitParts.includes('lid') &&
-  unitCov.coverage.missing === 0,
-  'a root-level assembly unit covers its leaves; they are not missing',
+  unitCov.coverage.declared === 3 && unitCov.coverage.missing === 0,
+  'unit leaves are checked at the unit level; internal paths count as declared',
   JSON.stringify(unitCov.coverage));
-check(unitCov.results.length === 2 && unitCov.results.some((r) => r.part === 'sub' && r.verdict === 'free') &&
-  !unitCov.results.some((r) => r.part === 'pin' || r.part === 'lid'),
-  'the unit is swept as one body; its leaves are not separate results', JSON.stringify(unitCov.results));
+check(unitCov.results.length === 4 && unitCov.results.some((r) => r.part === 'sub' && r.verdict === 'free') &&
+  unitCov.results.filter((r) => r.part === 'pin' || r.part === 'lid').every((r) => r.verdict === 'free'),
+  'the unit has one external result and its leaves have one internal result each',
+  JSON.stringify(unitCov.results));
 
 const unitOnlyPath = covPath('cov-unit-only.json', [
   {
     id: 'sub', kind: 'assembly',
     insertions: [{ axis: [0, 0, 1], travelMm: 30, by: 'user', note: 'fixture: only unit' }],
     children: [
-      { id: 'pin', kind: 'part', version: 'v126' },
-      { id: 'lid', kind: 'part', version: 'v127' },
+      { id: 'pin', kind: 'part', version: 'v126',
+        insertions: [{ axis: [0, 0, -1], travelMm: 30, by: 'user', note: 'internal pin path' }] },
+      { id: 'lid', kind: 'part', version: 'v127',
+        insertions: [{ axis: [0, 0, 1], travelMm: 30, by: 'user', note: 'internal lid path' }] },
     ],
   },
 ]);
 const unitOnly = await checkManifestInsertionsDetailed(store, unitOnlyPath);
-check(unitOnly.results.length === 1 && unitOnly.results[0].part === 'sub' && unitOnly.results[0].verdict === 'free' &&
-  unitOnly.results[0].clearedAt === 0 && unitOnly.coverage.units === 1,
+const unitOnlySub = unitOnly.results.find((r) => r.part === 'sub');
+check(unitOnly.results.length === 3 && unitOnlySub?.verdict === 'free' &&
+  unitOnlySub.clearedAt === 0 && unitOnly.coverage.units === 1,
   'a lone subassembly unit gets a real path (free, clearedAt 0)', JSON.stringify(unitOnly.results));
 
 const pipCovPath = covPath('cov-pip.json', [
@@ -799,9 +805,9 @@ const unitNoPathCov = covPath('cov-unit-missing.json', [
   { id: 'sub', kind: 'assembly', children: [{ id: 'p', kind: 'part', version: 'v126' }] },
 ]);
 const unitNoPath = await checkManifestInsertionsDetailed(store, unitNoPathCov);
-check(unitNoPath.coverage.missing === 1 && unitNoPath.coverage.missingParts.includes('sub') &&
-  unitNoPath.coverage.unitParts.includes('p'),
-  'a unit without a path is a coverage miss on the unit, not a structural parse error',
+check(unitNoPath.coverage.missing === 2 && unitNoPath.coverage.missingParts.includes('sub') &&
+  unitNoPath.coverage.missingParts.includes('p') && unitNoPath.coverage.unitParts.includes('p'),
+  'a missing unit path and a missing internal path are both coverage misses, not a parse error',
   JSON.stringify(unitNoPath.coverage));
 const unitAlong = validateManifest({
   schemaVersion: 1,
@@ -812,27 +818,20 @@ const unitAlong = validateManifest({
 });
 check(unitAlong.some((i) => i.path.endsWith('/insertions[0]/along')),
   'an assembly unit has no datum; its path must use a world axis', JSON.stringify(unitAlong));
-const unitNested = validateManifest({
+const unitNestedOk = validateManifest({
   schemaVersion: 1,
   root: { id: 'r', kind: 'assembly', children: [
-    { id: 'sub', kind: 'assembly', insertions: [{ axis: [0, 0, 1], travelMm: 5 }],
+    { id: 'sub', kind: 'assembly', insertions: [{ axis: [0, 0, 1], travelMm: 5, by: 'user', note: 'sub' }],
       children: [
-        { id: 'inner', kind: 'assembly', insertions: [{ axis: [0, 0, 1], travelMm: 5 }],
-          children: [{ id: 'p', kind: 'part', version: 'v001' }] },
+        { id: 'inner', kind: 'assembly', insertions: [{ axis: [0, 0, 1], travelMm: 5, by: 'user', note: 'inner' }],
+          children: [{ id: 'p', kind: 'part', version: 'v001',
+            insertions: [{ axis: [0, 0, 1], travelMm: 5, by: 'user', note: 'p' }] }] },
       ] },
   ] },
 });
-check(unitNested.some((i) => i.path === '/root/children/0/children/0/insertions'),
-  'a nested assembly is a container, not a second unit', JSON.stringify(unitNested));
-const unitLeafPath = validateManifest({
-  schemaVersion: 1,
-  root: { id: 'r', kind: 'assembly', children: [
-    { id: 'sub', kind: 'assembly', insertions: [{ axis: [0, 0, 1], travelMm: 5 }],
-      children: [{ id: 'p', kind: 'part', version: 'v001', insertions: [{ axis: [0, 0, 1], travelMm: 5 }] }] },
-  ] },
-});
-check(unitLeafPath.some((i) => i.path.endsWith('/children/0/children/0/insertions')),
-  'a part inside a subassembly unit cannot declare its own top-level path', JSON.stringify(unitLeafPath));
+check(unitNestedOk.length === 0,
+  'nested assemblies and internal paths are legal; each level is checked in its own frame',
+  JSON.stringify(unitNestedOk));
 
 // ── 6. the status rules and the tool wiring ────────────────────────────────
 const fake = () => ({ overallStatus: 'pass', summary: {} });

@@ -27,6 +27,7 @@ import {
   flattenParts,
   loadAssemblyManifest,
   type FlatPart,
+  type AssemblyManifest,
   type ManifestInsertion,
   type ManifestInterface,
   type ManifestNode,
@@ -341,16 +342,18 @@ async function computeInsertionCoverage(
  * Returns [] when nothing is declared (the common case), so the check pays the
  * sweep only for assemblies that ask for it.
  */
-export async function checkManifestInsertionsDetailed(
+async function checkOneLevel(
   store: VersionStore,
   manifestPath: string,
 ): Promise<InsertionCheck> {
   const manifest = await loadAssemblyManifest(manifestPath);
   const flats = flattenParts(manifest.root);
   const coverage = await computeInsertionCoverage(store, manifest, flats);
-  const declarations = flats.filter((f) => (f.node.insertions ?? []).length > 0);
   const units = assemblyUnits(manifest.root);
   const unitLeaves = new Set(units.flatMap((u) => unitLeafIds(u)));
+  // Only DIRECT children of this level are moving bodies here. A leaf inside a
+  // unit is checked by that unit's own synthetic level (recursion below).
+  const declarations = flats.filter((f) => !unitLeaves.has(f.node.id) && (f.node.insertions ?? []).length > 0);
   const targets: FlatPart[] = [
     ...declarations,
     ...units.filter((u) => (u.insertions ?? []).length > 0).map((u) => ({ id: u.id, node: u, path: [u.id], transform: undefined })),
@@ -1252,4 +1255,60 @@ async function poseInterferences(
   return report.pairs
     .filter((p) => (p.partA === posed.name || p.partB === posed.name) && p.intersectionVolume > CONTACT_EPS_MM3)
     .map((p) => ({ by: p.partA === posed.name ? p.partB : p.partA, volumeMm3: p.intersectionVolume }));
+}
+
+
+/** Merge a child level's accounting into its parent. `parts` is not summed:
+ *  the root coverage already counts every leaf; the child adds paths/misses. */
+function mergeCoverage(total: InsertionCoverage, child: InsertionCoverage): void {
+  total.declared += child.declared;
+  total.waived += child.waived;
+  total.grouped += child.grouped;
+  total.units += child.units;
+  total.missing += child.missing;
+  total.missingParts.push(...child.missingParts);
+  total.missingDetails.push(...child.missingDetails);
+  total.waivedParts.push(...child.waivedParts);
+  total.notAnAssemblyStep.push(...child.notAnAssemblyStep);
+  total.groups.push(...child.groups);
+  total.unitHosts.push(...child.unitHosts);
+  total.unitParts.push(...child.unitParts);
+  total.unitHosts = [...new Set(total.unitHosts)];
+  total.unitParts = [...new Set(total.unitParts)];
+}
+
+/** Check one assembly level as a synthetic root, in its own local frame. The
+ *  unit's external path belongs to the parent level, so it is removed; its
+ *  children keep their local transforms and paths. */
+async function checkUnitLevel(
+  store: VersionStore,
+  manifest: AssemblyManifest,
+  unit: ManifestNode,
+): Promise<InsertionCheck> {
+  const root = { ...unit, insertions: undefined, insertionWaived: undefined, attachedTo: undefined, transform: undefined };
+  const synthetic = { ...manifest, root };
+  const path = join(await workerScratchDir(), `internal-${unit.id}-${randomUUID()}.json`);
+  await writeFile(path, JSON.stringify(synthetic, null, 2));
+  return checkManifestInsertionsDetailed(store, path);
+}
+
+/**
+ * Check the root level AND, recursively, every subassembly unit's internal
+ * level. Each level is a synthetic manifest whose root is the unit: the local
+ * transforms are already relative to it, so the worker sees the same geometry
+ * the parent sees, without composing world transforms.
+ */
+export async function checkManifestInsertionsDetailed(
+  store: VersionStore,
+  manifestPath: string,
+): Promise<InsertionCheck> {
+  const level = await checkOneLevel(store, manifestPath);
+  const manifest = await loadAssemblyManifest(manifestPath);
+  const results = [...level.results];
+  for (const unit of assemblyUnits(manifest.root)) {
+    const child = await checkUnitLevel(store, manifest, unit);
+    results.push(...child.results);
+    mergeCoverage(level.coverage, child.coverage);
+  }
+  return { results, coverage: level.coverage };
 }

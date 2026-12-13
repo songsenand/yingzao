@@ -12,7 +12,6 @@ import type { ProjectStores } from './project.ts';
 import { listVersions, versionExists, readVersionDatums } from './version.ts';
 import { isPartRetired, listParts, normalizeName } from './parts.ts';
 import { ensureBudgetSkeleton, missingGroupNotes, type BudgetSkeletonResult } from './budget-bootstrap.ts';
-import { assemblyUnits, unitLeafIds } from './groups.ts';
 import {
   validateManifest,
   loadAssemblyManifest,
@@ -505,22 +504,28 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
  */
 function insertionCoverageWarnings(manifest: AssemblyManifest): string[] {
   const printed = new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
-  const units = assemblyUnits(manifest.root);
-  const unitLeaves = new Set(units.flatMap((u) => unitLeafIds(u)));
-  const missing = flattenParts(manifest.root)
-    .filter((f) => !unitLeaves.has(f.node.id) && !f.node.attachedTo &&
-      (f.node.insertions ?? []).length === 0 && !f.node.insertionWaived && !printed.has(f.node.id))
-    .map((f) => f.node.id);
-  const missingUnits = units.filter((u) => (u.insertions ?? []).length === 0).map((u) => u.id);
-  const all = [...missing, ...missingUnits];
-  if (all.length === 0) return [];
+  const missing: string[] = [];
+  const walk = (node: ManifestNode): void => {
+    for (const child of node.children ?? []) {
+      if (child.kind === 'part') {
+        if (child.attachedTo) continue; // covered by its host at this level
+        if ((child.insertions ?? []).length === 0 && !child.insertionWaived && !printed.has(child.id)) {
+          missing.push(child.id);
+        }
+      } else if (child.kind === 'assembly') {
+        if ((child.insertions ?? []).length === 0) missing.push(child.id);
+        walk(child);
+      }
+    }
+  };
+  walk(manifest.root);
+  if (missing.length === 0) return [];
   return [
-    `${all.length} part(s)/unit(s) have neither an insertion path nor an insertionWaived: ` +
-    `${all.slice(0, 10).join(', ')}${all.length > 10 ? `, … (+${all.length - 10})` : ''}. ` +
+    `${missing.length} part(s)/unit(s) have neither an insertion path nor an insertionWaived: ` +
+    `${missing.slice(0, 10).join(', ')}${missing.length > 10 ? `, … (+${missing.length - 10})` : ''}. ` +
     'cad_assembly check will fail on them; declare paths or human-signed waivers before delivery.',
   ];
 }
-
 /**
  * A brief is written WHOLE, never in pieces.
  *

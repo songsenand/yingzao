@@ -185,14 +185,14 @@ so a watertight solid claiming no-solid is rejected — it cannot hide a blocker
 a part with geometry cannot be waived because the agent did not find a path. A one-part assembly is
 short-circuited to `free` (`clearedAt: 0`) and still needs a path.
 
-**Subassembly units (v1).** A DIRECT child `kind:"assembly"` of the root is a unit: it must declare
-one `insertions` path (world `axis` only — an assembly has no datum). All of its descendants are
-covered by that path and may not declare their own `insertions`/`insertionWaived`/`attachedTo`. The
-unit is merged with `merge_solids` under its nested `transform` (rotate/translate/pose) into one
-world-space rigid body and swept like a part. A nested assembly is only a CONTAINER and cannot declare
-its own path. How the leaves are assembled INSIDE the unit is not checked in v1; `plan_paths` offers
-candidates for the unit, never for its leaves. A unit without a path is a coverage `missing` (not a
-structural error, so `plan_paths` can still read the file).
+**Subassembly units (recursive).** Every non-root assembly is a unit at its parent level: it needs one
+`insertions` path (world `axis` only — an assembly has no datum), and its DIRECT children (parts or
+deeper assemblies) each need their own path/waiver at that unit's level. The unit is merged with
+`merge_solids` under its nested `transform` into one rigid body and swept like a part at the parent
+level. The check recurses: the root level checks how the whole subassembly enters; the unit level checks
+how its leaves go into it. `plan_paths` plans per level too (a leaf spec is routed to its own level).
+There is no separate `assemblyStage` field — the levels ARE the stages. A missing unit or internal path
+is a coverage `missing`.
 
 **Groups (`attachedTo`).** A part can say `attachedTo: "host"`: it is assembled onto the host BEFORE
 the group enters and travels with it. It needs no top-level path; coverage counts it as `grouped`.

@@ -164,10 +164,15 @@ check('all seven candidates are answered in the same call', rows.length === 7, `
     unitRows.length === 1 && unitRows[0].part === 'sub' && unitRows[0].verdict !== 'error',
     JSON.stringify(unitRows));
   const unitBackfill = await planPaths(project.store, unitPath, [{ part: '*', travelMm: 40, sides: ['+'] }]);
-  check('a unit leaf is not offered as its own candidate; the unit is',
-    !unitBackfill.some((r) => r.part === 'part' || r.part === 'cover') &&
-      unitBackfill.some((r) => r.part === 'sub' && r.verdict !== 'error'),
+  check('a unit is searched at the root and its leaves at the unit level',
+    unitBackfill.some((r) => r.part === 'sub' && r.verdict !== 'error') &&
+      unitBackfill.some((r) => r.part === 'part' && r.verdict !== 'error') &&
+      unitBackfill.some((r) => r.part === 'cover' && r.verdict !== 'error'),
     JSON.stringify(unitBackfill.map((r) => r.part)));
+  const unitInternal = await planPaths(project.store, unitPath, [{ part: 'part', axis: [0, 0, 1], travelMm: 40, sides: ['+'] }]);
+  check('a spec for a leaf is routed to its own level, not the root',
+    unitInternal.length === 1 && unitInternal[0].part === 'part' && unitInternal[0].verdict !== 'error',
+    JSON.stringify(unitInternal));
   console.log(`      one call, ${rows.length} candidates: ${ms}ms`);
 
   // Tool path: the agent calls cad_assembly action=plan_paths (surface facade);

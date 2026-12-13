@@ -142,12 +142,12 @@ from the inline list alone. When an endpoint resolves only against the version, 
 `subassembly`（在子装配节点下）、`no-solid`（网格不可扫；check 会读网格，watertight 实体签 no-solid
 会被拒绝，不能拿它把实体从扫掠里藏掉）；`by` 只能是 `user`，有网格的件不能因为"找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。
 
-**子装配单元（v1）。** root 的**直接子** `kind:"assembly"` 是一个单元：它必须有一条 `insertions`
-（只能用世界 `axis`，assembly 没有 datum），它的所有后代由这条路径覆盖，不能再声明自己的
-`insertions`/`insertionWaived`/`attachedTo`；单元按嵌套 `transform`（rotate/translate/pose）用
-`merge_solids` 合成一个世界刚体，像一件一样扫。嵌套的 assembly 只是**容器**，不能再声明自己的路径。
-内部零件怎么装进子装配，v1 **不检查**（只保证整台子装配的进出）；`plan_paths` 对单元出候选，
-不会把单元里的零件单独当候选。单元没有路径时覆盖计 `missing`（不是结构错误，`plan_paths` 仍能读）。
+**子装配单元（递归）。** 任何非 root 的 assembly 都是它父级里的一个单元：它需要一条 `insertions`
+（只能用世界 `axis`，assembly 没有 datum），它的**直接子**（part 或更内层 assembly）在它自己的层里
+各自需要 path/waiver；单元按嵌套 `transform`（rotate/translate/pose）用 `merge_solids` 合成一个刚体，
+在父层像一件一样扫。检查递归到每一层：root 层看整台子装配的进出，单元层看内部零件怎么装进子装配；
+`plan_paths` 也按层出候选，leaf 的 spec 路由到它自己的层。没有单独的 `assemblyStage` 字段——
+层级本身就是阶段。单元或内部零件缺路径都计 `missing`。
 
 **成组（`attachedTo`）。** 一个件可以写 `attachedTo: "host"`，表示它**先装到 host 上，随 host 一起进出**：
 它不需要自己的顶层路径，覆盖计数是 `grouped`。组是传递的，只有根 host 真正移动；成员不能再声明

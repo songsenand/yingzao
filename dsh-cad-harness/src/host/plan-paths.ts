@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { flattenParts, loadAssemblyManifest } from './manifest.ts';
+import { flattenParts, loadAssemblyManifest, type AssemblyManifest, type ManifestNode } from './manifest.ts';
 import { readVersionDatums, type VersionStore } from './version.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
 import { parseBinaryStl, writeBinaryStl } from './mesh.ts';
@@ -110,7 +110,7 @@ async function bakeWorldPart(path: string, affine: Affine, name: string): Promis
   return outPath;
 }
 
-export async function planPaths(
+async function planOneLevel(
   store: VersionStore,
   manifestPath: string,
   specs: readonly PlanPathSpec[],
@@ -424,4 +424,52 @@ export async function planPaths(
   const clean = (r: PlannedPath): PlannedPath =>
     Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== undefined)) as unknown as PlannedPath;
   return [...errors.map(clean), ...(result.candidates ?? []).map(clean)];
+}
+
+
+/** Write a unit as a synthetic root and plan ITS direct children in their local
+ *  frame. The unit's external path belongs to the parent level. */
+async function planUnitLevel(
+  store: VersionStore,
+  manifest: AssemblyManifest,
+  unit: ManifestNode,
+  specs: readonly PlanPathSpec[],
+): Promise<PlannedPath[]> {
+  const root = { ...unit, insertions: undefined, insertionWaived: undefined, attachedTo: undefined, transform: undefined };
+  const synthetic = { ...manifest, root };
+  const path = join(await workerScratchDir(), `plan-internal-${unit.id}-${randomUUID()}.json`);
+  await writeFile(path, JSON.stringify(synthetic, null, 2));
+  return planPaths(store, path, specs);
+}
+
+/**
+ * Plan at every level. A spec targets the node's DIRECT parent assembly; the
+ * wildcard expands at each level. This keeps a candidate's scene local: an
+ * internal path is tested against its siblings inside the unit, not against the
+ * whole machine.
+ */
+export async function planPaths(
+  store: VersionStore,
+  manifestPath: string,
+  specs: readonly PlanPathSpec[],
+): Promise<PlannedPath[]> {
+  const manifest = await loadAssemblyManifest(manifestPath);
+  const parentOf = new Map<string, ManifestNode>();
+  const units: ManifestNode[] = [];
+  const walk = (node: ManifestNode): void => {
+    for (const child of node.children ?? []) {
+      parentOf.set(child.id, node);
+      if (child.kind === 'assembly') units.push(child);
+      walk(child);
+    }
+  };
+  walk(manifest.root);
+  const rootSpecs = specs.filter((s) => s.part === '*' || parentOf.get(s.part) === manifest.root);
+  const rows = await planOneLevel(store, manifestPath, rootSpecs);
+  for (const unit of units) {
+    const unitSpecs = specs.filter((s) => s.part === '*' || parentOf.get(s.part) === unit);
+    if (unitSpecs.length === 0) continue;
+    rows.push(...await planUnitLevel(store, manifest, unit, unitSpecs));
+  }
+  return rows;
 }
