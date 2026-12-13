@@ -907,7 +907,14 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   // Same state, different spellings: a clean corpus `pass` IS the plan's
   // `not-excluded`. Compare the mapped state, and keep the raw word in the
   // message so a real disagreement stays diagnosable.
-  if (corpusDisagrees(planVerdict, report.verdict)) {
+  // A plan blocked only because the project has not declared its claims/process
+  // has no evidence to disagree WITH. The corpus "warn" in that state is the
+  // empty-corpus/coverage warning, not a witnessed conflict; firing here made a
+  // bare project report corpus-vs-plan forever.
+  const evidenceOnlyGaps = gaps.every((g) =>
+    ['no-claims', 'process-undeclared', 'process-unknown', 'process-planned'].includes(g.code));
+  const noEvidenceOnEitherSide = planVerdict === 'blocked' && report.verdict === 'warn' && evidenceOnlyGaps;
+  if (!noEvidenceOnEitherSide && corpusDisagrees(planVerdict, report.verdict)) {
     gaps.push({
       code: 'corpus-vs-plan',
       what: `plan says ${planVerdict}, the corpus audit says ${report.verdict}`,

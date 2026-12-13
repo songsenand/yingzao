@@ -61,9 +61,10 @@ for (const [plan, corpus, why] of [
   }));
   await writeFile(join(dir, 'assembly/assembly.json'), JSON.stringify({
     schemaVersion: 1, name: 'plan-verdict', unit: 'mm', up: 'z',
+    manufacturing: { allowed: [{ id: 'fdm-pla-0.4' }], approvedBy: 'fixture' },
     root: {
       id: 'root', name: 'plan-verdict', kind: 'assembly',
-      children: [{ id: 'a', name: 'A', kind: 'part', version: 'v1' }],
+      children: [{ id: 'a', name: 'A', kind: 'part', version: 'v1', insertions: [{ axis: [0, 0, 1], travelMm: 10, by: 'user', note: 'fixture: path compliance' }], process: 'fdm-pla-0.4' }],
       interfaces: [],
     },
   }));
