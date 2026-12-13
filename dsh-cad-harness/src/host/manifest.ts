@@ -215,7 +215,7 @@ export interface ManifestInsertion {
    * final (locked/cleared) pose must still be clear, and over-cap is a warning
    * (never a silent pass).
    */
-  snapFit?: { maxVolumeMm3: number; by?: 'user' | 'assumed'; note?: string };
+  snapFit?: { maxVolumeMm3: number; by: 'user' | 'assumed'; note?: string };
   /**
    * Configuration moves that open the path: rotate one endpoint of a joint
    * before sweeping. Each pose is validated (no interference) before the path
@@ -981,8 +981,12 @@ function checkFeatures(value: unknown, ptr: string, issues: ManifestIssue[]): vo
         if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
           issues.push({ path: `${sp}/maxVolumeMm3`, expected: 'a finite number > 0', got: got(v) });
         }
-        if (sf.by !== undefined && sf.by !== 'user' && sf.by !== 'assumed') {
-          issues.push({ path: `${sp}/by`, expected: '"user", "assumed" or absent', got: got(sf.by) });
+        if (sf.by !== 'user' && sf.by !== 'assumed') {
+          issues.push({
+            path: `${sp}/by`,
+            expected: '"user" or "assumed" (required: a snap cap is a process decision, not an engine default)',
+            got: got(sf.by),
+          });
         }
         if (sf.note !== undefined && typeof sf.note !== 'string') {
           issues.push({ path: `${sp}/note`, expected: 'a string', got: got(sf.note) });
@@ -1164,8 +1168,12 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[]): 
         if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
           issues.push({ path: `${sp}/maxVolumeMm3`, expected: 'a finite number > 0', got: got(v) });
         }
-        if (sf.by !== undefined && sf.by !== 'user' && sf.by !== 'assumed') {
-          issues.push({ path: `${sp}/by`, expected: '"user", "assumed" or absent', got: got(sf.by) });
+        if (sf.by !== 'user' && sf.by !== 'assumed') {
+          issues.push({
+            path: `${sp}/by`,
+            expected: '"user" or "assumed" (required: a snap cap is a process decision, not an engine default)',
+            got: got(sf.by),
+          });
         }
         if (sf.note !== undefined && typeof sf.note !== 'string') {
           issues.push({ path: `${sp}/note`, expected: 'a string', got: got(sf.note) });

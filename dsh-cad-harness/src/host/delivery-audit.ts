@@ -531,7 +531,10 @@ export async function auditDelivery(
     if (checkRun) {
       try {
         const checkReport = JSON.parse(await readFile(join(project.root, 'runs', checkRun.id, 'report.json'), 'utf8')) as {
-          insertions?: { part?: unknown; verdict?: unknown; warning?: unknown; reason?: unknown }[];
+          insertions?: {
+            part?: unknown; verdict?: unknown; warning?: unknown; reason?: unknown;
+            snap?: { maxVolumeMm3?: unknown; measuredMaxVolumeMm3?: unknown; by?: unknown };
+          }[];
           insertionCoverage?: {
             missing?: unknown;
             missingParts?: unknown; missingDetails?: unknown; waivedParts?: unknown;
@@ -546,6 +549,28 @@ export async function auditDelivery(
             push('blocked', 'insertion-skipped',
               `${typeof ins.part === 'string' ? ins.part : '?'}: a declared path was not evaluated` +
               `${typeof ins.reason === 'string' ? ` — ${ins.reason}` : ''}. Fix the declaration or waive the part.`);
+          }
+          // D5: a snap cap is a declaration, but its SIZE vs the measured peak is
+          // evidence the human should see. Never a pass/fail threshold: an
+          // assumed cap and a cap far above the measurement are warnings.
+          const snap = ins.snap;
+          if (snap && typeof snap === 'object') {
+            const part = typeof ins.part === 'string' ? ins.part : '?';
+            const cap = typeof snap.maxVolumeMm3 === 'number' ? snap.maxVolumeMm3 : null;
+            const measured = typeof snap.measuredMaxVolumeMm3 === 'number' ? snap.measuredMaxVolumeMm3 : null;
+            const by = snap.by === 'user' || snap.by === 'assumed' ? snap.by : 'assumed';
+            if (cap !== null && measured !== null) {
+              if (by === 'assumed') {
+                push('warn', 'insertion-snap-assumed',
+                  `${part}: snapFit cap ${cap}mm3 is "assumed" (agent default), measured ${measured.toFixed(2)}mm3 — confirm it with the user before delivery`);
+              }
+              if (measured > 0 && cap > measured * 10) {
+                push('warn', 'insertion-snap-cap',
+                  `${part}: snapFit declared cap ${cap}mm3 is more than 10x the measured peak ${measured.toFixed(2)}mm3 — confirm this is an elastic snap, not a solid part forced through`);
+              }
+              push('info', 'insertion-snap',
+                `${part}: snapFit ${by} cap ${cap}mm3, measured peak ${measured.toFixed(2)}mm3`);
+            }
           }
         }
         const cov = checkReport.insertionCoverage;
@@ -655,14 +680,14 @@ export async function auditDelivery(
   }
   if (visualRequired && visualMissing.length > 0) {
     push('blocked', 'visual-review-missing',
-      `${visualMissing.length} delivered fabricated part(s) have NO visual review: ` +
+      `${visualMissing.length} delivered fabricated part(s) have NO agent visual review: ` +
       `${visualMissing.slice(0, 8).map((x) => `${x.name} ${x.version}`).join(', ')}` +
       `${visualMissing.length > 8 ? ` … (+${visualMissing.length - 8})` : ''} — ` +
       'call cad_see({ action: "review" }) (top+iso, with a note) on the exact version before claiming delivery');
   }
   if (visualRequired && visualStale.length > 0) {
     push('blocked', 'visual-review-stale',
-      `${visualStale.length} delivered fabricated part(s) have a STALE/INCOMPLETE visual review: ` +
+      `${visualStale.length} delivered fabricated part(s) have a STALE/INCOMPLETE agent visual review: ` +
       `${visualStale.slice(0, 8).map((x) => `${x.name} ${x.version}${x.reviewedAt ? ` @ ${x.reviewedAt}` : ''}`).join(', ')}` +
       `${visualStale.length > 8 ? ` … (+${visualStale.length - 8})` : ''} — ` +
       'the review predates the version or lacks top/iso; look again at the current geometry');

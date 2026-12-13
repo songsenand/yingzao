@@ -5836,7 +5836,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'review_visual',
     description:
-      'MANDATORY before delivering a printed part: render the version from top and iso (plus an optional section), attach the images to THIS reply, and write a per-version visual-review record. ' +
+      'MANDATORY before delivering a printed part (this is the AGENT visual review, not human acceptance): render the version from top and iso (plus an optional section), attach the images to THIS reply, and write a per-version visual-review record. ' +
       '`note` must say what you actually checked and what could be wrong — a bare "looks good" is not a review. ' +
       'A version changed after its last review is UNREVIEWED; call this again. ' +
       'delivery_audit blocks the newest printed part of every assembly whose version has no fresh top+iso review. ' +
@@ -10127,7 +10127,7 @@ export function registerCadTools(
       visualReview: {
         type: 'string',
         enum: ['required', 'off'],
-        description: 'Per-version LLM visual review gate. "required" (default): every printed part in the assembly must have a fresh top+iso review of the EXACT version (review_visual), or delivery is blocked. "off" is a declared opt-out for legacy/bench corpora and is reported as info.',
+        description: 'Per-version AGENT visual review gate. "required" (default): every printed part in the assembly must have a fresh top+iso review of the EXACT version (review_visual), or delivery is blocked. This is the agent looking, NOT human acceptance; human review is a separate, decision-scoped request. "off" is a declared opt-out for legacy/bench corpora and is reported as info.',
       },
       designExceptions: {
         type: 'array',

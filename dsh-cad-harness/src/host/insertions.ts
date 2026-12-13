@@ -83,7 +83,7 @@ export interface InsertionResult {
   /** Pre-travel along the same axis (negative = push in) before the twist/pull. */
   unseatMm?: number;
   /** Declared elastic snap: the measured peak transient interference. */
-  snap?: { maxVolumeMm3: number; measuredMaxVolumeMm3: number };
+  snap?: { maxVolumeMm3: number; measuredMaxVolumeMm3: number; by: 'user' | 'assumed' };
   /** For blocked-until: the removal step that makes this axis clear. */
   order?: { step: number; removedBefore: string[] };
   /** Why it was skipped / what stopped it, in one sentence. */
@@ -795,7 +795,7 @@ export async function checkManifestInsertionsDetailed(
           ...(twist ? { twist } : {}),
           ...(unseatMm !== undefined ? { unseatMm } : {}),
           ...(snapMeasured > 0 && decl.snapFit
-            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapMeasured } }
+            ? { snap: { maxVolumeMm3: decl.snapFit.maxVolumeMm3, measuredMaxVolumeMm3: snapMeasured, by: decl.snapFit.by } }
             : {}),
           ...(seatMeasured > 0 && decl.pressFit
             ? { fit: {

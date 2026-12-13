@@ -283,20 +283,22 @@ along the same axis (positive = pull out, negative = push in) before the twist/p
 itself must be collision-free (else blocked); the exploded view moves it out, turns, then pulls.
 
 **Elastic snap (`snapFit`).** Some joints deform elastically while turning OR pulling straight past a
-detent: declare `snapFit: { maxVolumeMm3 }` to allow transient interference during the twist or the pull
-up to that volume. The check reports the measured peak; the STRAIN is not verified (geometry cannot).
-The start and the locked/cleared end must still be clear; over-cap is a warning (not a block), and
-undeclared interference still blocks.
+detent: declare `snapFit: { maxVolumeMm3, by: "user" | "assumed" }` to allow transient interference
+during the twist or the pull up to that volume. `by` is required: this is a process decision, an agent
+can only mark it `assumed`, and the audit lists it. The check reports the measured peak; the STRAIN is
+not verified (geometry cannot). The start and the locked/cleared end must still be clear; over-cap is a
+warning (not a block), and undeclared interference still blocks. The audit ALWAYS echoes `cap / measured`;
+`assumed` or `cap > 10 × measured` each adds a warn — not a new pass/fail threshold, just making a
+"declared 1000, measured 49" gap visible.
 
 **How to search a path.** `cad_assembly` action `plan_paths`: the agent gives candidates (datum/axis,
 side, twist/unseat/snap) and the engine answers in ONE call with free/blocked, clearedAt/blockedAt,
 blockers and the twist peak. The continuous parameters belong to the engine; the agent picks and
 explains. `free` is still necessary only — write the chosen path into the contract and re-check.
 
-**When to declare.** Whenever a part enters a closed hole (a pin into an ear), a bearing seat, or a
-path another part could cover. The check only sees what is declared; no declaration means no check.
-Fixture semantics such as "the base is held" belong to `cad_check` (`action: "retention"`)'s
-`ground`, not to the contract.
+**When to declare.** EVERY part must (see "Required" above): one `insertions`, one `insertionWaived`,
+or `attachedTo` to travel with a host. There is no "no declaration = no check" path. Fixture semantics
+such as "the base is held" belong to `cad_check` (`action: "retention"`)'s `ground`, not to the contract.
 
 ## Where this sits in the delivery discipline (updated 2026-10-20)
 

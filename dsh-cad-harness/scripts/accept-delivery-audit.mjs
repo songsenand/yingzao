@@ -405,7 +405,8 @@ if (!existsSync(join(m5, 'cad-data', 'runs', 'manifest.json'))) {
     mkdirSync(join(p2.root, 'runs', run.id), { recursive: true });
     writeFileSync(join(p2.root, 'runs', run.id, 'report.json'), JSON.stringify({
       insertions: [
-        { part: 'pin', verdict: 'free', warning: '' },
+        { part: 'pin', verdict: 'free', warning: '',
+          snap: { maxVolumeMm3: 1000, measuredMaxVolumeMm3: 49.2, by: 'assumed' } },
         { part: 'lid', verdict: 'skipped', reason: 'travel too short' },
       ],
       insertionCoverage: {
@@ -424,6 +425,15 @@ if (!existsSync(join(m5, 'cad-data', 'runs', 'manifest.json'))) {
       'a skipped declaration blocks delivery (not evaluated is not a pass)', JSON.stringify(skipped));
     check(waived?.severity === 'info' && /motor/.test(waived.detail),
       'a waiver is visible as info, never a pass', JSON.stringify(waived));
+    const snapCap = audit.findings.find((f) => f.code === 'insertion-snap-cap');
+    const snapAssumed = audit.findings.find((f) => f.code === 'insertion-snap-assumed');
+    const snapInfo = audit.findings.find((f) => f.code === 'insertion-snap');
+    check(snapCap?.severity === 'warn' && /more than 10x/.test(snapCap.detail),
+      'a snap cap far above the measured peak is a warning, not a silent pass', JSON.stringify(snapCap));
+    check(snapAssumed?.severity === 'warn' && /assumed/.test(snapAssumed.detail),
+      'an agent-assumed snap cap is visible as a warning', JSON.stringify(snapAssumed));
+    check(snapInfo?.severity === 'info' && /49\.20/.test(snapInfo.detail),
+      'the measured/cap pair is echoed even when under the cap', JSON.stringify(snapInfo));
   } finally {
     rmSync(ws, { recursive: true, force: true });
   }

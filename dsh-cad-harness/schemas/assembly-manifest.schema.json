@@ -316,11 +316,11 @@
               "unseatMm": { "type": "number", "description": "Pre-travel along the SAME datum axis before the twist/pull: positive = outward (pull to unseat), negative = inward (push to unload). The unseated pose itself must be collision-free; this is what makes a preloaded/pressed joint expressible without pretending the rigid twist is free." },
               "snapFit": {
                 "type": "object", "additionalProperties": false,
-                "required": ["maxVolumeMm3"],
+                "required": ["maxVolumeMm3", "by"],
                 "description": "A declared ELASTIC snap: interference DURING the twist may exceed the contact tolerance up to this volume. The check reports the measured peak; the strain is NOT verified (geometry cannot). The final (locked) pose must still be clear, and over-cap is a WARNING, never a pass.",
                 "properties": {
                   "maxVolumeMm3": { "type": "number", "exclusiveMinimum": 0, "description": "Largest transient interference allowed during the twist, mm3." },
-                  "by": { "enum": ["user", "assumed"] },
+                  "by": { "enum": ["user", "assumed"], "description": "Who set the cap. A snap cap is a process decision: 'assumed' is listed by the audit and is not a user confirmation." },
                   "note": { "type": "string" }
                 }
               },

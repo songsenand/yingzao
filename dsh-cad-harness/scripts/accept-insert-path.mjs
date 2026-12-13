@@ -294,8 +294,8 @@ const t1 = writeManifest('t1.json', tw(-42));
 const t2 = writeManifest('t2.json', tw(42));
 const t3 = writeManifest('t3.json', tw(undefined));
 const t4 = writeManifest('t4.json', tw(-42, 'v120'));
-const t5 = writeManifest('t5.json', tw(-42, 'v121', { snapFit: { maxVolumeMm3: 8 } }));
-const t6 = writeManifest('t6.json', tw(-42, 'v121', { snapFit: { maxVolumeMm3: 1 } }));
+const t5 = writeManifest('t5.json', tw(-42, 'v121', { snapFit: { maxVolumeMm3: 8, by: 'user' } }));
+const t6 = writeManifest('t6.json', tw(-42, 'v121', { snapFit: { maxVolumeMm3: 1, by: 'user' } }));
 const unseat = (extra) => manifest('unseat', [
   { id: 'base', kind: 'part', version: 'v121' },
   { id: 'cap', kind: 'part', version: 'v119', transform: { rotate: [0, 0, 42] },
@@ -467,7 +467,7 @@ check(t6r?.verdict === 'free' && /transient measured/.test(t6r?.warning ?? ''),
   'exceeding the declared snap cap is a warning, not a block', t6r?.warning);
 {
   const bad = JSON.parse(readFileSync(t3, 'utf8'));
-  bad.root.children[1].insertions[0].snapFit = { maxVolumeMm3: 5 };
+  bad.root.children[1].insertions[0].snapFit = { maxVolumeMm3: 5, by: 'user' };
   const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
   check(issues.length === 0,
     'snapFit is allowed on a straight path (a straight snap)', JSON.stringify(issues.map((i) => i.path)));
@@ -478,9 +478,9 @@ const snapManifest = (extra = {}) => manifest('snap', [
   { id: 'base', kind: 'part', version: 'v122' },
   { id: 'pin', kind: 'part', version: 'v123', insertions: [{ along: '轴', travelMm: 30, ...extra }] },
 ]);
-const s1 = writeManifest('s1.json', snapManifest({ snapFit: { maxVolumeMm3: 60 } }));
+const s1 = writeManifest('s1.json', snapManifest({ snapFit: { maxVolumeMm3: 60, by: 'user' } }));
 const s2 = writeManifest('s2.json', snapManifest());
-const s3 = writeManifest('s3.json', snapManifest({ snapFit: { maxVolumeMm3: 5 } }));
+const s3 = writeManifest('s3.json', snapManifest({ snapFit: { maxVolumeMm3: 5, by: 'user' } }));
 const s1r = (await checkManifestInsertions(store, s1))[0];
 check(s1r?.verdict === 'free' && (s1r?.snap?.measuredMaxVolumeMm3 ?? 0) > 0 && !s1r?.warning,
   'a declared straight snap tolerates the barb transient and the pin pulls free',
@@ -492,7 +492,7 @@ check(s3r?.verdict === 'free' && /transient measured/.test(s3r?.warning ?? ''),
   'a straight snap over its cap is a warning, not a block', s3r?.warning);
 
 // ── 4i. pressFit covers the LOCKED pose of a twist (a preload) ─────────────
-const lockManifest = (pressFit, snapFit = { maxVolumeMm3: 10 }) => manifest('lock', [
+const lockManifest = (pressFit, snapFit = { maxVolumeMm3: 10, by: 'user' }) => manifest('lock', [
   { id: 'base', kind: 'part', version: 'v124' },
   { id: 'cap', kind: 'part', version: 'v119', transform: { rotate: [0, 0, 42] },
     insertions: [{ along: '轴', travelMm: 30, twistDeg: -42, snapFit, ...(pressFit ? { pressFit } : {}) }] },
@@ -673,6 +673,9 @@ const docWith = (extra) => ({
 });
 check(validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 5 }] })).length === 0,
   'a well-formed insertion passes the manifest validator');
+const snapNoBy = validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 5, snapFit: { maxVolumeMm3: 5 } }] }));
+check(snapNoBy.some((i) => i.path.endsWith('/snapFit/by')),
+  'a snap cap must say who declared it (user/assumed)', JSON.stringify(snapNoBy));
 const dotted = validateManifest(docWith({ insertions: [{ along: 'p.轴', travelMm: 5 }] }));
 check(dotted.some((i) => i.path.endsWith('/along')), 'a cross-part address is rejected with its field path', JSON.stringify(dotted));
 const zeroTravel = validateManifest(docWith({ insertions: [{ along: '轴', travelMm: 0 }] }));

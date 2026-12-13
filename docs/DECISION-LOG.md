@@ -9919,3 +9919,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-render-attachments`（`[] -> NONE`、无 warning）、`accept-check-parts`（generate 尊重 `[]`、无 override 警告）、`accept-p3`、`accept-docs-consistency` 93/93、`accept-tool-contracts` 全绿。`accept-generate-screen` 的 4 项失败是既有的 process 未声明，与本次无关。
 
 **影响：** `src/host/tools.ts`、`accept-check-parts.mjs`、docs/llm/conventions 中英、本决策。**遗留：** `review_visual` 门禁仍要求每个打印件逐版本 review；是否按“主观/不可仿真/多路径权衡才需要人看”收窄，另立决策。
+
+## 2026-12-13：D5——snapFit 的 cap 要有人签、要把 measured/cap 摆出来
+
+**触发条件：** 第 1 条（用户接受 A+B）、第 3 条（检查/审计语义）、第 4 条（影响 schema、insertion 结果、交付审计与测试）。
+
+**要解决的问题：** `snapFit.maxVolumeMm3` 是人给的“允许多大的瞬时干涉”。但它只有超过 cap 才 warning；cap 写成 1000、实测 49.2 时静默 free，一个实心件也能被“洗”成弹性卡扣。问题不是阈值本身，而是**声明值和实测值的差距没有被人看见**。
+
+**决策内容：**
+
+1. `snapFit.by: "user" | "assumed"` **必填**（schema + 结构校验）：这是工艺决定；agent 只能标 `assumed`。
+2. 检查结果继续带 `snap { maxVolumeMm3, measuredMaxVolumeMm3, by }`；交付审计**始终**输出一条 `insertion-snap`（info），把 `cap / measured` 摆出来。
+3. `by === "assumed"` → `insertion-snap-assumed`（warn）；`cap > 10 × measured` → `insertion-snap-cap`（warn）。两者都**不改变 pass/fail**；超 cap 仍是原有 warning，未声明仍阻断。
+4. **不引入绝对阈值**：多小的干涉算“真卡扣”是产品/工艺判断，引擎不发明。
+
+**理由：** cap 是人的声明，不能因为数值大就自动判错；但一个远大于实测的上限、或 agent 自己填的上限，必须让人看见。warn 把决定权留在人手里，同时堵住“静默洗白”。
+
+**依据：** `accept-insert-path` 新增“snapFit 缺 by 被结构拒绝”；`accept-delivery-audit` 新增 `insertion-snap-cap` / `insertion-snap-assumed` / `insertion-snap` 三条断言（cap 1000、measured 49.2 → 两条 warn + 一条 info），全绿；`accept-p3`、`accept-docs-consistency`、`accept-token-budget`、`npm run build` 全绿。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`、`src/host/insertions.ts`、`src/host/delivery-audit.ts`、`accept-insert-path.mjs`、`accept-delivery-audit.mjs`、docs/llm 中英、spec。**边界：** cap 仍是人的声明；审计只让差距可见，不替人做“这是不是卡扣”的判断。

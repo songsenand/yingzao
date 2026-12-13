@@ -16,9 +16,11 @@
   registered and the panel still shows `model.stl`); it is respected, not overridden. Renders are for
   *shape*; numbers come from `cad_inspect` (`action: "measure"`). Human review is for the decisions a
   render can actually inform, not a tax on every registration.
-- **Delivery needs a separate, per-version visual review.** Call
+- **Delivery needs a separate, per-version AGENT visual review.** Call
   `cad_see` (`action: "review"`) on every printed part's exact version (top+iso, plus a
-  section for an internal feature) and write a note saying what you checked.
+  section for an internal feature) and write a note saying what you checked. This is the
+  agent's own check, not human acceptance; human review is requested separately (`cad_deliver`
+  `invite` / `request_review`) and belongs where a human decision is actually needed.
   `cad_deliver` (`action: "audit"`) blocks the newest printed part if the record is missing or
   older than the version. A review of the parent does not cover a shape
   change; re-review after a fix.

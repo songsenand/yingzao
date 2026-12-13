@@ -225,17 +225,20 @@ v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三
 拉、负 = 向里推），再旋锁/拔出。检查先验预走后的位姿不干涉（撞住 → 阻断），再验旋锁/拔出；
 爆炸图先预走、再转、再拔。
 
-**弹性卡扣（`snapFit`）。** 有些关节转动**或直插**时靠弹性变形越过卡点：声明 `snapFit: { maxVolumeMm3 }`，
-允许转动/直插途中的瞬时干涉不超过这个体积。检查报告实测峰值，**应变不验**（几何算不了）；起点与
-锁止/拔出终点必须仍然清空；超过上限是警告（不阻断），未声明仍阻断。
+**弹性卡扣（`snapFit`）。** 有些关节转动**或直插**时靠弹性变形越过卡点：声明
+`snapFit: { maxVolumeMm3, by: "user" | "assumed" }`，允许转动/直插途中的瞬时干涉不超过这个体积。
+`by` 必填：这是工艺决定，agent 只能标 `assumed`，审计会把它列出来。检查报告实测峰值，**应变不验**
+（几何算不了）；起点与锁止/拔出终点必须仍然清空；超过上限是警告（不阻断），未声明仍阻断。
+审计**始终回显 `cap / measured`**；`assumed` 或 `cap > 10 × measured` 各给一条 warn——不是新的
+pass/fail 阈值，只是让“声明 1000、实测 49”这种差距可见。
 
 **路径怎么搜？** `cad_assembly` 的 `plan_paths` 动作：agent 给候选（datum/axis、侧、twist/unseat/snap），
 引擎**一次调用**返回 `free/blocked`、`clearedAt/blockedAt`、`blockers`、twist 峰值。连续参数归引擎，
 agent 只选路与解释；`free` 仍只是必要条件，选中的路径要写进契约再跑一遍 check。
 
-**什么时候必须声明。** 件要进闭合孔（销进耳孔）、进轴承座、或路径可能被别的件盖住时。检查只
-看得见声明过的东西；不声明 = 不检查。夹具压住基座这类语义用 `cad_check`（`action: "retention"`）
-的 `ground`，不写进契约。
+**什么时候必须声明。** 每个 part 都必须（见上面的“必选”）：要么一条 `insertions`，要么一条
+`insertionWaived`，要么 `attachedTo` 随 host。没有“不声明 = 不检查”这条路。夹具压住基座这类语义用
+`cad_check`（`action: "retention"`）的 `ground`，不写进契约。
 
 ## Where this sits in the delivery discipline (updated 2026-10-20)
 
