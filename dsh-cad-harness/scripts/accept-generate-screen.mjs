@@ -9,7 +9,7 @@
 //
 // Needs OpenSCAD + the pinned Python runtime (generate_part compiles through the
 // worker); not part of `npm run accept` for that reason.
-import { mkdtempSync, mkdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +58,24 @@ const cwd = join(process.env.DSH_HOME, 'proj');
 mkdirSync(cwd, { recursive: true });
 const exec = { agent: { session: { header: { id: 'generate-screen', cwd } } } };
 await tools.get('init_project').execute({ dir: cwd }, exec);
+// The wall screen is process-specific (1.2 mm is additive's ruler), so the
+// project must DECLARE the process. Without one the screen is skipped and this
+// test only measured the skip — the fixture now declares FDM for the part.
+mkdirSync(join(cwd, 'assembly'), { recursive: true });
+writeFileSync(join(cwd, 'assembly', 'assembly.json'), JSON.stringify({
+  schemaVersion: 1,
+  root: {
+    kind: 'assembly',
+    id: 'root',
+    children: [{
+      kind: 'part',
+      id: 'plate',
+      name: 'plate',
+      version: 'v001',
+      process: { id: 'fdm-pla-0.4' },
+    }],
+  },
+}, null, 2));
 const generate = tools.get('generate_part');
 
 const first = await generate.execute({
@@ -68,7 +86,7 @@ const first = await generate.execute({
 }, exec);
 check(typeof first.minWallMm === 'number' && Math.abs(first.minWallMm - 0.5) < 0.15,
   'the first version reports the thinnest wall', String(first.minWallMm));
-check(first.warnings.some((w) => w.startsWith('first-version wall screen') && w.includes('0.5mm')),
+check(first.warnings.some((w) => w.startsWith('first-version additive wall screen') && w.includes('0.5mm')),
   'the warning names the measured wall', first.warnings.find((w) => w.includes('wall screen')));
 check(first.warnings.some((w) => w.includes('fix this representative')),
   'the warning says what to do before generating the family');
