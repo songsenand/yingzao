@@ -278,6 +278,7 @@ S3 的断言（可证伪的出口）：
 3. **例外闭集**：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、`subassembly`（在子装配节点下）、`no-solid`（网格不可扫；check 用 `isWatertight`+`meshVolume` 验，watertight 实体签 no-solid 会被拒绝）。`by` 只能是 `user`；有网格的件不能因为“找不到路径”而豁免。
 4. **判定**：`missing > 0` → `fail`，审计 `insertion-missing` blocked；`skipped` 不算覆盖，审计 `insertion-skipped` blocked；豁免让状态到 `check`，审计 `insertion-waived` info。
 5. **单件与 pose**：单零件短路 `free` / `clearedAt 0`；`transform.pose` 烘焙后扫掠。
-6. **补路径入口**：`plan_paths` 支持 `part:"*"`，一次返回所有缺路径件的候选（datum 或 ±X/±Y/±Z），仍只读。
-7. **成组（`attachedTo`，2026-12-13）**：成员先装到 host 上、随 host 进出，不需要自己的顶层路径；覆盖计数为 `grouped`。传递到根 host；成员不能有 `insertions`/`insertionWaived`，不能成环，不能与 `printInPlace` 重复。检查用 `merge_solids` 并成世界刚体再扫；`plan_paths` 只对 host 出候选。
-8. **子装配单元（递归，2026-12-13）**：任何非 root 的 assembly 都是父级里的单元（只能 `axis`，不能 `along`）；它的直接子（part 或更内层 assembly）在它自己的层里各自需要 path/waiver。单元按嵌套 transform 用 `merge_solids` 合成刚体，在父层像一件一样扫；检查递归到每一层，`plan_paths` 也按层出候选。没有单独的 `assemblyStage` 字段，层级本身就是阶段。
+6. **见证最小化（D4，2026-12-14）**：`blocked-until.order.removedBefore` 从“序列给出的集合”收成 1-minimal（逐个加回、路径仍通就保留），带 `minimized` / `checks`；不是最优序证明，只是最小见证。
+7. **补路径入口**：`plan_paths` 支持 `part:"*"`，一次返回所有缺路径件的候选（datum 或 ±X/±Y/±Z），仍只读。
+8. **成组（`attachedTo`，2026-12-13）**：成员先装到 host 上、随 host 进出，不需要自己的顶层路径；覆盖计数为 `grouped`。传递到根 host；成员不能有 `insertions`/`insertionWaived`，不能成环，不能与 `printInPlace` 重复。检查用 `merge_solids` 并成世界刚体再扫；`plan_paths` 只对 host 出候选。
+9. **子装配单元（递归，2026-12-13）**：任何非 root 的 assembly 都是父级里的单元（只能 `axis`，不能 `along`）；它的直接子（part 或更内层 assembly）在它自己的层里各自需要 path/waiver。单元按嵌套 transform 用 `merge_solids` 合成刚体，在父层像一件一样扫；检查递归到每一层，`plan_paths` 也按层出候选。没有单独的 `assemblyStage` 字段，层级本身就是阶段。

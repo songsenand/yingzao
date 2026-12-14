@@ -162,11 +162,13 @@ host+成员并成一个世界坐标刚体再扫；`plan_paths` 也只对 host �
 | 结论 | 含义 | 后果 |
 |---|---|---|
 | `free` | 装配位姿下，声明轴的那一侧全程无阻挡 | 通过 |
-| `blocked-until` | 位姿下不通，但拆卸序列的某一步沿**同一轴**可通 | 报告见证顺序；**不是缺陷** |
+| `blocked-until` | 位姿下不通，但拆卸序列的某一步沿**同一轴**可通 | 报告**最小**见证顺序；**不是缺陷** |
 | `blocked` | 任何一步都不通 | 硬失败：run 变红，交付被 `latest-assembly-check-failing` 挡住 |
 | `skipped` | 无网格 / 不可放置的 pose / datum 缺失 / travel 太短 | 不算覆盖；交付审计 `insertion-skipped` |
 
 `blocked-until` 是必要的：横档是独立件时，装配位姿下同样插不进，但"先轴、后横档"是合法顺序；
+`order.removedBefore` 会被最小化（1-minimal：集合里每个件都是必需的；`minimized` / `checks` 说明结果），
+不会把 base 这类没必要的件列进见证。
 把它报成失败会否掉正确设计。**只有 `blocked` 需要改设计**，报告会给出每个受阻侧最近的阻挡件与距离。
 
 **它承诺什么。** 只承诺"在 manifest 记录的装配位姿下、沿该轴的直线段"。转体、多段、顺序最优、

@@ -352,6 +352,9 @@ const cShaft = c[0] ?? {};
 check(cShaft.verdict === 'blocked-until', 'a separate bracket leaves the pose blocked but an order exists', cShaft.verdict);
 check(cShaft.order?.step === 1, 'the witness step is 1 (the bracket comes off first)', JSON.stringify(cShaft.order));
 check((cShaft.order?.removedBefore ?? []).includes('bar'), 'and the witness names the bracket among the parts that leave first', JSON.stringify(cShaft.order?.removedBefore));
+check(cShaft.order?.minimized === true && (cShaft.order?.removedBefore ?? []).join() === 'bar',
+  'the witness is minimal: the base is still present, only the bracket has to leave',
+  JSON.stringify(cShaft.order));
 
 // ── 4b. seat interference: declared vs not, cap vs measurement ─────────────
 const pr1 = await checkManifestInsertions(store, p1);

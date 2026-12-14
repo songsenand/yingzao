@@ -210,11 +210,13 @@ envelope is.
 | Verdict | Meaning | Effect |
 |---|---|---|
 | `free` | the declared side is clear all the way at the assembled pose | pass |
-| `blocked-until` | not clear at the pose, but a later removal step clears the SAME axis | reports the witness order; **not a defect** |
+| `blocked-until` | not clear at the pose, but a later removal step clears the SAME axis | reports the **minimal** witness order; **not a defect** |
 | `blocked` | no step clears that axis | hard failure: the run goes red and delivery is blocked by `latest-assembly-check-failing` |
 | `skipped` | no mesh / unplaceable pose / missing datum / travel too short | not coverage; audit `insertion-skipped` |
 
 `blocked-until` matters: with the bracket as a separate part the pose is still blocked, yet
+`order.removedBefore` is minimized to a 1-minimal set (every listed part is necessary; `minimized` /
+`checks` say so), so a base that does not have to move is not listed as a witness.
 "shaft first, bracket last" is a valid order; reporting it as a failure would reject a correct
 design. **Only `blocked` demands a redesign**, and it reports the closest blocker and distance on
 each blocked side.

@@ -9979,3 +9979,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-insert-path` 新增：单元叶子内部路径计 `declared`、内部结果与外部结果各一条、单元/内部缺路径都计 `missing`、嵌套 assembly 路径与 leaf 路径合法；`accept-plan-paths` 新增：wildcard 在 root 与 unit 两层出候选、leaf spec 路由到自己的层。两脚本全绿；其余 acceptance/build 通过。
 
 **影响：** `manifest.ts`（去掉“嵌套不能声明路径/单元内不能声明”的旧限制）、`insertions.ts`（synthetic root 递归 + coverage 合并）、`plan-paths.ts`（按层路由 + synthetic root）、`write-assembly.ts`（递归缺路径告警）、docs/llm 中英、spec、DESIGN、TODO、两套 acceptance。**遗留：** 显式 `assemblyStage` 顺序、跨层 `poses`、内部 `attachedTo`。
+
+## 2026-12-14：D4 顺序见证最小化——1-minimal，不是最优序证明
+
+**触发条件：** 第 1 条（用户继续 D4）、第 4 条（影响 blocked-until 证据、爆炸预览与测试）。
+
+**要解决的问题：** `blocked-until.order.removedBefore` 直接抄拆卸序列给出的集合，常把 base 这类不需要动的件也列进去。判定是对的（顺序确实能通），但见证偏弱：人看到“先拆 base 再拆 bar”会以为 base 也必须动。
+
+**决策内容：**
+
+1. 对“序列说能通”的候选，逐个尝试把已移除的件**加回场景**；路径仍通就把它从见证里去掉。一遍得到 **1-minimal**：集合里每个件都是必需的。
+2. `order` 增 `minimized`（本次是否缩小）与 `checks`（做了几次重扫）；`removedBefore` 是最终最小集合。
+3. 上限 16 次重扫；到上限就停，`minimized` 仍按实际缩小为准。**不承诺全局最优序**，只承诺“这个见证里没有可去掉的件”。
+4. `step` 保留序列给出的步骤号；最小化不改变“哪一步”的语义，只收紧“这一步之前必须少拆哪些”。
+
+**理由：** 见证的用途是让人和爆炸预览知道“最少先动谁”；把不必要的件列进去会把一个正确顺序读成更重的拆解。1-minimal 是低成本、可证伪的收紧，不需要重跑整个序列搜索。
+
+**依据：** `accept-insert-path` 的独立横档 fixture：旧见证 `["base_no_bar","bar"]`；新见证 `["bar"]`，`minimized:true`、`checks:2`；新增断言“base 仍在场景里，只有 bar 需要先走”。整套 `accept-insert-path` 全绿；`blocked-until` 仍不 fail。
+
+**影响：** `src/host/insertions.ts`（`order` 类型与重扫）、`accept-insert-path.mjs`、docs/llm 中英、`INSERT-PATH-SPEC.md`。**边界：** 只最小化已找到的顺序见证；找不到顺序仍是 `blocked`；不证明最优顺序。

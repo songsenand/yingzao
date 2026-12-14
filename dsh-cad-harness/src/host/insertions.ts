@@ -86,7 +86,7 @@ export interface InsertionResult {
   /** Declared elastic snap: the measured peak transient interference. */
   snap?: { maxVolumeMm3: number; measuredMaxVolumeMm3: number; by: 'user' | 'assumed' };
   /** For blocked-until: the removal step that makes this axis clear. */
-  order?: { step: number; removedBefore: string[] };
+  order?: { step: number; removedBefore: string[]; minimized?: boolean; checks?: number };
   /** Why it was skipped / what stopped it, in one sentence. */
   reason?: string;
   note?: string;
@@ -869,29 +869,42 @@ async function checkOneLevel(
       // are still present at that step (a part alone is trivially clear).
       const stepEntry = (report.sequence ?? []).find((s) => s.name === node.id);
       if (stepEntry) {
-        const removed = new Set(stepEntry.removedBefore ?? []);
-        const reduced = posed.filter((p) => !removed.has(p.name));
-        let clearsAtStep = false;
-        let clearEntry: { direction: number[]; atMm: number } | undefined;
-        if (reduced.length < 2) {
-          // Only the moving part is left: the path is trivially clear, but the
-          // preview still needs a direction and a distance. The declared axis is
-          // the honest direction (the side is arbitrary when nothing is left).
-          clearsAtStep = true;
-          clearEntry = { direction: [axis[0], axis[1], axis[2]], atMm: 0.5 };
-        }
-        else {
+        const clearedWith = async (names: ReadonlySet<string>): Promise<{ direction: number[]; atMm: number } | undefined> => {
+          const reduced = posed.filter((p) => !names.has(p.name));
+          if (reduced.length < 2) {
+            // Only the moving part is left: the path is trivially clear, but the
+            // preview still needs a direction and a distance. The declared axis is
+            // the honest direction (the side is arbitrary when nothing is left).
+            return { direction: [axis[0], axis[1], axis[2]], atMm: 0.5 };
+          }
           try {
             const again = await sweep(reduced, true);
             const row2 = again.parts.find((p) => p.name === node.id);
-            clearEntry = (row2?.cleared ?? []).find((c) =>
+            return (row2?.cleared ?? []).find((c) =>
               onAxis(c.direction) && wanted.includes(sideOf(c.direction, axis)));
-            clearsAtStep = clearEntry !== undefined;
           } catch {
-            clearsAtStep = false;
+            return undefined;
           }
-        }
-        if (clearsAtStep) {
+        };
+        const removed = new Set((stepEntry.removedBefore ?? []).filter((n) => n !== node.id));
+        let clearEntry = await clearedWith(removed);
+        if (clearEntry) {
+          // D4: the sequence's removedBefore is a valid witness, not a minimal
+          // one. Try adding each removed part back; keep it removed only when the
+          // path stops clearing without it. One pass yields a 1-minimal witness.
+          let witness = [...removed];
+          let checks = 0;
+          const limit = 16;
+          for (const name of [...witness]) {
+            if (checks >= limit) break;
+            const without = new Set(witness.filter((n) => n !== name));
+            const trial = await clearedWith(without);
+            checks++;
+            if (trial) {
+              witness = [...without];
+              clearEntry = trial;
+            }
+          }
           results.push({
             ...base,
             verdict: 'blocked-until',
@@ -900,7 +913,12 @@ async function checkOneLevel(
               clearedAt: clearEntry.atMm,
               removalDirection: [clearEntry.direction[0], clearEntry.direction[1], clearEntry.direction[2]] as [number, number, number],
             } : {}),
-            order: { step: stepEntry.step, removedBefore: stepEntry.removedBefore ?? [] },
+            order: {
+              step: stepEntry.step,
+              removedBefore: witness,
+              minimized: witness.length < removed.size,
+              checks,
+            },
             ...(opened.length > 0 ? { openedBy: opened, needsPose } : {}),
             ...(twist ? { twist } : {}),
             ...(unseatMm !== undefined ? { unseatMm } : {}),
