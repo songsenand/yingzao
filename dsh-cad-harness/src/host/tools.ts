@@ -3479,7 +3479,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'validate_assembly',
     description:
-      'Static multi-part check: watertightness plus, for every pair, exact interference volume and minimum clearance, in the poses you give. Behaviour under gravity or motion is simulate_physics.',
+      'Static multi-part check: watertightness plus, for every pair, exact interference volume and minimum clearance, in the poses you give. Declare `contacts: [{a,b}]` for seats/sliding faces: their too-tight clearance is reported ok (contact:true), while interference still fails. Behaviour under gravity or motion is simulate_physics.',
     parameters: {
       parts: {
         type: 'array',
@@ -3523,6 +3523,18 @@ export function registerCadTools(
         type: 'number',
         description: 'Interference below this volume (mm³) counts as polygonal-fit residual, not a clash. Default 1e-3. Raise it (e.g. 1) when a printed thread\'s segmentation noise keeps drowning the report.',
       },
+      contacts: {
+        type: 'array',
+        description: 'Pairs declared as INTENTIONAL CONTACT (a seat, a sliding face, a clamped joint): their too-tight clearance is reported as ok (contact:true), because a seat is closer than the process clearance by design. Interference still fails — contact never excuses penetration. Names are the part names in this call.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            a: { type: 'string', required: true },
+            b: { type: 'string', required: true },
+          },
+        },
+      },
       includePairs: {
         type: 'boolean',
         description: 'Facade only: return every pair. Default false — the facade returns the worst maxPairs pairs plus pairSummary (the legacy body still computes all pairs).',
@@ -3561,6 +3573,7 @@ export function registerCadTools(
                 intersectionVolume: { type: 'number', required: true },
                 minDistance: { type: 'number', required: true },
                 status: { type: 'string', required: true },
+                contact: { type: 'boolean', description: 'Declared intentional contact; status is ok, not too_tight.' },
               },
             },
           },
@@ -3577,6 +3590,7 @@ export function registerCadTools(
         parts: { name: string; scadCode?: string; versionId?: string; translate?: number[]; rotate?: number[]; pose?: { datum?: string; axis?: number[]; angleDeg: number } }[];
         clearanceThreshold?: number;
         interferenceEpsilonMm3?: number;
+        contacts?: { a: string; b: string }[];
       };
       const project = await allStores(exec);
       const { runStore, store } = project;
@@ -3631,7 +3645,7 @@ export function registerCadTools(
         });
       }
       const sourceVersionIds = collectVersions(usedVersions);
-      const report = await validateAssembly(inputs, a.clearanceThreshold ?? 0.75, a.interferenceEpsilonMm3 ?? 1e-3);
+      const report = await validateAssembly(inputs, a.clearanceThreshold ?? 0.75, a.interferenceEpsilonMm3 ?? 1e-3, a.contacts);
 
       // Persist as a run: the panel browses it as a product, and the geometry it
       // was computed on travels with it.
@@ -3683,6 +3697,7 @@ export function registerCadTools(
         nonWatertight,
         interference: clash,
         tooTight: tight,
+        intentionalContacts: report.intentionalContacts ?? 0,
         clearanceThresholdMm: report.thresholdMm,
         interferenceEpsilonMm3: report.interferenceEpsilonMm3,
       };
@@ -3694,7 +3709,7 @@ export function registerCadTools(
         // Same value the tool returns; the run carries it so the panel can answer
         // "is this revision excluded?" without parsing a report.
         judgement,
-        summary: `${report.pairs.length} 对 · 干涉 ${clash} · 过紧 ${tight}`,
+        summary: `${report.pairs.length} 对 · 干涉 ${clash} · 过紧 ${tight} · 有意接触 ${report.intentionalContacts ?? 0}`,
         // Same part set = same question re-asked; the newest answer is the one
         // that counts, so older runs about this exact set become history.
         subject: `parts:${a.parts.map((p) => p.name).slice().sort().join('+')}`,

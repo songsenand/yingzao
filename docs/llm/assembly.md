@@ -246,6 +246,10 @@ v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三
 审计**始终回显 `cap / measured`**；`assumed` 或 `cap > 10 × measured` 各给一条 warn——不是新的
 pass/fail 阈值，只是让“声明 1000、实测 49”这种差距可见。
 
+**静态接触（`validate_assembly` 的 `contacts`）。** 座面/滑配/夹紧面本来就比工艺间隙小：
+`contacts: [{a, b}]` 声明这些 pair 是**有意接触**，`too-tight` 改成 `ok`（`contact:true`），但**干涉仍 fail**，
+`clearanceThreshold` 保持调用者的选择。不要用“把阈值降到 0”来表达接触——那是把判据一起关掉。
+
 **路径怎么搜？** `cad_assembly` 的 `plan_paths` 动作：agent 给候选（datum/axis、侧、twist/unseat/snap），
 引擎**一次调用**返回 `free/blocked`、`clearedAt/blockedAt`、`blockers`、twist 峰值。连续参数归引擎，
 agent 只选路与解释；`free` 仍只是必要条件，选中的路径要写进契约再跑一遍 check。

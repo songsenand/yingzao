@@ -308,6 +308,11 @@ warning (not a block), and undeclared interference still blocks. The audit ALWAY
 `assumed` or `cap > 10 × measured` each adds a warn — not a new pass/fail threshold, just making a
 "declared 1000, measured 49" gap visible.
 
+**Static contact (`validate_assembly`'s `contacts`).** A seat, a sliding face or a clamped joint is closer
+than the process clearance by design: `contacts: [{a, b}]` declares those pairs as INTENTIONAL CONTACT, so
+`too_tight` becomes `ok` (`contact:true`) while interference still fails; `clearanceThreshold` stays the
+caller's choice. Do not express contact by lowering the threshold to 0 — that switches the criterion off.
+
 **How to search a path.** `cad_assembly` action `plan_paths`: the agent gives candidates (datum/axis,
 side, twist/unseat/snap) and the engine answers in ONE call with free/blocked, clearedAt/blockedAt,
 blockers and the twist peak. The continuous parameters belong to the engine; the agent picks and

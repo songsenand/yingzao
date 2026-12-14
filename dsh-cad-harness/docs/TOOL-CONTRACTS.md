@@ -1128,13 +1128,14 @@ returns: `manifest`, `thresholdMm`, `undeclared`, `suggestions`, `skipped`
 
 Model-facing call: `cad_assembly` action `validate` (this section documents the internal op).
 
-Static multi-part check: watertightness plus, for every pair, exact interference volume and minimum clearance, in the poses you give. Behaviour under gravity or motion is simulate_physics.
+Static multi-part check: watertightness plus, for every pair, exact interference volume and minimum clearance, in the poses you give. Declare `contacts: [{a,b}]` for seats/sliding faces: their too-tight clearance is reported ok (contact:true), while interference still fails. Behaviour under gravity or motion is simulate_physics.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
 | `parts` | array | **required** | Parts of the assembly. |
 | `clearanceThreshold` | number | — | Minimum allowed clearance in mm between non-interfering parts. Default 0.75. |
 | `interferenceEpsilonMm3` | number | — | Interference below this volume (mm³) counts as polygonal-fit residual, not a clash. Default 1e-3. Raise it (e.g. 1) when a printed thread's segmentation noise keeps drowning the report. |
+| `contacts` | array | — | Pairs declared as INTENTIONAL CONTACT (a seat, a sliding face, a clamped joint): their too-tight clearance is reported as ok (contact:true), because a seat is closer than the process clearance by design. Interference still fails — contact never excuses penetration. Names are the part names in this call. |
 | `includePairs` | boolean | — | Facade only: return every pair. Default false — the facade returns the worst maxPairs pairs plus pairSummary (the legacy body still computes all pairs). |
 | `maxPairs` | integer | — | Facade only: worst pairs to return by default (1–50; default 8). Ignored when includePairs is true. |
 
