@@ -14,7 +14,7 @@
 
 ## 1. 分支状态
 
-- 分支：`feat/insert-path`，领先 `main`（`8b06a23`）**44 个提交、0 落后**，可快进。
+- 分支：`feat/insert-path`，领先 `main`（`8b06a23`）**46 个提交、0 落后**，可快进。
 - 工作区：干净；只有用户自己的未跟踪文件（`.tmp-sec2.png`、
   `docs/dev/FLUID-ROADMAP-2026-12-08.md`、`docs/dev/XLB-PLUGIN-ASSESSMENT.md`，
   以及并行会话可能产生的 `examples-next/`），不要随手提交。
@@ -35,6 +35,8 @@
 | `9f01a0c` | 浏览器验收不再抢跑：夹具改走 `?t=` 深链；剖切时保留测量历史；修两处 `??` 优先级 |
 | `9255114` | LBM 面板 10 条中文文案收进 i18n；引擎“能流/发散”改成 locale 无关常量 |
 | `55d509b` | 生成筛查夹具声明 FDM 工艺（原来测的是“跳过”） |
+| `e2c5a6d` | 视口浮层的 5 条颜色字面量改 token，`accept-tokens` 预算归零 |
+| `02dff3c` | 43 件 `plan_paths` benchmark 脚本（138 候选 / 7.9s） |
 
 ## 3. 当前验收证据
 
