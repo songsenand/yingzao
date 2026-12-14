@@ -8,7 +8,7 @@
  *
  * Both read the exact files the LLM reads — one artifact set, two consumers.
  */
-import { t as tr } from './i18n.ts';
+import { FLUID_VERDICT_LABELS, t as tr } from './i18n.ts';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
@@ -1980,7 +1980,8 @@ export function FluidPlaybackView(props: {
   const verdict = (props.report as {
     verdict?: { label?: string; confidence?: string; reason?: string; caveat?: string };
   } | undefined)?.verdict;
-  const verdictTone = verdict?.label === '能流' ? T.ok : verdict?.label === '发散' ? T.danger : T.warn;
+  const verdictTone = verdict?.label === FLUID_VERDICT_LABELS.flowing ? T.ok
+    : verdict?.label === FLUID_VERDICT_LABELS.diverging ? T.danger : T.warn;
   const rpt = (props.report ?? {}) as Record<string, unknown>;
   const fieldPaths = (rpt.fields ?? {}) as Record<string, string>;
   const num = (k: string): string => typeof rpt[k] === 'number' ? (rpt[k] as number).toFixed(4) : '—';
@@ -1999,7 +2000,7 @@ export function FluidPlaybackView(props: {
         style: { fontSize: 26, fontWeight: 800, letterSpacing: 2, color: verdictTone, textAlign: 'center' },
       }, verdict.label),
       React.createElement('div', { style: { fontSize: 11, color: T.soft, textAlign: 'center', marginTop: 2 } },
-        `置信度 ${verdict.confidence ?? '—'}`),
+        tr('playback.confidence', { value: verdict.confidence ?? '—' })),
       React.createElement('div', { style: { fontSize: 11, color: T.ink, marginTop: 6, lineHeight: 1.35, overflowWrap: 'anywhere' } },
         verdict.reason ?? ''),
       React.createElement('div', { style: { fontSize: 10, color: T.muted, marginTop: 6, lineHeight: 1.3, overflowWrap: 'anywhere' } },
@@ -2016,7 +2017,7 @@ export function FluidPlaybackView(props: {
           background: 'rgba(255,255,255,0.94)', boxShadow: '0 4px 18px rgba(0,0,0,0.14)', fontSize: 11,
         },
       },
-      React.createElement('div', { style: { fontWeight: 700, marginBottom: 6, color: T.ink } }, 'LBM 数据'),
+      React.createElement('div', { style: { fontWeight: 700, marginBottom: 6, color: T.ink } }, tr('playback.lbmData')),
       ...[
         ['backend', String(rpt.engine ?? rpt.backend ?? '—')],
         ['profile / license', `${String(rpt.fluidProfile ?? '—')} / ${String(rpt.backendLicense ?? '—')}`],
@@ -2024,7 +2025,7 @@ export function FluidPlaybackView(props: {
         ['Re / u', `${num('reynolds')} / ${num('latticeVelocity')}`],
         ['steps', num('steps')],
         ['peakUx', num('peakUx')],
-        ['通量不平衡', `${(Number(rpt.massBalanceRelative) * 100 || 0).toFixed(2)}%`],
+        [tr('playback.massBalance'), `${(Number(rpt.massBalanceRelative) * 100 || 0).toFixed(2)}%`],
         ['mirror', `${(Number(rpt.mirrorError) * 100 || 0).toFixed(3)}%`],
         ['ms/step', num('msPerStep')],
       ].map(([k, v]) => React.createElement('div', { key: k, style: { display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' } },
@@ -2046,7 +2047,7 @@ export function FluidPlaybackView(props: {
         : null,
       Object.keys(fieldPaths).length
         ? React.createElement('div', { style: { marginTop: 8, paddingTop: 6, borderTop: `1px solid ${T.border}` } },
-            React.createElement('div', { style: { color: T.muted, marginBottom: 3 } }, '场导出'),
+            React.createElement('div', { style: { color: T.muted, marginBottom: 3 } }, tr('playback.fieldExports')),
             ...Object.entries(fieldPaths).map(([name, p]) => React.createElement('a', {
               key: name,
               href: withProject(`/api/cad/run/field?id=${encodeURIComponent(props.runId)}&name=${encodeURIComponent(p.split('/').pop() ?? name)}`),
@@ -2055,7 +2056,7 @@ export function FluidPlaybackView(props: {
             }, name)))
         : null,
       React.createElement('div', { style: { marginTop: 8, color: T.muted, fontSize: 10, lineHeight: 1.3 } },
-        '格点单位；筛查不是认证。'),
+        tr('playback.latticeNote')),
     )
     : null;
 
@@ -2103,8 +2104,8 @@ export function FluidPlaybackView(props: {
       loading && React.createElement('span', { key: 'ld', style: { fontSize: 11, color: T.warn } }, tr('playback.loadingFrame')),
       React.createElement('button', {
         key: 'data', onClick: () => setShowData((v) => !v), style: btn(showData, T.info),
-        title: '显示/隐藏 LBM 数据面板',
-      }, showData ? '数据 ✓' : '数据'),
+        title: tr('playback.lbmDataToggle'),
+      }, showData ? tr('playback.dataOn') : tr('playback.data')),
       React.createElement('span', { key: 'legend', style: { fontSize: 11, color: T.soft } },
         `${tr('playback.speed')} `, React.createElement('span', { style: { color: SCENE.speedLow, fontWeight: 700 } }, '■'),
         '→', React.createElement('span', { style: { color: SCENE.speedHigh, fontWeight: 700 } }, '■'),

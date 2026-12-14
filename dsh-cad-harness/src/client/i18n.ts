@@ -10,6 +10,13 @@ import React from 'react';
 
 export const NS = 'cad';
 
+/**
+ * Engine verdict labels (zh). These are DATA from the fluid report, not UI copy:
+ * the panel compares against them to pick a tone, so they must not follow the
+ * UI locale. Kept here only because this file is the allowed home for Chinese.
+ */
+export const FLUID_VERDICT_LABELS = { flowing: '能流', diverging: '发散' } as const;
+
 export const zh = {
   'tab.title': '模型与验证',
   'action.openPanel': '模型预览',
@@ -67,6 +74,14 @@ export const zh = {
   'playback.fluidLoad': '加载流体帧…',
   'playback.trajectoryLoad': '加载轨迹…',
   'playback.fluidLoadFailed': '这次运行的几何体读取失败',
+  'playback.confidence': '置信度 {value}',
+  'playback.lbmData': 'LBM 数据',
+  'playback.lbmDataToggle': '显示/隐藏 LBM 数据面板',
+  'playback.data': '数据',
+  'playback.dataOn': '数据 ✓',
+  'playback.massBalance': '通量不平衡',
+  'playback.fieldExports': '场导出',
+  'playback.latticeNote': '格点单位；筛查不是认证。',
   'playback.section': '✂ 剖切',
   'playback.sectionTitle': '实时剖切（无封盖）：看内部关节/间隙',
   'playback.measure': '📏 测距',
@@ -846,6 +861,14 @@ export const en: Record<CadKey, string> = {
   'playback.fluidLoad': 'Loading fluid frames…',
   'playback.trajectoryLoad': 'Loading trajectory…',
   'playback.fluidLoadFailed': 'Could not load this run’s geometry',
+  'playback.confidence': 'Confidence {value}',
+  'playback.lbmData': 'LBM data',
+  'playback.lbmDataToggle': 'Show/hide the LBM data panel',
+  'playback.data': 'Data',
+  'playback.dataOn': 'Data ✓',
+  'playback.massBalance': 'Mass imbalance',
+  'playback.fieldExports': 'Field exports',
+  'playback.latticeNote': 'Lattice units; screening is not certification.',
   'playback.section': '✂ Section',
   'playback.sectionTitle': 'Live section (no caps): inspect internal joints/clearance',
   'playback.measure': '📏 Measure',
