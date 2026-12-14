@@ -83,6 +83,8 @@ export interface InsertionResult {
   twist?: { angleDeg: number; axisPoint: [number, number, number]; axisDir: [number, number, number] };
   /** Pre-travel along the same axis (negative = push in) before the twist/pull. */
   unseatMm?: number;
+  /** Two-phase path: the pre-move that was applied before the main sweep. */
+  retract?: { along?: string; axis: [number, number, number]; distanceMm: number };
   /** Declared elastic snap: the measured peak transient interference. */
   snap?: { maxVolumeMm3: number; measuredMaxVolumeMm3: number; by: 'user' | 'assumed' };
   /** For blocked-until: the removal step that makes this axis clear. */
@@ -136,7 +138,7 @@ export const CONTACT_EPS_MM3 = 0.5;
 /** The promise, repeated on every report so nobody reads `free` as "it assembles". */
 export const INSERTION_SCOPE =
   'every part needs a path or a human-signed waiver (a missing path fails a required policy); ' +
-  'one declared segment (straight, twist-then-pull, or unseat+twist) per declaration; ' +
+  'one declared segment (straight, twist-then-pull, unseat+twist, or retract-then-pull) per declaration; ' +
   'distances are sampled at 0.5mm steps (the true contact/clear is within one step; plan_paths ' +
   'returns contactAt/clearAt); the removal order uses the DECLARED paths (not an optimal one); ' +
   'tolerances, flex, gravity and press/snap strain are NOT tested — free is NECESSARY ONLY, ' +
@@ -604,6 +606,51 @@ async function checkOneLevel(
       if (poseFailure) {
         results.push({ ...base, verdict: poseFailure.verdict, entrySides: [], reason: poseFailure.reason });
         continue;
+      }
+
+      // Two-phase: a radial detent/plunger must come OUT sideways before the
+      // part can be withdrawn axially. Bake the retract pose first, require it
+      // clear, then let the main sweep start from there.
+      let retract: InsertionResult['retract'];
+      if (decl.retract) {
+        const rt = decl.retract;
+        const moving = posed.find((p) => p.name === node.id);
+        if (!moving) { results.push(skip('the moving part has no sweepable mesh')); continue; }
+        const resolvedRetract = await resolveDeclaredAxis(store, flat, {
+          ...(rt.along ? { along: rt.along } : {}),
+          ...(rt.axis ? { axis: rt.axis } : {}),
+          travelMm: 1,
+        } as ManifestInsertion, poseAffines);
+        if ('error' in resolvedRetract) {
+          results.push(skip(`retract: ${resolvedRetract.error}`));
+          continue;
+        }
+        const baked = await bakePose(moving, resolvedRetract.point, resolvedRetract.dir, 0, rt.distanceMm);
+        const hits = await poseInterferences(
+          { name: node.id, mesh: baked.mesh, aabb: baked.aabb },
+          posed.filter((p) => p.name !== node.id),
+          poseCache,
+        );
+        retract = {
+          ...(rt.along ? { along: rt.along } : {}),
+          axis: [round3(resolvedRetract.dir[0]), round3(resolvedRetract.dir[1]), round3(resolvedRetract.dir[2])],
+          distanceMm: rt.distanceMm,
+        };
+        if (hits.length > 0) {
+          results.push({
+            ...base,
+            retract,
+            verdict: 'blocked',
+            entrySides: [],
+            reason: `the retract (${rt.distanceMm}mm) collides: ` +
+              hits.map((h) => `"${h.by}" ${h.volumeMm3.toFixed(2)}mm3`).join(', '),
+          });
+          continue;
+        }
+        moving.path = baked.path;
+        moving.rotate = [0, 0, 0];
+        moving.translate = [0, 0, 0];
+        base.retract = retract;
       }
 
       // A preloaded joint can need an axial release before anything else: push in

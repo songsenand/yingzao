@@ -153,7 +153,17 @@ for name, m in [('base_no_bar', base_no_bar), ('base_with_bar', base_with_bar), 
                     + (Manifold.cylinder(2, 14, 14, 64).translate([0, 0, 8]) - Manifold.cylinder(2, 10, 10, 64).translate([0, 0, 8]))
                     - Manifold.cube([6, 4, 2], center=True).translate([12, 0, 9])
                     - Manifold.cube([6, 4, 2], center=True).translate([-12, 0, 9])
-                    + Manifold.cube([4, 4, 2], center=True).translate([11 * 0.9396926, 11 * 0.3420201, 7]))]:
+                    + Manifold.cube([4, 4, 2], center=True).translate([11 * 0.9396926, 11 * 0.3420201, 7])),
+                ('retract_base', Manifold.cube([40, 40, 2], center=True).translate([0, 0, 1])
+                    + Manifold.cube([2, 2, 24], center=True).translate([7, 0, 12])
+                    + Manifold.cube([6, 6, 4], center=True).translate([5, 0, 22])),
+                ('retract_part', Manifold.cube([6, 6, 17], center=True).translate([0, 0, 10.5])
+                    + Manifold.cube([10, 6, 2], center=True).translate([0, 0, 19])),
+                ('retract_wall', Manifold.cube([40, 40, 2], center=True).translate([0, 0, 1])
+                    + Manifold.cube([2, 2, 24], center=True).translate([7, 0, 12])
+                    + Manifold.cube([6, 6, 4], center=True).translate([5, 0, 22])
+                    + Manifold.cube([2, 6, 24], center=True).translate([-6, 0, 12])),
+                ('retract_frame', Manifold.cube([2, 2, 2], center=True).translate([30, 0, 1]))]:
     stl(out + '/' + name + '.stl', m)
 `;
 const generated = join(root, 'generated');
@@ -204,6 +214,10 @@ putVersion('v124', join(generated, 'tw_base_lock.stl'), zAxis('轴'));
 putVersion('v125', join(generated, 'ord_base.stl'), zAxis('轴'));
 putVersion('v126', join(generated, 'ord_pin.stl'), zAxis('轴'));
 putVersion('v127', join(generated, 'ord_lid.stl'), zAxis('轴'));
+putVersion('v128', join(generated, 'retract_base.stl'), zAxis('轴'));
+putVersion('v129', join(generated, 'retract_part.stl'), zAxis('轴'));
+putVersion('v130', join(generated, 'retract_wall.stl'), zAxis('轴'));
+putVersion('v131', join(generated, 'retract_frame.stl'), zAxis('轴'));
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -441,6 +455,24 @@ check(tw4?.verdict === 'blocked' && /twist collides/.test(tw4?.reason ?? ''),
     'twistDeg 0 is refused (omit the field for a straight path)', JSON.stringify(issues.map((i) => i.path)));
 }
 
+// ── 4e2. retract: move sideways first, then pull along the main axis ───────
+const retract = (baseVersion, retractExtra = {}) => manifest('retract', [
+  { id: 'base', kind: 'part', version: baseVersion },
+  {
+    id: 'part', kind: 'part', version: 'v129',
+    insertions: [{
+      along: '轴', travelMm: 30, retract: { axis: [-1, 0, 0], distanceMm: 4, note: 'clear the overhang', ...retractExtra },
+    }],
+  },
+]);
+const r1 = writeManifest('r1.json', retract('v128'));
+const r2 = writeManifest('r2.json', manifest('retract-none', [
+  { id: 'base', kind: 'part', version: 'v128' },
+  { id: 'part', kind: 'part', version: 'v129', insertions: [{ along: '轴', travelMm: 30 }] },
+  { id: 'frame', kind: 'part', version: 'v131' },
+], [], [{ a: 'base', b: 'frame', gapMinMm: 0.2 }]));
+const r3 = writeManifest('r3.json', retract('v130'));
+
 // ── 4f. unseat: push to unload, then twist, then pull ──────────────────────
 const u1r = (await checkManifestInsertions(store, u1))[0];
 check(u1r?.verdict === 'free' && u1r?.unseatMm === -1 && Math.abs((u1r?.clearedAt ?? 0) - 5.5) < 0.01,
@@ -458,6 +490,30 @@ check(u3r?.verdict === 'blocked' && /unseat.*collides/.test(u3r?.reason ?? ''),
   const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
   check(issues.some((i) => i.path.endsWith('/unseatMm')),
     'unseatMm 0 is refused (omit the field for none)', JSON.stringify(issues.map((i) => i.path)));
+}
+
+// ── 4e3. retract verdicts ───────────────────────────────────────────────────
+const r1r = (await checkManifestInsertions(store, r1))[0];
+check(r1r?.verdict === 'free' && r1r?.retract?.distanceMm === 4,
+  'a 4mm lateral retract clears the overhang, then the part pulls free',
+  JSON.stringify({ verdict: r1r?.verdict, reason: r1r?.reason, retract: r1r?.retract, clearedAt: r1r?.clearedAt }));
+const r2r = (await checkManifestInsertions(store, r2))[0];
+check(r2r?.verdict === 'blocked' && /base/i.test(r2r?.reason ?? ''),
+  'without the retract the fixed base blocks the pull', JSON.stringify(r2r));
+const r3r = (await checkManifestInsertions(store, r3))[0];
+check(r3r?.verdict === 'blocked' && /retract.*collides/i.test(r3r?.reason ?? ''),
+  'a retract that runs into a wall is blocked (the retract pose is checked)', r3r?.reason);
+{
+  const bad = JSON.parse(readFileSync(r1, 'utf8'));
+  bad.root.children[1].insertions[0].retract.distanceMm = 0;
+  const issues = (await import('../src/host/manifest.ts')).validateManifest(bad);
+  check(issues.some((i) => i.path.endsWith('/retract/distanceMm')),
+    'retract distance 0 is refused', JSON.stringify(issues.map((i) => i.path)));
+  const both = JSON.parse(readFileSync(r1, 'utf8'));
+  both.root.children[1].insertions[0].unseatMm = 1;
+  const issues2 = (await import('../src/host/manifest.ts')).validateManifest(both);
+  check(issues2.some((i) => i.path.endsWith('/retract')),
+    'retract and unseatMm are mutually exclusive', JSON.stringify(issues2.map((i) => i.path)));
 }
 
 // ── 4g. snapFit: a declared elastic snap during the twist ───────────────────
@@ -795,6 +851,12 @@ const attachWithPath = validateManifest(groupDoc([
 ]));
 check(attachWithPath.some((i) => i.path.endsWith('/attachedTo') && /no top-level path/.test(i.expected)),
   'a group member cannot also declare a top-level path', JSON.stringify(attachWithPath));
+const attachEmptyPath = validateManifest(groupDoc([
+  { id: 'a', kind: 'part', version: 'v001', attachedTo: 'b', insertions: [] },
+  { id: 'b', kind: 'part', version: 'v002' },
+]));
+check(attachEmptyPath.length === 0,
+  'an empty insertions array on a group member means "no path" (not a conflict)', JSON.stringify(attachEmptyPath));
 const attachOnAssembly = validateManifest({
   schemaVersion: 1,
   root: { id: 'g', kind: 'assembly', children: [

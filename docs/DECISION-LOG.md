@@ -9998,3 +9998,25 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-insert-path` 的独立横档 fixture：旧见证 `["base_no_bar","bar"]`；新见证 `["bar"]`，`minimized:true`、`checks:2`；新增断言“base 仍在场景里，只有 bar 需要先走”。整套 `accept-insert-path` 全绿；`blocked-until` 仍不 fail。
 
 **影响：** `src/host/insertions.ts`（`order` 类型与重扫）、`accept-insert-path.mjs`、docs/llm 中英、`INSERT-PATH-SPEC.md`。**边界：** 只最小化已找到的顺序见证；找不到顺序仍是 `blocked`；不证明最优顺序。
+
+## 2026-12-14：装配路径支持两段——`retract` 先缩回，再沿主轴拔出
+
+**触发条件：** 第 1 条（用户拍板“先改插件”）、第 3 条（契约字段，回退代价高）、第 4 条（影响 schema、检查、报告、文档与验收）。
+
+**要解决的问题：** 桌面俯拍支架试点里，pan 定位销是**径向**的：必须先径向缩回 ~2.5mm，再沿销轴拔出。现有 `insertions` 只有一段路径；`unseatMm` 是沿**同一轴**的预行程，表达不了“先向 A 缩、再向 B 拔”。结果 check 把柱塞判成 blocked，移除顺序成环，整个装配拿不到一条合法路径。
+
+**决策内容：**
+
+1. 每个 part 的 `insertions[0]` 新增可选 `retract: { along?: string; axis?: [number,number,number]; distanceMm: number; note?: string }`：
+   - `along` / `axis` 二选一（与主路径同一套 datum/世界轴语义；`axis` 必须带 `note`）；
+   - `distanceMm > 0`；与 `unseatMm` 互斥（两者都是预行程，避免两条“先动”相互矛盾）；
+   - 它仍是**同一条路径的一个阶段**，不是第二条路径，不改变“一件一条”。
+2. check 的顺序：`retract` 位姿先验（不允许干涉）→ 从缩回位姿沿主 `axis` 扫到外部；结果带 `retract`（轴、距离、datum 名），失败时理由点名是 retract 阶段还是主扫阶段。
+3. `plan_paths` 本轮不搜索 retract（候选仍是一段直拔）；agent 找到主方向后，可手工声明 retract 再验。后续若要批量搜索两段，另立。
+4. 顺带修 `attachedTo` 成员写 `insertions: []` 被拒的 UX 问题：空数组视为“没有路径”，不再要求 `mode:"replace"`。
+
+**理由：** 径向定位销、卡扣先压后拔、侧向让位都是真实机构；一条直拔覆盖不了时，硬把路径写成直拔会让 check 报假 blocked，或者逼人把件做成“能直拔”的假结构。把预行程独立成 `retract` 是最小扩展：几何语义清楚（先缩后拔），不引入第二套路径或顺序系统。
+
+**依据：** 试点项目 `examples-next/overhead-phone-stand`：pan 柱塞（v044）在现有字段下 `unseat(0.6)` 撞 base 2.85mm³ + column 3.84mm³，判 blocked；移除顺序成环。契约 rev 16、run r039。验收将新增：同一几何下“有 retract → 路径 free / 无 retract → blocked”的对照，以及 retract 位姿自身干涉 → blocked。`accept-insert-path` 全绿后才算落地。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`（类型与校验）、`src/host/insertions.ts`（bake + 先验 + 主扫）、`src/host/tools.ts`（报告/summary/描述）、`accept-insert-path.mjs`、`docs/dev/INSERT-PATH-SPEC.md`、docs/llm 中英、DESIGN。**边界：** 只有一段 retract；多段折线、路径规划/碰撞避让仍不做。

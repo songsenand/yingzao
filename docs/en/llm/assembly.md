@@ -293,6 +293,12 @@ then pulls, proportional to the slider.
 along the same axis (positive = pull out, negative = push in) before the twist/pull. The unseated pose
 itself must be collision-free (else blocked); the exploded view moves it out, turns, then pulls.
 
+**Two-phase retract (`retract`).** A radial detent pin must come out sideways before the axial pull:
+`retract: { along|axis, distanceMm, note? }`. The check bakes the retract pose and requires it to be
+collision-free (else blocked), then sweeps along the main axis from there; the result carries `retract`.
+Mutually exclusive with `unseatMm` (both are pre-travel); `axis` needs a `note`. One retract segment
+only — no polyline/obstacle path.
+
 **Elastic snap (`snapFit`).** Some joints deform elastically while turning OR pulling straight past a
 detent: declare `snapFit: { maxVolumeMm3, by: "user" | "assumed" }` to allow transient interference
 during the twist or the pull up to that volume. `by` is required: this is a process decision, an agent

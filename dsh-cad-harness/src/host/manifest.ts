@@ -210,6 +210,19 @@ export interface ManifestInsertion {
    */
   unseatMm?: number;
   /**
+   * Two-phase path: move by `distanceMm` along this direction FIRST, then sweep
+   * along the main `along`/`axis`. For a radial detent/plunger that must be
+   * pulled out sideways before the part can be withdrawn axially. Mutually
+   * exclusive with `unseatMm` (both are pre-travel). The retract pose itself
+   * must be collision-free, and the main sweep starts from it.
+   */
+  retract?: {
+    along?: string;
+    axis?: [number, number, number];
+    distanceMm: number;
+    note?: string;
+  };
+  /**
    * A declared elastic snap: transient interference during the twist OR the
    * straight pull up to this volume. Strain is NOT verified; the start and the
    * final (locked/cleared) pose must still be clear, and over-cap is a warning
@@ -1165,6 +1178,42 @@ function checkInsertions(value: unknown, ptr: string, issues: ManifestIssue[], a
         issues.push({ path: `${p}/unseatMm`, expected: 'a non-zero pre-travel (omit the field for none)', got: '0' });
       }
     }
+    if (raw.retract !== undefined) {
+      const rt = raw.retract;
+      const rp = `${p}/retract`;
+      if (!isObj(rt)) {
+        issues.push({ path: rp, expected: 'a retract object {along|axis, distanceMm}', got: got(rt) });
+      } else {
+        if ((rt.along === undefined) === (rt.axis === undefined)) {
+          issues.push({ path: rp, expected: 'exactly one of along / axis', got: 'neither or both' });
+        }
+        if (rt.along !== undefined && (typeof rt.along !== 'string' || !rt.along.trim())) {
+          issues.push({ path: `${rp}/along`, expected: 'a datum name on this part', got: got(rt.along) });
+        }
+        if (rt.axis !== undefined) {
+          if (!checkVec3(rt.axis)) {
+            issues.push({ path: `${rp}/axis`, expected: 'an array of 3 finite numbers', got: got(rt.axis) });
+          } else {
+            const ax = rt.axis as number[];
+            if (Math.hypot(ax[0]!, ax[1]!, ax[2]!) === 0) {
+              issues.push({ path: `${rp}/axis`, expected: 'a non-zero direction', got: got(rt.axis) });
+            }
+          }
+        }
+        if (typeof rt.distanceMm !== 'number' || !Number.isFinite(rt.distanceMm) || rt.distanceMm <= 0) {
+          issues.push({ path: `${rp}/distanceMm`, expected: 'a finite number > 0 (mm)', got: got(rt.distanceMm) });
+        }
+        if (rt.axis !== undefined && (typeof rt.note !== 'string' || !rt.note.trim())) {
+          issues.push({ path: `${rp}/note`, expected: 'a note saying why this axis has no datum', got: got(rt.note) });
+        }
+        if (rt.note !== undefined && typeof rt.note !== 'string') {
+          issues.push({ path: `${rp}/note`, expected: 'a string', got: got(rt.note) });
+        }
+        if (raw.unseatMm !== undefined) {
+          issues.push({ path: rp, expected: 'retract and unseatMm are mutually exclusive (both are pre-travel)', got: 'both' });
+        }
+      }
+    }
     if (raw.snapFit !== undefined) {
       const sf = raw.snapFit;
       const sp = `${p}/snapFit`;
@@ -1339,7 +1388,12 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
         got: `kind "${got(node.kind)}"`,
       });
     } else {
-      checkInsertions(node.insertions, `${ptr}/insertions`, issues, node.kind === 'part');
+      // An attached member may carry an EMPTY insertions array (a contract
+      // writer that always emits the key). It means "no path", which is exactly
+      // what membership requires; only a non-empty path is a conflict.
+      if (!(node.attachedTo !== undefined && Array.isArray(node.insertions) && node.insertions.length === 0)) {
+        checkInsertions(node.insertions, `${ptr}/insertions`, issues, node.kind === 'part');
+      }
     }
   }
 
@@ -1374,12 +1428,12 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
     } else if (node.attachedTo === node.id) {
       issues.push({ path: `${ptr}/attachedTo`, expected: 'another part (not itself)', got: got(node.attachedTo) });
     }
-    if (node.insertions !== undefined || node.insertionWaived !== undefined) {
+    if ((Array.isArray(node.insertions) && node.insertions.length > 0) || node.insertionWaived !== undefined) {
       issues.push({
         path: `${ptr}/attachedTo`,
         expected: 'a group member has no top-level path (it moves with its host)',
-        got: 'attachedTo together with insertions/insertionWaived',
-        hint: 'put the path on the root host; remove insertions/insertionWaived from this member',
+        got: 'attachedTo together with a path/waiver',
+        hint: 'put the path on the root host; remove insertions/insertionWaived from this member (an empty insertions array is fine)',
       });
     }
   }

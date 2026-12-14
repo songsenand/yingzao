@@ -143,6 +143,15 @@ manifest 根部 `printInPlace: [{a, b, gapMinMm}]`：两件是**一个打印件*
 再旋锁/拔出。检查先验预走后的位姿本身不干涉（撞住 → 阻断），再走旋锁/直线。爆炸图先预走、
 再转、再拔。v1 只支持"预走 + 转 + 拔"三段，边预走边转不建模。
 
+### ⑪b 两段缩回：`retract`（2026-12-14）
+
+`{ along|axis, travelMm, retract?: { along|axis, distanceMm, note? } }`：先沿 `retract` 的方向
+移 `distanceMm`，再沿主路径拔出。典型是**径向定位销**：不先缩回，销头被壳体挡住，直拔
+永远 blocked。检查先烘 `retract` 位姿并验它本身不干涉（撞住 → `blocked`，理由点名 retract），
+再从该位姿沿主轴扫到外部；结果带 `retract`（轴、距离、datum）。`retract` 与 `unseatMm` 互斥
+（都是预行程，避免两条“先动”打架）；`axis` 必须带 `note`。v1 只有一段 retract，不支持折线
+路径或绕障。
+
 ### ⑫ 弹性卡扣：`snapFit`（2026-12-10）
 
 `{ snapFit: { maxVolumeMm3 } }`：转动**或直插**途中的瞬时干涉允许到声明上限；检查报实测峰值，

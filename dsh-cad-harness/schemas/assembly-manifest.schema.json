@@ -303,7 +303,8 @@
               { "required": ["axis"] }
             ],
             "allOf": [
-              { "if": { "required": ["axis"] }, "then": { "required": ["note"] } }
+              { "if": { "required": ["axis"] }, "then": { "required": ["note"] } },
+              { "not": { "required": ["retract", "unseatMm"] } }
             ],
             "properties": {
               "along": { "type": "string", "minLength": 1, "description": "Name of a datum ON THIS PART (its version's datums.json) of kind axis or cylinder. Not a cross-part address: no dot. Exactly one of along / axis is required; prefer along because it follows the part's own frame." },
@@ -314,6 +315,24 @@
               "by": { "enum": ["user", "agent", "assumed"], "description": "Who asserted this path. Absent = assumed; the audit lists assumed/agent paths, so a machine guess never reads as a user decision." },
               "twistDeg": { "type": "number", "description": "Bayonet/twist-lock: rotate the part about the SAME datum axis by this many degrees (right-handed) before the straight pull. The rotation sweep is checked for collisions, then the twisted pose is swept. Absent = straight path. Not valid for a path that is only a rotation." },
               "unseatMm": { "type": "number", "description": "Pre-travel along the SAME datum axis before the twist/pull: positive = outward (pull to unseat), negative = inward (push to unload). The unseated pose itself must be collision-free; this is what makes a preloaded/pressed joint expressible without pretending the rigid twist is free." },
+              "retract": {
+                "type": "object", "additionalProperties": false,
+                "required": ["distanceMm"],
+                "description": "TWO-PHASE path: FIRST move by distanceMm along this retract direction, THEN sweep along the main along/axis. For a radial detent/plunger that must be pulled out sideways before the part can be withdrawn axially. Mutually exclusive with unseatMm (both are pre-travel). The retract pose itself must be collision-free, and the main sweep starts from it.",
+                "oneOf": [
+                  { "required": ["along"] },
+                  { "required": ["axis"] }
+                ],
+                "allOf": [
+                  { "if": { "required": ["axis"] }, "then": { "required": ["note"] } }
+                ],
+                "properties": {
+                  "along": { "type": "string", "minLength": 1, "description": "Name of a datum ON THIS PART (axis or cylinder) to retract along." },
+                  "axis": { "$ref": "#/$defs/vec3", "description": "WORLD-space direction to retract along; requires a note saying why there is no datum." },
+                  "distanceMm": { "type": "number", "exclusiveMinimum": 0, "description": "How far to move before the main sweep, mm (> 0)." },
+                  "note": { "type": "string" }
+                }
+              },
               "snapFit": {
                 "type": "object", "additionalProperties": false,
                 "required": ["maxVolumeMm3", "by"],
