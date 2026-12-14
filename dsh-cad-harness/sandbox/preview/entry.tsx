@@ -101,6 +101,17 @@ if (projectParam) {
 // to the native `change`, so a value set + dispatch is enough). No production
 // hook is needed for this: the sandbox drives the real DOM.
 const subjectParam = q.get('subject');
+// The subject is applied by clicking a navigator row, and that click arrives
+// whenever the corpus has rendered the row (seconds later on a big corpus). An
+// assert that starts before it lands is reset by the model switch: measure mode
+// and the section go off mid-scenario (2026-12-14, two red scenarios). So every
+// async assert awaits this first; it resolves at the click (or after the retry
+// budget, so a missing row still produces a verdict instead of a hang).
+let subjectDone: (() => void) | null = null;
+const subjectReady = new Promise<void>((resolve) => {
+  if (subjectParam) subjectDone = resolve;
+  else resolve();
+});
 function selectByIndex(index: number, value: string) {
   const sel = document.querySelectorAll('#root select')[index] as HTMLSelectElement | undefined;
   if (!sel) return false;
@@ -117,16 +128,48 @@ function selectByIndex(index: number, value: string) {
  * the 类别/条目/记录 selects. `navId` is the product id the row carries
  * (`p005` / `v066` / `r013` / a file path).
  */
-const navPick = (navId: string) => {
+const stageMount = () => document.querySelector('#root [data-stage-mount]') as
+  (HTMLElement & { __versionId?: string | null; __sceneVersion?: string | null }) | null;
+
+const navPick = (navId: string, onDone?: () => void) => {
   const open = document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null;
   open?.click();
   // Retry until the row exists: a fixed 450 ms raced the corpus load, and the
   // navigator stayed open with an empty 版本 list (a screenshot of nothing).
   const started = performance.now();
+  const before = stageMount()?.__versionId ?? null;
+  // The click only changes the TARGET version; the old scene stays until the
+  // new mesh is built. Resolving at the click let an assert's readiness pass on
+  // that old scene, which was unmounted 100 ms later (host() undefined).
+  const settle = (clickedAt: number) => {
+    const mount = stageMount();
+    // The mount itself is unmounted while a version switch swaps the scene: a
+    // missing mount is "still switching", not "done".
+    if (!mount) {
+      if (performance.now() - clickedAt > 10000) { onDone?.(); return; }
+      setTimeout(() => settle(clickedAt), 100);
+      return;
+    }
+    const target = mount.__versionId ?? null;
+    const installed = mount.__sceneVersion ?? null;
+    if (target !== before) {
+      if (installed === target) { onDone?.(); return; }
+    } else if (performance.now() - clickedAt > 900) {
+      onDone?.(); return;  // the click selected what was already on screen
+    }
+    if (performance.now() - clickedAt > 10000) { onDone?.(); return; }
+    setTimeout(() => settle(clickedAt), 100);
+  };
   const tick = () => {
     const row = document.querySelector(`[data-nav-id="${navId}"]`) as HTMLElement | null;
-    if (row) { row.click(); return; }
-    if (performance.now() - started < 15000) setTimeout(tick, 100);
+    if (row) {
+      row.click();
+      const clickedAt = performance.now();
+      setTimeout(() => settle(clickedAt), 100);
+      return;
+    }
+    if (performance.now() - started < 10000) setTimeout(tick, 100);
+    else onDone?.();
   };
   setTimeout(tick, 450);
 };
@@ -142,7 +185,10 @@ const selectKind = (value: string) => {
     (document.querySelector('[aria-label="未登记文件"]') as HTMLElement | null)?.click();
   }
 };
-const selectSubject = (value: string) => navPick(value);
+const selectSubject = (value: string) => navPick(value, () => {
+  // navPick waits for the NEW scene, so the model-switch reset has already run.
+  subjectDone?.(); subjectDone = null;
+});
 const selectRecord = (value: string) => navPick(value);
 
 // Surface page errors into the capture: with React unmounting the tree on a
@@ -859,6 +905,8 @@ if (q.get('assert') === 'theme') {
   });
 
   void (async () => {
+
+    await subjectReady;
     const loaded = await waitFor(() => document.querySelectorAll('#root *').length > 30);
     const rootEl = document.querySelector('#root .cad-theme') as HTMLElement | null;
     const lines: string[] = [`theme (dock ${w}×${h}, ${darkParam ? 'dark' : 'light'})`];
@@ -1456,6 +1504,7 @@ if (q.get('assert') === 'review') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`review queue (dock ${w}×${h})`];
     const hasBadge = await waitFor(() => Boolean(document.querySelector('[data-review-strip]')));
     const before = crumb();
@@ -1499,6 +1548,7 @@ if (q.get('assert') === 'playback-annotate') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const ready = await waitFor(() => Boolean(document.querySelector('[data-annotate-toggle]')));
     const layer = document.querySelector('[data-annotate-layer]') as HTMLElement | null;
     const lines = [`playback annotation (dock ${w}×${h})`];
@@ -1552,6 +1602,7 @@ if (q.get('assert') === 'contract') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const card = await waitFor(() => Boolean(document.querySelector('[data-contract-card]')));
     const el = document.querySelector('[data-contract-card]');
     const text = (el?.textContent ?? '').replace(/\s+/g, ' ');
@@ -1708,6 +1759,7 @@ if (q.get('assert') === 'bgpicker') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`background picker (dock ${w}×${h})`];
     const rows = () => Array.from(document.querySelectorAll('[data-bg-picker] [data-bg-row]')) as HTMLElement[];
     if (!(await waitFor(() => rows().length > 0, 8000))) {
@@ -1963,6 +2015,7 @@ if (q.get('assert') === 'attention') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`attention strip (dock ${w}×${h})`];
     const ok = await waitFor(() => Boolean(document.querySelector('[data-attention-strip]')));
     const show = () => {
@@ -2009,6 +2062,7 @@ if (q.get('assert') === 'navrows') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`navigator rows (dock ${w}×${h})`];
     const open = await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')));
     lines.push(`${open ? 'PASS' : 'FAIL'}  the breadcrumb navigator is present`);
@@ -2051,6 +2105,7 @@ if (q.get('assert') === 'navmap') {
     pre.textContent = lines.join('\n');
   };
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`navigator map (dock ${w}×${h})`];
     if (!(await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]'))))) {
       lines.push('FAIL  the breadcrumb navigator never appeared');
@@ -2560,6 +2615,8 @@ if (q.get('assert') === 'section-free') {
   };
 
   void (async () => {
+
+    await subjectReady;
     const lines: string[] = [`free-plane section (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -2864,6 +2921,7 @@ if (q.get('assert') === 'webgl-recover') {
     return n / (96 * 96);
   };
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`webgl context recovery (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -2946,6 +3004,7 @@ if (q.get('assert') === 'load-progress') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`mesh download progress (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3022,6 +3081,7 @@ if (q.get('assert') === 'assembly-hide') {
   });
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`assembly per-part visibility (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3126,6 +3186,7 @@ if (q.get('assert') === 'explode-entry') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`explode entry from the viewport (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3192,6 +3253,7 @@ if (q.get('assert') === 'machine-capture') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`inline machine view (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3245,6 +3307,7 @@ if (q.get('assert') === 'views') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`standard views / axis snap / projection (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3390,6 +3453,7 @@ if (q.get('assert') === 'bom-csv') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`BOM export (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3459,6 +3523,7 @@ if (q.get('assert') === 'audit-view') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`delivery audit view (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3532,6 +3597,7 @@ if (q.get('assert') === 'measure-families') {
   });
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`measurement families (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3541,7 +3607,10 @@ if (q.get('assert') === 'measure-families') {
       pre.textContent = lines.join('\n');
     };
     try {
-      const host = () => document.querySelector('#root canvas')?.parentElement as any;
+      // The mount survives a canvas rebuild; `canvas.parentElement` is null
+      // while the new scene is being installed.
+      const host = () => (document.querySelector('#root [data-stage-mount]')
+        ?? document.querySelector('#root canvas')?.parentElement) as any;
       const ready = await waitFor(() => Boolean(host()?.__camera && host()?.__controls && (window as any).__cadMeasureComplete), 15000);
       if (!ready) { lines.push('FAIL  no live scene — load a version first'); show(); return; }
       const complete = () => (window as any).__cadMeasureComplete as (p: [number, number, number]) => void;
@@ -3618,7 +3687,7 @@ if (q.get('assert') === 'measure-families') {
       const aim = holeLoop ? holeLoop.worldCentroid : [t.x, t.y, t.z] as [number, number, number];
       lines.push(`INFO  bore area ${holeLoop ? holeLoop.areaMm2.toFixed(1) : '?'}mm² → aiming at ${JSON.stringify(aim.map((n) => +n.toFixed(1)))}`);
       complete()(aim);
-      const holeRow = await waitFor(() => feedback()?.querySelectorAll('[data-measure-row]').length ?? 0 >= 2, 6000);
+      const holeRow = await waitFor(() => (feedback()?.querySelectorAll('[data-measure-row]').length ?? 0) >= 2, 6000);
       const holeText = holeRow ? (((feedback()?.querySelectorAll('[data-measure-name]') ?? [])[1] as HTMLElement | undefined)?.textContent ?? '') : '';
       lines.push(`${holeRow ? 'PASS' : 'FAIL'}  a click inside the bore reports a hole (${holeText})`);
       const diameter = holeText.includes('Ø');
@@ -3642,7 +3711,7 @@ if (q.get('assert') === 'measure-families') {
       lines.push(`${input && renamed ? 'PASS' : 'FAIL'}  a measurement can be renamed in place`);
       const before = feedback()?.querySelectorAll('[data-measure-row]').length ?? 0;
       (feedback()?.querySelector('[data-measure-delete]') as HTMLElement | null)?.click();
-      const deleted = await waitFor(() => feedback()?.querySelectorAll('[data-measure-row]').length ?? 0 === before - 1, 4000);
+      const deleted = await waitFor(() => (feedback()?.querySelectorAll('[data-measure-row]').length ?? 0) === before - 1, 4000);
       lines.push(`${deleted ? 'PASS' : 'FAIL'}  ✕ deletes exactly one row (${before} → ${feedback()?.querySelectorAll('[data-measure-row]').length ?? 0})`);
     } catch (error) {
       lines.push(`FAIL  the family pipeline threw: ${String((error as Error)?.message ?? error)}`);
@@ -3667,6 +3736,7 @@ if (q.get('assert') === 'fluid-job') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`fluid job progress + cancel (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3724,6 +3794,7 @@ if (q.get('assert') === 'rerun-check') {
     tick();
   });
   void (async () => {
+    await subjectReady;
     const lines: string[] = [`check re-run row (dock ${w}×${h})`];
     const show = () => {
       const pre = document.createElement('pre');
@@ -3781,6 +3852,7 @@ if (q.get('assert') === 'rerun-check') {
 // machine and a real tab switch — that half of U21 needs a human.
 if (q.get('assert') === 'big-mesh') {
   void (async () => {
+    await subjectReady;
     const lines: string[] = ['million-triangle load (panel path)'];
     const show = () => {
       const pre = document.createElement('pre');

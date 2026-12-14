@@ -1400,6 +1400,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       : null;
   const versionIdRef = useRef<string | null>(null);
   useEffect(() => { versionIdRef.current = versionId; }, [versionId]);
+  // The mount's current TARGET version, updated at commit (before the mesh is
+  // rebuilt). The sandbox waits for `__sceneVersion` to catch up, so an assert
+  // never starts on the old scene while a subject switch is still landing.
+  useEffect(() => {
+    const mount = mountRef.current as (HTMLDivElement & { __versionId?: string | null }) | null;
+    if (mount) mount.__versionId = versionId ?? null;
+  }, [versionId]);
 
   // Ghost comparison (T3.2): which version to overlay as a silhouette.
   //   * viewing an OLD version  → overlay the LATEST (what it became);
@@ -2027,7 +2034,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         // The part mesh + the renderer, so an assert can check that the CLIP is
         // actually installed on the material a frame is drawn with — a cap that
         // exists while the shader clips nothing is the "hollow shell" failure.
-        Object.assign(mount as unknown as Record<string, unknown>, { __mesh: mesh });
+        Object.assign(mount as unknown as Record<string, unknown>, { __mesh: mesh, __sceneVersion: versionIdRef.current });
         // Clipping is enabled on the renderer once and for all: toggling the
         // section or sliding its plane must NOT rebuild the scene, because every
         // rebuild costs a WebGL context (see forceContextLoss below).
@@ -6157,6 +6164,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ),
       meshSource && React.createElement('div', {
         ref: mountRef,
+        // Stable address for the stage mount (the canvas inside is rebuilt on a
+        // version switch, so `canvas.parentElement` is briefly absent). Tests
+        // need the mount's `__camera`/`__mesh`; product code never reads it.
+        'data-stage-mount': '',
         // Picking listens HERE, not on an overlay that swallows the pointer:
         // with the old overlay, the camera controls never saw the pointerdown, so
         // orbit and zoom were dead the moment you entered 测量 or 壁厚.
@@ -6463,8 +6474,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ...measureFamilyChips,
       // The history is the record of what was measured, not a mode control:
       // completeMeasurePick leaves measure mode, and hiding the row then would
-      // erase the measurement the person just took.
-      !section && measurementChips,
+      // erase the measurement the person just took. It also stays visible with
+      // the section ON — a hole is only measurable against the cut plane, so
+      // hiding the row there made the one family that needs the cut unreadable.
+      ...measurementChips,
       !section && heat && heat.layers.length > 1 && React.createElement('select', {
         value: heat.layerId,
         title: tr('ui.heat.layerTitle'),

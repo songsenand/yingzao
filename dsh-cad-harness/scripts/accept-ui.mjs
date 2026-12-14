@@ -40,7 +40,7 @@ if (!process.env.CAD_UI_NO_BUILD) {
 const SCENARIOS = [
   { name: 'layout-380', query: 'w=380&h=900&recent=p005&assert=layout' },
   { name: 'layout-320', query: 'w=320&h=900&recent=p005&assert=layout' },
-  { name: 'evidence', query: 'w=380&h=900&subject=p005&assert=evidence&debug=0' },
+  { name: 'evidence', query: 'w=380&h=900&t=p005&assert=evidence&debug=0' },
   { name: 'history', query: 'w=380&h=900&recent=p005&assert=history&debug=0' },
   { name: 'compare', query: 'w=380&h=900&recent=p005&navpick=v030&assert=ghost&debug=0' },
   { name: 'machine', query: 'w=380&h=900&assert=machine&expect=显微镜&debug=0' },
@@ -102,24 +102,24 @@ const SCENARIOS = [
   // a single frame and the assertion becomes a race it sometimes loses. The
   // streaming logic is covered deterministically by `accept-stream-progress.mjs`;
   // the panel wiring is checked by hand:
-  //   node sandbox/preview/shot.mjs --query 'w=520&h=900&subject=p005&slowstl=20&assert=load-progress&debug=0&slow=25000'
+  //   node sandbox/preview/shot.mjs --query 'w=520&h=900&t=p005&slowstl=20&assert=load-progress&debug=0&slow=25000'
   // (observed: "载入 0% · 0.0/0.1 MB" while the body arrives).
   // U11: ONE 视图 button, seven named directions (no ±axis duplicate), an explicit
   // persp|ortho pair, and 复原 in the menu footer — asserted as DOM facts + camera
   // pose facts (direction dot products), not from a picture.
-  { name: 'views', query: 'w=520&h=900&subject=p005&assert=views&debug=0' },
+  { name: 'views', query: 'w=520&h=900&t=p005&assert=views&debug=0&slow=25000' },
   // U21 (measurable half): a million-triangle mesh through the panel's own reader and
   // STL parser, with transport/parse/frame numbers.
-  { name: 'big-mesh', query: 'w=760&h=1000&subject=p005&assert=big-mesh&tri=1000000&debug=0', timeoutMs: 180000 },
+  { name: 'big-mesh', query: 'w=760&h=1000&t=p005&assert=big-mesh&tri=1000000&debug=0&slow=60000', timeoutMs: 180000 },
   // U14: the re-run row mirrors the host's classification — 2 direct, 3 refused with
   // their missing inputs, and a click produces a run id.
-  { name: 'rerun-check', query: 'w=760&h=1000&subject=p005&open=证据&assert=rerun-check&debug=0' },
+  { name: 'rerun-check', query: 'w=760&h=1000&t=p005&open=证据&assert=rerun-check&debug=0&slow=25000' },
   // N15: the fluid run as a JOB — percentage while it runs, cancel that stops the
   // poll and the busy state (the mock advances 10% per poll at the HTTP boundary).
-  { name: 'fluid-job', query: 'w=760&h=1000&subject=p005&open=证据&assert=fluid-job&debug=0&slow=60000' },
+  { name: 'fluid-job', query: 'w=760&h=1000&t=p005&open=证据&assert=fluid-job&debug=0&slow=60000' },
   // U15: the viewport's measurement families (angle / section area / hole) and the
   // named, deletable history — driven through the same completion path a click uses.
-  { name: 'measure-families', query: 'w=760&h=1000&subject=p010&assert=measure-families&debug=0&slow=30000' },
+  { name: 'measure-families', query: 'w=760&h=1000&t=p010&assert=measure-families&debug=0&slow=30000' },
   // U19: the audit view answers "what is blocked / what has not been run" from the
   // host's own judgement, and a row leads to the run it names.
   { name: 'audit-view', query: 'w=860&h=1000&assert=audit-view&debug=0' },
@@ -131,17 +131,17 @@ const SCENARIOS = [
   { name: 'assembly-hide', query: 'w=1100&h=900&assert=assembly-hide&debug=0' },
   // 2026-11-28: the exploded view is one click from the part viewport, not a
   // trip through 整机 → 整机预览, and the overlay opens already exploded.
-  { name: 'explode-entry', query: 'w=520&h=900&subject=p005&assert=explode-entry&debug=0&slow=22000', timeoutMs: 120000 },
+  { name: 'explode-entry', query: 'w=520&h=900&t=p005&assert=explode-entry&debug=0&slow=22000', timeoutMs: 120000 },
   // U21: the WebGL context is REALLY lost and restored (WEBGL_lose_context), and
   // the frame must come back — the failure this guards is a silent blank canvas.
-  { name: 'webgl-recover', query: 'w=520&h=900&subject=p005&assert=webgl-recover&debug=0' },
+  { name: 'webgl-recover', query: 'w=520&h=900&t=p005&assert=webgl-recover&debug=0&slow=25000' },
   // U20: an oblique cut of a TUBE must fill the cut and leave the bore as a hole.
   // p010 镜筒 is the corpus part with a through bore; the assert reads the cap
   // mesh's own triangles (area vs its convex hull), so "hollow shell" fails.
   // `freezeat` past the assert: the sandbox snapshots the canvas into an <img>,
   // so a default 2.9 s freeze would photograph the part BEFORE the cut and the
   // evidence picture would disagree with the verdict.
-  { name: 'section-free', query: 'w=520&h=1200&subject=p010&assert=section-free&freezeat=85000&slow=90000&debug=0' },
+  { name: 'section-free', query: 'w=520&h=1200&t=p010&assert=section-free&freezeat=85000&slow=90000&debug=0' },
   // The no-WebGL path must still show the run's data and keyframe strip.
   { name: 'playback-no-gl', query: 'w=520&h=1200&assert=playback&debug=0', resolve: 'motion', noXvfb: true },
 ];
