@@ -1991,8 +1991,8 @@ export function FluidPlaybackView(props: {
         style: {
           position: 'absolute', right: 14, top: 14, width: 230, maxWidth: 'calc(100% - 28px)',
           boxSizing: 'border-box', padding: '10px 12px',
-          border: `2px solid ${verdictTone}`, borderRadius: 4, background: 'rgba(255,255,255,0.90)',
-          boxShadow: '0 4px 18px rgba(0,0,0,0.18)', transform: 'rotate(-2deg)',
+          border: `2px solid ${verdictTone}`, borderRadius: 4, background: T.plate,
+          boxShadow: T.shadowMd, transform: 'rotate(-2deg)',
           overflowWrap: 'anywhere', wordBreak: 'break-word',
         },
       },
@@ -2014,7 +2014,7 @@ export function FluidPlaybackView(props: {
         style: {
           position: 'absolute', left: 14, top: 14, width: 280, maxHeight: 'calc(100% - 28px)', overflow: 'auto',
           padding: '10px 12px', border: `1px solid ${T.border}`, borderRadius: 4,
-          background: 'rgba(255,255,255,0.94)', boxShadow: '0 4px 18px rgba(0,0,0,0.14)', fontSize: 11,
+          background: T.plate, boxShadow: T.shadowMd, fontSize: 11,
         },
       },
       React.createElement('div', { style: { fontWeight: 700, marginBottom: 6, color: T.ink } }, tr('playback.lbmData')),

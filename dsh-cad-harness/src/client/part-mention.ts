@@ -30,6 +30,7 @@ import { t } from './i18n.ts';
 import { requestPanelTarget } from './panel-target.ts';
 import { currentProject } from './project.ts';
 import React from 'react';
+import { T } from './tokens.ts';
 
 /** After DSH's own `@` source (files, then sessions: order 30). */
 const SOURCE_ORDER = 40;
@@ -557,7 +558,7 @@ export function PartReference({ node, raw, interactive, resolveName, openPart }:
       padding: '0 4px',
       margin: '0 1px',
       borderRadius: 4,
-      background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.16))',
+      background: `var(--dsw-alias-interactive-bg-hover, ${T.chip})`,
       color: 'inherit',
       cursor: open ? 'pointer' : 'default',
       whiteSpace: 'nowrap',
