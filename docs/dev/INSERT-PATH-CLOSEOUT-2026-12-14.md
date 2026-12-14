@@ -14,7 +14,8 @@
 
 ## 1. 分支状态
 
-- 分支：`feat/insert-path`，领先 `main`（`8b06a23`）**46 个提交、0 落后**，可快进。
+- 分支：`feat/insert-path`，领先 `main`（`8b06a23`）且 0 落后（条数以
+  `git rev-list --count main..HEAD` 为准），可快进。
 - 工作区：干净；只有用户自己的未跟踪文件（`.tmp-sec2.png`、
   `docs/dev/FLUID-ROADMAP-2026-12-08.md`、`docs/dev/XLB-PLUGIN-ASSESSMENT.md`，
   以及并行会话可能产生的 `examples-next/`），不要随手提交。
