@@ -45,12 +45,15 @@
 - `accept-measure-families`、`accept-section-free`、`npm run build` 全绿。
 - `npm run accept:preview`：77 个脚本全绿，跑到最后的 `accept:clean-room` OK
   （2026-12-14；中途 `accept-tokens` 的 5 条颜色字面量已随 `e2c5a6d` 清零）。
+- 43 件 benchmark（2026-12-14，`node scripts/bench-plan-paths.mjs`）：
+  43 件 / 138 个候选 / **7.9s**（57 ms/候选）/ free 5、blocked 114、
+  unobserved 19；travel 30mm，只读搜索、契约未写回。
 
 ## 4. 还没做
 
-1. **43 件 benchmark**：`examples/ice-castle-winder` 有 44 个节点、**0 条路径**。
-   强制策略下 `check` 会报 44 missing。需要先定口径：回填路径再跑，还是只
-   benchmark `plan_paths part:"*"` 的搜索耗时 + 小规模声明子集。
+1. **43 件回填**：`examples/ice-castle-winder` 有 43 个 part、**0 条路径**；
+   基准已跑（见 §3），但强制策略下 `check` 仍会报 43 missing。要让它变成
+   “可检查”的样本，得把 138 个候选里选中的写回契约（或逐件人签豁免）。
 2. **交付证据**：`windup-frog` 的审计仍是 `excluded`（visual-review-missing /
    no-claims / versions-uncited）；`ice-castle-winder` 最新打印性 r084 是红的。
    这是内容工作，不是契约代码。
