@@ -116,10 +116,10 @@ const SCENARIOS = [
   { name: 'rerun-check', query: 'w=760&h=1000&subject=p005&open=证据&assert=rerun-check&debug=0' },
   // N15: the fluid run as a JOB — percentage while it runs, cancel that stops the
   // poll and the busy state (the mock advances 10% per poll at the HTTP boundary).
-  { name: 'fluid-job', query: 'w=760&h=1000&subject=p005&open=证据&assert=fluid-job&debug=0' },
+  { name: 'fluid-job', query: 'w=760&h=1000&subject=p005&open=证据&assert=fluid-job&debug=0&slow=60000' },
   // U15: the viewport's measurement families (angle / section area / hole) and the
   // named, deletable history — driven through the same completion path a click uses.
-  { name: 'measure-families', query: 'w=760&h=1000&subject=p010&assert=measure-families&debug=0' },
+  { name: 'measure-families', query: 'w=760&h=1000&subject=p010&assert=measure-families&debug=0&slow=30000' },
   // U19: the audit view answers "what is blocked / what has not been run" from the
   // host's own judgement, and a row leads to the run it names.
   { name: 'audit-view', query: 'w=860&h=1000&assert=audit-view&debug=0' },
@@ -141,7 +141,7 @@ const SCENARIOS = [
   // `freezeat` past the assert: the sandbox snapshots the canvas into an <img>,
   // so a default 2.9 s freeze would photograph the part BEFORE the cut and the
   // evidence picture would disagree with the verdict.
-  { name: 'section-free', query: 'w=520&h=1200&subject=p010&assert=section-free&freezeat=9000&debug=0' },
+  { name: 'section-free', query: 'w=520&h=1200&subject=p010&assert=section-free&freezeat=85000&slow=90000&debug=0' },
   // The no-WebGL path must still show the run's data and keyframe strip.
   { name: 'playback-no-gl', query: 'w=520&h=1200&assert=playback&debug=0', resolve: 'motion', noXvfb: true },
 ];

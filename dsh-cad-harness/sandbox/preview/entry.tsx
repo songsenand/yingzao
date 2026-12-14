@@ -2650,9 +2650,8 @@ if (q.get('assert') === 'section-free') {
     const aimedNormal = viewDir;
     const hull = cap ? hullArea(cap, aimedNormal) : 0;
     // Depth is the remaining control: move it and the cut must move.
-    const strip = document.querySelector('[data-section-mode]')?.parentElement ?? null;
-    const depthInput = strip?.querySelector('input[type="range"]') as HTMLInputElement | null;
-    const movedDepth = Boolean(depthInput) && setRange(`[aria-label="${depthInput!.getAttribute('aria-label')}"]`, 0.3);
+    const depthInput = document.querySelector('[data-section-depth]') as HTMLInputElement | null;
+    const movedDepth = Boolean(depthInput) && setRange('[data-section-depth]', 0.3);
     // A different plane must give a different cross-section: that is the difference
     // between "the slider does something" and "the slider is wired to nothing".
     const depthChanged = movedDepth ? await waitFor(() => {
@@ -2702,7 +2701,8 @@ if (q.get('assert') === 'section-free') {
     // you cannot see the section". The second check is the other half of the same
     // report: the plane must be PARALLEL to the screen, not frozen somewhere.
     // `cam` / `orbit` are the live camera and controls already captured above.
-    const readPlane = () => (partMesh?.material?.clippingPlanes?.[0] ?? null);
+    const hostNow = () => ((partCanvas()?.parentElement ?? host) as any);
+    const readPlane = () => (hostNow()?.__clipPlane?.() ?? hostNow()?.__mesh?.material?.clippingPlanes?.[0] ?? null);
     const camDistance = cam && readPlane() ? readPlane().distanceToPoint(cam.position) : null;
     lines.push(`${camDistance !== null && camDistance < -1e-6 ? 'PASS' : 'FAIL'}  the cut removes the NEAR half (camera on the cut side: ${camDistance === null ? 'n/a' : camDistance.toFixed(2)} mm < 0)`);
     const viewDirNow = () => (orbit?.target && cam
@@ -2804,7 +2804,7 @@ if (q.get('assert') === 'section-free') {
       const planeFixed = Boolean(planeBefore && planeAfter
         && planeBefore.normal.dot(planeAfter.normal) > 1 - 1e-9
         && Math.abs(planeBefore.constant - planeAfter.constant) < 1e-6);
-      lines.push(`${cameraMoved && planeFixed ? 'PASS' : 'FAIL'}  rotating WITH the cut on leaves the plane FIXED (camera moved: ${cameraMoved}, same plane: ${planeFixed})`);
+      lines.push(`${cameraMoved && planeFixed ? 'PASS' : 'FAIL'}  rotating WITH the cut on leaves the plane FIXED (camera moved: ${cameraMoved}, same plane: ${planeFixed}; n ${planeBefore?.normal.toArray().map((x) => +x.toFixed(3)).join(',')} -> ${planeAfter?.normal.toArray().map((x) => +x.toFixed(3)).join(',')}; c ${planeBefore?.constant.toFixed(3)} -> ${planeAfter?.constant.toFixed(3)})`);
 
       // OFF → orbit somewhere else → ON: the new activation must cut along the NEW
       // view, not replay the previous plane.
@@ -3548,10 +3548,16 @@ if (q.get('assert') === 'measure-families') {
       // The tool chips carry an icon: the text is "📏测量", not "测量".
       const chip = (text: string) => Array.from(document.querySelectorAll('#root button'))
         .find((b) => (b.textContent ?? '').includes(text)) as HTMLElement | undefined;
-      const family = (name: string) => document.querySelector(`[data-measure-family="${name}"]`) as HTMLElement | null;
+      const tool = (name: string) => document.querySelector(`#root [data-tool="${name}"]`) as HTMLElement | null;
+      const feedback = (): HTMLElement | null => {
+        const all = Array.from(document.querySelectorAll('[data-feedback]')) as HTMLElement[];
+        return all.find((el) => el.offsetWidth > 0 && el.offsetHeight > 0) ?? all[0] ?? null;
+      };
+      const family = (name: string) => feedback()?.querySelector(`[data-measure-family="${name}"]`) as HTMLElement | null;
+
 
       // 1. enter measure mode
-      chip('测量')?.click();
+      tool('measure')?.click();
       const chips = await waitFor(() => Boolean(family('distance')), 6000);
       if (!chips) {
         lines.push(`INFO  family chips in DOM: ${document.querySelectorAll('[data-measure-family]').length}`);
@@ -3560,7 +3566,13 @@ if (q.get('assert') === 'measure-families') {
       if (!chips) { show(); return; }
 
       // 2. angle: three points, 90° at the middle
-      (family('angle') as HTMLElement).click();
+      const angleChip = await waitFor(() => Boolean(family('angle')), 3000) ? family('angle') : null;
+      if (!angleChip) {
+        lines.push(`FAIL  the angle family chip disappeared (chips in DOM: ${document.querySelectorAll('[data-measure-family]').length})`);
+        show();
+        return;
+      }
+      angleChip.click();
       await pause(100);
       const t = host().__controls.target;
       complete()([t.x + 10, t.y, t.z]);
@@ -3575,7 +3587,7 @@ if (q.get('assert') === 'measure-families') {
       // 3. hole: needs the cut plane. The click must land INSIDE the bore, and the
       // bore is not the bbox centre on a part with an offset boss — so the aim comes
       // from the cut's own loops, not from a guess.
-      chip('剖切')?.click();
+      tool('section')?.click();
       await pause(200);
       // The section now DEFAULTS to "along view"; a bore measurement wants a cut
       // perpendicular to the tube, so switch to the axis shortcut first.
@@ -3583,33 +3595,37 @@ if (q.get('assert') === 'measure-families') {
       if (modeBtn?.getAttribute('data-section-mode') !== 'axis') modeBtn?.click();
       await pause(400);
       const loops = await waitFor(() => ((window as any).__cadMeasureLoops?.() ?? []).length > 0, 6000)
-        ? (window as any).__cadMeasureLoops() as { areaMm2: number; centroid: [number, number]; isHole: boolean }[]
+        ? (window as any).__cadMeasureLoops() as {
+          areaMm2: number; centroid: [number, number]; isHole: boolean; worldCentroid: [number, number, number];
+        }[]
         : [];
       const holeLoop = loops.filter((loop) => loop.isHole).sort((a, b) => a.areaMm2 - b.areaMm2)[0];
       lines.push(`${loops.length > 0 ? 'PASS' : 'FAIL'}  the cut exposes ${loops.length} loop(s), ${loops.filter((l) => l.isHole).length} of them holes`);
-      chip('测量')?.click();
-      await waitFor(() => Boolean(family('hole')), 4000);
-      (family('hole') as HTMLElement).click();
+      tool('measure')?.click();
+      const holeChips = await waitFor(() => Boolean(family('hole')), 4000);
+      lines.push(`INFO  after re-entering measure: hole chip ${holeChips ? 'present' : 'missing'}, ` +
+        `families ${document.querySelectorAll('[data-measure-family]').length}, ` +
+        `mode ${feedback()?.getAttribute('data-measure-mode') ?? '?'}, ` +
+        `family ${feedback()?.getAttribute('data-measure-family-active') ?? '?'}`);
+      (family('hole') as HTMLElement | null)?.click();
+      const holeActive = await waitFor(() => family('hole')?.getAttribute('data-measure-active') === '1', 3000);
+      lines.push(`INFO  after click: mode ${feedback()?.getAttribute('data-measure-mode') ?? '?'}, ` +
+        `family ${feedback()?.getAttribute('data-measure-family-active') ?? '?'}`);
+      lines.push(`${holeActive ? 'PASS' : 'FAIL'}  the hole family is active before the click` +
+        ` (active=${family('hole')?.getAttribute('data-measure-active') ?? 'absent'})`);
       await pause(100);
-      // Aim at the bore: lift the loop's 2D centroid back onto the plane.
-      const frame = { point: [0, 0, 0] as number[], u: [1, 0, 0], v: [0, 1, 0] };
-      const inPlane = host().__controls.target;
-      const aim = holeLoop
-        ? [inPlane.x + holeLoop.centroid[0], inPlane.y + holeLoop.centroid[1], inPlane.z] as [number, number, number]
-        : [t.x, t.y, t.z] as [number, number, number];
+      // Aim at the bore's WORLD centroid, supplied by the panel's own plane frame.
+      const aim = holeLoop ? holeLoop.worldCentroid : [t.x, t.y, t.z] as [number, number, number];
       lines.push(`INFO  bore area ${holeLoop ? holeLoop.areaMm2.toFixed(1) : '?'}mm² → aiming at ${JSON.stringify(aim.map((n) => +n.toFixed(1)))}`);
       complete()(aim);
-      const holeRow = await waitFor(() => document.querySelectorAll('[data-measure-row]').length >= 2, 6000);
-
-      const holeText = holeRow
-        ? (document.querySelectorAll('[data-measure-name]')[1]?.textContent ?? '')
-        : '';
+      const holeRow = await waitFor(() => feedback()?.querySelectorAll('[data-measure-row]').length ?? 0 >= 2, 6000);
+      const holeText = holeRow ? (((feedback()?.querySelectorAll('[data-measure-name]') ?? [])[1] as HTMLElement | undefined)?.textContent ?? '') : '';
       lines.push(`${holeRow ? 'PASS' : 'FAIL'}  a click inside the bore reports a hole (${holeText})`);
       const diameter = holeText.includes('Ø');
       lines.push(`${diameter ? 'PASS' : 'FAIL'}  the hole row carries a diameter`);
 
       // 4. rename + delete via the list itself
-      const nameBtn = document.querySelector('[data-measure-name]') as HTMLElement | null;
+      const nameBtn = feedback()?.querySelector('[data-measure-name]') as HTMLElement | null;
       nameBtn?.click();
       const input = await waitFor(() => Boolean(document.querySelector('[data-measure-rename]')), 3000);
       const field = document.querySelector('[data-measure-rename]') as HTMLInputElement | null;
@@ -3622,12 +3638,12 @@ if (q.get('assert') === 'measure-families') {
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       }
-      const renamed = await waitFor(() => (document.querySelector('[data-measure-name]')?.textContent ?? '').includes('配合间隙'), 4000);
+      const renamed = await waitFor(() => (feedback()?.querySelector('[data-measure-name]')?.textContent ?? '').includes('配合间隙'), 4000);
       lines.push(`${input && renamed ? 'PASS' : 'FAIL'}  a measurement can be renamed in place`);
-      const before = document.querySelectorAll('[data-measure-row]').length;
-      (document.querySelector('[data-measure-delete]') as HTMLElement | null)?.click();
-      const deleted = await waitFor(() => document.querySelectorAll('[data-measure-row]').length === before - 1, 4000);
-      lines.push(`${deleted ? 'PASS' : 'FAIL'}  ✕ deletes exactly one row (${before} → ${document.querySelectorAll('[data-measure-row]').length})`);
+      const before = feedback()?.querySelectorAll('[data-measure-row]').length ?? 0;
+      (feedback()?.querySelector('[data-measure-delete]') as HTMLElement | null)?.click();
+      const deleted = await waitFor(() => feedback()?.querySelectorAll('[data-measure-row]').length ?? 0 === before - 1, 4000);
+      lines.push(`${deleted ? 'PASS' : 'FAIL'}  ✕ deletes exactly one row (${before} → ${feedback()?.querySelectorAll('[data-measure-row]').length ?? 0})`);
     } catch (error) {
       lines.push(`FAIL  the family pipeline threw: ${String((error as Error)?.message ?? error)}`);
     }
@@ -3660,10 +3676,10 @@ if (q.get('assert') === 'fluid-job') {
       pre.textContent = lines.join('\n');
     };
     try {
-      const ready = await waitFor(() => Boolean(document.querySelector('[data-fluid-run]')), 15000);
+      const ready = await waitFor(() => Boolean(document.querySelector('[data-fluid-lbm-run]')), 15000);
       lines.push(`${ready ? 'PASS' : 'FAIL'}  the evidence panel offers a fluid run`);
       if (!ready) { show(); return; }
-      (document.querySelector('[data-fluid-run]') as HTMLElement).click();
+      (document.querySelector('[data-fluid-lbm-run]') as HTMLElement).click();
       const pill = () => document.querySelector('[data-fluid-progress]') as HTMLElement | null;
       const started = await waitFor(() => Boolean(pill()), 8000);
       lines.push(`${started ? 'PASS' : 'FAIL'}  starting it shows a progress readout`);
@@ -3679,7 +3695,7 @@ if (q.get('assert') === 'fluid-job') {
       const cleared = await waitFor(() => !document.querySelector('[data-fluid-progress]'), 8000);
       lines.push(`${cleared ? 'PASS' : 'FAIL'}  cancelling stops the poll and clears the readout`);
       const idle = await waitFor(() => {
-        const run = document.querySelector('[data-fluid-run]') as HTMLButtonElement | null;
+        const run = document.querySelector('[data-fluid-lbm-run]') as HTMLButtonElement | null;
         return Boolean(run && !run.disabled);
       }, 8000);
       lines.push(`${idle ? 'PASS' : 'FAIL'}  the run button goes back to enabled (no stuck busy state)`);

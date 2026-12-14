@@ -2745,7 +2745,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const geometry = (meshRef.current?.geometry ?? null) as THREE.BufferGeometry | null;
       const plane = clipPlaneOf(clipRef.current, geometry?.boundingBox ?? null);
       if (!plane || !geometry) return [];
-      return describeLoops(sectionLoopsOnPlane(geometry, plane));
+      const frame = planeFrame(plane);
+      return describeLoops(sectionLoopsOnPlane(geometry, plane)).map((loop) => ({
+        ...loop,
+        // The 2D centroid is in the cut plane's own frame; a runner that only
+        // gets x/y cannot aim a click on an oblique or non-z plane. Expose the
+        // world point so the test aims at the bore, not at a guessed axis pair.
+        worldCentroid: frameToWorld(frame, loop.centroid),
+      }));
     };
   }
 
@@ -3012,6 +3019,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   useEffect(() => {
     const mesh = meshRef.current as THREE.Mesh | null;
     if (mesh?.material) applyClip(mesh, clipRef.current, tintRef.current, edgeKeptRef.current);
+    const mount = mountRef.current;
+    if (mount) {
+      // The material's clippingPlanes can be replaced when the scene rebuilds;
+      // this answers from the CLIP STATE, which is what "is the plane frozen?"
+      // actually means. Test hook only; never read by product code.
+      const clipPlaneNow = () => {
+        const current = meshRef.current as THREE.Mesh | null;
+        const plane = clipPlaneOf(clipRef.current, current?.geometry.boundingBox ?? null);
+        if (!plane) return null;
+        const clipped = clippingPlane(plane, clipRef.current.keepNegative);
+        return new THREE.Plane(new THREE.Vector3(...clipped.normal), clipped.constant);
+      };
+      (mount as unknown as { __clipPlane?: () => THREE.Plane | null }).__clipPlane = clipPlaneNow;
+      if (typeof window !== 'undefined') (window as unknown as { __cadClipPlane?: () => THREE.Plane | null }).__cadClipPlane = clipPlaneNow;
+    }
   }, [section, sectionMode, sectionPos, sectionAxis, sectionViewNormal, sectionKeepNegative, versionId]);
 
   const clearMeasure = () => { setMeasure(null); };
@@ -6324,6 +6346,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       React.createElement('button', {
         ...btn({ variant: 'chip', size: 'sm', strip: true, on: measureMode, accent: T.measure }),
         type: 'button', title: measureMode ? t('ui.tool.measureOnTitle') : t('ui.tool.measureTitle'),
+        'data-tool': 'measure',
         onClick: () => {
           setMeasureMode((v) => !v); setAnnotateMode(false); setThickMode(false);
           if (measureMode) clearMeasure();
@@ -6341,6 +6364,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       React.createElement('button', {
         ...btn({ variant: 'chip', size: 'sm', strip: true, on: section, accent: T.clip }),
         type: 'button', title: section ? t('ui.tool.sectionOnTitle') : t('ui.tool.sectionTitle'),
+        'data-tool': 'section',
         onClick: () => {
           const next = !section;
           setSection(next);
@@ -6431,13 +6455,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // shrink the viewport and make the model jump.
     React.createElement(
       'div',
-      { style: S.feedback, 'data-feedback': '' },
+      { style: S.feedback, 'data-feedback': '', 'data-measure-mode': measureMode ? '1' : '0', 'data-measure-family-active': measureFamily },
       !section && measure && React.createElement('span', {
         style: { fontSize: 12, fontWeight: 700, color: T.danger, flex: 'none', lineHeight: '18px' },
       }, measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : t('ui.feedback.selectedOne')),
       !section && measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
       ...measureFamilyChips,
-      !section && measureMode && measurementChips,
+      // The history is the record of what was measured, not a mode control:
+      // completeMeasurePick leaves measure mode, and hiding the row then would
+      // erase the measurement the person just took.
+      !section && measurementChips,
       !section && heat && heat.layers.length > 1 && React.createElement('select', {
         value: heat.layerId,
         title: tr('ui.heat.layerTitle'),
