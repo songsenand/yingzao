@@ -4,6 +4,10 @@
 > 设计细节以 [`INSERT-PATH-SPEC.md`](INSERT-PATH-SPEC.md) 为准；决策理由以
 > [`DECISION-LOG.md`](../DECISION-LOG.md) 为准；agent 规划流程见
 > [`AGENT-PATH-PLANNING.md`](AGENT-PATH-PLANNING.md)。
+>
+> **2026-12-14 状态注记：** 本文件是 12-11 的快照；其中的“25 个提交”、
+> D5/D8 待拍板、成组/子装配未做均已过期。当前状态与剩余工作见
+> [`INSERT-PATH-CLOSEOUT-2026-12-14.md`](INSERT-PATH-CLOSEOUT-2026-12-14.md)。
 
 ## 0. 一句话结论
 
