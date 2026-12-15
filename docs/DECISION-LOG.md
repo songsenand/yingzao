@@ -10070,3 +10070,20 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** sandbox 以 `examples/microscope5/cad-data` 为语料、`record=r034&navq=r034&w=1150&h=900` 对照（r034 = 14 件 / 22 接口 / 19 过 / 2 硬冲突 / 4 未声明；r047 = 16 件全过）；聚合与打包由 `scripts/accept-contract-bench.mjs` 断言（双端计数、最长前缀归属、无重叠、保持清单顺序、无接口件为灰）。
 
 **影响：** 新增 `src/client/contract-bench.ts`（纯函数）、`src/client/bench-view.tsx`（three 场景）、`scripts/accept-contract-bench.mjs`；改 `src/client/panel.ts`（舞台分流、切换、明细条）、`src/client/i18n.ts`、`sandbox/preview/entry.tsx`。**边界：** 内联 SCAD 的检查无版本 → 整块回退清单表；台面不做接口连线（留后续）。
+
+## 2026-12-16：零件台的六条修整——统一牌子、平放、侧表、包装盒、按上限铺满
+
+**触发条件：** 第 1 条（用户逐条拍板：牌子大小/字号统一；牌子固定平放不像广告牌；无几何不进 3D、侧边常驻列表；用包装盒确认占地不打架；占地给上限后等比放大铺满）。
+
+**决策内容：**
+1. 所有牌子统一 96×40mm、同一字号（名字最多两行，长了省略号；不再按零件缩放字号）；牌子平放在零件前方地面，固定朝向默认视角（不 billboard），悬停/点击仍可用。
+2. 无几何或未参与本次检查的节点**不进 3D**，进右侧常驻侧表（列全部清单节点，带状态色/计数/无几何/未参与）；点侧表行仍可钉住明细条。
+3. 布局用每个零件自己的 AABB 当占地（不是格子近似），验收 `overlappingParts()` 断言任意两件占地不相交；牌子在零件占地之外的前带。
+4. 台面有足迹上限（1000mm 宽 × 舞台长宽比），`fitBench()` 对全部零件做**统一等比**放大/缩小，碰到上限为止；牌子尺寸固定不随缩放；角落标出「显示比例 ×N」，零件之间的相对尺寸不变。
+5. 视角为台面视角（约 57° 俯视、按包围盒取景），不是零件视口 42°。
+
+**理由：** 牌子是印刷物，尺寸/字号必须一致；立在桌上的牌子会挡住后排，平放才像地上的标识牌。40 节点里只有 14 件有几何时，3D 里只该出现这 14 件，其余在列表里（可查、可点，但不占视觉预算）。「铺满地面」只能在给定上限内靠统一缩放实现——缩放任一维都会破坏相对尺寸，所以用同一个标量并公开显示比例。
+
+**依据：** `scripts/accept-contract-bench.mjs`：统一牌宽、部分占地不相交、`fitBench` 小台面放大到上限（×6.6→533×400 ≤ 600×400）、超上限报告 `fits:false`；sandbox `assert=contract-bench` 在手摇发电机 r015 与显微镜 r034 各 11/11 PASS（含侧表行数、无几何只进侧表）。截图：`sandbox/shots/gen-bench-user-aspect.png`、`bench-new-micro.png`。
+
+**影响：** `src/client/contract-bench.ts`（统一 plate、fitBench、overlappingParts）、`bench-view.tsx`（平面牌子、侧表、台面视角）、`panel.ts`（views 只给有几何的件，side 给全部节点）、`i18n`；`sandbox/preview/entry.tsx` 断言加侧表两项。**边界：** 没有做牌子避让零件的视觉遮挡；不做正交相机；侧表宽度固定 196px。

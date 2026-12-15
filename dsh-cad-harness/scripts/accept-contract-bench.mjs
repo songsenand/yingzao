@@ -8,7 +8,7 @@
 // No browser, no three, no DOM.
 //
 //   node scripts/accept-contract-bench.mjs
-const { benchParts, endpointOwner, planBench, PLATE_ASPECT } =
+const { benchParts, endpointOwner, planBench, PLATE_ASPECT, fitBench, overlappingParts } =
   await import('../src/client/contract-bench.ts');
 
 let failures = 0;
@@ -106,8 +106,8 @@ const check = (ok, label, detail = '') => {
   check(plan.cells.length === boxes.length, 'one cell per part');
   check(plan.cells.every((c, i) => c.id === boxes[i].id && c.index === i),
     'manifest order survives the packing');
-  check(plan.cells.every((c) => c.plateW >= 80 && c.plateW <= 132),
-    'placard width is clamped (a 7mm clip still gets a readable one)');
+  check(new Set(plan.cells.map((c) => c.plateW)).size === 1,
+    'every placard has the SAME width (one type size, one sign size)');
   check(plan.cells.every((c) => Math.abs(c.plateH - c.plateW * PLATE_ASPECT) < 1e-9),
     'placard aspect is the declared one');
   check(plan.cells.every((c) => c.plateY > c.partY), 'the placard sits in FRONT of its part (+y)');
@@ -139,6 +139,24 @@ const check = (ok, label, detail = '') => {
   check(plan.rows >= 2, '16 parts wrap into more than one row', `${plan.rows} rows`);
 
   // A single part is still a bench (no NaN from empty rows).
+  // The parts' own bounding boxes must not intersect — cells not overlapping is
+  // not the same promise as the parts not clashing.
+  check(overlappingParts(plan, boxes).length === 0, 'no two PART FOOTPRINTS overlap (cell math ≠ part math)');
+
+  // Scale-to-fill: a small bench grows until it hits the footprint cap, a big one
+  // shrinks, and the result never exceeds the cap.
+  const small = boxes.map((b) => ({ ...b, w: b.w / 10, d: b.d / 10 }));
+  const grown = fitBench(small, { capW: 600, capD: 400, aspect: 3 / 2 });
+  check(grown.scale > 1, 'a small bench is scaled UP to fill the cap', `×${grown.scale.toFixed(1)}`);
+  check(grown.plan.width <= 600 + 1e-6 && grown.plan.depth <= 400 + 1e-6,
+    'the filled bench stays inside the cap', `${grown.plan.width.toFixed(0)}×${grown.plan.depth.toFixed(0)}`);
+  check(grown.plan.width >= 600 * 0.8 || grown.plan.depth >= 400 * 0.8,
+    'it fills the cap (one axis within 20%)', `${grown.plan.width.toFixed(0)}×${grown.plan.depth.toFixed(0)}`);
+  check(overlappingParts(grown.plan, small, grown.scale).length === 0,
+    'scaling to fill keeps the part footprints disjoint');
+  const crammed = fitBench(boxes, { capW: 60, capD: 60, aspect: 1 });
+  check(crammed.fits === false || crammed.plan.width <= 60 + 1e-6, 'an impossible cap is reported, not silently exceeded');
+
   const one = planBench([{ id: 'x', w: 10, d: 10, h: 10 }]);
   check(one.cells.length === 1 && one.width > 0 && one.depth > 0, 'one part → one cell, positive extent');
   check(planBench([]).cells.length === 0, 'no parts → no cells (and no throw)');

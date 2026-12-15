@@ -200,15 +200,12 @@ export interface BenchPlanOptions {
   plateDepth?: number;
   /** Ground between the part's footprint and its placard (mm). */
   plateGap?: number;
-  /** A placard is at least this wide, so a 4 mm pin still gets a readable one. */
-  minPlateW?: number;
   /**
-   * ...and at most this wide. A placard sized to its part would make the one
-   * under a 211 mm column three times the one under a 26 mm clip, and the
-   * leftmost cells would set the whole bench's scale. Text is sized for the
-   * STAGE, not for the part.
+   * ONE placard width for every part. A placard sized to its part looked like a
+   * ransom note (a 211 mm column got a 3× wider sign than a 26 mm clip) and made
+   * the text size vary per part. Same plate, same type size, every cell.
    */
-  maxPlateW?: number;
+  plateW?: number;
   /** Stage width / height. The packing picks the row count closest to it. */
   aspect?: number;
   /** Smallest cell footprint, so a tiny part is not a needle in a wide gap. */
@@ -242,14 +239,13 @@ export interface BenchPlan {
 
 const DEFAULTS: Required<BenchPlanOptions> = {
   gap: 10,
-  plateDepth: 12,
+  plateDepth: 22,
   plateGap: 6,
-  minPlateW: 80,
-  maxPlateW: 132,
+  plateW: 96,
   aspect: 16 / 9,
   minCell: 26,
 };
-/** Placard width : height. One line of name plus a status dot. */
+/** Placard height : width. Two lines of the same type size, plus a status bar. */
 export const PLATE_ASPECT = 0.42;
 
 /**
@@ -270,7 +266,7 @@ export function planBench(boxes: BenchBox[], options: BenchPlanOptions = {}): Be
   if (boxes.length === 0) return { cells: [], width: 0, depth: 0, rows: 0 };
 
   const cells = boxes.map((b, index) => {
-    const plateW = Math.min(o.maxPlateW, Math.max(o.minPlateW, b.w));
+    const plateW = o.plateW;
     const plateH = plateW * PLATE_ASPECT;
     return {
       index,
@@ -338,7 +334,12 @@ export function planBench(boxes: BenchBox[], options: BenchPlanOptions = {}): Be
       // The part sits at the BACK of its cell, the placard in front of it, both
       // centred on x. The plate's centre is closer to the camera by half a
       // plate depth plus the gap.
-      const partY = cy - (c.cellD / 2) + Math.max(0, c.cellD - o.plateGap - o.plateDepth - o.gap) / 2;
+      // The cell's back band holds the part, the front band its placard. The
+      // plate's position is measured from the part's FRONT EDGE, not from its
+      // centre: measuring from the centre put the sign inside a deep part
+      // (a 120 mm-deep base swallowed its label up to the first 17 mm).
+      const backBand = Math.max(0, c.cellD - o.plateGap - o.plateDepth - o.gap);
+      const partY = cy - (c.cellD / 2) + backBand / 2;
       placed.push({
         id: c.id,
         index: c.index,
@@ -350,7 +351,7 @@ export function planBench(boxes: BenchBox[], options: BenchPlanOptions = {}): Be
         partY,
         plateW: c.plateW,
         plateH: c.plateH,
-        plateY: partY + o.plateGap + o.plateDepth / 2,
+        plateY: cy - (c.cellD / 2) + backBand + o.plateGap + o.plateDepth / 2,
       });
       x += c.cellW;
     }
@@ -360,4 +361,76 @@ export function planBench(boxes: BenchBox[], options: BenchPlanOptions = {}): Be
   // Manifest order in, manifest order out: the packing sorted internally.
   placed.sort((a, b) => a.index - b.index);
   return { cells: placed, width: totalWidth, depth: totalDepth, rows: rows.length };
+}
+
+/**
+ * Part footprints at a uniform display scale — what the bench draws, not the
+ * cell rectangles. Kept separate from `planBench` so a test can prove that the
+ * things that MUST not clash (the parts' own bounding boxes) do not, rather
+ * than trusting the cell math.
+ */
+export function partFootprints(plan: BenchPlan, boxes: BenchBox[], scale = 1): { id: string; x: number; y: number; w: number; d: number }[] {
+  const out: { id: string; x: number; y: number; w: number; d: number }[] = [];
+  for (const c of plan.cells) {
+    const b = boxes[c.index];
+    if (!b) continue;
+    out.push({ id: c.id, x: c.partX, y: c.partY, w: b.w * scale, d: b.d * scale });
+  }
+  return out;
+}
+
+/**
+ * Pairs of parts whose GROUND footprints intersect. The bench must return [].
+ * Uses the part's own box (the "包装盒"), so a long shaft next to a small nut is
+ * judged by the shaft's 76 mm, not by its cell.
+ */
+export function overlappingParts(plan: BenchPlan, boxes: BenchBox[], scale = 1): [string, string][] {
+  const f = partFootprints(plan, boxes, scale);
+  const out: [string, string][] = [];
+  for (let i = 0; i < f.length; i++) {
+    for (let j = i + 1; j < f.length; j++) {
+      const a = f[i]!, b = f[j]!;
+      if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.d + b.d) / 2) out.push([a.id, b.id]);
+    }
+  }
+  return out;
+}
+
+export interface BenchFitOptions extends BenchPlanOptions {
+  /** Footprint cap the bench must stay inside (mm): the "place" it is scaled to fill. */
+  capW: number;
+  capD: number;
+}
+
+/**
+ * Uniformly scale the PARTS (placards and gaps stay fixed, so the type size is
+ * constant) until the layout hits the footprint cap — "as large as it goes
+ * without exceeding the cap". The parts keep their relative sizes (it is a
+ * display scale, and the view prints it); only the arrangement grows.
+ */
+export function fitBench(boxes: BenchBox[], options: BenchFitOptions): { scale: number; plan: BenchPlan; fits: boolean } {
+  const { capW, capD, ...rest } = options;
+  const at = (s: number): BenchPlan => planBench(
+    boxes.map((b) => ({ id: b.id, w: b.w * s, d: b.d * s, h: b.h * s })),
+    rest,
+  );
+  const fits = (s: number): boolean => {
+    const p = at(s);
+    return p.width <= capW + 1e-6 && p.depth <= capD + 1e-6;
+  };
+  // Bracket the answer. A bench that is already too wide shrinks; a small one
+  // doubles until it hits the cap.
+  let lo = 1, hi = 2;
+  if (!fits(1)) {
+    hi = 1; lo = 0.5;
+    for (let i = 0; i < 24 && !fits(lo); i++) { hi = lo; lo /= 2; }
+  } else {
+    for (let i = 0; i < 24 && fits(hi); i++) { lo = hi; hi *= 2; }
+  }
+  if (!fits(lo)) return { scale: lo, plan: at(lo), fits: false };
+  for (let i = 0; i < 32; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid; else hi = mid;
+  }
+  return { scale: lo, plan: at(lo), fits: true };
 }

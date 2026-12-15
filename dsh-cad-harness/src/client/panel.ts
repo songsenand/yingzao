@@ -4295,7 +4295,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const rowsFor = (id: string) => allRows.filter((x) =>
       (x.a !== undefined && endpointOwner(x.a, known) === id) ||
       (x.b !== undefined && endpointOwner(x.b, known) === id));
-    const views: BenchPartView[] = list.map((p) => {
+    // Only parts WITH geometry get a cells in 3D; the rest live in the side list.
+    const views: BenchPartView[] = list.filter((p) => p.version).map((p) => {
       const mine = rowsFor(p.id);
       const counts = t('bench.hoverCounts', {
         interfaces: p.interfaces, pass: p.pass, fail: p.fail, skipped: p.skipped, undeclared: p.undeclared,
@@ -4310,14 +4311,34 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         id: p.id,
         name: p.name,
         version: p.version,
-        url: p.version ? withProject(`/api/cad/stl?v=${encodeURIComponent(p.version)}`) : null,
+        url: withProject(`/api/cad/stl?v=${encodeURIComponent(p.version!)}`),
         color: partColors[p.name],
         tone: p.tone,
-        badge: p.fail > 0 ? `${p.fail}✗` : p.skipped > 0 ? `${p.skipped}?` : !p.version ? t('bench.noGeometry') : '',
+        badge: p.fail > 0 ? `${p.fail}✗` : p.skipped > 0 ? `${p.skipped}?` : '',
         hover,
       };
     });
-    return { parts: list, views, rowsFor, allRows, notInRun: nodes.length - nodes.filter((n) => benchOrder.includes(n.id)).length };
+    // Every manifest node (plus a report-only orphan) for the persistent side
+    // list, so the ones with no geometry are still accounted for.
+    const onBench = new Set(views.map((v) => v.id));
+    const byList = new Map(list.map((p) => [p.id, p]));
+    const nodeIds = nodes.map((n) => n.id);
+    const side = [...nodeIds, ...list.map((p) => p.id).filter((id) => !nodeIds.includes(id))].map((id) => {
+      const p = byList.get(id);
+      const n = nodeOf(id);
+      const version = p?.version ?? null;
+      return {
+        id,
+        name: p?.name ?? n?.part ?? id,
+        version,
+        tone: p?.tone ?? 'none' as const,
+        badge: p
+          ? (p.fail > 0 ? `${p.fail}✗` : p.skipped > 0 ? `${p.skipped}?` : version ? '' : t('bench.noGeometry'))
+          : t('bench.sideNotChecked'),
+        onBench: onBench.has(id),
+      };
+    });
+    return { parts: list, views, side, rowsFor, allRows, notInRun: nodes.length - nodes.filter((n) => benchOrder.includes(n.id)).length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run?.id, runReport, machine, parts]);
 
@@ -6401,6 +6422,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         React.createElement(ContractBench, {
           key: `bench-${run.id}`,
           parts: bench.views,
+          side: bench.side,
           selected: benchSel,
           onPick: (id: string | null) => setBenchSel(id),
           background: bg.hex,
@@ -6416,7 +6438,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             borderRadius: 6, padding: '3px 7px', maxWidth: '62%', whiteSpace: 'nowrap',
             overflow: 'hidden', textOverflow: 'ellipsis',
           },
-        }, `${runReport?.manifestName ?? runTitle(run)} · ${t('bench.count', { n: bench.parts.length })} · ` +
+        }, `${runReport?.manifestName ?? runTitle(run)} · ${t('bench.count', { n: bench.views.length })} · ` +
            `${t('bench.headIface', { n: runReport?.summary?.interfaces ?? 0 })} · ${t('bench.headPass', { n: runReport?.summary?.pass ?? 0 })}` +
            `${runReport?.summary?.hardViolations ? ` · ${t('bench.headHard', { n: runReport.summary.hardViolations })}` : ''}` +
            `${runReport?.summary?.skipped ? ` · ${t('bench.headSkip', { n: runReport.summary.skipped })}` : ''}` +
@@ -6425,7 +6447,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
            ` · ${t('bench.pinHint')}`),
       run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && benchSel &&
         (() => {
-          const part = bench.parts.find((x) => x.id === benchSel);
+          const part = bench.side.find((x) => x.id === benchSel);
           if (!part) return null;
           const knownIds = new Set((machine?.nodes ?? []).map((n) => n.id));
           const named = (ep?: string): string => {
@@ -6457,6 +6479,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
                 ...btn({ size: 'xs' }, { marginLeft: 'auto' }),
               }, t('bench.detailClose')),
             ),
+            ...(part.onBench ? [] : [React.createElement('div', { key: 'off', style: { color: T.muted } }, t('bench.detailOff'))]),
             ...mine.map((x, i) => React.createElement('div', { key: `r${i}`, style: { color: T.soft } },
               `#${x.interfaceId ?? '—'}  ${named(x.a)} ↔ ${named(x.b)}   ` +
               `${reqText(x.expected, x.verdict)} · ${t('bench.measured', { v: x.measured === undefined ? '—' : String(x.measured) })} · `,
@@ -6467,7 +6490,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               `${named(u.partA)} ↔ ${named(u.partB)}  ${u.intersectionVolume > 0
                 ? `${t('rf.interference')} ${u.intersectionVolume.toFixed(1)}mm³`
                 : u.minDistance.toFixed(2)}`)),
-            ...part.warnings.map((w, i) => React.createElement('div', { key: `w${i}`, style: { color: T.warn } }, w)),
+            ...(bench.parts.find((x) => x.id === benchSel)?.warnings ?? []).map((w, i) => React.createElement('div', { key: `w${i}`, style: { color: T.warn } }, w)),
           );
         })(),
       run && !run.hasGeometry && !(run.kind === 'assembly-check' && bench && benchOn) && reportOnlyCard(run),

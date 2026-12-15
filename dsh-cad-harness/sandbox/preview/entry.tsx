@@ -2555,6 +2555,10 @@ if (q.get('assert') === 'contract-bench') {
     } else {
       lines.push('FAIL  no canvas / no projected placard to point at');
     }
+    const sideRows = document.querySelectorAll('[data-bench-side] [data-bench-row]').length;
+    lines.push(`${sideRows >= (h?.cells?.length ?? 0) && sideRows > 0 ? 'PASS' : 'FAIL'}  the side list lists every node, bench or not (${sideRows})`);
+    const off = document.querySelectorAll('[data-bench-side] [data-bench-row][data-on-bench="0"]').length;
+    lines.push(`${sideRows - off === (h?.cells?.length ?? 0) ? 'PASS' : 'FAIL'}  nodes with no geometry are ONLY in the side list (${off} off-bench)`);
     const toggle = document.querySelector('[data-bench-toggle]') as HTMLElement | null;
     toggle?.click();
     await new Promise((r) => setTimeout(r, 400));
@@ -2581,7 +2585,8 @@ if (q.get('benchdebug')) {
     const pre = document.createElement('pre');
     pre.id = 'bench-debug';
     pre.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99999;font:10px/1.4 monospace;background:#fff;color:#111;padding:4px;max-width:420px;white-space:pre-wrap';
-    pre.textContent = JSON.stringify(m?.__bench ?? null);
+    const b = m?.__bench;
+    pre.textContent = JSON.stringify(b ? { plan: b.plan, scale: b.scale, aspect: b.aspect, camera: b.camera, target: b.target } : null);
     document.body.appendChild(pre);
   }, 6500);
 }
