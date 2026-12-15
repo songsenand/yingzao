@@ -10050,3 +10050,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 上述三个 2026-12-15 当前 HEAD 运行（同 `cad` preset、`deepseek-v4.1-flash`）：`hand-crank` 64 版/22 件、`planetary` 51 版/23 件、`turbofan` 46 版/17 件；三者的 `affected`/`suggest`/`stress` 均为 0，`plan_paths` 首次出现分别在 +0 / +182 / +233 分钟，用户「路径还是设计」的提问分别在 +209 / +232 分钟。`PROJECT-PLAN.md` §0 已明确区分交付证据清单与执行计划；本决策把这个区分落到工件与命名上。验收由 `accept-agreement.mjs` 承担：四表往返、表达式正负样本、修订冲突、缺失/失败/豁免、第二个生成件类型的门，以及同一零件新版本不触发。
 
 **影响：** 新增 `src/host/agreement.ts`；`src/host/tools.ts`（`cad_session` 新 action + `generate` 门）；`scripts/accept-agreement.mjs`；`skills/cad-toolbox/SKILL.md`；`docs/llm/agreement.md` 中英；`README.md`/`README.en.md`、`DESIGN.md`；`docs/TOOL-SURFACE-V1.json` 重新生成。**边界：** 不是 WBS、不是封存契约、不替代 brief/contract；自动生成约定与 UI 不做。
+
+## 2026-12-15：装配清单检查改为「零件台」——地面陈列 + 牌子 + 悬停，清单表保留
+
+**触发条件：** 第 1 条（用户拍板 2026-12-11/14：契约换一种表达方式；牌面默认一行、详情走悬停；宽视图上牌子、窄视图留列表）+ 第 4 条（影响面板舞台、i18n、验收与一份新决策）。
+
+**要解决的问题：** 清单检查的运行没有几何，面板把舞台当作文档（`reportOnlyCard`）。这张表回答「哪条接口差多少」（审计问题），回答不了「哪一件有问题」——人得先扫 22 行，再把两个端点 id 对回同一个节点。
+
+**决策内容：**
+
+1. `assembly-check` 且 `hasGeometry=false` 的运行：舞台默认显示**零件台**——按清单节点顺序把每件摆在地面网格上，一件一格，每件前方一块牌子：**名字 + 状态点**（可带一个计数）。牌面色 = 该件全部接口的聚合：红=有失败，黄=跳过/未声明/警告，绿=全过，灰=无声明接口。
+2. 牌子**一行**（名字+状态点+至多一个数字）；**悬停**显示计数与最多 3 条接口（超出提示切清单表）；**点击钉住**（触屏没有悬停，长读也要能动）。
+3. **清单表不删**：一键切换。舞台宽 ≥640px 默认台面，<640px 默认清单表（380 侧栏）；用户手动切过以手动为准（按 run 记）。
+4. 几何取**运行引用的版本**（`sourceVersionIds` 反查），不是零件 head；缺几何或已退役的件显示「无几何 vXXX」牌子，不省略。
+5. 点牌子后的逐条接口（接口 / 零件对 / 要求 / 实测 / 判定）由面板显示，牌子不承载表格。
+
+**理由：** 台面回答「哪件坏」，表格回答「哪条差多少」；这是两个问题，不是新旧替代。实测（microscope5 的 16 件真实 STL）：按舞台比例 shelf 打包后约 530×350mm，1150px 目宽的舞台里牌宽 ≈ 84px、字号 ≈ 13px，可读；380px 侧栏里牌宽 ≈ 28px、字号 ≈ 4px，不可读 —— 所以窄视图必须回退表格。悬停把牌面压到一行、格子更浅（约 10% 尺度），但 📸 截图只拍 WebGL canvas、DOM 提示进不去，所以**名字与状态必须在 3D 里常显**，数字可以进悬停。
+
+**依据：** sandbox 以 `examples/microscope5/cad-data` 为语料、`record=r034&navq=r034&w=1150&h=900` 对照（r034 = 14 件 / 22 接口 / 19 过 / 2 硬冲突 / 4 未声明；r047 = 16 件全过）；聚合与打包由 `scripts/accept-contract-bench.mjs` 断言（双端计数、最长前缀归属、无重叠、保持清单顺序、无接口件为灰）。
+
+**影响：** 新增 `src/client/contract-bench.ts`（纯函数）、`src/client/bench-view.tsx`（three 场景）、`scripts/accept-contract-bench.mjs`；改 `src/client/panel.ts`（舞台分流、切换、明细条）、`src/client/i18n.ts`、`sandbox/preview/entry.tsx`。**边界：** 内联 SCAD 的检查无版本 → 整块回退清单表；台面不做接口连线（留后续）。

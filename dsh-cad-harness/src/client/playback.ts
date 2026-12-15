@@ -47,7 +47,7 @@ const runMeshCache = sharedMeshCache;
 
 // ---------------------------------------------------------------- scene plumbing
 
-interface SceneHandle {
+export interface SceneHandle {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -89,7 +89,7 @@ function useGround(sceneRef: React.MutableRefObject<SceneHandle | null>, backgro
   }, [background]);
 }
 
-function createScene(mount: HTMLDivElement, background?: string): SceneHandle | null {
+export function createScene(mount: HTMLDivElement, background?: string): SceneHandle | null {
   // No context → null, and the view says so; never throw through React.
   let renderer: THREE.WebGLRenderer;
   try {
@@ -189,7 +189,10 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
       : VIEW_DIR.clone();
     if (!Number.isFinite(dir.x) || dir.lengthSq() < 1e-9) dir.copy(VIEW_DIR);
     controls.target.copy(center);
-    camera.up.set(0, 1, 0);
+    // World up is +Z (view-orientation.ts; the corpus is Z-up). A Y-up basis
+    // rolled every refit 90° — the ground became a wall and "top" landed
+    // sideways; `look()` already used cameraUpFor, so fit() was the outlier.
+    camera.up.set(0, 0, 1);
     camera.position.copy(center).addScaledVector(dir, fitDistance(camera, r));
     controls.minDistance = r * 0.2;
     controls.maxDistance = r * 12;
@@ -208,7 +211,7 @@ function createScene(mount: HTMLDivElement, background?: string): SceneHandle | 
     // 6% margin: a corner exactly on the edge reads as a clipped part.
     const distance = fitBoxDistance(camera, box, dir) * 1.06;
     controls.target.copy(center);
-    camera.up.set(0, 1, 0);
+    camera.up.set(0, 0, 1);
     camera.position.copy(center).addScaledVector(dir, Math.max(distance, 1));
     controls.minDistance = Math.max(radius, 1) * 0.2;
     controls.maxDistance = Math.max(radius, 1) * 12;
@@ -735,7 +738,7 @@ const PART_COLORS = [...PART_PALETTE];
  * it did before). FIXED bodies stay grey: they were the ghosted reference, and
  * a manifest colour there would read as "this part is highlighted".
  */
-function partColor(name: string, index: number, fixed: boolean, declared?: Record<string, string>): string {
+export function partColor(name: string, index: number, fixed: boolean, declared?: Record<string, string>): string {
   if (fixed) return SCENE.fixed;
   return declared?.[name] ?? PART_COLORS[index % PART_COLORS.length]!;
 }

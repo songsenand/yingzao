@@ -66,6 +66,8 @@ import { refreshProducts, subscribeProducts } from './products-store';
 import { loadRecent, pushRecent, RECENT_MAX } from './recent';
 import { approveReviewItem, refreshReviewQueue, setReviewItemStatus, subscribeReviewQueue, type ReviewItem } from './review-store';
 import { parseMachine, type Machine } from './assembly';
+import { benchParts, endpointOwner } from './contract-bench';
+import { ContractBench, type BenchPartView } from './bench-view';
 // The kind labels are ONE source (`shared/labels.ts`): the host authors titles
 // from them, the panel renders rows from them. A second copy here is how the
 // two drift.
@@ -976,6 +978,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   groundGridRef.current = groundGridOn;
 
   const [runReport, setRunReport] = useState<any>(null);
+  /**
+   * Contract bench state, per run: the explicit toggle wins over the width rule.
+   * `benchSel` is the pinned part (the detail strip below the bench).
+   */
+  const [benchChoice, setBenchChoice] = useState<Record<string, boolean>>({});
+  const [benchSel, setBenchSel] = useState<string | null>(null);
   const [fluidBusy, setFluidBusy] = useState(false);
   /**
    * N15: the fluid job being watched — `{id, done, total}` while it runs. A 161 s
@@ -1092,6 +1100,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [autoBodyH, setAutoBodyH] = useState(158);
   /** Vertical space the viewport + body share (panel minus chrome/padding/gaps). */
   const [stageAvail, setStageAvail] = useState(600);
+  /** Measured stage width (px): the bench/table split is a width decision. */
+  const [stageW, setStageW] = useState(380);
   const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ y: number; h: number } | null>(null);
   /** U11: perspective or orthographic projection (a toggle, not a rebuild). */
@@ -1184,6 +1194,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const fixed = 26 + 25 + 26 + 23;
       const gaps = 5 * 5;                     // six in-flow children
       const avail = p.clientHeight - padY - gaps - fixed;
+      setStageW(Math.round(stageW));
       setStageAvail(avail);
       // Default: the body takes everything above a 4:3 viewport.
       setAutoBodyH(Math.max(BODY_MIN_PX, Math.round(avail - stageW * VIEWPORT_RATIO_DEFAULT)));
@@ -4227,6 +4238,76 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     }));
   const machineUnpinned = (machine?.nodes ?? []).length - machineSpecs.length - machineRetired;
 
+  /**
+   * The contract bench (DECISION-LOG 2026-12-15). An assembly-check run has no
+   * geometry, so the stage used to be the document. The bench answers the
+   * question the document cannot — which PART is bad — by putting every part on
+   * the ground with a placard; the document stays one click away. Only when the
+   * run cites versions (an inline-SCAD check has no geometry to place).
+   */
+  const bench = React.useMemo(() => {
+    if (!run || run.kind !== 'assembly-check' || run.hasGeometry || !runReport) return null;
+    const r = run as RunProduct;
+    const nodes = machine?.nodes ?? [];
+    const nodeOf = (id: string) => nodes.find((n) => n.id === id);
+    // The version the RUN verified — a cited version whose parent part is the
+    // node's part, never the part's head. Evidence must show what it audited.
+    const versionFor = (nodeId: string): string | null => {
+      const node = nodeOf(nodeId);
+      const partName = node?.part ?? nodeId;
+      const part = parts.find((p) => p.name === partName) ?? parts.find((p) => p.id === partName);
+      if (!part) return null;
+      return r.sourceVersionIds.find((vid) => partOfVersion.get(vid) === part.id) ?? null;
+    };
+    const list = benchParts({
+      rows: (runReport.results ?? []) as any[],
+      undeclared: (runReport.undeclared ?? []) as any[],
+      warnings: (runReport.partWarnings ?? []) as any[],
+      order: nodes.map((n) => n.id),
+      meta: (id) => {
+        const n = nodeOf(id);
+        return { name: n?.part ?? id, version: versionFor(id) };
+      },
+    });
+    const allRows = (runReport.results ?? []) as {
+      interfaceId?: string; a?: string; b?: string; check?: string;
+      expected?: { quantity?: string; nominal?: number; min?: number; max?: number };
+      measured?: number; verdict?: string;
+    }[];
+    const known = new Set(nodes.map((n) => n.id));
+    const rowsFor = (id: string) => allRows.filter((x) =>
+      (x.a !== undefined && endpointOwner(x.a, known) === id) ||
+      (x.b !== undefined && endpointOwner(x.b, known) === id));
+    const views: BenchPartView[] = list.map((p) => {
+      const mine = rowsFor(p.id);
+      const counts = t('bench.hoverCounts', {
+        interfaces: p.interfaces, pass: p.pass, fail: p.fail, skipped: p.skipped, undeclared: p.undeclared,
+      });
+      const hover = [counts];
+      for (const x of mine.slice(0, 3)) {
+        hover.push(`#${x.interfaceId ?? '—'} ${x.verdict ?? '—'} · ${x.measured === undefined ? '—' : x.measured}`);
+      }
+      if (mine.length > 3) hover.push(t('bench.hoverMore', { n: mine.length - 3 }));
+      if (!mine.length) hover.push(p.version ? t('bench.hoverNoRows') : t('bench.hoverNoGeom'));
+      return {
+        id: p.id,
+        name: p.name,
+        version: p.version,
+        url: p.version ? withProject(`/api/cad/stl?v=${encodeURIComponent(p.version)}`) : null,
+        color: partColors[p.name],
+        tone: p.tone,
+        badge: p.fail > 0 ? `${p.fail}✗` : p.skipped > 0 ? `${p.skipped}?` : !p.version ? t('bench.noGeometry') : '',
+        hover,
+      };
+    });
+    return { parts: list, views, rowsFor, allRows };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run?.id, runReport, machine, parts]);
+
+  // Wide stage → the bench; the 380px dock → the table. An explicit toggle wins.
+  const benchOn = Boolean(bench && (benchChoice[run?.id ?? ''] ?? stageW >= 640));
+  useEffect(() => { setBenchSel(null); }, [run?.id]);
+
   // U11: Home restores the initial framing, the way every CAD viewport does.
   // Not stolen from a field the user is typing in.
   useEffect(() => {
@@ -6296,7 +6377,82 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           placements: run.placements,
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
         }),
-      run && !run.hasGeometry && reportOnlyCard(run),
+      // The contract as a place (DECISION-LOG 2026-12-15): a check run has no
+      // geometry, so the stage used to be the document. The bench puts every
+      // part on the ground with a placard; the document is one click away.
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn &&
+        React.createElement(ContractBench, {
+          key: `bench-${run.id}`,
+          parts: bench.views,
+          selected: benchSel,
+          onPick: (id: string | null) => setBenchSel(id),
+          background: bg.hex,
+          shotLabel: runShotCaption(run, t('bench.entry')),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string) => openShotDraft(canvas, label),
+        }),
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn &&
+        React.createElement('div', {
+          'data-bench-head': '1',
+          style: {
+            position: 'absolute', left: 8, top: 8, zIndex: 7, pointerEvents: 'none',
+            fontSize: 10, color: T.soft, background: T.plate, border: `1px solid ${T.line}`,
+            borderRadius: 6, padding: '3px 7px', maxWidth: '62%', whiteSpace: 'nowrap',
+            overflow: 'hidden', textOverflow: 'ellipsis',
+          },
+        }, `${runReport?.manifestName ?? runTitle(run)} · ${t('bench.count', { n: bench.parts.length })} · ` +
+           `${t('bench.headIface', { n: runReport?.summary?.interfaces ?? 0 })} · ${t('bench.headPass', { n: runReport?.summary?.pass ?? 0 })}` +
+           `${runReport?.summary?.hardViolations ? ` · ${t('bench.headHard', { n: runReport.summary.hardViolations })}` : ''}` +
+           `${runReport?.summary?.skipped ? ` · ${t('bench.headSkip', { n: runReport.summary.skipped })}` : ''}` +
+           `${bench.parts.some((x) => !x.version) ? ` · ${t('bench.missingCount', { n: bench.parts.filter((x) => !x.version).length })}` : ''}` +
+           ` · ${t('bench.pinHint')}`),
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && benchSel &&
+        (() => {
+          const part = bench.parts.find((x) => x.id === benchSel);
+          if (!part) return null;
+          const knownIds = new Set((machine?.nodes ?? []).map((n) => n.id));
+          const named = (ep?: string): string => {
+            if (!ep) return '?';
+            const own = endpointOwner(ep, knownIds);
+            const rest = ep.startsWith(`${own}.`) ? ep.slice(own.length + 1) : '';
+            const nm = machine?.nodes.find((n) => n.id === own)?.part ?? own;
+            return rest ? `${nm}.${rest}` : nm;
+          };
+          const mine = bench.rowsFor(benchSel);
+          const undecl = ((runReport?.undeclared ?? []) as { partA: string; partB: string; minDistance: number; intersectionVolume: number }[])
+            .filter((u) => u.partA === benchSel || u.partB === benchSel);
+          return React.createElement('div', {
+            'data-bench-detail': benchSel,
+            style: {
+              position: 'absolute', left: 8, bottom: 8, zIndex: 8, maxWidth: '58%', maxHeight: '66%',
+              overflowY: 'auto', background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
+              boxShadow: T.shadowMd, padding: '7px 9px', fontSize: 10.5, lineHeight: 1.5,
+              color: T.ink,
+            },
+          },
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 } },
+              React.createElement('span', { style: { fontWeight: 600, fontSize: 12 } }, part.name),
+              React.createElement('span', { style: { color: T.muted, fontSize: 10 } },
+                `${part.version ? `${part.version} · ` : ''}${t('bench.detailTitle')}`),
+              React.createElement('button', {
+                type: 'button', 'data-bench-detail-close': '1',
+                onClick: () => setBenchSel(null),
+                ...btn({ size: 'xs' }, { marginLeft: 'auto' }),
+              }, t('bench.detailClose')),
+            ),
+            ...mine.map((x, i) => React.createElement('div', { key: `r${i}`, style: { color: T.soft } },
+              `#${x.interfaceId ?? '—'}  ${named(x.a)} ↔ ${named(x.b)}   ` +
+              `${reqText(x.expected, x.verdict)} · ${t('bench.measured', { v: x.measured === undefined ? '—' : String(x.measured) })} · `,
+              React.createElement('b', {
+                style: { color: x.verdict === 'pass' ? T.ok : x.verdict === 'intent-flag' ? T.warn : T.danger },
+              }, x.verdict ?? '—'))),
+            ...undecl.map((u, i) => React.createElement('div', { key: `u${i}`, style: { color: T.warn } },
+              `${named(u.partA)} ↔ ${named(u.partB)}  ${u.intersectionVolume > 0
+                ? `${t('rf.interference')} ${u.intersectionVolume.toFixed(1)}mm³`
+                : u.minDistance.toFixed(2)}`)),
+            ...part.warnings.map((w, i) => React.createElement('div', { key: `w${i}`, style: { color: T.warn } }, w)),
+          );
+        })(),
+      run && !run.hasGeometry && !(run.kind === 'assembly-check' && bench && benchOn) && reportOnlyCard(run),
       // committed annotation boxes stay visible (any viewport with a mesh)
       meshSource && annotations.map((r, i) => React.createElement('div', {
         key: i,
@@ -6471,6 +6627,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         style: { fontSize: 12, fontWeight: 700, color: T.danger, flex: 'none', lineHeight: '18px' },
       }, measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : t('ui.feedback.selectedOne')),
       !section && measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
+      // The contract bench / table switch. The stage shows one at a time; the
+      // choice is per run and wins over the width default.
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && React.createElement('button', {
+        type: 'button', 'data-bench-toggle': benchOn ? 'bench' : 'table',
+        title: t('bench.toggleTitle'),
+        onClick: () => setBenchChoice((cur) => ({ ...cur, [run.id]: !benchOn })),
+        ...btn({ size: 'xs' }),
+      }, benchOn ? t('bench.list') : t('bench.entry')),
       ...measureFamilyChips,
       // The history is the record of what was measured, not a mode control:
       // completeMeasurePick leaves measure mode, and hiding the row then would

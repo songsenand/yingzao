@@ -441,7 +441,9 @@ const server = createServer(async (req, res) => {
       const file = join(HERE, url.pathname.replace(/^\/+/, ''));
       const raw = await readMaybe(file);
       out = raw
-        ? new Response(raw, { headers: { 'content-type': MIME[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream' } })
+        // no-store: the bundle is rebuilt while iterating, and a heuristic cache
+        // served the PREVIOUS build to every capture (silently stale screenshots).
+        ? new Response(raw, { headers: { 'content-type': MIME[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream', 'cache-control': 'no-store' } })
         : notFound(url.pathname);
     }
   } catch (e) {

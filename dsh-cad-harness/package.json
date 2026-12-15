@@ -87,6 +87,7 @@
     "accept:section-cap-area": "node scripts/accept-section-cap-area.mjs",
     "probe:section": "node scripts/lib/section-probe.mjs",
     "accept:token-budget": "node scripts/accept-token-budget.mjs",
+    "accept:contract-bench": "node scripts/accept-contract-bench.mjs",
     "accept:stream-progress": "node scripts/accept-stream-progress.mjs",
     "accept:bom-csv": "node scripts/accept-bom-csv.mjs",
     "accept:audit-gaps": "node scripts/accept-audit-gaps.mjs",

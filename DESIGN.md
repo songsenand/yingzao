@@ -359,6 +359,7 @@ validateAssembly(parts, thresholdMm = 0.75): Promise<AssemblyReport>
   由清单的 `tolerance` / `nominal` 回写。只列实测不列判据的表**不是**契约检查——此前面板渲染一个
   没人填充的字段，25 行「要求」全是 "—"。同一算子分支（`verdictFor`）与跳过分支都要带，漏一处
   就等于没做（`accept-icd` 1i 会抓到）。
+- **清单检查的两种读法（2026-12-15）**：`assembly-check` 且无几何的运行，舞台默认是「零件台」——按清单节点顺序在地面排一格一件，每件前方一块牌子（名字 + 状态点，可带一个计数；色=该件全部接口的聚合）。悬停给计数与至多 3 条接口，点击钉住明细条（接口/零件对/要求/实测/判定 + 未声明邻接）。**清单表不删**：一键切换；舞台宽 ≥640px 默认台面、窄侧栏（380）默认表格；用户手动切过以手动为准。几何取运行引用的版本（`sourceVersionIds`），缺版本/退役件以「无几何」牌子显示、不省略；内联 SCAD 的检查无版本 → 整块回退表格。纯函数在 `src/client/contract-bench.ts`，场景在 `bench-view.tsx`（三类表达共用 `playback.ts` 的 `createScene` 与 Z-up 约定）。牌子颜色属场景色（`SCENE.bench*`），不随主题。
 - **运行必须钉住清单内容哈希**（2026-10-25）：`report.manifestHash` 与指针文件都记
   `manifest@<hash8>`（sha256 前 8 位，取**解析时所读的那份字节**，不重读）。只有路径无法区分两版
   契约：改完清单重跑会按 `subject: manifest:<path>` 静默取代旧判定，无法回答"这条结论验的是哪一版

@@ -2489,6 +2489,103 @@ if (q.get('debug') !== '0' && q.get('assert') !== 'layout' && q.get('assert') !=
 }
 
 
+// ?assert=contract-bench — the contract bench must be a PLACE: one cell per
+// node, a placard per cell, a hover tooltip that names the part, a pinned
+// detail strip on click, and the table still reachable with one toggle.
+// Run it wide (`w=1150&h=900`), on a check run (`record=r034&navq=r034`).
+if (q.get('assert') === 'contract-bench') {
+  const waitFor = (fn: () => boolean, ms = 15000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [];
+    const hook = (document.querySelector('[data-bench-mount]') as any)?.__bench as {
+      plan: { width: number; depth: number; rows: number };
+      cells: { id: string }[];
+      screen: { id: string; x: number; y: number; tone: string }[];
+    } | undefined;
+    const ok = await waitFor(() => Boolean((document.querySelector('[data-bench-mount]') as any)?.__bench?.screen?.length));
+    const mount = document.querySelector('[data-bench-mount]') as HTMLElement | null;
+    const h = (document.querySelector('[data-bench-mount]') as any)?.__bench as typeof hook;
+    lines.push(`${ok ? 'PASS' : 'FAIL'}  the bench exposes its plan (${h?.plan?.width?.toFixed(0)}×${h?.plan?.depth?.toFixed(0)} mm, ${h?.plan?.rows} rows)`);
+    const nodes = document.querySelectorAll('[data-bench-head]').length;
+    lines.push(`${nodes === 1 ? 'PASS' : 'FAIL'}  the bench header states the contract (${nodes})`);
+    const cardsBefore = document.querySelectorAll('[data-contract-card]').length;
+    lines.push(`${cardsBefore === 0 ? 'PASS' : 'FAIL'}  the table is NOT the default on a wide stage (${cardsBefore} card(s))`);
+    lines.push(`${(h?.cells?.length ?? 0) > 0 ? 'PASS' : 'FAIL'}  one cell per manifest node (${h?.cells?.length ?? 0})`);
+
+    const canvas = mount?.querySelector('canvas') as HTMLCanvasElement | null;
+    const target = h?.screen?.[0];
+    if (canvas && target) {
+      const rect = canvas.getBoundingClientRect();
+      const at = (type: string, extra: Record<string, unknown> = {}) => {
+        canvas.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+          clientX: rect.left + target.x, clientY: rect.top + target.y, buttons: 0, ...extra,
+        }));
+      };
+      at('pointermove');
+      await new Promise((r) => setTimeout(r, 300));
+      const tip = document.querySelector('[data-bench-tip]') as HTMLElement | null;
+      const tipText = (tip?.textContent ?? '').trim();
+      lines.push(`${tip && tip.style.display !== 'none' && tipText.length > 0 ? 'PASS' : 'FAIL'}  hover shows the tooltip ("${tipText.slice(0, 40)}")`);
+      // TrackballControls calls setPointerCapture(pointerId) on pointerdown, and
+      // a synthetic pointer id has no capture target (NotFoundError thrown in
+      // the controls' listener). Neutralise capture for this sequence only.
+      const capture = Element.prototype.setPointerCapture;
+      const release = Element.prototype.releasePointerCapture;
+      Element.prototype.setPointerCapture = () => {};
+      Element.prototype.releasePointerCapture = () => {};
+      try {
+        at('pointerdown', { buttons: 1 });
+        at('pointerup');
+      } finally {
+        Element.prototype.setPointerCapture = capture;
+        Element.prototype.releasePointerCapture = release;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      const detail = document.querySelector('[data-bench-detail]') as HTMLElement | null;
+      lines.push(`${detail ? 'PASS' : 'FAIL'}  click pins the detail strip for ${detail?.getAttribute('data-bench-detail') ?? '—'}`);
+    } else {
+      lines.push('FAIL  no canvas / no projected placard to point at');
+    }
+    const toggle = document.querySelector('[data-bench-toggle]') as HTMLElement | null;
+    toggle?.click();
+    await new Promise((r) => setTimeout(r, 400));
+    const card = document.querySelectorAll('[data-contract-card]').length;
+    lines.push(`${card === 1 ? 'PASS' : 'FAIL'}  the toggle brings the row-by-row table back (${card})`);
+    // ...and back to the bench so the screenshot shows the pinned detail strip.
+    (document.querySelector('[data-bench-toggle]') as HTMLElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 900));
+    const back = document.querySelectorAll('[data-bench-mount]').length;
+    lines.push(`${back === 1 ? 'PASS' : 'FAIL'}  toggling again returns to the bench (${back})`);
+
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  })();
+}
+
+// ?benchdebug=1 — dump the bench's plan and camera (one pre, bottom-left).
+if (q.get('benchdebug')) {
+  setTimeout(() => {
+    const m = document.querySelector('[data-bench-mount]') as any;
+    const pre = document.createElement('pre');
+    pre.id = 'bench-debug';
+    pre.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99999;font:10px/1.4 monospace;background:#fff;color:#111;padding:4px;max-width:420px;white-space:pre-wrap';
+    pre.textContent = JSON.stringify(m?.__bench ?? null);
+    document.body.appendChild(pre);
+  }, 6500);
+}
+
 // ?assert=section-free — U20: an ARBITRARY cut plane must fill the cut with real
 // geometry, and a bore must come back as a HOLE in that fill rather than being
 // painted over. "斜切管道能看到空腔而不是空壳" is the claim, and it is checked

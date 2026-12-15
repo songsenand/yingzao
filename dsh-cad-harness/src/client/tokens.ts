@@ -303,6 +303,22 @@ export const SCENE = {
   /** The triad dot and the default overlay ink (used when no ground is given). */
   overlayDot: '#6b7280',
   overlayInk: '#26303a',
+  /**
+   * The contract bench's placard (DECISION-LOG 2026-12-15): a printed label, so
+   * it is ALWAYS a light plate with dark ink regardless of the UI theme — it
+   * sits on a ground the user chose (paper … midnight), like a real placard.
+   * The tone colours are the state bar; `benchHover` is the emissive boost.
+   */
+  benchPlate: '#fbfcfd',
+  benchInk: '#26303a',
+  benchInkSoft: '#5b6673',
+  benchEdge: '#d5d9dd',
+  benchOk: '#1f8a3b',
+  benchBad: '#c0392b',
+  benchWarn: '#b7791f',
+  benchNone: '#8a94a0',
+  benchHover: '#2f6fdb',
+  benchBlack: '#000000',
   overlayHalo: '#f0f0f0',
 } as const;
 
