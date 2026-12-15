@@ -61,7 +61,13 @@ export interface SceneHandle {
   frameBox: (box: THREE.Box3, keepDirection?: boolean) => void;
   /** Scene bounds captured after the meshes were built (world mm). */
   bounds: THREE.Box3 | null;
-  setBounds: (box: THREE.Box3) => void;
+  /**
+   * Record the scene bounds (floor height, grid). `tightGround` sizes the floor
+   * and its grid to the box's own footprint (the contract bench lays parts out
+   * across a wide, flat area; the 6×-radius floor it inherits from the part
+   * viewport made the bench look like a postage stamp on a plaza).
+   */
+  setBounds: (box: THREE.Box3, opts?: { tightGround?: boolean }) => void;
   /** Clip every part material with this plane (null restores full geometry). */
   setClip: (plane: THREE.Plane | null) => void;
   /** Snap the camera to a named view, same directions as the part viewport. */
@@ -155,7 +161,12 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     composer.setSize(size.x, size.y);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (!userMoved && lastFit) fit(lastFit.center, lastFit.radius);
+    // Re-apply the SAME operation that framed it: a box fit must stay a box fit,
+    // or a resize silently loosens a bench/machine back to its bounding sphere.
+    if (!userMoved) {
+      if (lastFitBox) frameBox(lastFitBox);
+      else if (lastFit) fit(lastFit.center, lastFit.radius);
+    }
   };
   window.addEventListener('resize', onResize);
   const ro = new ResizeObserver(onResize);
@@ -177,6 +188,8 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
   loop();
 
   let lastFit: { center: THREE.Vector3; radius: number } | null = null;
+  /** The last box fit, when the caller asked for one (see frameBox). */
+  let lastFitBox: THREE.Box3 | null = null;
   let bounds: THREE.Box3 | null = null;
   // Viewing direction is fixed; the distance follows the viewport shape, which
   // is no longer a forced square (see fitDistance).
@@ -184,6 +197,7 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
   const frame = (center: THREE.Vector3, radius: number, keepDirection = false) => {
     const r = Math.max(radius, 1);
     lastFit = { center: center.clone(), radius: r };
+    lastFitBox = null;
     const dir = keepDirection
       ? camera.position.clone().sub(controls.target).normalize()
       : VIEW_DIR.clone();
@@ -199,6 +213,7 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     controls.update();
   };
   const fit = (center: THREE.Vector3, radius: number) => frame(center, radius, false);
+  // (fit clears the box memory — see frame())
   const frameBox = (box: THREE.Box3, keepDirection = false) => {
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
@@ -210,6 +225,7 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     if (!Number.isFinite(dir.x) || dir.lengthSq() < 1e-9) dir.copy(VIEW_DIR);
     // 6% margin: a corner exactly on the edge reads as a clipped part.
     const distance = fitBoxDistance(camera, box, dir) * 1.06;
+    lastFitBox = box.clone();
     controls.target.copy(center);
     camera.up.set(0, 0, 1);
     camera.position.copy(center).addScaledVector(dir, Math.max(distance, 1));
@@ -257,7 +273,7 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
    * (a replay is not a turntable; the run has its own coordinates) and the key
    * light is aimed at the scene centre every frame in the render loop.
    */
-  const decorate = (box: THREE.Box3) => {
+  const decorate = (box: THREE.Box3, tightGround = false) => {
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
@@ -273,7 +289,8 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
       ground.receiveShadow = true;
       scene.add(ground);
     }
-    const size = Math.max(radius * 6, 10);
+    const span = Math.max(box.getSize(new THREE.Vector3()).x, box.getSize(new THREE.Vector3()).y);
+    const size = tightGround ? Math.max(span * 1.35, 10) : Math.max(radius * 6, 10);
     ground.scale.set(size, size, 1);
     ground.position.set(center.x, center.y, box.min.z - Math.max(radius * 0.001, 0.001));
     // Test hooks: the sandbox asserts that the floor really is the assembly's
@@ -288,7 +305,8 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
       groundGrid.geometry.dispose();
       (groundGrid.material as THREE.Material).dispose();
     }
-    groundGrid = buildGroundGrid(radius, 12);
+    // buildGroundGrid(r) draws a 6r square; tightGround wants ~1.3 × the footprint.
+    groundGrid = buildGroundGrid(tightGround ? span * 0.22 : radius, 12);
     groundGrid.name = 'playback-ground-grid';
     groundGrid.position.set(center.x, center.y, ground.position.z + Math.max(radius * 0.0008, 0.0005));
     (groundGrid.material as THREE.LineBasicMaterial).opacity = 0.38;
@@ -369,13 +387,13 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     frame,
     frameBox,
     get bounds() { return bounds; },
-    setBounds: (box: THREE.Box3) => { bounds = box.clone(); decorate(box); },
+    setBounds: (box: THREE.Box3, opts?: { tightGround?: boolean }) => { bounds = box.clone(); decorate(box, Boolean(opts?.tightGround)); },
     setClip,
     look,
     setEdgeInk,
     // Recomputed from the camera's live aspect, so 复原 also repairs the frame
     // after the dock (or an open disclosure) changed the viewport's shape.
-    refit: () => { if (lastFit) fit(lastFit.center, lastFit.radius); },
+    refit: () => { if (lastFitBox) frameBox(lastFitBox); else if (lastFit) fit(lastFit.center, lastFit.radius); },
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(raf);

@@ -220,7 +220,7 @@ export function ContractBench(props: {
         new THREE.Vector3(-plan.width / 2, -plan.depth / 2, 0),
         new THREE.Vector3(plan.width / 2, plan.depth / 2, Math.max(topZ, 1)),
       );
-      handle.setBounds(extent);
+      handle.setBounds(extent, { tightGround: true });
       const { w, h } = size();
       // createScene's camera aspect is set when the scene is built, which can be
       // one layout pass before the stage settles (the report-only frame is
@@ -230,12 +230,11 @@ export function ContractBench(props: {
       handle.camera.aspect = w / h;
       handle.camera.updateProjectionMatrix();
       if (refit && !userMoved) {
-        const center = extent.getCenter(new THREE.Vector3());
-        const radius = extent.getSize(new THREE.Vector3()).length() / 2;
-        handle.fit(center, radius);
-        // The world is Z-up (view-orientation.ts). `fit()` leaves the camera
-        // with a Y-up basis in this build; re-seat it so the ground is the
-        // floor, not a wall.
+        // frameBox, not fit: the sphere of a flat wide bench is mostly air, so a
+        // sphere fit left the parts in a corner while the floor filled the
+        // stage. frameBox projects the eight corners and takes the tightest
+        // distance that still holds them (+6%).
+        handle.frameBox(extent);
       }
       // Sandbox/test hook (same convention as the viewport's __scene): lets an
       // acceptance check assert framing and layout from the DOM.
@@ -247,16 +246,23 @@ export function ContractBench(props: {
         cells: plan.cells.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.cellW, d: c.cellD })),
         // Placard-centre screen coordinates (canvas px) for the acceptance
         // scenario's synthetic pointer — a raycast target that is always on the
-        // placard, never behind a neighbour.
-        screen: [...sprites].map(([id, sp]) => {
+        // placard, never behind a neighbour. The matrices must be brought up to
+        // date first: `project()` reads camera.matrixWorldInverse, which only
+        // render() refreshes — projecting right after a frame/fit used the
+        // PREVIOUS camera and the test then pointed at empty space.
+        screen: (() => {
+          handle.camera.updateMatrixWorld(true);
+          handle.camera.matrixWorldInverse.copy(handle.camera.matrixWorld).invert();
+          return [...sprites].map(([id, sp]) => {
           const v = sp.position.clone().project(handle.camera);
-          return {
-            id,
-            x: (v.x * 0.5 + 0.5) * size().w,
-            y: (-v.y * 0.5 + 0.5) * size().h,
-            tone: propsRef.current.parts.find((p) => p.id === id)?.tone ?? 'none',
-          };
-        }),
+            return {
+              id,
+              x: (v.x * 0.5 + 0.5) * size().w,
+              y: (-v.y * 0.5 + 0.5) * size().h,
+              tone: propsRef.current.parts.find((p) => p.id === id)?.tone ?? 'none',
+            };
+          });
+        })(),
       };
     };
 
@@ -375,6 +381,14 @@ export function ContractBench(props: {
         const rect = el.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) return null;
         ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+        // The render loop refreshes the camera matrix once per frame; a pointer
+        // moved in the same tick as a re-frame would raycast against the PREVIOUS
+        // camera (hover misses until the next frame). Make the hit test current.
+        handle.camera.updateMatrixWorld(true);
+        // Same for the sprites: a placard moved by a re-layout has its new
+        // position but its old matrixWorld until the next render, and a raycast
+        // against the old matrix misses the label the user is pointing at.
+        handle.scene.updateMatrixWorld(true);
         raycaster.setFromCamera(ndc, handle.camera);
         const hit = raycaster.intersectObjects(pickables, false)[0];
         return (hit?.object.userData.partId as string | undefined) ?? null;

@@ -2518,7 +2518,7 @@ if (q.get('assert') === 'contract-bench') {
     lines.push(`${nodes === 1 ? 'PASS' : 'FAIL'}  the bench header states the contract (${nodes})`);
     const cardsBefore = document.querySelectorAll('[data-contract-card]').length;
     lines.push(`${cardsBefore === 0 ? 'PASS' : 'FAIL'}  the table is NOT the default on a wide stage (${cardsBefore} card(s))`);
-    lines.push(`${(h?.cells?.length ?? 0) > 0 ? 'PASS' : 'FAIL'}  one cell per manifest node (${h?.cells?.length ?? 0})`);
+    lines.push(`${(h?.cells?.length ?? 0) > 0 ? 'PASS' : 'FAIL'}  one cell per part this check cites, none for the rest (${h?.cells?.length ?? 0})`);
 
     const canvas = mount?.querySelector('canvas') as HTMLCanvasElement | null;
     const target = h?.screen?.[0];

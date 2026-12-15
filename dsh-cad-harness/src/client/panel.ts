@@ -4259,22 +4259,39 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       if (!part) return null;
       return r.sourceVersionIds.find((vid) => partOfVersion.get(vid) === part.id) ?? null;
     };
-    const list = benchParts({
-      rows: (runReport.results ?? []) as any[],
-      undeclared: (runReport.undeclared ?? []) as any[],
-      warnings: (runReport.partWarnings ?? []) as any[],
-      order: nodes.map((n) => n.id),
-      meta: (id) => {
-        const n = nodeOf(id);
-        return { name: n?.part ?? id, version: versionFor(id) };
-      },
-    });
     const allRows = (runReport.results ?? []) as {
       interfaceId?: string; a?: string; b?: string; check?: string;
       expected?: { quantity?: string; nominal?: number; min?: number; max?: number };
       measured?: number; verdict?: string;
     }[];
     const known = new Set(nodes.map((n) => n.id));
+    // Only parts the RUN is about get a cell: a node with a cited version, or
+    // one named by an interface/undeclared pair/warning. A 40-node manifest
+    // whose check cited 14 parts must not be a 40-cell bench where 26 grey
+    // placards shrink the real parts to a corner (the hand-crank report:
+    // 40 件 · 21 接口 · 26 件无几何 → the bench was 65% empty cells). The
+    // excluded nodes are counted in the header, not silently dropped.
+    const inReport = new Set<string>();
+    for (const row of allRows) {
+      for (const ep of [row.a, row.b]) {
+        if (ep !== undefined) inReport.add(endpointOwner(ep, known));
+      }
+    }
+    for (const u of (runReport.undeclared ?? []) as { partA: string; partB: string }[]) {
+      inReport.add(u.partA); inReport.add(u.partB);
+    }
+    for (const w of (runReport.partWarnings ?? []) as { partId: string }[]) inReport.add(w.partId);
+    const benchOrder = nodes.map((n) => n.id).filter((id) => inReport.has(id) || versionFor(id) !== null);
+    const list = benchParts({
+      rows: allRows as any[],
+      undeclared: (runReport.undeclared ?? []) as any[],
+      warnings: (runReport.partWarnings ?? []) as any[],
+      order: benchOrder,
+      meta: (id) => {
+        const n = nodeOf(id);
+        return { name: n?.part ?? id, version: versionFor(id) };
+      },
+    });
     const rowsFor = (id: string) => allRows.filter((x) =>
       (x.a !== undefined && endpointOwner(x.a, known) === id) ||
       (x.b !== undefined && endpointOwner(x.b, known) === id));
@@ -4300,7 +4317,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         hover,
       };
     });
-    return { parts: list, views, rowsFor, allRows };
+    return { parts: list, views, rowsFor, allRows, notInRun: nodes.length - nodes.filter((n) => benchOrder.includes(n.id)).length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run?.id, runReport, machine, parts]);
 
@@ -6404,6 +6421,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
            `${runReport?.summary?.hardViolations ? ` · ${t('bench.headHard', { n: runReport.summary.hardViolations })}` : ''}` +
            `${runReport?.summary?.skipped ? ` · ${t('bench.headSkip', { n: runReport.summary.skipped })}` : ''}` +
            `${bench.parts.some((x) => !x.version) ? ` · ${t('bench.missingCount', { n: bench.parts.filter((x) => !x.version).length })}` : ''}` +
+           `${bench.notInRun > 0 ? ` · ${t('bench.notChecked', { n: bench.notInRun })}` : ''}` +
            ` · ${t('bench.pinHint')}`),
       run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && benchSel &&
         (() => {
