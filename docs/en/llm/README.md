@@ -6,11 +6,11 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 55 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 56 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
-| `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
+| `cad_session` | `info` · `init` · `bind` · `review` · `kernel` · `agreement` |
 | `cad_part` | `create` · `rename` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
 | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` · `plan_paths` |
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
@@ -25,6 +25,8 @@ A production session exposes **9 surfaces / 55 ops**. The call form is `cad_<sur
 Six actions added on 2026-11-25: `cad_session kernel` (switch the project authoring kernel), `cad_assembly suggest` (interface suggestions), `cad_check sweep` (pre-motion sweep screen), `cad_simulate hotspots` (gravity-direction hot spots), `cad_deliver affected` (which checks a change invalidated) / `retire` (retire a run). Parameters and return shapes are in `TOOL-CONTRACTS.md`; long form: `kernel` in `cadquery.md`, `suggest` / `sweep` in `assembly.md`, `hotspots` in `engines.md`, `affected` / `retire` in `delivery.md`.
 
 `cad_inspect versions` was added on 2026-12-01: a read-only project index, one row per part (name → latest version / version count / status), with **no verdict and nothing written to disk**. Use it for a cold start; it does not replace `cad_deliver audit`.
+
+Added on 2026-12-15: `cad_session agreement` (design agreement) — the project-level `<project>/agreement.json` with four tables (space budget / assembly sequence / scope and acceptance / decisions), evaluable `space.checks`, and a gate before the second generated part type. It is **not** `cad_deliver.plan` (the delivery evidence checklist). See `agreement.md`.
 
 ## Reading order
 
@@ -48,6 +50,7 @@ Six actions added on 2026-11-25: `cad_session kernel` (switch the project author
 | `conventions.md` | mm/z-up, datum, manifest, judge/scan/both, run | present |
 | `traps.md` | Long-form traps (rack pitch, pivot, lattice units…) | present |
 | `verify.md` | V1 evidence verification: six rows, status, claims/freshness, policy, exit codes | present |
+| `agreement.md` | Design agreement: four tables, evaluable checks, revisions and the gate; distinct from `cad_deliver.plan` | present |
 
 ## Removed
 

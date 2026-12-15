@@ -1,5 +1,7 @@
 # 项目执行计划（讨论稿，2026-12-01）
 
+> **2026-12-15 更新：本文方向已由 [`DECISION-LOG`](../DECISION-LOG.md) 2026-12-15「设计约定（agreement）」取代。** 实现是 `src/host/agreement.ts` + `cad_session` (`agreement`) + 第二个生成件类型前的门；本文的 phases/workItems/parallelGroups 只保留为历史讨论，不再作为 G1 的实现方案。
+>
 > **状态：讨论稿，未实现。** 不是决策记录；入口与排期见
 > [`TODO.md`](TODO.md) 的 G1/G3。目标是把“确认方案 → 拆工作 → 分步实施 →
 > 并行 subagent → 压缩墙钟”变成一份从磁盘状态推导的活计划，而不是又一份会腐烂的

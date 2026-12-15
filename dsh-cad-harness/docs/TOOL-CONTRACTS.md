@@ -373,6 +373,26 @@ cad_deliver({ action: "audit", args: { manifestPath: "…" } })
 returns: `verdict`, `judgement`, `findings`, `summary`, `versions`, `parts`, `runs`, `contract`, `brief`, `unregistered`, `visual`
 
 
+## `design_agreement`
+
+Model-facing call: `cad_session` action `agreement` (this section documents the internal op).
+
+Project-level DESIGN AGREEMENT (设计约定) at <project>/agreement.json — NOT cad_deliver.plan, which is the delivery evidence checklist. It records what must be decided before geometry: (1) space budget (facts + evaluable inequality checks), (2) assembly units + insert/remove/service sequence, (3) scope (inEvidence / notPromised / process profiles), (4) decisions (question/answer/by/at). It is intent, not the sealed contract and not a WBS. Ops: show and check are read-only; write replaces the whole file with expectedRevision + reason. Checks are evaluated by this tool; a failed check is a conflict unless a named USER decision waives it. Before a second distinct generated part type is created, the project must have a ready agreement (DSH_CAD_AGREEMENT_GATE=off disables that gate).
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `op` | string (show \| check \| write) | **required** | show/check read the agreement; write replaces it. |
+| `expectedRevision` | integer | — | write only: current revision from show (0 creates). A stale value is refused. |
+| `reason` | string | — | write only: why this revision changed (stored in the agreement history). |
+| `agreement` | object | — | write only: the complete agreement object (whole-file replace), e.g. { schemaVersion:1, goal, acceptance, space:{facts,checks}, assembly:{units,sequence}, scope:{inEvidence,notPromised,profiles}, decisions }. |
+
+```js
+cad_session({ action: "agreement", args: { op: "show" } })
+```
+
+returns: `op`, `root`, `path`, `exists`, `revision`, `status`, `goal`, `checks`, `problems`, `warnings`, `missing`, `note`
+
+
 ## `generate_part`
 
 Model-facing call: `cad_part` action `generate` (this section documents the internal op).

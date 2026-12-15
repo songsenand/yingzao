@@ -2,7 +2,7 @@
 
 > `node scripts/audit-tool-surface.mjs --write`
 >
-> **Frozen** 2026-11-26, revision 12 (2026-12-07).
+> **Frozen** 2026-11-26, revision 14 (2026-12-15).
 > Under the 0.2.0 contract the nine surface names and every action name below are
 > **frozen: add only**. `docs/TOOL-SURFACE-V1.json` is the machine copy this page is
 > rendered from; `accept-tool-surface` and `accept-cad-all-surfaces` compare the live
@@ -51,6 +51,7 @@ Call the surface/action on the right, not the tool on the left.
 | `defer_delivery` | `cad_deliver` action `defer` |
 | `deliver` | `cad_deliver` action `plan` |
 | `delivery_audit` | `cad_deliver` action `audit` |
+| `design_agreement` | `cad_session` action `agreement` |
 | `generate_part` | `cad_part` action `generate` |
 | `import_part` | `cad_part` action `import` |
 | `init_project` | `cad_session` action `init` |
@@ -59,6 +60,7 @@ Call the surface/action on the right, not the tool on the left.
 | `list_versions` | `cad_inspect` action `versions` |
 | `measure` | `cad_inspect` action `measure` |
 | `merge_parts` | `cad_part` action `merge` |
+| `plan_paths` | `cad_assembly` action `plan_paths` |
 | `preflight` | `cad_deliver` action `preflight` |
 | `present_delivery` | `cad_deliver` action `present` |
 | `project_info` | `cad_session` action `info` |
@@ -92,14 +94,14 @@ Call the surface/action on the right, not the tool on the left.
 
 | surface | ops | actions |
 |---|---|---|
-| `cad_assembly` | 5 | `check`, `datums`, `suggest`, `validate`, `write` |
+| `cad_assembly` | 6 | `check`, `datums`, `plan_paths`, `suggest`, `validate`, `write` |
 | `cad_check` | 9 | `appearance`, `cnc`, `edm`, `parts`, `printability`, `retention`, `sheet2d`, `sweep`, `turning` |
 | `cad_deliver` | 8 | `affected`, `audit`, `defer`, `invite`, `plan`, `preflight`, `present`, `retire` |
 | `cad_inspect` | 5 | `analyze`, `attention`, `features`, `measure`, `versions` |
 | `cad_part` | 10 | `appearance`, `create`, `generate`, `import`, `library`, `merge`, `rename`, `retire`, `revert`, `role` |
 | `cad_python` | 2 | `run`, `runtime` |
 | `cad_see` | 3 | `reference`, `render`, `review` |
-| `cad_session` | 5 | `bind`, `info`, `init`, `kernel`, `review` |
+| `cad_session` | 6 | `agreement`, `bind`, `info`, `init`, `kernel`, `review` |
 | `cad_simulate` | 7 | `fluid`, `hotspots`, `lbm`, `lbm-fluid`, `motion`, `physics`, `stress` |
 
 Budget: the nine surface schemas must stay ≤ 6144 chars (Q1).

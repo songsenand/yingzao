@@ -21,6 +21,17 @@ A good description usually has five parts:
 
 You do not need all five at once. Fill gaps later — but the earlier you state **process and acceptance**, the more meaningful later checks are.
 
+### Multi-part projects: see the design agreement first
+
+If the project has more than one part, before generating a second distinct part the agent writes a **design agreement** (`agreement.json` in the project). You will see a project-level summary:
+
+- **Space budget**: centre distances, radii and axial stacks as numbers, plus checks for whether they collide;
+- **Assembly order**: which assembly units exist and what comes out or goes in first;
+- **Scope and acceptance**: what is not in evidence, what is not promised, which process profile applies;
+- **Decisions that need your call**: the agent's assumptions are marked `assumed`; your answers are recorded as `user`.
+
+A failed space check is not a pass: the agent asks you "change the design, or accept this deviation". Only a `ready` agreement lets it continue to a second distinct part. It is not the delivery evidence checklist ("what evidence is still missing before delivery").
+
 ## 2. Generate and self-check
 
 The agent writes geometry code, compiles, renders four views, and **reads the images itself** before showing you.

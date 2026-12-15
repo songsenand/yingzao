@@ -240,6 +240,19 @@ A typical conversation has five steps:
 
 Versions are immutable: `v002` never rewrites `v001`; a report is bound to the version it actually checked, and an old version's report does not automatically become evidence for the current version.
 
+### Design agreement (decisions before geometry)
+
+Before a multi-part project generates its second distinct part type, the agent writes a project-level `agreement.json` (`cad_session` → `agreement`). It puts the four decisions that belong before geometry on one page:
+
+- **Space budget**: axes, radii, axial stacks as numbers with evaluable inequality checks (for example `42 >= 40 + 5`);
+- **Assembly sequence**: which units exist and what comes out or goes in first;
+- **Scope and acceptance**: what is not in evidence, what is not promised, which process profile applies;
+- **Decisions**: your calls and the agent's assumptions kept apart.
+
+A failed check is a `conflict`, not a pass: change the design, or accept it explicitly and record it as a `user` decision. Only a `ready` agreement opens the gate for the second distinct part type; `DSH_CAD_AGREEMENT_GATE=off` disables it temporarily. It is **not** the delivery evidence checklist `cad_deliver.plan` — that answers "what evidence is still missing before delivery".
+
+Full schema and examples: [docs/llm/agreement.md](docs/en/llm/agreement.md).
+
 ## Verification
 
 ```bash

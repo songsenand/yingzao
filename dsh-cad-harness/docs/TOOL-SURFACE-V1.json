@@ -1,17 +1,17 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-10",
-  "revision": 13,
+  "updatedAt": "2026-12-15",
+  "revision": 14,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
     "cad_assembly": [
       "check",
       "datums",
+      "plan_paths",
       "suggest",
       "validate",
-      "write",
-      "plan_paths"
+      "write"
     ],
     "cad_check": [
       "appearance",
@@ -63,6 +63,7 @@
       "review"
     ],
     "cad_session": [
+      "agreement",
       "bind",
       "info",
       "init",
@@ -152,6 +153,10 @@
       "surface": "cad_deliver",
       "action": "audit"
     },
+    "design_agreement": {
+      "surface": "cad_session",
+      "action": "agreement"
+    },
     "generate_part": {
       "surface": "cad_part",
       "action": "generate"
@@ -183,6 +188,10 @@
     "merge_parts": {
       "surface": "cad_part",
       "action": "merge"
+    },
+    "plan_paths": {
+      "surface": "cad_assembly",
+      "action": "plan_paths"
     },
     "preflight": {
       "surface": "cad_deliver",
@@ -295,10 +304,6 @@
     "write_assembly": {
       "surface": "cad_assembly",
       "action": "write"
-    },
-    "plan_paths": {
-      "surface": "cad_assembly",
-      "action": "plan_paths"
     }
   }
 }

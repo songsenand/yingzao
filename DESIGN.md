@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 55 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 56 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -3359,14 +3359,15 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
 > `cad_inspect versions`（项目索引）；2026-12-02 再增 `cad_part library`（标准件目录 `list`/`get`/`import`），2026-12-03 再增 `cad_part revert`（单零件回退：旧几何的新版本 + 同一调用内改指契约，见 `docs/dev/REVERT-PLAN.md`），
 > 2026-12-04 再增 surface-only `cad_deliver invite`（注意力钉：把一条记录钉到某个版本），
 > 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范），2026-12-08 再增
-> `cad_check retention`（装配可装入性：按声明序列判零件能否取出）；
-> 当前是 **9 个 surface / 55 个 op**；
+> `cad_check retention`（装配可装入性：按声明序列判零件能否取出）；2026-12-15 再增
+> `cad_session agreement`（设计约定：空间预算/装配顺序/范围验收/决策，第二个生成件类型前的门）；
+> 当前是 **9 个 surface / 56 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
 > | surface | actions |
 > |---|---|
-> | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
+> | `cad_session` | `info` · `init` · `bind` · `review` · `kernel` · `agreement` |
 > | `cad_part` | `create` · `rename` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
 > | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` · `plan_paths` |
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
@@ -4144,6 +4145,7 @@ sampling），另由 `accept-check-sweep` / `accept-motion-fit-tool` 覆盖早�
 | `DSH_CAD_KERNEL` / `DSH_CAD_COMPILE_BACKEND` | 覆盖 `$DSH_HOME/cad/backend.json` 的项目内核 / OpenSCAD 编译后端（`backend.ts`；优先级：环境变量 > backend.json > 默认）。正常用 `dsh-cad-backend`，只在定位时用环境变量 |
 | `DSH_CAD_DELIVERY_PUSH=off` | 关闭交付门的主动提醒 / 核查回合（默认开）。**只用于救火**，不是绕过交付门的通道 |
 | `DSH_CAD_BRIEF_GATE=off` | 紧急关闭开工 brief 的硬前置（默认开；见 `docs/llm/assembly.md`） |
+| `DSH_CAD_AGREEMENT_GATE=off` | 紧急关闭第二个生成件类型前的设计约定门（默认开；见 `src/host/agreement.ts`、`docs/llm/agreement.md`） |
 | `DSH_CAD_OVERRIDE_SITE` | 覆盖用户 overlay 的落点（测试 / 多实例） |
 
 ### 32.5 平台裁剪与"就绪"的判据
@@ -4184,7 +4186,7 @@ GLB viewer，只需加 client GLTFLoader + 路由 + 版本元数据，不必恢�
 ### 33.3 验收
 
 ```bash
-node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 55 个 op
+node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 56 个 op
 npm run typecheck
 ```
 
@@ -4682,3 +4684,22 @@ assembly-hide` 验证 U12 显隐/隔离/高亮在整机模式内仍成立。视�
 包围盒才能让开自己、并与同轴邻居保间隔；`playback.ts` 在装好场景后把每个零件的 authored
 box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件走 +X、同轴相邻保间隔、
 确定性、滑块幂等（0%=原姿、100%=span）、封顶保序、box-fit 三条。
+
+## 42. 设计约定（agreement，2026-12-15）
+
+**定位。** 项目级的开工前意图，文件 `<project>/agreement.json`；回答“动手前哪些决定已经定了”，不是 WBS、不是封存契约、不是交付检查清单。三个 2026-12-15 的当前 HEAD 复杂运行里，最贵的返工集中在 kickoff 就能算出的决定：手摇发电机 `42 < 40 + 5`、行星减速器 10 mm 轴环塞不进 4.75 mm 间隙、涡扇的 engine/stand 分组与不留维修口时的拆装顺序。`cad_deliver.plan` 是交付证据清单（target/check/witness/next），此前与“计划”同名造成混淆；本决策不改它的字段，只把设计计划独立成 agreement。
+
+**四张表（一个权威一个事实）。**
+
+- `space`：`facts`（id / value / unit / source）与 `checks`（`expr` 只含数字、fact id、`+ - * /`、括号和**一个比较**）；或 `noChecks`（reason + by）。检查求值在 TS 里完成（`src/host/agreement.ts` 的 `InequalityParser`），不用 `eval`；同一检查里的 fact 单位必须一致。失败是 `conflict`，不是 pass；只有 `decisions` 中 `by:"user"` 的决定能通过 `waivedBy` 豁免，`assumed` 不能。
+- `assembly`：`units`（装配单元）与 `sequence`（step / action / target / note）；先写顺序，别留到装配检查。
+- `scope`：`inEvidence` / `notPromised` / `profiles`（process / profile / source）。profile 是决定项，不是检查默认值。
+- `decisions`：`question / answer / by / at`；`by:"user"` 必须带 `at`。
+
+**工具。** `cad_session({ action: "agreement", args: { op: "show" | "check" | "write", ... } })`。`show`/`check` 只读；`write` 整体替换，`expectedRevision` 必填（0 为新建），陈旧版本拒绝；`revision`、`updatedAt`、`history` 由工具写。`write` 拒绝形状错误（含不可求值的 check、重复 id、未知 fact、混单位、豁免指向非用户决定），但允许保存 `incomplete`/`conflict` 草稿；门只放行 `ready`。
+
+**状态（工具求值，不手写）：** `missing`（无文件）/ `invalid`（形状、表达式、单位、豁免引用错误）/ `incomplete`（形状对但四表有空项）/ `conflict`（有未豁免的失败检查）/ `ready`。`ready` 要求：`goal`、`acceptance`、`space.checks`（或带理由的 `noChecks`）、`assembly.units`、`assembly.sequence`、`scope.inEvidence`、`scope.notPromised`，且所有 check 通过或由用户决定豁免。
+
+**门（`src/host/tools.ts` 的 `generate_part`）：** 项目里已有至少一个生成件类型时，创建**第二个不同生成件类型**要求 agreement 为 `ready`；同一零件的新版本不触发；`dryRun`/`preflight` 不触发；`DSH_CAD_AGREEMENT_GATE=off` 关闭。单零件项目永远不触发。选择第二个生成件类型而不是第一个，是为了让单件任务不为表单付一次调用，同时让多件任务在出现第一个自由形状之后、接口还没冻结之前停下来。
+
+**分工与边界。** `assembly.json` 的 `brief` 仍记 processes / verify / buyVsMake / limits；agreement 记空间、装配、范围与随之而来的决定；`assembly.json` 的 interfaces 是封存后的契约；`cad_deliver.plan` 只记证据缺口。agreement 不产生版本、run、几何，不自动生成；不做 work item/parallelGroups（旧 G1 草案的 phases/workItems 方向由本工件取代）；不替代 brief 或交付门。用户可见说明见 `docs/llm/agreement.md`、`docs/user/workflow.md`，验收见 `scripts/accept-agreement.mjs`。

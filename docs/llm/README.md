@@ -6,11 +6,11 @@
 
 ## 调用面（2026-11-16 起）
 
-生产会话只暴露 **9 个 surface / 55 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
+生产会话只暴露 **9 个 surface / 56 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
 
 | surface | actions |
 |---|---|
-| `cad_session` | `info` · `init` · `bind` · `review` · `kernel` |
+| `cad_session` | `info` · `init` · `bind` · `review` · `kernel` · `agreement` |
 | `cad_part` | `create` · `rename` · `generate` · `import` · `merge` · `role` · `appearance` · `retire` · `revert` · `library` |
 | `cad_assembly` | `write` · `validate` · `check` · `datums` · `suggest` · `plan_paths` |
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
@@ -25,6 +25,8 @@
 2026-11-25 新增的 6 个 action：`cad_session kernel`（切换项目作者内核）、`cad_assembly suggest`（接口建议）、`cad_check sweep`（运动前扫掠筛查）、`cad_simulate hotspots`（重力方向热点）、`cad_deliver affected`（改版后该重跑哪些检查）/ `retire`（退役 run）。参数与返回形状见 `TOOL-CONTRACTS.md`；长解释：`kernel` 见 `cadquery.md`，`suggest` / `sweep` 见 `assembly.md`，`hotspots` 见 `engines.md`，`affected` / `retire` 见 `delivery.md`。
 
 2026-12-01 新增 `cad_inspect versions`：只读项目索引，每件一行（件名 → 最新版本 / 版本数 / 状态），**不含判定、不落盘**。它用于冷启动定位，不替代 `cad_deliver audit`。
+
+2026-12-15 新增 `cad_session agreement`（设计约定）：项目级 `<project>/agreement.json`，四张表（空间预算 / 装配顺序 / 范围验收 / 决策）、可求值的 `space.checks` 和第二个生成件类型前的门。它**不是** `cad_deliver.plan`（交付检查清单）。见 `agreement.md`。
 
 ## 阅读顺序
 
@@ -48,6 +50,7 @@
 | `conventions.md` | mm/z-up、datum、manifest、judge/scan/both、run | 已有 |
 | `traps.md` | 长解释型陷阱（rack pitch、pivot、lattice units…） | 已有 |
 | `verify.md` | V1 证据验证：六行、状态、claims/新鲜度、policy、退出码 | 已有 |
+| `agreement.md` | 设计约定：四张表、可求值检查、修订与门；与 `cad_deliver.plan` 的区分 | 已有 |
 
 ## 已删除
 

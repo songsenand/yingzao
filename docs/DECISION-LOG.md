@@ -10020,3 +10020,33 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 试点项目 `examples-next/overhead-phone-stand`：pan 柱塞（v044）在现有字段下 `unseat(0.6)` 撞 base 2.85mm³ + column 3.84mm³，判 blocked；移除顺序成环。契约 rev 16、run r039。验收将新增：同一几何下“有 retract → 路径 free / 无 retract → blocked”的对照，以及 retract 位姿自身干涉 → blocked。`accept-insert-path` 全绿后才算落地。
 
 **影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`（类型与校验）、`src/host/insertions.ts`（bake + 先验 + 主扫）、`src/host/tools.ts`（报告/summary/描述）、`accept-insert-path.mjs`、`docs/dev/INSERT-PATH-SPEC.md`、docs/llm 中英、DESIGN。**边界：** 只有一段 retract；多段折线、路径规划/碰撞避让仍不做。
+
+## 2026-12-15：设计约定（agreement）——把「开工前的决定」变成可检查的工件
+
+**触发条件：** 第 1 条（用户拍板 2026-12-15：证据已充分，开工）+ 第 3 条（契约外的项目级工件，回退/迁移成本高）+ 第 4 条（影响 session 工具面、生成门、skill、文档与验收）。
+
+**要解决的问题：** 三个当前 HEAD 的复杂示例（`examples-next/turbofan-cutaway`、`hand-crank-generator`、`planetary-reducer`）暴露的不是「不会拆分」，而是若干决定发现得太晚：
+
+- 手摇发电机：中心距 42、转子盘 Ø80、曲柄轴 Ø10，`42 < 40 + 5` 本可在 kickoff 用一行算术发现，实际到建模中才暴露；
+- 行星减速器：PROMPT 要求 2×`shaft-collar.10`，轴向堆叠只剩 4.75/4 mm，10 mm 轴环放不下，最后取消；
+- 涡扇：55 节点/56 接口的 engine/stand 分组与「不留维修口时怎么拆」到 +329 分钟才定，4 条 blocked 是路径/顺序而非几何。
+
+同时，三个会话里「plan 没通过」指的是既有 `cad_deliver.plan`（交付证据清单：target/check/witness/next），不是设计计划；它和设计计划同名，已造成实际混淆。旧 G1 草案的 phases/workItems/parallelGroups 接近 WBS + 进度，不是这轮证据指向的形状。
+
+**决策内容：**
+
+1. 新项目级工件 **`<project>/agreement.json`（设计约定）**，在几何之前、在 `assembly.json` 之外存在；它是**意图**，不是封存契约。四张表：
+   - `space`：`facts`（数值 + 单位 + 来源）与 `checks`（可求值的不等式）；`noChecks` 只能显式写理由，不能留空；
+   - `assembly`：`units`（装配单元）与 `sequence`（插入/拆出/服务顺序）；
+   - `scope`：`inEvidence` / `notPromised` / `profiles`（The process profile is a decision, not a check default）；
+   - `decisions`：`question/answer/by/at`，用户决定与 assumed 假设分开。
+2. 工具入口 **`cad_session({ action: "agreement", args: { op: "show" | "check" | "write", ... } })`**；`write` 整体替换，带 `expectedRevision` + `reason`，修订号由工具写。状态由工具求值：`missing / invalid / incomplete / conflict / ready`；失败检查必须由用户决定/豁免引用，不能手写 pass。
+3. 轻量门：在项目里**生成第二个不同生成件类型**之前，要求 agreement 为 `ready`；同一零件的新版本不触发；`dryRun`/`preflight` 不触发；`DSH_CAD_AGREEMENT_GATE=off` 可关。
+4. 命名：保留 `cad_deliver.plan` 作为**交付检查清单**，文档/输出中不再简称它「plan」；新工件一律叫「设计约定」（agreement）。旧 G1 的 phases/workItems/parallelGroups 方向由本决策取代；work item 并行仍留作后续 G3，不在本工件内。
+5. 本轮**不做**：UI 面板、自动生成约定、work item/parallelGroups、跨项目 program、`cad_deliver.plan` 的字段改名。
+
+**理由：** 三个运行里可提前决定的不是「任务树」，而是空间、装配顺序、范围/工艺与决策归属。WBS 管交付物和人天，管不了 `42 < 40 + 5` 或轴环 stack-up；把 plan 做成 WBS 会再产出一份没人读的文档。设计约定用数字/顺序/决策而不是任务包表达；状态的求值在工具里，符合「闸门在工具、地图在 skill」（HARNESS §6.2）；一个事实一个权威（HARNESS §11.8）——brief 记四件开工决定，agreement 记空间/装配/范围决定，contract 记已封存的接口与版本，`cad_deliver.plan` 只记证据缺口。
+
+**依据：** 上述三个 2026-12-15 当前 HEAD 运行（同 `cad` preset、`deepseek-v4.1-flash`）：`hand-crank` 64 版/22 件、`planetary` 51 版/23 件、`turbofan` 46 版/17 件；三者的 `affected`/`suggest`/`stress` 均为 0，`plan_paths` 首次出现分别在 +0 / +182 / +233 分钟，用户「路径还是设计」的提问分别在 +209 / +232 分钟。`PROJECT-PLAN.md` §0 已明确区分交付证据清单与执行计划；本决策把这个区分落到工件与命名上。验收由 `accept-agreement.mjs` 承担：四表往返、表达式正负样本、修订冲突、缺失/失败/豁免、第二个生成件类型的门，以及同一零件新版本不触发。
+
+**影响：** 新增 `src/host/agreement.ts`；`src/host/tools.ts`（`cad_session` 新 action + `generate` 门）；`scripts/accept-agreement.mjs`；`skills/cad-toolbox/SKILL.md`；`docs/llm/agreement.md` 中英；`README.md`/`README.en.md`、`DESIGN.md`；`docs/TOOL-SURFACE-V1.json` 重新生成。**边界：** 不是 WBS、不是封存契约、不替代 brief/contract；自动生成约定与 UI 不做。

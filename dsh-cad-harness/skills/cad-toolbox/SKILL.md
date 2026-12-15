@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (55 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (56 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -21,7 +21,7 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 
 ## Rules
 
-1. **Start with the plan.** `cad_deliver` (`plan`) is read-only and derives one row per gap from the BOM/ICD, roles, claims and the run graph. Follow its `next`, then run `cad_deliver` (`audit`) with your claims. A plan pass is not a claim. The default reply keeps every hard row and groups attention by check (`rowGroups`); `includeDetails: true` returns the full board.
+1. **Start with the delivery checklist.** `cad_deliver` (`plan`) is read-only and derives one row per gap from the BOM/ICD, roles, claims and the run graph. Follow its `next`, then run `cad_deliver` (`audit`) with your claims. A plan pass is not a claim. The default reply keeps every hard row and groups attention by check (`rowGroups`); `includeDetails: true` returns the full board.
 2. **Read `not-excluded` as "no counterexample found".** `difficult` means the margin is inside measurement noise: state what you saw and why you accept or reject it. Report findings in those terms rather than as "ok" or "safe".
 3. **Make claims carry evidence.** Declare `strength` / `motion` / `assembly` / `manufacturability` / `appearance` / `review` through `cad_deliver` (`audit`). The newest version of every printed part gets a fresh top+iso `cad_see` (`review`) with a note. Mark bought or research geometry with `cad_part` (`role`): `stock` / `research`. The default audit reply keeps **every `blocked` finding** and caps the rest (`includeDetails: true` for the full list).
 4. **Use detection to aim attention.** A location in `attention` or `nextLook` is where to look next; record what you saw there and let the check decide the verdict.
@@ -30,6 +30,16 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 7. **Use the catalogue for standard parts.** `cad_part` (`library`) lists, gets and imports the 99 bundled specs (`op: "list" | "get" | "import"`). Import `lod: "fit"` for assembly/contract; `visual` is display-only and is marked on the version. Re-importing a spec iterates that part; the version records `libraryRef` (`specId` + `lod` + `catalogVersion`). This is not BOSL2 and not the spring `standardId`.
 8. **Retire, don't delete.** When a part leaves the design, use `cad_part` (`retire`) with a reason. The default `contract:"cascade"` removes its assembly nodes in ONE sealed revision, versions/STLs/runs stay, the name stays reserved, and `undo:true` restores it. A retired part cannot receive a new version or a new contract node until it is un-retired; never rename it to fake a new identity.
 9. **Name a part the way a person says it.** `part`/`name` is the identity the `@` menu and every report print: `底座`, `输出齿轮`, `M5×16 内六角螺钉`; spaces, not `_`; no `p003`/`v010`, no `测试/临时/最终/副本`, no file names; 1–24 chars. The write tools refuse a non-conforming name. Fix a legacy name with `cad_part` (`rename`) — it keeps the same part id and history.
+
+## Before a second part: design agreement
+
+`cad_session` (`agreement`) is the project's **design agreement** (设计约定) at `<project>/agreement.json` — **not** `cad_deliver` (`plan`), which is the delivery evidence checklist. It is the pre-geometry intent: space budget, assembly/service sequence, scope/acceptance, and decisions.
+
+- The `cad_part` (`generate`) gate requires a `ready` agreement before a **second distinct generated part type**; a new version of an existing part does not trigger it, and `dryRun` / `preflight` never do. `DSH_CAD_AGREEMENT_GATE=off` disables it.
+- Four tables: `space` (facts + evaluable inequality `checks`, or `noChecks` with a reason), `assembly` (`units` + `sequence`), `scope` (`inEvidence` / `notPromised` / `profiles`), `decisions` (`question/answer/by/at`).
+- A failed `space.check` is a `conflict`, not a pass. Fix the design or have the user accept it explicitly and reference that decision with `waivedBy`; an `assumed` decision cannot waive it.
+- `op: "show"` / `"check"` are read-only; `op: "write"` replaces the whole file with `expectedRevision` + `reason`. Revision and history are tool-written. Full schema and examples: `../../docs/llm/agreement.md`.
+
 
 ## Before delivery
 
@@ -119,6 +129,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "that old run should stop counting as evidence", "I mis-declared this run" | `cad_deliver` (`retire`) — keeps the artifacts (not deletion); needs a `reason`, `undo:true` reverses it |
 | "the human should look at this", "ask them to review", "propose a rollback" | `cad_session` (`review`) |
 | "what parts exist", "which version is current", "where do I start in this project" | `cad_inspect` (`versions`) — read-only project index, one row per part; no verdict, nothing written |
+| "what must be decided before geometry", "space budget", "assembly/service order", "what is in evidence" | `cad_session` (`agreement`) — the design agreement, not the delivery checklist; write it before the second part type |
 | "what did v030 look like", "how did this change" | the panel's version gate + compare, or `cad_session` (`review`) with `items` |
 | "a check no CAD tool covers" (FEM, optimisation, a custom metric) | `cad_python` (`run`) |
 | "the runtime is missing / broken / I want it warm" | `cad_python` (`runtime`) |

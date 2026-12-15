@@ -38,6 +38,7 @@ import { processCapability } from './process-catalog.ts';
 import { buildAssemblyStl, buildProjectZip, planProjectExport } from './project-export.ts';
 import { registerUsageObserver, usageReport } from './usage.ts';
 import { projectStores, projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, resolveProjectCwd, readSessionBindingRecord, type ProjectStores } from './project.ts';
+import { assertAgreementForNewPart, buildAgreementReport, generateTargetsNewPart, writeAgreement } from './agreement.ts';
 import { pinRunAttention } from './run-attention.ts';
 import { discoverWorkspaces, workspaceRootOf } from './workspaces.ts';
 import { checkPrintability, measureVersion, renderStlViews, renderVersionFrame, scanAttention, type AttentionFieldSamples, type RenderPartRequest, type SectionCut } from './inspect.ts';
@@ -1486,6 +1487,15 @@ export function registerCadTools(
       // name. An existing part keeps whatever legacy name it was created with.
       if (a.part?.trim() && !(await findPartByName(partStore, a.part.trim()))) {
         assertPartName(a.part, 'generate_part');
+      }
+      // Design agreement gate: the first generated part type is free; before a
+      // SECOND distinct generated part type the project must have a ready
+      // agreement. Variants, dryRun and preflight do not trigger it.
+      if (!probeMode && await generateTargetsNewPart(project, a)) {
+        await assertAgreementForNewPart(project, {
+          isNewPart: true,
+          targetName: a.part?.trim() || a.name?.trim() || reportPart,
+        });
       }
       // Serialize compile+save per project. Two parallel generate calls used to
       // run the same Python worker and share module state: v066/v067 came back
@@ -5768,6 +5778,89 @@ export function registerCadTools(
       };
     },
   }), { id: 'cad_session', action: 'bind' });
+
+  // --- design agreement: the decisions that belong before geometry ---
+  //
+  // This is NOT cad_deliver.plan (the delivery evidence checklist). It is the
+  // project-level intent file: numeric space budget, assembly/service sequence,
+  // scope/acceptance, and the decisions behind them. The generate tool requires
+  // it before a second distinct generated part type exists.
+  registerTool(defineTool({
+    name: 'design_agreement',
+    description:
+      'Project-level DESIGN AGREEMENT (设计约定) at <project>/agreement.json — NOT cad_deliver.plan, which is the delivery evidence checklist. ' +
+      'It records what must be decided before geometry: (1) space budget (facts + evaluable inequality checks), (2) assembly units + insert/remove/service sequence, ' +
+      '(3) scope (inEvidence / notPromised / process profiles), (4) decisions (question/answer/by/at). ' +
+      'It is intent, not the sealed contract and not a WBS. Ops: show and check are read-only; write replaces the whole file with expectedRevision + reason. ' +
+      'Checks are evaluated by this tool; a failed check is a conflict unless a named USER decision waives it. ' +
+      'Before a second distinct generated part type is created, the project must have a ready agreement (DSH_CAD_AGREEMENT_GATE=off disables that gate).',
+    parameters: {
+      op: { type: 'string', enum: ['show', 'check', 'write'], required: true, description: 'show/check read the agreement; write replaces it.' },
+      expectedRevision: { type: 'integer', description: 'write only: current revision from show (0 creates). A stale value is refused.' },
+      reason: { type: 'string', description: 'write only: why this revision changed (stored in the agreement history).' },
+      agreement: { type: 'object', additionalProperties: true, description: 'write only: the complete agreement object (whole-file replace), e.g. { schemaVersion:1, goal, acceptance, space:{facts,checks}, assembly:{units,sequence}, scope:{inEvidence,notPromised,profiles}, decisions }.' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          op: { type: 'string', required: true },
+          root: { type: 'string', required: true },
+          path: { type: 'string', required: true },
+          exists: { type: 'boolean', required: true },
+          revision: { type: 'integer', required: true },
+          status: { type: 'string', enum: ['missing', 'invalid', 'incomplete', 'conflict', 'ready'], required: true },
+          goal: { type: 'string' },
+          checks: {
+            type: 'array', required: true,
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                id: { type: 'string', required: true },
+                expr: { type: 'string', required: true },
+                verdict: { type: 'string', enum: ['pass', 'fail', 'invalid'], required: true },
+                left: { type: 'number' },
+                right: { type: 'number' },
+                op: { type: 'string' },
+                message: { type: 'string' },
+                why: { type: 'string' },
+                waivedBy: { type: 'string' },
+                waived: { type: 'boolean' },
+              },
+            },
+          },
+          problems: { type: 'array', required: true, items: { type: 'string' } },
+          warnings: { type: 'array', required: true, items: { type: 'string' } },
+          missing: { type: 'array', required: true, items: { type: 'string' } },
+          note: { type: 'string', required: true },
+        },
+      },
+      render: (_args: unknown, value: any) => [{ type: 'text', text: `cad_session agreement (${value.op}) — ${value.note}` }],
+    },
+    timeoutMs: 15_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as { op?: unknown; expectedRevision?: unknown; reason?: unknown; agreement?: unknown };
+      const op = a.op;
+      if (op !== 'show' && op !== 'check' && op !== 'write') {
+        throw argError('design_agreement', 'op', 'must be show | check | write', 'show, check, or write', { received: op });
+      }
+      const { cwd } = await resolveProjectCwd(exec, { requireSelection: true });
+      let report;
+      if (op === 'write') {
+        if (typeof a.expectedRevision !== 'number' || !Number.isInteger(a.expectedRevision) || a.expectedRevision < 0) {
+          throw argError('design_agreement', 'expectedRevision', 'must be a non-negative integer', '0 for create, the current revision for update', { received: a.expectedRevision });
+        }
+        if (typeof a.reason !== 'string' || !a.reason.trim()) {
+          throw argError('design_agreement', 'reason', 'is required for write', 'a one-line reason stored in the agreement history', { received: a.reason });
+        }
+        report = await writeAgreement(cwd, { agreement: a.agreement, expectedRevision: a.expectedRevision, reason: a.reason });
+      } else {
+        report = await buildAgreementReport(cwd);
+      }
+      const { summary, ...rest } = report;
+      return { op, ...rest, note: summary } as never;
+    },
+  }), { id: 'cad_session', action: 'agreement' });
 
   // --- render_part: on-demand view with camera params (model-initiated) ---
   registerTool(defineTool({
