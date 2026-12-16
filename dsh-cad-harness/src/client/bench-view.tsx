@@ -223,6 +223,7 @@ export function ContractBench(props: {
     const setView = (dir: THREE.Vector3): void => {
       const ext = liveRef.current?.extent;
       if (!ext) return;
+      applyZoomLimits(ext);
       const d = dir.clone().normalize();
       const center = ext.getCenter(new THREE.Vector3());
       const distance = fitBoxDistance(handle.camera, ext, d) * 1.06;
@@ -242,6 +243,13 @@ export function ContractBench(props: {
     viewRef.current = {
       top: () => setView(new THREE.Vector3(0, 0, 1)),
       iso: () => setView(new THREE.Vector3(1, 1, 2.4).normalize()),
+    };
+
+    /** Same zoom range as the part viewport (0.3 r … 10 r) so wheel feel matches. */
+    const applyZoomLimits = (ext: THREE.Box3): void => {
+      const r = Math.max(ext.getSize(new THREE.Vector3()).length() / 2, 1);
+      handle.controls.minDistance = r * 0.3;
+      handle.controls.maxDistance = r * 10;
     };
 
     /** Place meshes/placards for `plan` (already at `scale`) and (re)frame. */
@@ -274,6 +282,7 @@ export function ContractBench(props: {
         new THREE.Vector3(capW / 2, capD / 2, Math.max(topZ, plateH + 1, 1)),
       );
       benchExtent = extent.clone();
+      applyZoomLimits(extent);
       handle.setBounds(extent, { tightGround: true });
       handle.camera.aspect = w / h;
       handle.camera.updateProjectionMatrix();
@@ -490,17 +499,43 @@ export function ContractBench(props: {
         }
       };
 
-      const onMove = (ev: PointerEvent): void => {
+      // Hover raycasts against the loaded STL meshes. Doing that on EVERY pointermove
+      // (and again while the trackball was rotating) made the drag stutter — the
+      // part viewport has no per-move raycast, so "手感" differed. Two rules:
+      //   * while a button is down the controls own the pointer: no raycast at all;
+      //   * otherwise at most one raycast per animation frame.
+      let hoverRaf = 0;
+      let pendingMove: PointerEvent | null = null;
+      const clearHover = (): void => {
         const st = liveRef.current;
         if (!st) return;
-        const id = partAt(ev);
-        if (id !== st.hovered) {
-          st.hovered = id;
-          el.style.cursor = id ? 'pointer' : '';
+        if (st.hovered !== null) {
+          st.hovered = null;
+          el.style.cursor = '';
           highlight();
+          paintTip(null);
         }
-        if (id) paintTip(id);
-        else paintTip(null);
+      };
+      const onMove = (ev: PointerEvent): void => {
+        if (ev.buttons !== 0) { clearHover(); return; }
+        pendingMove = ev;
+        if (hoverRaf) return;
+        hoverRaf = requestAnimationFrame(() => {
+          hoverRaf = 0;
+          const q = pendingMove;
+          pendingMove = null;
+          if (dead || !q) return;
+          const st = liveRef.current;
+          if (!st) return;
+          const id = partAt(q);
+          if (id !== st.hovered) {
+            st.hovered = id;
+            el.style.cursor = id ? 'pointer' : '';
+            highlight();
+          }
+          if (id) paintTip(id);
+          else paintTip(null);
+        });
       };
       const onLeave = (): void => {
         const st = liveRef.current;
@@ -527,6 +562,7 @@ export function ContractBench(props: {
       el.addEventListener('pointerdown', onDown);
       el.addEventListener('pointerup', onUp);
       cleanupFns.push(() => {
+        cancelAnimationFrame(hoverRaf);
         el.removeEventListener('pointermove', onMove);
         el.removeEventListener('pointerleave', onLeave);
         el.removeEventListener('pointerdown', onDown);
@@ -669,7 +705,7 @@ export function ContractBench(props: {
           // Resting: translucent enough to see the bench through it. Hovering it
           // is for READING, so it becomes opaque — the previous direction was
           // backwards (0.84 resting, 0.42 while pointing at it = unreadable).
-          opacity: sideHot ? 0.98 : 0.62, transition: 'opacity .15s ease',
+          opacity: sideHot ? 0.98 : 0.4, transition: 'opacity .15s ease',
         }}
       >
         <div style={{ fontSize: 10, color: T.muted, padding: '0 6px 4px' }}>
