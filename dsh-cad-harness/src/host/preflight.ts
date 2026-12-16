@@ -21,7 +21,7 @@
 // death DESIGN §25.7 warns about: "每个真实语料都变 difficult，信号就死了").
 
 import type { Judgement } from '../shared/judgement.ts';
-import { processCapability } from './process-catalog.ts';
+import { manufacturingRoute } from './manufacturing-route.ts';
 
 export interface PreflightStep {
   /** Stable id: printability:<part> | assembly | mesh-health:<part> | support:<part> | audit */
@@ -60,25 +60,24 @@ export function routePreflightPart(input: {
     return { step: 'none', reason: 'stock', detail: 'stock/purchased part: not fabricated' };
   }
   if (!input.processId) return { step: 'printability' };
-  const cap = processCapability(input.processId);
-  if (!cap) return { step: 'printability' };
-  if (!cap.verification.built) {
+  const route = manufacturingRoute(input.processId);
+  if (route.kinds.length === 0) {
     return {
       step: 'none',
       reason: 'no-evaluator',
-      detail: `${input.processId}: ${cap.verification.method} (evaluator not built)`,
+      detail: route.why ?? `${input.processId}: no built-in evaluator (handoff)`,
     };
   }
-  switch (cap.verification.evaluator) {
-    case 'check_printability': return { step: 'printability' };
-    case 'check_sheet2d': return { step: 'sheet2d' };
-    case 'check_turning': return { step: 'turning' };
-    case 'check_machinability': return { step: 'machinability' };
+  switch (route.kind) {
+    case 'printability': return { step: 'printability' };
+    case 'sheet2d': return { step: 'sheet2d' };
+    case 'turning': return { step: 'turning' };
+    case 'machinability': return { step: 'machinability' };
     default:
       return {
         step: 'none',
         reason: 'no-evaluator',
-        detail: `${input.processId}: ${cap.verification.method} (evaluator not orchestrated by preflight)`,
+        detail: `${input.processId}: no evaluator orchestrated by preflight (handoff)`,
       };
   }
 }

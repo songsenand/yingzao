@@ -51,6 +51,8 @@ export interface AuditFinding {
 export interface DeliveryClaim {
   kind: 'strength' | 'motion' | 'retention' | 'assembly' | 'manufacturability' | 'appearance' | 'review' | 'flow';
   statement: string;
+  /** Optional declared evidence scope; absent means the current delivered set. */
+  versionIds?: string[];
 }
 
 /** Interfaces that make the deliverable a MECHANISM (see ManifestInterface.type). */
@@ -66,7 +68,7 @@ const KINEMATIC_INTERFACE_TYPES = new Set(['转动副', '滑动副', '弹簧']);
  * still names the exact evaluator per process — this set is the claim's floor.
  */
 export const MANUFACTURING_RUN_KINDS: ReadonlySet<string> = new Set([
-  'printability', 'machinability', 'turning', 'sheet2d',
+  'printability', 'machinability', 'turning', 'sheet2d', 'edm',
 ]);
 
 /** What each claim kind needs, and how to say it in a finding. */
@@ -75,7 +77,7 @@ export const CLAIM_EVIDENCE: Record<DeliveryClaim['kind'], { kinds: string[]; la
   motion: { kinds: ['motion', 'physics'], label: 'a fresh motion/physics run' },
   retention: { kinds: ['retention'], label: 'a fresh retention run' },
   assembly: { kinds: ['assembly-check'], label: 'a fresh assembly check' },
-  manufacturability: { kinds: ['printability', 'machinability', 'turning', 'sheet2d'], label: 'a fresh manufacturing run (printability / CNC access / turning / sheet2d) for EVERY fabricated part (stock/research roles are exempt by declaration)' },
+  manufacturability: { kinds: ['printability', 'machinability', 'turning', 'sheet2d', 'edm'], label: 'a fresh manufacturing run (printability / CNC access / turning / sheet2d / EDM) for EVERY fabricated part (stock/research roles are exempt by declaration)' },
   appearance: { kinds: ['appearance', 'assembly'], label: 'a fresh appearance run (check_appearance), or an assembly run carrying the renders' },
   review: { kinds: ['assembly'], label: 'a fresh assembly render to look at' },
   flow: { kinds: ['fluid'], label: 'a fresh fluid run citing the newest flow-domain version' },
@@ -918,10 +920,10 @@ export async function auditDelivery(
         source: 'manifest' as const,
         target: `manufacturability of ${name} ${vid}${processId ? ` via ${processId}` : ''}`,
         required: true,
-        checkKinds: route.kind ? [route.kind] : [],
+        checkKinds: route.kinds,
         versionIds: [vid],
         versionMode: 'all' as const,
-        ...(route.kind ? {} : { handoff: { reason: route.why ?? 'no built evaluator for the declared process' } }),
+        ...(route.kinds.length > 0 ? {} : { handoff: { reason: route.why ?? 'no built evaluator for the declared process' } }),
       };
     });
     const auditObligations = [...verifyScopeObligations, ...manufacturingObligations, ...claimObligations];
@@ -1004,6 +1006,16 @@ export async function auditDelivery(
       `Run it, or narrow the scope explicitly in assembly.json \`brief.verify\` — ${tail}`);
   }
 
+  const missingManufacturabilityFor = (versionIds?: string[]): string[] => {
+    const scope = versionIds?.length ? new Set(versionIds) : null;
+    return manufacturingTargets
+      .filter(({ vid }) => !scope || scope.has(vid))
+      .filter(({ pid }) => {
+        const resolved = auditEvidenceById.get(`make:${pid}`);
+        return !(resolved && resolved.status !== 'missing' && resolved.status !== 'stale');
+      })
+      .map(({ name }) => name);
+  };
   for (const [i, claim] of claims.entries()) {
     const spec = CLAIM_EVIDENCE[claim.kind];
     if (!spec) {
@@ -1011,9 +1023,10 @@ export async function auditDelivery(
       continue;
     }
     if (claim.kind === 'manufacturability') {
-      if (partsMissingManufacturability.length > 0) {
+      const missing = missingManufacturabilityFor((claim as DeliveryClaim).versionIds);
+      if (missing.length > 0) {
         push('blocked', 'claim-without-evidence',
-          `claim "${claim.statement}" needs ${spec.label}; missing for: ${partsMissingManufacturability.join(', ')}`);
+          `claim "${claim.statement}" needs ${spec.label}; missing for: ${missing.join(', ')}`);
       }
       continue;
     }

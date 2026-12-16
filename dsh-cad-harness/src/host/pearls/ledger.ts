@@ -17,7 +17,7 @@ import { listParts } from '../parts.ts';
 import { listVersions } from '../version.ts';
 import { isRunRetired, listRuns } from '../runs.ts';
 import { premiseStaleRunIds } from '../evidence/profiles.ts';
-import { manufacturingRoute } from '../manufacturing-route.ts';
+import { manufacturingRoute, type ManufacturingRoute } from '../manufacturing-route.ts';
 import { manifestLocation, type PearlFailure } from './failure.ts';
 import { observeModel, type ModelObservation } from './model.ts';
 import { observeFit, type FitObservation, type FitTemplate } from './observe.ts';
@@ -77,14 +77,28 @@ interface CurrentVersion {
 async function currentVersions(projectRoot: string): Promise<CurrentVersion[]> {
   try {
     const manifest = await loadAssemblyManifest(join(projectRoot, 'assembly/assembly.json'));
-    return flattenParts(manifest.root)
-      .filter((p) => p.node.kind === 'part' && p.node.source !== 'stock' && p.node.version)
-      .map((p) => ({
-        id: p.id,
-        version: p.node.version!,
-        name: p.node.name,
-        ...(typeof p.node.process?.id === 'string' && p.node.process.id ? { processId: p.node.process.id } : {}),
-      }));
+    const out: CurrentVersion[] = [];
+    // `ManifestNode.process` is the part's process or the assembly default for
+    // its children; the make observer must inherit it like the audit does.
+    const walk = (node: any, inheritedProcess?: string): void => {
+      const processId = typeof node?.process?.id === 'string' && node.process.id
+        ? node.process.id as string
+        : inheritedProcess;
+      if (node?.kind === 'part' && node.source !== 'stock' && typeof node.version === 'string' && node.version) {
+        out.push({
+          id: String(node.id),
+          version: node.version,
+          name: String(node.name ?? node.id),
+          ...(processId ? { processId } : {}),
+        });
+      }
+      for (const child of node?.children ?? []) {
+        walk(child, node?.kind === 'assembly' ? processId : inheritedProcess);
+      }
+    };
+    walk((manifest as any).root ?? manifest, typeof (manifest as any).root?.process?.id === 'string'
+      ? (manifest as any).root.process.id as string : undefined);
+    return out;
   } catch {
     return [];
   }
@@ -124,7 +138,7 @@ type MakeKind = 'printability' | 'sheet2d' | 'turning' | 'machinability';
  * sheet/turning/CNC part must NOT be judged by the FDM wall rule, and a custom
  * or unbuilt process is an explicit handoff, not a fallback.
  */
-function makeRoute(processId: string | undefined): { kind: MakeKind | null; why?: string } {
+function makeRoute(processId: string | undefined): ManufacturingRoute {
   return manufacturingRoute(processId);
 }
 
@@ -202,7 +216,7 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
   let anyRun = false;
   for (const p of current) {
     const route = makeRoute(p.processId);
-    if (!route.kind) {
+    if (route.kinds.length === 0) {
       if (status === 'pass') status = 'warn';
       failures.push({
         code: 'make.handoff', severity: 'warn',
@@ -214,19 +228,21 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
       });
       continue;
     }
-    const kind = route.kind;
+    const kinds = route.kinds;
     const candidates = runs
-      .filter((r) => r.kind === kind && (r.sourceVersionIds ?? []).includes(p.version))
+      .filter((r) => (kinds as string[]).includes(r.kind) && (r.sourceVersionIds ?? []).includes(p.version))
       .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
     const staleCandidates = candidates.filter((r) => premiseStale.has(r.id));
     const currentCandidates = candidates.filter((r) => !premiseStale.has(r.id));
     let picked: RunEntry | undefined = currentCandidates[0];
     let pickedReport: any = null;
-    // Prefer the run screened against the DECLARED process profile. Taking the
-    // newest run blindly let a later built-in-default fallback hide the
-    // calibrated run that actually answered the process question.
-    if (kind === 'printability' && p.processId) {
+    // Prefer the printability run screened against the DECLARED process profile.
+    // Taking the newest run blindly let a later built-in-default fallback hide
+    // the calibrated run that actually answered the process question. Other
+    // acceptable built-in kinds have no profile id to match.
+    if (p.processId) {
       for (const candidate of currentCandidates) {
+        if (candidate.kind !== 'printability') continue;
         const report = await readJson<any>(join(projectRoot, 'cad-data/runs', candidate.id, 'report.json')).catch(() => null);
         const profiles = (report?.profiles ?? []).map((x: any) => x.profileId);
         if (profiles.includes(p.processId)) {
@@ -245,30 +261,31 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
         const staleProfiles = staleIds.filter((id) => id.startsWith('profile:')).map((id) => id.slice('profile:'.length));
         const otherPremises = staleIds.filter((id) => !id.startsWith('profile:'));
         const profileOnly = staleProfiles.length > 0 && otherPremises.length === 0;
+        const staleKind = stale.kind;
         failures.push({
           code: profileOnly ? 'make.profile-stale' : 'make.premise-stale', severity: 'warn',
           what: profileOnly
-            ? `${p.id} ${p.version}: ${kind} run ${stale.id} used profile(s) ${staleProfiles.join('/')} whose content hash changed`
-            : `${p.id} ${p.version}: ${kind} run ${stale.id} rests on premise(s) ${[...staleIds].join('/')} that are no longer current`,
+            ? `${p.id} ${p.version}: ${staleKind} run ${stale.id} used profile(s) ${staleProfiles.join('/')} whose content hash changed`
+            : `${p.id} ${p.version}: ${staleKind} run ${stale.id} rests on premise(s) ${[...staleIds].join('/')} that are no longer current`,
           why: profileOnly
             ? ['the verdict was measured against an older profile content', 'a profile change can change the verdict']
             : ['the checker implementation or audited contract changed after this run', 'the verdict is no longer evidence about the current project'],
           location: { kind: 'part', parts: [p.id], approximate: true, note: `run ${stale.id}` },
-          evidence: { run: stale.id, version: p.version, process: p.processId, kind, staleProfiles, stalePremises: otherPremises },
+          evidence: { run: stale.id, version: p.version, process: p.processId, kind: staleKind, staleProfiles, stalePremises: otherPremises },
           next: [profileOnly
-            ? `re-run check_${kind} on the current profile${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`
-            : `re-run check_${kind} under the current checker`],
+            ? `re-run check_${staleKind} on the current profile${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`
+            : `re-run check_${staleKind} under the current checker`],
         });
         continue;
       }
       if (status === 'pass') status = 'warn';
       failures.push({
         code: 'make.coverage', severity: 'warn',
-        what: `${p.id} ${p.version} has no ${kind} run${p.processId ? ` for ${p.processId}` : ''}`,
-        why: [`check_${kind} was not run for this version`, 'the part was revised after the last check'],
+        what: `${p.id} ${p.version} has no ${kinds.join('/')} run${p.processId ? ` for ${p.processId}` : ''}`,
+        why: [`${kinds.map((k) => `check_${k}`).join(' / ')} was not run for this version`, 'the part was revised after the last check'],
         location: { kind: 'part', parts: [p.id], approximate: true, note: `version ${p.version}` },
-        evidence: { part: p.id, version: p.version, process: p.processId, kind },
-        next: [`run check_${kind} on the current version${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`],
+        evidence: { part: p.id, version: p.version, process: p.processId, kinds },
+        next: [`run one of ${kinds.map((k) => `check_${k}`).join(' / ')} on the current version${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`],
       });
       continue;
     }
@@ -276,6 +293,7 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
     if (!pickedReport) pickedReport = await readJson<any>(join(projectRoot, 'cad-data/runs', picked.id, 'report.json')).catch(() => null);
     const report = pickedReport ?? {};
     const verdict = report.verdict ?? picked.judgement;
+    const kind = picked.kind;
     reports[p.version] = { run: picked.id, verdict, process: p.processId, kind, minWallMm: report.minWallMm, minWallAtMm: report.minWallAtMm };
     const fallback = kind === 'printability' && report.profileSource === 'builtin-default';
     if (verdict === 'excluded') {

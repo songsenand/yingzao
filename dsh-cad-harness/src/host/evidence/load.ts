@@ -65,6 +65,16 @@ export async function loadEvidenceIndex(projectRoot: string, options: LoadEviden
   const versions = stores ? await listVersions(stores.store) : [];
   const parts = stores ? await listParts(stores.partStore) : [];
   const assemblyNodes = project.assembly ? flattenParts(project.assembly.root).map((p) => p.node) : [];
+  const processByVersion: Record<string, string> = {};
+  if (project.assembly) {
+    const walk = (node: any, inherited: string | undefined): void => {
+      const processId = typeof node?.process?.id === 'string' && node.process.id ? node.process.id as string : inherited;
+      if (node?.kind === 'part' && typeof node.version === 'string' && processId) processByVersion[node.version] = processId;
+      for (const child of node?.children ?? []) walk(child, node?.kind === 'assembly' ? processId : inherited);
+    };
+    const root = project.assembly.root as any;
+    walk(root, typeof root?.process?.id === 'string' ? root.process.id : undefined);
+  }
   const assemblyVersionIds = [...new Set(assemblyNodes
     .filter((n) => n.kind === 'part' && typeof n.version === 'string' && n.version.length > 0)
     .map((n) => n.version as string))].sort();
@@ -103,6 +113,7 @@ export async function loadEvidenceIndex(projectRoot: string, options: LoadEviden
     stockVersionIds: [...stockVersionIds].sort(),
     bomOnlyPartIds: [...new Set(bomOnlyPartIds)].sort(),
     partVersionIds,
+    ...(Object.keys(processByVersion).length ? { processByVersion } : {}),
     supersededVersionIds: supersededVersionIdsFor(versions, parts),
     versionTimes,
     ...(checkerFingerprint

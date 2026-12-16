@@ -33,7 +33,7 @@ check(routePreflightPart({ processId: 'sheet-metal-bend' }).step === 'sheet2d', 
 check(routePreflightPart({ processId: 'cnc-turning' }).step === 'turning', 'turning -> turning');
 check(routePreflightPart({ source: 'stock' }).step === 'none', 'source=stock is not fabricated');
 check(routePreflightPart({ role: 'purchased' }).step === 'none', 'role=purchased is not fabricated');
-check(routePreflightPart({ processId: 'no-such-process' }).step === 'printability', 'unknown process keeps the legacy fallback');
+check(routePreflightPart({ processId: 'no-such-process' }).step === 'none', 'unknown/custom process is an explicit handoff, not a printability fallback');
 
 const src = await readFile(join(ROOT, 'src/host/tools.ts'), 'utf8');
 check(/name: 'preflight'/.test(src), 'the tool is registered');

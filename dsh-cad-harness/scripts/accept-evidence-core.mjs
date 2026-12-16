@@ -19,6 +19,7 @@ import { auditDelivery } from '../src/host/delivery-audit.ts';
 import { projectStores } from '../src/host/project.ts';
 import { verify } from '../src/host/verify/index.ts';
 import { observeMake } from '../src/host/pearls/ledger.ts';
+import { manufacturingRoute } from '../src/host/manufacturing-route.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -626,6 +627,90 @@ console.log('\nevidence-core assembly witness determinism\n');
   check(byId(index, 'claim:1')?.witnessIds[0] === 'r-a',
     'equally fresh assembly witnesses resolve to one deterministic run',
     JSON.stringify(byId(index, 'claim:1')));
+}
+
+
+console.log('\nevidence-core process criteria (site policy)\n');
+{
+  const fiveAxis = manufacturingRoute('cnc-5axis');
+  check(fiveAxis.kinds.includes('printability') && fiveAxis.kinds.includes('machinability'),
+    'a partial composite process accepts any built-in evaluator it names', JSON.stringify(fiveAxis));
+  const custom = manufacturingRoute('shop-specific-process');
+  check(custom.kinds.length === 0 && /process catalog|custom process/.test(custom.why ?? ''),
+    'an unknown/custom process is an explicit handoff, not an FDM fallback', JSON.stringify(custom));
+  check(manufacturingRoute(undefined).kinds.join(',') === 'printability',
+    'an undeclared process keeps the historical printability default');
+
+  const root = await mkdtemp(join(tmpdir(), 'process-policy-'));
+  try {
+    await mkdir(join(root, 'assembly'), { recursive: true });
+    await mkdir(join(root, 'cad-data/parts'), { recursive: true });
+    await writeFile(join(root, 'cad-data/parts/manifest.json'), JSON.stringify({
+      schemaVersion: 1,
+      parts: [
+        { id: 'p1', name: 'Rotor', nameSource: 'agent', role: 'printed', createdAt: VT, lastActiveAt: VT, versionIds: ['v1'] },
+        { id: 'p2', name: 'Stub', nameSource: 'agent', role: 'printed', createdAt: VT, lastActiveAt: VT, versionIds: ['v2'] },
+      ],
+    }));
+    await writeFile(join(root, 'cad-data/manifest.json'), JSON.stringify({
+      versions: [
+        { id: 'v1', timestamp: VT, partId: 'p1' },
+        { id: 'v2', timestamp: VT, partId: 'p2' },
+      ],
+    }));
+    await writeFile(join(root, 'assembly/assembly.json'), JSON.stringify({
+      schemaVersion: 1, name: 'process-fixture', unit: 'mm', up: 'z',
+      root: {
+        id: 'root', kind: 'assembly', name: 'root', children: [
+          { id: 'p1', kind: 'part', name: 'Rotor', version: 'v1', process: { id: 'cnc-5axis', source: 'user', confirmedBy: 'fixture' } },
+          { id: 'p2', kind: 'part', name: 'Stub', version: 'v2', process: { id: 'cnc-5axis', source: 'user', confirmedBy: 'fixture' } },
+        ], interfaces: [],
+      },
+    }));
+    const project = projectStores(root);
+    const writer = await beginRun(project.runStore, { kind: 'machinability', title: 'cnc access' });
+    await writer.json('report.json', { verdict: 'not-excluded', findings: [] });
+    await writer.commit({ status: 'pass', judgement: 'not-excluded', summary: 'cnc access', sourceVersionIds: ['v1'] });
+
+    const scoped = await auditDelivery(project, { claims: [{ kind: 'manufacturability', statement: 'Rotor CNC access', versionIds: ['v1'] }] });
+    check(!scoped.findings.some((f) => f.code === 'claim-without-evidence' && /missing for: Rotor/.test(f.detail)),
+      'audit accepts a built-in additional evaluator kind for a composite process', JSON.stringify(scoped.findings.filter((f) => /claim-without|process-handoff/.test(f.code))));
+    check(!scoped.findings.some((f) => f.code === 'process-handoff'),
+      'a process with a built-in evaluator is not reported as a handoff');
+    const unscoped = await auditDelivery(project, { claims: [{ kind: 'manufacturability', statement: 'all parts screened' }] });
+    check(unscoped.findings.some((f) => f.code === 'claim-without-evidence' && /missing for: Stub/.test(f.detail) && !/Rotor/.test(f.detail)),
+      'an unscoped manufacturing claim still requires every fabricated part', JSON.stringify(unscoped.findings.filter((f) => f.code === 'claim-without-evidence')));
+
+    await writeFile(join(root, 'claims.json'), JSON.stringify({
+      schemaVersion: 1,
+      claims: [{ kind: 'manufacturability', statement: 'Rotor CNC access', versionIds: ['v1'] }],
+    }));
+    const plan = await buildDeliveryPlan(root);
+    const rotorRow = plan.rows.find((r) => r.id === 'P:p1');
+    const claimRow = plan.rows.find((r) => r.id === 'C:1');
+    check(rotorRow?.status !== 'unobserved' && claimRow?.status !== 'unobserved',
+      'the plan accepts the same built-in evaluator set and honors the claim scope',
+      JSON.stringify({ rotor: rotorRow, claim: claimRow }));
+
+    const make = await observeMake(root);
+    check(!make.failures.some((f) => /Rotor/.test(f.what ?? '') && /make\.(coverage|handoff)/.test(f.code ?? '')),
+      'the make observer accepts any built-in evaluator named by the process', JSON.stringify(make.failures));
+    const core = await buildEvidenceIndex({
+      context: {
+        projectRoot: root, fabricatedVersionIds: ['v1', 'v2'], assemblyVersionIds: ['v1', 'v2'],
+        supersededVersionIds: [], versionTimes: { v1: VT, v2: VT },
+        processByVersion: { v1: 'cnc-5axis', v2: 'cnc-5axis' },
+      },
+      assembly: null,
+      claims: [{ kind: 'manufacturability', statement: 'Rotor CNC access', versionIds: ['v1'] }],
+      runs: [],
+    });
+    check(core.obligations.length === 1 && core.obligations[0].checkKinds.includes('machinability') &&
+      core.obligations[0].checkKinds.includes('printability'),
+      'core manufacturing obligations use the declared process evaluator set', JSON.stringify(core.obligations));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }
 
 console.log(failures ? `\naccept-evidence-core: ${failures} FAILURE(S)` : '\naccept-evidence-core: OK');

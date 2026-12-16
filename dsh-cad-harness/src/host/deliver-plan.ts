@@ -17,6 +17,7 @@ import { loadEvidenceIndex, resolutionsById, type EvidenceStatus } from './evide
 import { flattenParts, type AssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
 import { listActiveParts, partRoleOf, type PartEntry } from './parts.ts';
 import { processCapability } from './process-catalog.ts';
+import { manufacturingRoute } from './manufacturing-route.ts';
 import { isRunRetired, listRuns, type RunEntry } from './runs.ts';
 import { readVisualReview, reviewCoversRequiredViews, reviewIsFresh } from './visual-review.ts';
 import { loadClaims } from './verify/claims.ts';
@@ -435,6 +436,7 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     } else {
       const partProcess = decl.id;
       const cap = processCapability(partProcess);
+      const pRowStart = rows.length;
       if (!cap || !cap.verification.built) {
         rows.push({
           id: `P:${part.id}`,
@@ -664,6 +666,59 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
           }
         }
       }
+
+      // Site principle: a process may name several built-in evaluators (its
+      // primary plus additional screens). Any one of them is evidence for the
+      // process; missing additional checks are optional, not a second blocker.
+      // A process with no built-in evaluator stays an explicit handoff above.
+      const route = manufacturingRoute(partProcess);
+      const accepted: { run: RunEntry; report: any }[] = [];
+      for (const run of runs) {
+        if (!(route.kinds as string[]).includes(run.kind)) continue;
+        if (!(run.sourceVersionIds ?? []).includes(version)) continue;
+        if (premiseStale.has(run.id)) continue;
+        const report = stores
+          ? await readJson<any>(join(stores.runStore.root, run.id, 'report.json'))
+          : null;
+        if (run.kind === 'printability') {
+          const profiles = (report?.profiles ?? []).map((x: any) => x.profileId);
+          if (!profiles.includes(partProcess)) continue;
+        }
+        accepted.push({ run, report });
+      }
+      accepted.sort((a, b) => Date.parse(b.run.timestamp) - Date.parse(a.run.timestamp));
+      const chosen = accepted[0];
+      if (chosen) {
+        for (let i = pRowStart; i < rows.length; i++) {
+          const row = rows[i];
+          if (row.id === `P:${part.id}` && row.status === 'unobserved') {
+            const kind = chosen.run.kind;
+            const verdict = chosen.report?.verdict ?? chosen.run.judgement ?? 'not-excluded';
+            const status: PlanStatus = kind === 'printability'
+              ? statusOfPrintability(chosen.report, chosen.run)
+              : verdict === 'excluded' ? 'fail'
+                : chosen.run.status === 'check' || (Array.isArray(chosen.report?.unevaluable) && chosen.report.unevaluable.length > 0) ? 'warn'
+                  : 'pass';
+            rows[i] = {
+              ...row,
+              check: kind === 'printability' ? 'check_printability'
+                : kind === 'sheet2d' ? 'check_sheet2d'
+                  : kind === 'turning' ? 'check_turning' : 'check_cnc_access',
+              status,
+              why: `measured by ${kind} run ${chosen.run.id} under ${partProcess} (one of the built-in evaluators this process names)`,
+              evidence: { runId: chosen.run.id, versionIds: [version], profileId: partProcess, processSource: decl.source, processConfirmed: true },
+              ...(row.where ? { where: row.where } : {}),
+            };
+          } else if (row.id.startsWith(`P:${part.id}:`) && row.status === 'unobserved') {
+            const { next: _next, ...rest } = row;
+            rows[i] = {
+              ...rest,
+              status: 'exempt',
+              why: `${row.why} (optional: process evidence is already satisfied by ${chosen.run.kind} run ${chosen.run.id})`,
+            };
+          }
+        }
+      }
     }
 
     const review = stores ? await readVisualReview(stores.store, version) : undefined;
@@ -778,7 +833,10 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
       // The audit owns the per-part manufacturability claim; the plan already
       // has one P row per fabricated part, under the process's own evaluator.
       // Deriving the claim from those rows keeps the two answers consistent.
-      const pRows = rows.filter((r) => r.id.startsWith('P:'));
+      const allPRows = rows.filter((r) => r.id.startsWith('P:'));
+      const pRows = claim.versionIds?.length
+        ? allPRows.filter((r) => r.evidence?.versionIds?.some((v) => claim.versionIds!.includes(v)))
+        : allPRows;
       if (pRows.length === 0) {
         why = 'no fabricated part rows to back the manufacturability claim';
         next = 'declare the assembly parts and their processes first';

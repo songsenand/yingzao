@@ -10223,3 +10223,24 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-evidence-core` **60/60**（新增 checker 指纹 stale/current/commit、agreement domain/part scope、custom handoff、结构化 waiver + 过期、loader 读取 exceptions、assembly witness 确定性）；`accept-present-channel` **17/17**（open closure 拒绝、有效 waiver 放行）；`accept-preflight` 新增复用 source 断言；`accept-delivery-audit`、`accept-verify`、`accept-retired-runs`、`accept-plan-verdict`、`accept-interface-ledger`、`accept-delivery-gate`、`accept-present-gate`、`accept-plugin-issues`、`accept-tool-surface`、`accept-cad-all-surfaces`、`accept-tool-boundary`、`accept-docs-consistency`、`accept-skill-tools`、`accept-tool-contracts`、`accept-clean-room`、`accept-docs-parity`、`accept-three-examples` 10/10 与 `tsc --noEmit` 通过。`accept-process-profiles` 仍失败于既有 `schemas/examples/xlb.fluid-solver.json`，与本决策无关；`accept-token-budget` 的两个 skill body 增长来自既有 agreement 提交、非本次改动（本次未改 skill 文件）。
 
 **影响：** 新增 `src/host/checker-fingerprint.ts`、`src/host/manufacturing-route.ts`、`src/host/evidence/waivers.ts`、`src/host/deliver-evidence.ts`；改 `src/host/evidence/{types,resolve,load,obligations,profiles,closure,witness}.ts`、`runs.ts`、`deliver-plan.ts`、`delivery-audit.ts`、`deliver-present.ts`、`verify/{freshness,rows}.ts`、`pearls/ledger.ts`、`register-with-surfaces.ts`、工具面 ledger/map 与相关 acceptance。**边界：** run.json 的 `supersededBy` 仍由既有 subject 生命周期维护，premise 变化以 stale 表达而非回改历史 run；`retire_run` 仍是人工撤回；plan 的过程 P 行仍保留自己的过程模型，但共享 premise 判据与工艺路由。
+
+## 2026-12-16：工艺支持按场地原则收口——常用内置、特殊工艺现场生成
+
+**触发条件：** 第 1 条（用户拍板：只实现常用工艺，确有需要的由 agent 现场生成）+ 第 4 条（这是 process obligation、claim scope、plan/preflight/make 共同遵循的判据；后续工艺目录与自定义检查都以它为准）。
+
+**要解决的问题：** 复核发现上一轮“按声明工艺派生义务”仍把 `cnc-5axis` 的主 evaluator 当成唯一义务，导致只有 `check_cnc_access`（r016）的涡扇叶盘转子被 audit 判为缺 printability、整机 manufacturing claim 被 blocked；同时 plan 仍要求主/附加 evaluator 全部具备，audit 不应用 manufacturing claim 的显式 `versionIds` 范围。这与用户的场地原则（缺口是当前条件，不按产品完整度自动补；常见能力内置，现场确有需要再由 agent 生成）不符。
+
+**决策内容：**
+
+1. **内置只做常用工艺检查**：继续使用已有的 `printability / sheet2d / turning / machinability / edm` 检查器；不新增 5 轴、特殊电极等专用检查器。目录中新工艺是否落地按真实任务和场地投资回报决定。
+2. **工艺义务接受该工艺声明的任一内置 evaluator**：`manufacturingRoute` 返回工艺在主 evaluator 与 built additional evaluator 中列出的全部 run kind 集合；audit 的 `make:<pid>`、Evidence Core 的 manufacturing claim obligation、plan 的 P 行都接受其中任一 kind。不再要求主 + 附加全部运行；未运行的附加项是信息/可选，不是第二个阻断。
+3. **未实现/未知工艺是显式 handoff**：没有内置 evaluator 的工艺不 fallback 到 printability；`preflight` 的未知工艺同样返回 no-evaluator/handoff。现场需要时由 agent 写 `checker/v1` 项目检查（`checks/` + 注册），并通过 claim 的 `checkId` 作为证据；这不需要改 harness。
+4. **manufacturing claim 支持显式范围**：`claims[].versionIds` 现在会传入 delivery audit 与 plan；有 `versionIds` 时只要求这些版本的制造证据，没有时才沿用“全部 fabricated part”的旧口径。plan 的 C 行也只反映声明范围内的 P 行。
+5. **同一路线的投影**：plan 的 P 行使用 `manufacturingRoute` 的 kind 集合；若任一被接受的 run 已覆盖 part，主 P 行采用该 run 的判定，未运行的可选附加 P 行变为 `exempt`；make observer 继承 assembly 默认工艺并接受同一 kind 集合。
+6. **EDM run 纳入 manufacturing kind**：`check_edm_access` 的 run kind 是 `edm`（不是 machinability）；`manufacturingRoute`、`MANUFACTURING_RUN_KINDS` 与 claim evidence 都补上 `edm`。
+
+**理由：** 场地的职责是提供常用三通与可证伪的常规检查，不把每个工艺的完整能力写成产品承诺。一个工艺可以声明多个内置 evaluator；场地用了哪一个，哪一个就是当前证据，其余由 claim 的 statement 或 `evidence-exceptions` 说明 handoff。若现场需要目录之外的判据，正确的动作是生成项目检查或导入脚本结果，而不是把专用检查器塞进核心。manufacturing claim 的范围也是用户决定，不是 audit 替用户把所有 fabricated part 都算进去。
+
+**依据：** `accept-evidence-core` **69/69**（新增：工艺 kind 集合、未知工艺 handoff、audit 接受 composite process 的附加 evaluator、unscoped claim 仍要求全部件、claim scope 在 audit/plan/core 生效）；`accept-preflight`（unknown 工艺不再 fallback printability）；三例 audit 恢复为 generator `difficult`、turbofan `difficult`、reducer `difficult`，turbofan 不再因 rotor 缺 printability 被 blocked；turbofan plan 也恢复 `difficult` 且不再 `corpus-vs-plan`。`accept-delivery-audit`、`accept-plan-verdict`、`accept-verify`、`accept-interface-ledger`、`accept-retired-runs`、`accept-delivery-gate`、`accept-present-channel`、`accept-three-examples` 与 `tsc --noEmit` 通过。
+
+**影响：** `manufacturing-route.ts`、`delivery-audit.ts`、`deliver-plan.ts`、`preflight.ts`、`evidence/{types,load,obligations}.ts`、`pearls/ledger.ts`、`verify/claims.ts`、`scripts/accept-{evidence-core,preflight}.mjs`。**边界：** `agreement.scope.profiles` 仍未作为义务判据；audit 仍未强制 run 的 profile id 必须等于声明工艺 profile；plan/audit/verify 的 claim 存在性/覆盖语义仍未统一；这些遗留见阶段报告 §26。

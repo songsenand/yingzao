@@ -30,6 +30,13 @@
 | `edm` | EDM | **partial** | wall/feature/clearance + round-hole electrode/wire radius + aspect ratio (`cad_check` (`action: "printability"`) + `edm` profile); wire-cut 2D features (`cad_check` (`action: "sheet2d"`)); sinker **single-axis electrode reachability** (`cad_check` (`action: "edm"`)) | electrode/wire radius, aspect ratio, wire `kerf`/min hole/wall/spacing, `burnAxis`/`requireAllReachable` | electrode shape/side erosion/undercut, wear, min feature, surface, machining time |
 | `extrusion` | Profile extrusion | **partial** | 2D section: wall/round holes/spacing, kerf deducted (`cad_check` (`action: "sheet2d"`)) | `kerfMm`, `minHoleMm`, `minFeatureMm`, `minSpacingMm` | constant-section validation, die swell, cooling/warp, pull speed, hollow-section rules |
 
+## Site principle: common checks built in, special needs generated on site
+
+- Built-in checks cover only common processes: `printability`, `sheet2d`, `turning`, `machinability`, `edm`. Do not add a dedicated checker for every specialised process.
+- A process may name several built-in evaluators (primary plus `additional`); its evidence obligation accepts **any** of their runs, not all of them. Criteria that were not run belong in the claim's `statement` or `handoff`, and the site decides whether to accept them.
+- A process outside the catalogue or with an unbuilt evaluator is an explicit handoff, never a printability fallback. When genuinely needed, the agent generates a project `checker/v1` check (`checks/` + registration) and points a claim at its `checkId`; no plugin source change is needed.
+- A manufacturing claim may scope itself with `versionIds`; when absent it keeps the historical "every fabricated part" scope.
+
 ## How `cad_deliver` action `plan` uses it
 
 - `M:policy` labels every `allowed` process `[supported]` / `[partial]` / `[planned]`;

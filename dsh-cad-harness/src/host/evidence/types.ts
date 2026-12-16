@@ -84,6 +84,8 @@ export interface EvidenceContext {
   bomOnlyPartIds?: string[];
   /** Versions per part id (for agreement.scope part labels). */
   partVersionIds?: Record<string, string[]>;
+  /** Declared process id per version (assembly default inherited). */
+  processByVersion?: Record<string, string>;
   /** Versions a part has since replaced (and versions of retired parts). */
   supersededVersionIds: string[];
   /** ISO timestamps of every version in the store. */

@@ -11,6 +11,7 @@
 
 import { CLAIM_EVIDENCE, MANUFACTURING_RUN_KINDS } from '../delivery-audit.ts';
 import { citedRunId } from '../evidence-pointer.ts';
+import { manufacturingRoute } from '../manufacturing-route.ts';
 import type { AssemblyManifest, ManifestNode } from '../manifest.ts';
 import type { VerifyClaim } from '../verify/types.ts';
 import type { EvidenceContext, EvidenceInput, EvidenceObligation } from './types.ts';
@@ -55,13 +56,16 @@ export function deriveClaimObligations(claims: readonly VerifyClaim[], context: 
       }
       const versions = claim.versionIds?.length ? [...claim.versionIds] : context.fabricatedVersionIds;
       for (const version of versions) {
+        const processId = context.processByVersion?.[version];
+        const route = manufacturingRoute(processId);
         out.push({
           ...base,
           id: `claim:${claimIndex}:make:${version}`,
-          target: `${claim.kind} on ${version}`,
-          checkKinds: manufacturingKinds,
+          target: `${claim.kind} on ${version}${processId ? ` (${processId})` : ''}`,
+          checkKinds: route.kinds,
           versionIds: [version],
           versionMode: 'all',
+          ...(route.kinds.length > 0 ? {} : { handoff: { reason: route.why ?? 'no built-in evaluator for the declared process' } }),
         });
       }
       return;

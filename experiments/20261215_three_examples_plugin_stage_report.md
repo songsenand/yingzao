@@ -616,3 +616,44 @@ python3 experiments/scripts/20261215_three_examples_stats.py \
 - run.json 的 `supersededBy` 仍由既有 subject 生命周期维护；witness premise 变化以 `stale` 表达，不回改历史 run。
 - `retire_run` 仍是人工撤回；没有由 witness 依赖自动写 supersede 指针。
 - plan 的过程 P 行仍保留自己的过程模型（含 access/wire/sinker 等附加检查），但共享 premise-stale 判据和 `manufacturingRoute`；这不影响 Evidence Core 的统一义务/resolver 语义。
+
+## 26. 2026-12-16 第十六轮：场地原则下的工艺判据与差异复核
+
+**状态：** 按用户决定收口工艺支持的场地口径；E0 的实现边界和报告差异在 §26.3 明确列出，尚未提交、未 push/tag/publish。
+
+### 26.1 用户决定
+
+**只实现常用工艺；确有需要的由 agent 现场生成，这也符合场地原则。**
+
+据此：
+- 内置只保留已有的常用检查器（printability / sheet2d / turning / machinability / edm）；不为每种专用工艺新增检查器。
+- 一个工艺在目录里声明的多个内置 evaluator（主 + built additional）中，**任一个** run 都可作为该工艺的证据；不要求全部运行。未运行的附加判据由 claim statement 或 handoff 说明。
+- 目录外或 evaluator 未实现的工艺是显式 handoff；现场确有需要时，agent 在项目里生成 `checker/v1` 检查（`checks/` + 注册），claim 用 `checkId` 作证。
+- manufacturing claim 的 `versionIds` 是显式的证据范围；未写时保持原来的“全部 fabricated part”口径。
+
+### 26.2 本轮实现
+
+- `manufacturingRoute` 返回 `{kind, kinds}`：主 evaluator 与 built additional 映射后的全部内置 run kind；`check_edm_access` 的 run kind 修正为 `edm`，并补入 `MANUFACTURING_RUN_KINDS` / `CLAIM_EVIDENCE.manufacturability`。
+- audit 的 `make:<pid>` obligations 使用 `route.kinds`，其中任一 kind 的 run 即可满足；未知/未实现工艺仍 handoff。Evidence Core 的 manufacturing claim obligations 也按 `processByVersion` 使用同一 kind 集合（显式 `runId` 仍保留单 witness 请求）。
+- manufacturing claim 的 `versionIds` 传入 audit 与 plan：有范围时只要求该范围的制造证据；无范围时仍是全部 fabricated part。`toDeliveryClaims` 不再丢掉该字段。
+- plan P 行使用 `manufacturingRoute`：任一被接受 run 覆盖时，主 P 行采用该 run 判定，未运行的可选附加 P 行改为 `exempt`；不再要求主/附加全跑。make observer 继承 assembly 默认工艺并接受同一 kind 集合。
+- `preflight` 的未知工艺不再 fallback 到 printability，返回 no-evaluator/handoff；`accept-preflight` 的旧断言同步改为 handoff。
+
+### 26.3 复核后仍存在的实现 / 报告差异
+
+以下是 §7.2 与 §25 口径下仍未达到的部分，不应读成“已经全部统一”：
+
+1. **五门禁仍不是只读同一 resolver 结果**：preflight 不读 Evidence Core 义务；plan P 行保留自己的过程模型（现在共享 route，但仍不是由 resolver 生成）；audit 自建 obligations 且不应用 `agreement.scope`；verify make observer 仍是 legacy observer。`present` 先看 `computeDeliveryState`（audit/export），再看 closure，不是“只检查闭包”。
+2. **E0a 的“plan / audit / verify 对同一义务同一结论”未完全成立**：audit 的 claim 仍是 any-newest existence，plan 对显式范围要求覆盖，二者口径不同；verify 同步 `checkClaim` 的 context 没有 manifest/contract，且不执行 `markStalePremises`，只有预计算的 checker/profile 映射。audit 的 context 也没有 manifest/contract/agreement revision，故这些前提只在完整 `loadEvidenceIndex`/plan/closure 中比较。
+3. **E0b 的 core 21 / full 56 没有专门回归或表示**：`agreement.scope` 的 domain/part 过滤可用，但三例没有 `agreement.json`，没有 21 件/56 件范围的自动化验证；`agreement.scope.profiles` 仍未作为义务判据。
+4. **profile 绑定仍不完整**：plan 的 printability P 行要求 report profileId 匹配声明工艺，audit 的 `make:<pid>` 只按 run kind 匹配；同一 evaluator 的不同 profile（如 `fdm-petg` vs `fdm-pla-0.4`）在 audit 中仍可能被错误接受。
+5. **checker 指纹是全局构建指纹**：源码模式哈希 `src/host` + `src/shared`，构建模式哈希当前 bundle；它不是 per-checker 函数哈希，任何 host 代码变动都会让所有新 run 的证据变 stale。该设计安全但范围粗。
+6. **E0c 的自动 supersede 未实现**：版本/前提变化以 `stale` 表达；run.json 的 `supersededBy` 仍由既有 subject 生命周期维护；`retire_run` 是人工撤回。
+7. **id-only waiver 不穿透 delivery state**：closure 可把 finding = obligation id 的例外标为 `waived`，但 audit/verify 的 warning 仍按 code 匹配 `evidence-exceptions.json`；只写 obligation id 时 state 仍可能因 unexplained warning 先拒绝。`present` 测试用的是 stub ready state，未覆盖该点。
+8. **preflight 复用判据较弱**：它检查 manifest/contract hash 与版本覆盖，但没有比较 checker 指纹，也不排除 run 引用 superseded 版本的场景；`accept-preflight` 只对复用行为做了 source 断言，没有端到端新鲜度测试。
+
+### 26.4 回放结果
+
+- `accept-evidence-core` **69/69**（新增工艺 kind 集合、未知工艺 handoff、audit 接受 composite process 的附加 evaluator、unscoped claim 仍要求全部件、claim scope 在 audit/plan/core 生效）。
+- 三例 audit（带 claims）：generator `difficult`、turbofan `difficult`、reducer `difficult`；turbofan 不再因 rotor 缺 printability 被 blocked。turbofan plan 恢复 `difficult`，不再 `corpus-vs-plan`。
+- `accept-delivery-audit`、`accept-plan-verdict`、`accept-verify`、`accept-interface-ledger`、`accept-retired-runs`、`accept-delivery-gate`、`accept-present-channel`、`accept-three-examples`、`accept-preflight` 与 `tsc --noEmit` 通过。

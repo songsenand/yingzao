@@ -31,6 +31,13 @@
 | `edm` | 电火花 | **partial** | 壁厚/特征/间隙 + 圆孔电极/丝半径 + 深径比（`cad_check` (`action: "printability"`) + `edm` 档案）；线切割 2D 特征（`cad_check` (`action: "sheet2d"`)）；沉模**单轴电极可达**（`cad_check` (`action: "edm"`)） | 电极/丝半径、深径比、线割 `kerf`/min 孔/壁/间距、`burnAxis`/`requireAllReachable` | 电极形状/侧蚀/倒扣、电极损耗、最小特征、表面、加工时间 |
 | `extrusion` | 型材挤出 | **partial** | 2D 截面：壁厚/圆孔/间距，扣割缝（`cad_check` (`action: "sheet2d"`)） | `kerfMm`、`minHoleMm`、`minFeatureMm`、`minSpacingMm` | 等截面校验、挤出胀大、冷却/翘曲、牵引速度、中空截面规则 |
 
+## 场地口径：常用内置，特殊现场生成
+
+- 内置检查只覆盖常用工艺：`printability` `sheet2d` `turning` `machinability` `edm`。不再为每一种专用工艺新增检查器。
+- 一个工艺可以声明多个内置 evaluator（主 evaluator + `additional`）；证据义务接受其中**任一个** run，不要求全部运行。没有跑到的附加判据写在 claim 的 `statement` 或 `handoff` 里，由场地决定是否接受。
+- 目录外或未实现 evaluator 的工艺是显式 handoff，不会 fallback 到 printability。确有必要时，agent 在项目里生成 `checker/v1` 自定义检查（`checks/` + 注册），并把 claim 指向 `checkId`；这不需要改插件源码。
+- manufacturing claim 可以用 `versionIds` 显式限定范围；不写时沿用“全部 fabricated part”的旧口径。
+
 ## `cad_deliver` action `plan` 怎么用
 
 - `M:policy` 把每个 `allowed` 标成 `[supported]` / `[partial]` / `[planned]`；

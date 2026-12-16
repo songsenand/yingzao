@@ -99,5 +99,9 @@ export function toDeliveryClaims(claims: readonly VerifyClaim[]): DeliveryClaim[
   // A check-backed claim is owned by the custom-check run; the delivery audit
   // must not also judge it by run-kind. Otherwise a check claim could pass or
   // fail for the wrong reason.
-  return claims.filter((c) => !c.checkId).map((c) => ({ kind: c.kind, statement: c.statement }));
+  return claims.filter((c) => !c.checkId).map((c) => ({
+    kind: c.kind,
+    statement: c.statement,
+    ...(c.versionIds?.length ? { versionIds: [...c.versionIds] } : {}),
+  }));
 }
