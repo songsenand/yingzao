@@ -2565,7 +2565,16 @@ if (q.get('assert') === 'contract-bench') {
     await new Promise((r) => setTimeout(r, 400));
     const side = document.querySelector('[data-bench-side]') as HTMLElement | null;
     const op0 = side ? Number(getComputedStyle(side).opacity) : 9;
-    lines.push(`${op0 > 0 && op0 < 1 ? 'PASS' : 'FAIL'}  the side list is translucent over the viewport (opacity ${op0})`);
+    side?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    const op1 = side ? Number(getComputedStyle(side).opacity) : 9;
+    lines.push(`${op0 > 0 && op0 < 1 ? 'PASS' : 'FAIL'}  the side list rests translucent over the viewport (opacity ${op0})`);
+    lines.push(`${op1 > op0 && op1 > 0.9 ? 'PASS' : 'FAIL'}  hovering the side list makes it OPAQUE for reading (${op0} → ${op1})`);
+    side?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    const mh = side ? parseFloat(getComputedStyle(side).maxHeight) : 9;
+    const sh = side ? side.getBoundingClientRect().height : 9;
+    const stageH = side?.parentElement?.clientHeight ?? 0;
+    lines.push(`${side && mh <= stageH * 0.7501 && sh <= stageH * 0.7501 + 1 ? 'PASS' : 'FAIL'}  the side list stays within 75% of the viewport height (${sh.toFixed(0)}/${stageH}px)`);
     const sideRows = document.querySelectorAll('[data-bench-side] [data-bench-row]').length;
     lines.push(`${sideRows >= (h?.cells?.length ?? 0) && sideRows > 0 ? 'PASS' : 'FAIL'}  the side list lists every node, bench or not (${sideRows})`);
     const off = document.querySelectorAll('[data-bench-side] [data-bench-row][data-on-bench="0"]').length;

@@ -658,11 +658,18 @@ export function ContractBench(props: {
         onMouseEnter={() => setSideHot(true)}
         onMouseLeave={() => setSideHot(false)}
         style={{
-          position: 'absolute', right: 8, top: 44, width: 190, zIndex: 6,
-          maxHeight: 'calc(100% - 52px)', overflowY: 'auto', padding: '6px 4px 8px',
+          position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
+          width: 190, zIndex: 6,
+          // Never taller than 75% of the viewport: 40 rows were taller than the
+          // stage and the bottom of the list sat outside it. Vertically centred
+          // so 75% + the header can never overflow either edge.
+          maxHeight: '75%', overflowY: 'auto', padding: '6px 4px 8px',
           fontSize: 11, borderRadius: 8, border: `1px solid ${T.line}`,
           background: T.plate, boxShadow: T.shadowMd, backdropFilter: 'blur(3px)',
-          opacity: sideHot ? 0.42 : 0.84, transition: 'opacity .15s ease',
+          // Resting: translucent enough to see the bench through it. Hovering it
+          // is for READING, so it becomes opaque — the previous direction was
+          // backwards (0.84 resting, 0.42 while pointing at it = unreadable).
+          opacity: sideHot ? 0.98 : 0.62, transition: 'opacity .15s ease',
         }}
       >
         <div style={{ fontSize: 10, color: T.muted, padding: '0 6px 4px' }}>
