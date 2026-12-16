@@ -289,6 +289,12 @@
             }
           }
         },
+        "assemblySequence": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "OPTIONAL explicit installation order for THIS assembly level (root or a subassembly unit): direct-child ids, first installed first. List only children that are assembly steps (parts or subassembly units with insertions); attachedTo members, printInPlace parts and waived parts are not steps. When omitted, the assembly check reports a geometry-valid order derived from its removal sequence with source:\"check\"; when present, the check validates that it covers the steps exactly once and agrees with the blocked-until order constraints (reports source:\"declared\"; an invalid declaration fails the check).",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "insertions": {
           "type": "array",
           "minItems": 1,

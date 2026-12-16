@@ -74,6 +74,30 @@ check(named?.name === '显微镜', 'the machine name still comes from the docume
 const both = parseMachine({ root: { kind: 'part', id: 'x', part: '甲', name: '乙' } });
 check(both?.nodes[0]?.part === '甲', 'when both fields exist, `part` wins (the older, more specific field)');
 
+// The contract tab needs the declared wording, not just how many lines it has.
+const contracted = parseMachine({
+  name: '有契约的机器',
+  root: {
+    id: 'm', kind: 'assembly',
+    interfaces: [
+      { id: '1', a: 'base.top', b: 'arm.bottom', type: '贴合', severity: 'hard',
+        tolerance: { min: -0.2, max: 0.2 }, nominal: { quantity: '距离', value: 0 },
+        check: 'distance', note: '紧固' },
+      { id: '2', a: 'base.side', b: 'arm.side', type: '间隙', severity: 'intent' },
+    ],
+    children: [{ kind: 'part', part: '甲', version: 'v001' }],
+  },
+});
+check(contracted?.contract.interfaces === 2 && contracted.interfaces.length === 2,
+  'interface rows survive the reduction (2)', String(contracted?.interfaces.length));
+check(contracted?.contract.withTolerance === 1, 'the tolerance count still matches the rows');
+check(contracted?.interfaces[0]?.a === 'base.top' && contracted.interfaces[0]?.b === 'arm.bottom',
+  'an interface keeps its endpoint pair');
+check(JSON.stringify(contracted?.interfaces[0]?.tolerance) === '{"min":-0.2,"max":0.2}',
+  'an interface keeps its tolerance', JSON.stringify(contracted?.interfaces[0]?.tolerance));
+check(contracted?.interfaces[1]?.tolerance === undefined,
+  'an interface without tolerance says so by absence, not a fake zero');
+
 const fallback = parseMachine({ root: { id: 'machine', children: [{ kind: 'part', part: '甲' }] } });
 check(fallback?.name === 'machine', 'no name anywhere falls back to the root id', fallback?.name);
 check(fallback?.nodes[0]?.version === null, 'a node without a version says null, not empty string');

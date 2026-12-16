@@ -17,6 +17,7 @@
 // axis+direction and give each enough displacement to clear its neighbour by a
 // gap. Deterministic, so a screenshot at the same slider value is reproducible.
 import * as THREE from 'three';
+import { motionFromInsertion, type ReportInsertion } from './assembly-path';
 
 export interface ExplodeStep {
   /** Unit direction away from the base. Zero means the part stays. */
@@ -49,26 +50,15 @@ export interface ExplodeHint {
 }
 
 /** One row of the assembly check's `insertions` (the fields the preview uses). */
-export interface CheckInsertionHint {
-  part: string;
-  verdict: string;
-  axisWorld?: number[];
-  clearedAt?: number;
-  entrySides?: string[];
-  removalDirection?: number[];
-  unseatMm?: number;
-  twist?: { angleDeg: number; axisPoint?: number[]; axisDir?: number[] };
-}
+export type CheckInsertionHint = ReportInsertion;
 
 /**
  * Declared-path hints for the explosion preview, in `names` order.
  *
- * Pure, so the mapping from a check report to an animation can be asserted
- * without a DOM. `free` and `blocked-until` both carry a direction and a clear
- * distance; a blocked/skipped row gets no hint (the geometric planner runs).
- * The span is floored by the part's own extent along the direction: a measured
- * clear distance of 0.5mm would otherwise move a 10mm part by 0.5mm and look
- * like nothing happened.
+ * Direction / span / twist / unseat come from the SAME `motionFromInsertion`
+ * the assembly-step animation consumes — one path extraction, two views.
+ * `names` are manifest node ids (the report's `part` field). Pure, so the
+ * mapping from a check report to an animation can be asserted without a DOM.
  */
 export function hintsFromCheck(
   insertions: readonly CheckInsertionHint[],
@@ -80,29 +70,22 @@ export function hintsFromCheck(
   return names.map((name, index) => {
     if (held.has(name)) return { dir: new THREE.Vector3(), span: 0, hold: true };
     const ins = byName.get(name);
-    if (!ins || (ins.verdict !== 'free' && ins.verdict !== 'blocked-until')) return undefined;
-    if (typeof ins.clearedAt !== 'number') return undefined;
-    let dir: THREE.Vector3 | null = null;
-    if (Array.isArray(ins.removalDirection) && ins.removalDirection.length === 3) {
-      dir = new THREE.Vector3(ins.removalDirection[0] ?? 0, ins.removalDirection[1] ?? 0, ins.removalDirection[2] ?? 0).normalize();
-    } else if (Array.isArray(ins.axisWorld) && ins.axisWorld.length === 3) {
-      const sign = ins.entrySides?.[0] === '-' ? -1 : 1;
-      dir = new THREE.Vector3(ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0)
-        .multiplyScalar(sign).normalize();
-    }
-    if (!dir || dir.lengthSq() === 0) return undefined;
-    const box = boxes[index];
-    const size = box ? box.getSize(new THREE.Vector3()) : new THREE.Vector3();
-    const extent = Math.abs(dir.x) * size.x + Math.abs(dir.y) * size.y + Math.abs(dir.z) * size.z;
+    if (!ins) return undefined;
+    const motion = motionFromInsertion(ins, boxes[index]);
+    if (!motion) return undefined;
     return {
-      dir,
-      span: Math.max(ins.clearedAt, extent),
-      ...(Array.isArray(ins.axisWorld) && ins.axisWorld.length === 3
-        ? { axis: [ins.axisWorld[0] ?? 0, ins.axisWorld[1] ?? 0, ins.axisWorld[2] ?? 0] as [number, number, number] }
-        : {}),
-      ...(typeof ins.unseatMm === 'number' ? { unseatMm: ins.unseatMm } : {}),
-      ...(ins.twist && Array.isArray(ins.twist.axisPoint) && Array.isArray(ins.twist.axisDir)
-        ? { twist: { angleDeg: ins.twist.angleDeg, axisPoint: ins.twist.axisPoint as [number, number, number], axisDir: ins.twist.axisDir as [number, number, number] } }
+      dir: motion.dir.clone(),
+      span: motion.span,
+      ...(motion.axis ? { axis: motion.axis.toArray() as [number, number, number] } : {}),
+      ...(motion.unseatMm !== undefined ? { unseatMm: motion.unseatMm } : {}),
+      ...(motion.twist
+        ? {
+            twist: {
+              angleDeg: motion.twist.angleDeg,
+              axisPoint: motion.twist.axisPoint.toArray() as [number, number, number],
+              axisDir: motion.twist.axisDir.toArray() as [number, number, number],
+            },
+          }
         : {}),
     };
   });

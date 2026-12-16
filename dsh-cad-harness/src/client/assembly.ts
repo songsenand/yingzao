@@ -17,6 +17,8 @@ export interface MachineNode {
   part: string;
   /** Version pinned by the node, when it declares one. */
   version: string | null;
+  /** Host node id when this node is assembled onto another part (group member). */
+  attachedTo?: string;
   /**
    * BOM facts the manifest MAY carry (schema: qty / material / source / stockRef).
    * They were dropped by the reader, so the panel could not even say whether a
@@ -50,6 +52,18 @@ export interface MachineNode {
   rotate?: [number, number, number];
 }
 
+export interface MachineInterface {
+  id: string;
+  a: string;
+  b: string;
+  type?: string;
+  severity?: string;
+  tolerance?: { min: number; max: number };
+  nominal?: { quantity?: string; value?: number };
+  check?: string;
+  note?: string;
+}
+
 export interface Machine {
   /** Human name: the manifest's `name`, else the root's, else "整机". */
   name: string;
@@ -64,6 +78,8 @@ export interface Machine {
    * 25 checked requirements.
    */
   contract: { interfaces: number; withTolerance: number };
+  /** Interface declarations in manifest order (the contract's current wording). */
+  interfaces: MachineInterface[];
 }
 
 /**
@@ -93,7 +109,8 @@ export function parseMachine(raw: unknown): Machine | null {
         part: ref,
         version: typeof n.version === 'string' && n.version ? n.version : null,
       };
-      const with0 = n as { qty?: unknown; color?: unknown; material?: unknown; source?: unknown; stockRef?: unknown };
+      const with0 = n as { qty?: unknown; color?: unknown; material?: unknown; source?: unknown; stockRef?: unknown; attachedTo?: unknown };
+      if (typeof with0.attachedTo === 'string' && with0.attachedTo) node.attachedTo = with0.attachedTo;
       if (typeof with0.qty === 'number') node.qty = with0.qty;
       if (typeof with0.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(with0.color)) node.color = with0.color;
       if (typeof with0.material === 'string' && with0.material) node.material = with0.material;
@@ -127,17 +144,35 @@ export function parseMachine(raw: unknown): Machine | null {
     .find((x): x is string => typeof x === 'string' && x.trim().length > 0) ?? tr('ui.machine.name');
 
   // Interfaces live on the node that owns the pair they connect, so they are
-  // counted during the same walk (a nested assembly contributes its own).
-  let interfaces = 0;
+  // collected during the same walk (a nested assembly contributes its own).
+  // The counts and the rows come from ONE pass: the contract tab shows the
+  // declared wording, not just how many lines it has.
+  const interfaces: MachineInterface[] = [];
   let withTolerance = 0;
   const walkIfaces = (n: { interfaces?: unknown; children?: unknown }): void => {
     if (!n) return;
     if (Array.isArray(n.interfaces)) {
       for (const it of n.interfaces) {
         if (!it || typeof it !== 'object') continue;
-        interfaces++;
-        const tol = (it as { tolerance?: { min?: unknown; max?: unknown } }).tolerance;
-        if (tol && typeof tol.min === 'number' && typeof tol.max === 'number') withTolerance++;
+        const row = it as Record<string, unknown>;
+        const tol = row.tolerance as { min?: unknown; max?: unknown } | undefined;
+        const hasTol = Boolean(tol && typeof tol.min === 'number' && typeof tol.max === 'number');
+        if (hasTol) withTolerance++;
+        const nominal = row.nominal as { quantity?: unknown; value?: unknown } | undefined;
+        interfaces.push({
+          id: typeof row.id === 'string' ? row.id : String(interfaces.length + 1),
+          a: typeof row.a === 'string' ? row.a : '',
+          b: typeof row.b === 'string' ? row.b : '',
+          ...(typeof row.type === 'string' ? { type: row.type } : {}),
+          ...(typeof row.severity === 'string' ? { severity: row.severity } : {}),
+          ...(hasTol ? { tolerance: { min: tol!.min as number, max: tol!.max as number } } : {}),
+          ...(nominal && typeof nominal === 'object'
+            ? { nominal: { quantity: typeof nominal.quantity === 'string' ? nominal.quantity : undefined,
+              value: typeof nominal.value === 'number' ? nominal.value : undefined } }
+            : {}),
+          ...(typeof row.check === 'string' ? { check: row.check } : {}),
+          ...(typeof row.note === 'string' ? { note: row.note } : {}),
+        });
       }
     }
     if (Array.isArray(n.children)) for (const c of n.children) walkIfaces(c as typeof n);
@@ -148,6 +183,7 @@ export function parseMachine(raw: unknown): Machine | null {
     name: name.trim(),
     nodes,
     distinctParts: new Set(nodes.map((n) => n.part)).size,
-    contract: { interfaces, withTolerance },
+    contract: { interfaces: interfaces.length, withTolerance },
+    interfaces,
   };
 }

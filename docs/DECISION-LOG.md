@@ -10224,6 +10224,40 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 
 **影响：** 新增 `src/host/checker-fingerprint.ts`、`src/host/manufacturing-route.ts`、`src/host/evidence/waivers.ts`、`src/host/deliver-evidence.ts`；改 `src/host/evidence/{types,resolve,load,obligations,profiles,closure,witness}.ts`、`runs.ts`、`deliver-plan.ts`、`delivery-audit.ts`、`deliver-present.ts`、`verify/{freshness,rows}.ts`、`pearls/ledger.ts`、`register-with-surfaces.ts`、工具面 ledger/map 与相关 acceptance。**边界：** run.json 的 `supersededBy` 仍由既有 subject 生命周期维护，premise 变化以 stale 表达而非回改历史 run；`retire_run` 仍是人工撤回；plan 的过程 P 行仍保留自己的过程模型，但共享 premise 判据与工艺路由。
 
+## 2026-12-16：面板跟随会话语料；机器栏改为固定类型条目（契约声明+检查合并）；视口 chrome 统一
+
+**触发条件：** 第 1 条（用户拍板用户反馈：面板应自动绑定对话 cwd；机器栏要能多放整机状态条目、有哪个显示哪个；契约声明和检查合并成一个入口；视口工具按零件视口统一）+ 第 4 条（影响面板导航、机器页舞台、契约呈现、三个视口组件）。
+
+**要解决的问题：**
+1. 面板项目下拉只认显式 override，打开时永远先显示“未选择项目”；对话明明有 binding/cwd，`@` 选择器也已按 binding/cwd 解析。工具侧 2026-11-02 的“必须显式”约束被错误地一并套到了只读面板视图。
+2. 导航只有一个含糊的“机器”入口，`kind='machine'` 会自动选中最新机器级 run 作为舞台内容：显微镜语料显示 r060 清册检查的零件台，另一个项目显示 r043 装配间隙的整机。机器本体被运行顶掉。
+3. `契约清单`（assembly.json 的接口声明）和 `装配检查`（run）被当成两个近乎同形的入口；声明明细在客户端甚至只保留了数量。
+4. 视口组件有三套写法：零件视口工具用共享 `btn`，仿真工具用共享 `prim` 但 label/顺序不同，整机预览/零件台的截图和视图控件位置不同；零件台侧表静止 0.4，整机零件列表完全不透明；视图复原叫“复原视图”和“复原”两种。
+
+**决策内容：**
+1. **面板默认跟随会话语料。** `project.ts` 新增 conversation default：`currentProject() = 显式 override ?? 会话绑定项目 ?? 会话 cwd`。面板通过 `/api/cad/binding` 取绑定，否则用 session cwd，并只在发现列表能解析时选中（精确、最近祖先、或唯一语料）；显式选项目仍写 override，跨会话保留，清空后回到会话默认。**工具写路径不变**：仍要求显式项目（2026-11-02 的工具侧决策保留）。
+2. **机器栏是固定类型、按数据出现的一组条目。** 替换原来的单个“机器”行：整机预览、装配清单、契约、功能仿真、装配体；缺数据就不显示，顺序固定，条目含义不互换。**机器页舞台固定整机预览**，`kind='machine'` 不再自动选中机器级 run；证据/回放行点开具体 run 时切到对应运行页。契约把当前声明和最新检查合并成一个页（当前接口/类型/严重级/公差 + 最新检查跑次/判定/时间/报告 + 全部检查历史）；`parseMachine` 保留接口明细。本轮不把“交付/审计”和“机器级证据聚合”做成机器栏条目：前者是动作/overlay，后者与功能仿真/装配体/契约检查重叠，运行栏仍覆盖。其余栏位确认保持固定语义：最近 = MRU ≤5；零件 = 未注销零件；运行 = 四类 run；已注销 = 注销件；未登记 = 扫描文件；版本 = 当前零件版本。
+3. **视口 chrome 以零件视口为唯一标准。** 工具统一顺序与文案：截图 → 标注 → 测量 → 壁厚 → 剖切 → 热力图（按能力取子集）；视图/背景/复原共用同一组 label 与右上角；静态/机器/流体预览的截图也放左上；悬浮零件列表统一静止半透明 0.4、hover 0.98、blur；合同零件台的视图按钮移到右上并用 `顶/等轴/复原视图`，其侧表与新机器列表同透明度。`ui.tool.*`/`ui.view.*` 是唯一文案来源。
+
+**理由：** 面板是只读视图，跟随会话不会改变 Agent 的写目标；“未选择”只在无法解析时才是真实状态。机器页应展示“机器是什么”，运行是证据，不应替换机器本体；把声明和检查合成同一页符合用户“视觉上很难区分”的判断，同时数据层继续区分工件与运行。视口的一致性靠共享 primitives 和固定顺序，而不是每个视口各自维护一份近似实现。
+
+**依据：** `accept-project-scope` 全绿（新增会话默认/显式 override/`projectForDefault` 断言）；`accept-products-store` 全绿（新增 conversation default 请求断言）；`accept-machine` 全绿（新增接口明细保留断言）；`accept-ui` 相关 15 项全绿（`project-follow`、`machine`、`machine-contract`、`contract-bench`、`explode-entry`、`playback*`、`navmap`、`navrows`、`layout-380` 等，含新增 scenario）；`accept-ui-i18n` / `accept-i18n` / `accept-tokens` / `accept-docs-consistency` / `accept-docs-parity` / `accept-bundle-load` / `accept-project-cwd` 全绿；`npm run build` 通过。沙箱实拍：机器页舞台固定整机（不再 r060 契约台）、机器栏 5 条目、契约页同时显示 26 条声明与 r068 检查。
+
+**影响：** `src/client/{project,panel,playback,bench-view,assembly,controls,i18n}.ts`；`sandbox/preview/{entry,server,index}`、`scripts/accept-ui.mjs`（新增 3 个 scenario）、`scripts/accept-{project-scope,products-store,machine}.mjs`；`DESIGN.md` §20.4/§20.6、`README.md`/`README.en.md` 用户可见说明。不新增运行时依赖，不改 host 写路径、不新增常驻服务。
+
+## 2026-12-16（补）：契约页保留 3D 零件台
+
+**触发条件：** 第 1 条（用户反馈：“把我的 3D 零件组标识牌弄到哪儿去了？”）。
+
+**要解决的问题：** 契约声明与装配检查合并成一个“契约”页后，页内只有文字声明和检查摘要；原先契约检查页的 3D 零件台（铭牌 + 侧表）被留在“看报告”后面的运行页。入口合并把契约的 3D 读法藏起来了。
+
+**决策内容：** “契约”页签在宽视图（舞台 ≥640px）把最新装配检查的 **3D 零件台**直接放在舞台上：与检查运行页同一个 `benchStage`（铭牌、侧表、点击钉住、明细条），机器页的整机预览不再覆盖它。该舞台由契约页自己取最新检查的 `report` 计算（`contractRun` / `benchRun`），不是把机器页重新绑到最新 run；窄视图退回声明 / 检查页。不新增“零件台”选择器条目，契约声明 + 检查仍是唯一入口。
+
+**理由：** 铭牌是契约检查的主要视觉读法，合并声明和检查不应以移除 3D 读法为代价；用同一 `benchStage` 而不是第二份实现，保证两个入口不会画出两套牌子。
+
+**依据：** `accept-ui` 的 `machine-contract` 改为 863px 宽并新增 `[data-bench-head]` 断言，全绿；沙箱实拍 `dsh-cad-harness/sandbox/shots/ui-machine-contract.png`（契约页舞台是零件台、下方是当前声明）；同时 `machine` / `contract-bench` / `explode-entry` 场景仍绿。
+
+**影响：** `src/client/panel.ts`（`contractRun`、report 目标、`benchStage` 复用、`machinePreviewVisible`）；`sandbox/preview/entry.tsx` 的 `machine-contract` 断言；`DESIGN.md` §20.6、`README.md` / `README.en.md`。无数据模型与 host 改动。
 ## 2026-12-16：工艺支持按场地原则收口——常用内置、特殊工艺现场生成
 
 **触发条件：** 第 1 条（用户拍板：只实现常用工艺，确有需要的由 agent 现场生成）+ 第 4 条（这是 process obligation、claim scope、plan/preflight/make 共同遵循的判据；后续工艺目录与自定义检查都以它为准）。
@@ -10244,3 +10278,43 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-evidence-core` **69/69**（新增：工艺 kind 集合、未知工艺 handoff、audit 接受 composite process 的附加 evaluator、unscoped claim 仍要求全部件、claim scope 在 audit/plan/core 生效）；`accept-preflight`（unknown 工艺不再 fallback printability）；三例 audit 恢复为 generator `difficult`、turbofan `difficult`、reducer `difficult`，turbofan 不再因 rotor 缺 printability 被 blocked；turbofan plan 也恢复 `difficult` 且不再 `corpus-vs-plan`。`accept-delivery-audit`、`accept-plan-verdict`、`accept-verify`、`accept-interface-ledger`、`accept-retired-runs`、`accept-delivery-gate`、`accept-present-channel`、`accept-three-examples` 与 `tsc --noEmit` 通过。
 
 **影响：** `manufacturing-route.ts`、`delivery-audit.ts`、`deliver-plan.ts`、`preflight.ts`、`evidence/{types,load,obligations}.ts`、`pearls/ledger.ts`、`verify/claims.ts`、`scripts/accept-{evidence-core,preflight}.mjs`。**边界：** `agreement.scope.profiles` 仍未作为义务判据；audit 仍未强制 run 的 profile id 必须等于声明工艺 profile；plan/audit/verify 的 claim 存在性/覆盖语义仍未统一；这些遗留见阶段报告 §26。
+
+## 2026-12-16（晚）：机器栏按信息种类定入口（4 项）；仿真在视口播放；装配体并入运行/证据
+
+**触发条件：** 第 1 条（用户拍板：“不是简简单单看起来不同，而是给用户提供不同种类的信息，如果信息同质化，还不如合并”；并确认“装配体”合并掉；静态整机预览的「更多」修正保留）。
+
+**要解决的问题：** 前序实现的机器栏 5 个入口（整机预览 / 装配清单 / 契约 / 功能仿真 / 装配体）都落在同一张机器页、同一张整机舞台 + 底部小列表上：装配清单只露名字和版本，功能仿真看不到播放器，装配体只是一个 run 列表——主导画面与信息高度同质，用户分不清每项到底给什么。
+
+**决策内容：**
+1. **按信息种类给主体**：整机预览 = 空间（3D 整机 + 爆炸）；装配清单 = 物料（整页 BOM 表：零件 / 版本 / 数量 / 材料 / 工艺 / 来源 / 库存编号，未声明显式标出，表头报数量/材料/工艺缺口，点行打开零件版本）；契约 = 要求与符合性（声明 + 最新检查 / 历史；宽视图 3D 零件台保持）；功能仿真 = 时域行为（选中 sim run 的时间轴播放器直接上舞台，列表点行就地切换；默认选最新 sim run）。
+2. **装配体不单列机器栏**：`validate_assembly` 是一次运行，仍在导航「运行」的装配体筛选与机器「证据」页签，保留数据；机器栏固定为 4 项，有数据才出现。
+3. **舞台按页签分工**：整机预览 = 整机；功能仿真 = 播放器；契约 = 宽视图零件台；装配清单 / 证据 = 占满高度的列表（不渲染舞台，不再重复整机画面）。`machineStage` 布尔量仅对 `kind === 'part'` 的整机预览生效，并在导航离开时清掉，避免盖住回放。
+4. **静态整机预览去掉只含存图的「更多」**：传输条直接显示「存图」；播放器的「更多（导出 / 显示 / 分析）」保留。
+
+**理由：** 用户要的不是换皮，而是每项回答不同的问题：长什么样（3D）、由什么组成/买什么（BOM）、要求什么/是否满足（契约）、怎么运动（仿真）。运行列表归运行/证据即可，同质入口应合并而不是复制。
+
+**依据：** 沙箱实拍 `dsh-cad-harness/sandbox/shots/ia-{machine,nodes,sim,nodes-380,sim-380}.png`（`examples-next/planetary-reducer`，863×957 与 380×900）：导航机器段 4 项、无装配体；装配清单是 BOM 表；功能仿真页视口内是时间轴播放器、列表点行切换。`./node_modules/.bin/tsc --noEmit` 通过；`accept-ui` 的 `machine`（改为断言 4 项且不含「装配体」）/ `machine-contract` / `playback*` / `layout-380` / `navmap` 全绿；`accept-ui-i18n`、`accept-i18n` 全绿；`lib/client.js` 重建。
+
+**影响：** `src/client/panel.ts`（`machineReplayRun` / `stageRun` / `machineListMode` / BOM 表 / 机器栏移除装配体 / `machineStageActive` 收窄与清理）、`src/client/playback.ts`（静态预览不再把存图藏进更多）、`src/client/i18n.ts`（BOM 文案 zh/en）、`sandbox/preview/entry.tsx`（machine 断言）、`DESIGN.md` §20.6、`README.md` / `README.en.md`。无 host / 数据模型 / 依赖改动。
+
+## 2026-12-16（晚，二审）：机器栏加爆炸视图与装配视图；装配顺序进契约与检查报告
+
+**触发条件：** 第 1 条（用户拍板：机器栏固定 5 项 = 整机预览 / 爆炸视图 / 装配视图 / 契约 / 功能仿真；装配清单不是 BOM 表格，BOM 只留导出动作；要求基于现有装配路径做装配步骤动画，且「装配路径有两个消费者」；并明确「没有装配顺序不行，要补上装配顺序」）+ 第 3/4 条（契约 schema、检查报告与面板入口）。
+
+**要解决的问题：** 上一轮实现把「装配清单」做成 BOM 表格、把机器栏压成 4 项，是拿信息种类做由头却把有空间关系的装配退回了没人读的文本表。用户真正要的是：装配路径的两个可视化消费者——静态**爆炸视图**与**装配视图**（与仿真回放同语言的步骤动画）；动画需要一份明确的装配顺序，而现有报告只有每件局部 `order.removedBefore`、没有全局顺序，契约也没有声明字段。
+
+**决策内容：**
+1. **机器栏固定 5 项**：整机预览（3D 整机）、爆炸视图（同一份路径静态拉开的 `PartsPreview`，初始爆炸）、装配视图（`AssemblyPlaybackView`）、契约（保持声明 + 最新检查 + 宽视图 3D 零件台）、功能仿真（保持视口播放器 + 列表就地切换）。装配清单退出机器栏（仅保留整机概览「导出 BOM」）；装配体仍不占机器栏（`validate_assembly` 运行在「运行」栏装配体筛选与机器「证据」）。机器页页签 = 概览 / 爆炸 / 装配 / 契约 / 回放 / 证据 / 导出 / 用法；证据为全高列表不渲染舞台。
+2. **装配路径两个消费者共用一个模块**：新增 `src/client/assembly-path.ts`（`motionFromInsertion` 提取方向 / 行程 / twist / unseat / retract，`resolveAssemblyPlan` 给步骤顺序）；`explode.ts` 的 `hintsFromCheck` 与 `AssemblyPlaybackView` 都调用它。`PartSpec` 增加 `nodeId` / `attachedTo`，报告 `insertions[].part` / `assemblySequence[].part` 按节点 id 匹配（修掉显示名与 id 不同导致爆炸退回几何猜测的错配）；`attachedTo` 成员随宿主刚体移动、不单独成步。
+3. **装配顺序显式补进契约与报告**：
+   - `assembly.json` 每个 assembly 节点（root / 子装配）可选 `assemblySequence`（该层装配步骤的直接子节点 id，安装先后；不含 attachedTo 成员、printInPlace、insertionWaived、blocked/skipped）；`manifest.ts` + JSON Schema 做结构校验（assembly 节点、数组、去重、直接子）。
+   - `insertions.ts` 的 `buildAssemblySequence` 做语义校验（恰好覆盖该层 free / blocked-until 步骤一次；按 `order.removedBefore` 的逆序约束），报告必带 `assemblySequence: { source: 'declared' | 'check', steps: [{step, part}], issues? }`；未声明由已验证的拆卸 sequence 反转过滤得到并标 `check`；声明非法 → issues + overallStatus fail + `check_assembly` judgement excluded；子装配层 issues 合入。`check_assembly` 输出 schema / 返回值带上该字段。
+   - 旧 run 的报告无该字段时，客户端装配视图才回退推导并在数据条标「旧报告回退」；新检查一律消费报告字段。
+4. **装配视图**：播放器沿用 `PlaybackFrame`/`createScene`（视口 + 播放/暂停 + 上一步/下一步 + 时间轴 + 跳步 + 速度 + 当前步骤/动作说明 + 顺序来源）；单步为拆卸路径倒序：起点在座装位沿出向外移 `span`（叠加 retract / unseat 偏移，若有 twist 带转角）→ 主行程回到预落位 → 逆 twist → 逆 unseat → 逆 retract；`blocked`/`skipped` 不进动画并在数据条标数量；`snap`/压装不编造形变（更细的物理/L0 语义仍由报告 `fit`/`snap` 字段承担）。
+5. **静态整机预览保留上一轮修正**：传输条直接显示「存图」，不再套只含存图的「更多（导出 / 显示 / 分析）」；播放器仍保留真实内容的「更多」。
+
+**理由：** 用户要的是每种入口提供不同信息，而不是为了不同而换皮；爆炸与装配都是空间/过程信息，正好由同一批已验证路径驱动。装配顺序必须是可检查的数据而不是 UI 猜：契约可声明、检查能验证、报告必带，动画与爆炸都消费它；旧报告只作兼容回退并明示。
+
+**依据：** `node --experimental-strip-types scripts/accept-assembly-sequence.mjs` 17/17（manifest 结构 6、声明覆盖/逆序/回退 6、反推/补齐/空 3、报告 wiring/fail 2）；`scripts/accept-assembly-plan.mjs` 8/8（方向/行程/twist/unseat/retract 提取、声明顺序、不可播行、legacy 回退、issues 透传）；`scripts/accept-insert-path.mjs` ALL PASS；`tsc --noEmit`、`node esbuild.mjs`、sandbox build 通过；`accept-ui` 的 `machine` / `machine-contract` 2/2，`playback` / `layout-380` / `navmap` 9/9（合跑 11/11）；`accept-ui-i18n`、`accept-i18n` 全绿。沙箱实拍（planet 语料 863×957 与 380×900，含带 `assemblySequence` 的临时报告）：`v2-nav`（机器 · 5 项）、`v2-explode`（爆炸页签）、`v2-asm-seq-863`（第 3/21 步，来源「检查推导」）、`v2-asm-seq-380-p0` / `v2-asm-seq-380-p06`（第 1/21 步，时间轴由 0 推进到 0.6）。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/{manifest,insertions,assembly-check,tools}.ts`、`src/client/{assembly,assembly-path,explode,playback,panel,i18n}.ts`、`sandbox/preview/{server,entry}.tsx`、`scripts/accept-assembly-{sequence,plan}.mjs`、`dsh-cad-harness/package.json`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、`DESIGN.md` §20.6、`README*.md`、本记录。无新依赖；旧 run 不可变，未回改历史证据；上一轮同日晚「机器栏 4 项 + 装配清单 BOM 表」的记录由本条取代。

@@ -343,7 +343,12 @@ section('static invariants');
   const region = tools.slice(tools.indexOf('const registerWhenReady'));
   // Cancel addresses a job id, not a corpus: it can only cancel a job that some
   // project's run already started, so it has no project argument to resolve.
-  const globals = new Set(['/api/cad/usage', '/api/cad/scope', '/api/cad/fluid/job/cancel']);
+  const globals = new Set([
+    '/api/cad/usage', '/api/cad/scope', '/api/cad/fluid/job/cancel',
+    // Session-addressed, not corpus-addressed: the binding / attention routes
+    // key on the conversation id, so there is no project argument to resolve.
+    '/api/cad/binding', '/api/cad/attention-pins', '/api/cad/attention-pins/spend',
+  ]);
   let routesChecked = 0;
   for (const chunk of region.split('connection.fetch.register({').slice(1)) {
     const path = /path: '([^']+)'/.exec(chunk)?.[1];
@@ -372,7 +377,11 @@ section('static invariants');
   // pinned corpus), so they build the URL by hand. `/api/cad/scope` and
   // `/api/cad/projects` are global (profile-wide decision; workspace discovery)
   // and must NOT carry a project.
-  const globalUrls = new Set(['/api/cad/scope', '/api/cad/projects']);
+  const globalUrls = new Set([
+    '/api/cad/scope', '/api/cad/projects',
+    // Session-addressed routes: these name a conversation, not a corpus.
+    '/api/cad/binding', '/api/cad/attention-pins',
+  ]);
   const stray = [];
   for (const file of ['src/client/panel.ts', 'src/client/playback.ts', 'src/client/index.ts', 'src/client/project.ts']) {
     for (const line of read(file).split('\n')) {
@@ -405,6 +414,7 @@ section('static invariants');
   const {
     refreshProjectScope, currentSessionCwd, currentSessionPreset,
     setProjectServices, withProject, currentProject, setProjectOverride,
+    setConversationProject, conversationProject, projectForDefault,
   } = await import('../src/client/project.ts');
 
   const A = '/home/songsenand/Project/ToyMarker';
@@ -458,6 +468,33 @@ section('static invariants');
   refreshProjectScope();
   setProjectServices({ sessions: newShapeStore('sB') });
   check(refreshProjectScope().switched === true, 'client: refreshProjectScope reports the switch');
+
+  // The panel follows the conversation while nobody has pinned a project. The
+  // tool side still requires an explicit selection; this is the read-only view.
+  setConversationProject(A);
+  check(currentProject() === A && conversationProject() === A,
+    'client: the conversation default fills the view when no project was pinned', currentProject());
+  check(withProject('/api/cad/products') === `/api/cad/products?project=${encodeURIComponent(A)}`,
+    'client: the conversation default is carried on requests');
+  setProjectOverride(B);
+  check(currentProject() === B, 'client: an explicit selection wins over the conversation default');
+  setProjectOverride(null);
+  check(currentProject() === A, 'client: clearing the explicit selection returns to the conversation default');
+  setConversationProject(null);
+  check(currentProject() === '' && withProject('/api/cad/products') === '/api/cad/products',
+    'client: with neither default nor selection the URL is bare');
+
+  const listed = [
+    { cwd: '/w/proj' }, { cwd: '/w/proj/sub' }, { cwd: '/w/other' },
+  ];
+  check(projectForDefault('/w/proj', listed) === '/w/proj',
+    'default resolution: an exact corpus wins');
+  check(projectForDefault('/w/proj/sub/src', listed) === '/w/proj/sub',
+    'default resolution: a cwd below a corpus maps to that corpus');
+  check(projectForDefault('/w', listed) === '',
+    'default resolution: a workspace container with several corpora has no safe default');
+  check(projectForDefault('/w/proj', [{ cwd: '/w/proj' }]) === '/w/proj',
+    'default resolution: the only corpus is safe to choose');
 }
 
 rmSync(FAKE_HOME, { recursive: true, force: true });

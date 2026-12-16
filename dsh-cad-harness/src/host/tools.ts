@@ -11797,6 +11797,7 @@ export function registerCadTools(
       report as Parameters<typeof applyInsertionResults>[0],
       insertionCheck.results,
       insertionCheck.coverage,
+      insertionCheck.assemblySequence,
     );
 
     // Provenance: manifest part nodes name their version, so the check is tied
@@ -11823,7 +11824,7 @@ export function registerCadTools(
       sourceVersionIds,
       // The canonical judgement (same derivation as the tool's reply): a hard violation
       // is a witness; a skipped/intent interface is "nobody evaluated it" -> difficult.
-      judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') || (report.insertions ?? []).some((i) => i.verdict === 'blocked') || report.results.some((r) => r.verdict === 'hard-violation'))
+      judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') || (report.insertions ?? []).some((i) => i.verdict === 'blocked') || (report.assemblySequence?.issues?.length ?? 0) > 0 || report.results.some((r) => r.verdict === 'hard-violation'))
         ? 'excluded'
         : (report.results.length === 0 ||
            report.results.some((r) => r.verdict === 'skipped' || r.verdict === 'intent-flag') ||
@@ -12061,6 +12062,24 @@ export function registerCadTools(
             },
           },
           insertionScope: { type: 'string' },
+          assemblySequence: {
+            type: 'object', additionalProperties: false,
+            description: 'Installation order for this manifest level. source:declared = the manifest assemblySequence passed validation; source:check = derived from the validated removal sequence (reverse). steps are 1-based; issues non-empty means a declared order was rejected and the check fails.',
+            properties: {
+              source: { type: 'string', required: true },
+              steps: {
+                type: 'array', required: true,
+                items: {
+                  type: 'object', additionalProperties: false,
+                  properties: {
+                    step: { type: 'integer', required: true },
+                    part: { type: 'string', required: true },
+                  },
+                },
+              },
+              issues: { type: 'array', items: { type: 'string' } },
+            },
+          },
           hardViolations: {
             type: 'array', required: true,
             items: {
@@ -12160,6 +12179,7 @@ export function registerCadTools(
         ...(report.printInPlace ? { printInPlace: report.printInPlace as unknown as never } : {}),
         ...(report.insertions ? { insertions: report.insertions as unknown as never } : {}),
         ...(report.insertionCoverage ? { insertionCoverage: report.insertionCoverage as unknown as never } : {}),
+        ...(report.assemblySequence ? { assemblySequence: report.assemblySequence as unknown as never } : {}),
         ...(report.insertionScope ? { insertionScope: report.insertionScope } : {}),
         hardViolations: report.results.filter((r) => r.verdict === 'hard-violation').map(trim),
         intentFlags: report.results.filter((r) => r.verdict === 'intent-flag').map(trim),
@@ -12171,6 +12191,7 @@ export function registerCadTools(
         //   none           -> not-excluded
         judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') ||
           (report.insertions ?? []).some((i) => i.verdict === 'blocked') ||
+          (report.assemblySequence?.issues?.length ?? 0) > 0 ||
           report.results.some((r) => r.verdict === 'hard-violation'))
           ? 'excluded'
           : (report.results.length === 0 ||

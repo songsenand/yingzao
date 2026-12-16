@@ -12,7 +12,7 @@
 //   /api/cad/*       -> mapped onto dsh-cad-harness/data/*
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -137,6 +137,23 @@ async function api(req, url) {
     });
   }
 
+  // The panel follows the conversation's corpus by default; the sandbox stands
+  // that conversation in front of the panel through ?conversation=<dir>. These
+  // routes are the real discovery/binding shapes (one corpus, no binding), so
+  // the default-selection path is exercised against the same client code.
+  if (p === '/api/cad/projects') {
+    const { storeAt } = await import('../../src/host/store.ts');
+    const { wire } = await storeAt(DATA).snapshot();
+    const versions = (wire.parts ?? []).reduce((n, part) => n + (part.versions?.length ?? 0), 0);
+    return json({
+      root: DATA,
+      workspaces: [{ cwd: DATA, rel: '.', name: basename(DATA), parts: (wire.parts ?? []).length, versions, latest: null }],
+    });
+  }
+  if (p === '/api/cad/binding') {
+    return json({ projectRoot: null });
+  }
+
   // --- products: the same tree the host builds, from the same stores --------
   // The host's builder is imported (not re-implemented) so the sandbox cannot
   // drift from what the real route serves.
@@ -259,6 +276,26 @@ async function api(req, url) {
       if (raw) return new Response(raw, { headers: { 'content-type': MIME['.json'] } });
     }
     return notFound('assembly manifest');
+  }
+
+  // Latest assembly-check report (what PartsPreview reads for exploded-view hints).
+  // The real host serves it from the manifest-beside pointer; the sandbox picks
+  // the newest assembly-check run in the corpus so the path-driven explode is
+  // exercised against the same report shape.
+  if (p === '/api/cad/assembly/check') {
+    const mfile = await readMaybe(join(DATA, 'runs', 'manifest.json'));
+    let rid = null;
+    if (mfile) {
+      try {
+        const runs = JSON.parse(mfile.toString('utf8')).runs ?? [];
+        const checks = runs.filter((r) => r.kind === 'assembly-check')
+          .sort((a, b) => String(b.timestamp ?? '').localeCompare(String(a.timestamp ?? '')));
+        rid = checks[0]?.id ?? null;
+      } catch { rid = null; }
+    }
+    const raw = rid ? await readMaybe(join(DATA, 'runs', rid, 'report.json')) : null;
+    if (!raw) return notFound('assembly check report');
+    return new Response(raw, { headers: { 'content-type': MIME['.json'] } });
   }
 
   if (p === '/api/cad/params') {

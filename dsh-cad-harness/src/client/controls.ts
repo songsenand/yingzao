@@ -126,7 +126,7 @@ export const CONTROLS_CSS = [
   // ── the section tab strip ─────────────────────────────────────────────────
   // Declared AFTER the sizes on purpose: a tab is 24px, one less than `sm`, and
   // equal-specificity rules resolve by order.
-  '.cad-btn--tab{height:24px;padding:0 7px;font-size:11.5px;',
+  '.cad-btn--tab{height:24px;padding:0 4px;font-size:11.5px;',
   'background:var(--cad-ground);border-color:var(--cad-edge);color:var(--cad-soft)}',
   '.cad-btn--tab:hover{background:var(--cad-plate);border-color:var(--cad-line);color:var(--cad-ink)}',
   '.cad-btn.cad-btn--tab[data-on="1"]{',

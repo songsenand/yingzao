@@ -82,14 +82,15 @@ document.documentElement.style.setProperty('--stage-h', `${h}px`);
 // affordances (the local-STL import target, the empty-state wording) read the
 // session list; without this the sandbox has no session and they render their
 // "未识别" guard, which is correct but hides the normal state.
+// ?conversation=/abs/dir — same session cwd but NO explicit view selection, so
+// the panel's conversation-default path (binding/cwd -> selector) can be tested.
 const projectParam = q.get('project');
-if (projectParam) {
-  // The panel deliberately has no cwd→project fallback; `?project=` is the
-  // sandbox's explicit view selection (and the session stub below covers the
-  // project-scoped import target).
-  setProjectOverride(projectParam);
+const conversationParam = q.get('conversation');
+if (projectParam || conversationParam) {
+  if (projectParam) setProjectOverride(projectParam);
+  const cwd = projectParam ?? conversationParam;
   const sessions = {
-    list: { getSnapshot: () => ({ byId: { 'session-1': { id: 'session-1', cwd: projectParam } } }) },
+    list: { getSnapshot: () => ({ byId: { 'session-1': { id: 'session-1', cwd } } }) },
     binding: (id: string) => (id === 'session-1' ? { sessionId: id } : undefined),
     retainInfo: () => ({ getSnapshot: () => ({ retainedBy: { mainView: 1 } }) }),
   };
@@ -564,6 +565,21 @@ if (q.get('playbackmore') === '1') {
     return true;
   };
   const timer = setInterval(() => { if (openMore()) clearInterval(timer); }, 150);
+  setTimeout(() => clearInterval(timer), 15000);
+}
+
+// ?assemblypos=<pos> — move the assembly-step timeline once it exists (a
+// screenshot at 0 vs mid-step shows the parts actually travel).
+if (q.get('assemblypos')) {
+  const want = q.get('assemblypos')!;
+  const timer = setInterval(() => {
+    const input = document.querySelector('[data-assembly-timeline]') as HTMLInputElement | null;
+    if (!input || input.disabled) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(input, want);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    clearInterval(timer);
+  }, 200);
   setTimeout(() => clearInterval(timer), 15000);
 }
 
@@ -2257,11 +2273,89 @@ if (q.get('assert') === 'history') {
   }, 2600);
 }
 
+// ?assert=project-follow — the panel follows the conversation's cwd until a
+// project is pinned. The scenario passes ?conversation=<dir> (no ?project=), so
+// no sandbox override stands in front of it.
+if (q.get('assert') === 'project-follow') {
+  const expect = q.get('expect') ?? '';
+  const waitFor = (fn: () => boolean, ms = 20000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  void (async () => {
+    const ready = await waitFor(() => {
+      const sel = document.querySelector('[data-project-select]') as HTMLSelectElement | null;
+      return Boolean(sel && sel.value);
+    }, 20000);
+    await new Promise((r) => setTimeout(r, 400));
+    const sel = document.querySelector('[data-project-select]') as HTMLSelectElement | null;
+    const value = sel?.value ?? '';
+    const label = sel?.selectedOptions?.[0]?.textContent?.trim() ?? '';
+    const lines = [
+      `conversation default (dock ${w}×${h})`,
+      `${ready ? 'PASS' : 'FAIL'}  the project selector resolved without a manual pick`,
+      `${expect && value === expect ? 'PASS' : 'FAIL'}  it follows the conversation cwd${expect ? ` (${expect})` : ''}: ${value || '(none)'}`,
+      `INFO  selected option: ${label || '(none)'}`,
+    ];
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  })();
+}
+
+// ?assert=machine-contract — the contract section is ONE entry: current
+// declaration and latest check on one page, not two selector rows.
+if (q.get('assert') === 'machine-contract') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  void (async () => {
+    await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
+    (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
+    await waitFor(() => Array.from(document.querySelectorAll('#root button')).some((b) => (b.textContent ?? '').trim() === '契约'), 12000);
+    (Array.from(document.querySelectorAll('#root button')).find((b) => (b.textContent ?? '').trim() === '契约') as HTMLElement | undefined)?.click();
+    const declaration = await waitFor(() => document.querySelectorAll('[data-contract-declaration]').length > 0, 8000);
+    const rows = document.querySelectorAll('[data-contract-declaration]').length;
+    const latest = Boolean(document.querySelector('[data-contract-latest]'));
+    const history = Boolean(document.querySelector('[data-contract-declaration]')) &&
+      Array.from(document.querySelectorAll('#root button')).some((b) => /全部 \d+ 次检查/.test((b.textContent ?? '').trim()));
+    const bench = await waitFor(() => Boolean(document.querySelector('[data-bench-head]')), 15000);
+    const lines = [
+      `machine contract page (dock ${w}×${h})`,
+      `${declaration ? 'PASS' : 'FAIL'}  current declaration lists interfaces (${rows} rows)`,
+      `${latest ? 'PASS' : 'FAIL'}  latest check is on the same page`,
+      `${history ? 'PASS' : 'FAIL'}  check history entry is on the same page`,
+      `${bench ? 'PASS' : 'FAIL'}  the 3D placard bench is the contract stage`,
+    ];
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  })();
+}
+
 // ?assert=machine — the assembly manifest must surface as ONE object: a 机器 row
 // in the navigator, a machine page whose tabs carry the node and evidence counts.
 if (q.get('assert') === 'machine') {
   const expect = q.get('expect') ?? '';
   let rowSeen = false;
+  let machineNavText = '';
   // Three beats: open, then click (the overlay must have rendered), then read
   // (the machine page must have rendered). Doing two in one tick reads the DOM
   // before React commits — the first version of this assertion "passed" against
@@ -2272,6 +2366,8 @@ if (q.get('assert') === 'machine') {
   setTimeout(() => {
     const row = document.querySelector('[data-nav-id="machine"]') as HTMLElement | null;
     rowSeen = Boolean(row);
+    machineNavText = (document.querySelector('[data-nav-section="machine"]')?.textContent ?? '')
+      .replace(/\s+/g, ' ').trim();
     row?.click();
   }, 2200);
   setTimeout(() => {
@@ -2282,17 +2378,21 @@ if (q.get('assert') === 'machine') {
     const crumb = (document.querySelector('[aria-label="打开产物导航"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
     const tabTexts = Array.from(document.querySelectorAll('#root button'))
       .map((b) => (b.textContent ?? '').trim())
-      .filter((t) => t.length > 0 && t.length < 12 && /(概览|证据|清单|用法)/.test(t));
+      .filter((t) => t.length > 0 && t.length < 12 && /(概览|爆炸|装配|证据|回放|契约|用法)/.test(t));
     const evidenceTab = tabTexts.find((t) => t.startsWith('证据')) ?? '';
-    const nodesTab = tabTexts.find((t) => t.startsWith('清单')) ?? '';
+    const explodeTab = tabTexts.find((t) => t.startsWith('爆炸')) ?? '';
+    const assemblyTab = tabTexts.find((t) => t.startsWith('装配')) ?? '';
+    const contractTab = tabTexts.find((t) => t.startsWith('契约')) ?? '';
     const evN = Number((evidenceTab.match(/\d+/) ?? ['0'])[0]);
-    const nodeN = Number((nodesTab.match(/\d+/) ?? ['0'])[0]);
     const lines = [
       `machine object (dock ${w}×${h})`,
       `${rowSeen ? 'PASS' : 'FAIL'}  navigator has a 机器 row`,
       `${expect && crumb.includes(expect) ? 'PASS' : 'FAIL'}  breadcrumb names the machine${expect ? ` ("${expect}")` : ''}: ${crumb}`,
       `${evN > 0 ? 'PASS' : 'FAIL'}  machine evidence tab carries a count: ${evidenceTab || '(none)'}`,
-      `${nodeN > 0 ? 'PASS' : 'FAIL'}  machine node tab carries a count: ${nodesTab || '(none)'}`,
+      `${explodeTab ? 'PASS' : 'FAIL'}  machine explode tab is present: ${explodeTab || '(none)'}`,
+      `${assemblyTab ? 'PASS' : 'FAIL'}  machine assembly tab is present: ${assemblyTab || '(none)'}`,
+      `${contractTab ? 'PASS' : 'FAIL'}  machine contract tab is present: ${contractTab || '(none)'}`,
+      `${['整机预览', '爆炸视图', '装配视图', '契约', '功能仿真'].every((x) => machineNavText.includes(x)) && !machineNavText.includes('装配清单') && !machineNavText.includes('装配体') ? 'PASS' : 'FAIL'}  machine section lists 5 fixed entries (装配清单/装配体 not entries): ${machineNavText || '(none)'}`,
       `INFO  tab texts: ${tabTexts.join(' | ')}`,
     ];
     pre.textContent = lines.join('\n');
@@ -3324,8 +3424,13 @@ if (q.get('assert') === 'explode-entry') {
     const view = () => document.querySelector('[data-machine-stage]') as HTMLElement | null;
     // The viewport 整机爆炸 chip was removed (it did not work). The entry is now
     // the machine page: navigator → 机器 → 整机预览, then the same in-viewport stage.
+    // Wait for the navigator control itself: this assertion starts at module eval,
+    // before React has necessarily painted the first panel frame (the old
+    // immediate click could miss it and then wait for a row that never opens).
+    const navReady = await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
     (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
     const row = await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
+    if (navReady === false) lines.push('FAIL  the navigator control never rendered');
     (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
     const preview = await waitFor(() => Boolean(document.querySelector('[data-machine-preview]')), 8000);
     lines.push(`${row ? 'PASS' : 'FAIL'}  the navigator offers the 机器 row`);

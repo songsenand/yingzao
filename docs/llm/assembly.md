@@ -210,9 +210,24 @@ host+成员并成一个世界坐标刚体再扫；`plan_paths` 也只对 host �
 结果里的 `needsPose: true` 表示这条路径**必须**先进位姿（拆卸顺序/爆炸图要先摆位姿）。
 v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三圈）不建模。
 
-**爆炸图用哪条路径？** 整机预览会读最新的 assembly check 报告：声明了 `insertions` 且 `free` 的件，
-按 `axisWorld`（清空的那一侧）和 `clearedAt` 飞出；`openedBy` 的服务位姿随爆炸滑块从 0 转到声明角度；
-`printInPlace` 的件保持不动（和谁一起打印就一起留在原位）。没有报告时回退到按包围盒猜的几何爆炸。
+**装配顺序 `assemblySequence`（2026-12-16）。** 每个 assembly 节点（root / 子装配）可声明
+`assemblySequence: ["housing", "bearing_bottom", ...]`：该层参与装配的直接子节点 id，按**安装先后**
+排列。只列可安装步骤（`free` / `blocked-until` 的零件或子装配单元），不列 `attachedTo` 成员、
+`printInPlace` 件、`insertionWaived` 件、`blocked` / `skipped` 件；子装配在父层占一项，内部顺序写在
+该子装配节点自己的 `assemblySequence`。写契约时结构校验（assembly 节点、数组、去重、直接子节点），
+`check_assembly` 校验它恰好覆盖所有可安装步骤一次，且满足 `blocked-until` 的 `order.removedBefore`
+逆序约束（B 的 `removedBefore` 含 R ⇒ 安装顺序 B 在 R 前）；不合法直接 fail。
+报告必带 `assemblySequence: { source: "declared" | "check", steps: [{step, part}], issues? }`：
+声明合法即 `declared`；未声明则由检查器按已验证的拆卸 `sequence` 反转得到并标 `check`；声明被拒时
+带 `issues`（判定 fail）。旧报告没有该字段时面板才回退推导并注明。
+
+**爆炸图用哪条路径？** 整机预览会读最新的 assembly check 报告：声明了 `insertions` 且
+`free` / `blocked-until` 的件，按出向（`removalDirection`，缺省用 `axisWorld` 与 `entrySides`）和
+`max(clearedAt, 自身沿向外尺寸)` 飞出；`openedBy` 的服务位姿随爆炸滑块从 0 转到声明角度；
+`printInPlace` 的件保持不动（和谁一起打印就一起留在原位）。爆炸视图与装配视图（面板机器栏的
+「爆炸视图」「装配视图」）共用同一个路径提取（`assembly-path.ts`）；装配视图按 `assemblySequence`
+把路径倒放成步骤动画（含 `retract` / `unseat` / `twist` 的逆序阶段）。没有报告时回退到按包围盒猜的
+几何爆炸。
 
 **打印成形（`printInPlace`）。** 有些件是**打印出来就已经装在一起**的（销在套里、铰链），不需要装配。
 在 manifest 根部声明：

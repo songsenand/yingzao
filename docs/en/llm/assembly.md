@@ -264,10 +264,28 @@ interface id in the manifest and `part` one of its endpoints. Two checks:
 `needsPose: true` in the result means the pose is REQUIRED (the removal order/explosion must pose
 first). v1 supports one pose per part and rotation only; unscrewing while turning is not modelled.
 
+**Assembly order `assemblySequence` (2026-12-16).** Each assembly node (root / subassembly unit) may
+declare `assemblySequence: ["housing", "bearing_bottom", ...]`: direct-child ids for that level in
+**installation order**. List only installable steps (`free` / `blocked-until` parts or subassembly units);
+do not list `attachedTo` members, `printInPlace` parts, `insertionWaived` parts, or `blocked` / `skipped`
+parts. A unit is one step at its parent level; its internals are ordered by that unit's own
+`assemblySequence`. Contract writes validate the structure (assembly node, array, unique, direct
+children); `check_assembly` validates that it covers every installable step exactly once and agrees with
+each `blocked-until` row's `order.removedBefore` constraint (if B's `removedBefore` contains R, assembly
+must install B before R); an invalid declaration fails the check. The report always carries
+`assemblySequence: { source: "declared" | "check", steps: [{step, part}], issues? }`: a valid declaration
+is `declared`; when omitted the check reverses the validated removal sequence and marks it `check`; a
+rejected declaration keeps its `issues` and fails. Only older reports without the field fall back in the
+panel, labelled as legacy.
+
 **Which path does the exploded view use?** The machine preview reads the latest assembly-check report:
-a declared `insertions` entry that is `free` flies out along `axisWorld` (the clearing side) for
-`clearedAt` mm; the `openedBy` service pose turns with the explode slider from 0 to the declared angle;
-`printInPlace` parts stay put. Without a report the view falls back to the geometric (bounding-box) guess.
+a declared `insertions` entry that is `free` / `blocked-until` flies out along its outward direction
+(`removalDirection`, else `axisWorld` signed by `entrySides`) by `max(clearedAt, its own extent along
+that direction)`; `openedBy` service poses turn with the explode slider from 0 to the declared angle;
+`printInPlace` parts stay put. The exploded view and the assembly view (machine-bar entries **Exploded
+view** and **Assembly view**) share one path extraction (`assembly-path.ts`); the assembly view plays the
+paths in reverse as a step animation according to `assemblySequence` (including reverse `retract` /
+`unseat` / `twist` phases). Without a report the view falls back to the geometric (bounding-box) guess.
 
 **Printed already assembled (`printInPlace`).** Some parts come off the printer already assembled (a
 pin in a sleeve, a hinge) and are not assembly steps. Declare it at the manifest root:

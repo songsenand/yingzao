@@ -2602,22 +2602,26 @@ accept-image-budget 新增断言：用户附件 41→25 的场景里裁剪恰为
 - 面板 `S.bar` 最左侧「项目」下拉：列出发现到的**全部**项目，根项目（如果根自己也是项目）
   和子目录项目**同级**（根用 basename，子目录用 `rel`，统一 `· N零件/M版`）；没有「跟随会话」选项。
   根为 workspace（`cad-workspace.json`）时它本身不出现在列表里。
-  **没有默认选中项**（2026-11-02 决策）：未选择时显示「未选择项目」，不发 products 请求；人类必须
-  显式选一个，切换只改 `?project=`（`client/project.ts` 的 `setProjectOverride`），**并在同一次
-  onChange 里立即 `refreshProducts()`**，不再等 3 s 轮询；只要有发现结果就显示，发现失败时不显示。
-  项目下拉里的 `· N零件/M版` 计数随 products 每次变化重新发现（只读），不再等到会话切换。
+  **默认跟随会话语料**（2026-12-16 决策，取代 2026-11-02 的“无默认”）：没有显式项目时，
+  面板用会话绑定的项目（`/api/cad/binding`），否则会话 cwd；只接受发现列表里的语料（精确、
+  最近祖先、或唯一语料），解析不到才显示「未选择项目」。人类在下拉里选一项即写
+  `setProjectOverride`，跨会话保留；清掉后回到会话默认。切换只改 `?project=`
+  （`client/project.ts`），**并在同一次 onChange 里立即 `refreshProducts()`**，不再等 3 s
+  轮询；只要有发现结果就显示，发现失败时不显示。项目下拉里的 `· N零件/M版` 计数随 products
+  每次变化重新发现（只读），不再等到会话切换。工具侧的写路径仍要求显式项目（2026-11-02 决策不变）。
 - **在途请求按项目区分**（`products-store.ts`）：切项目时新请求立即发出，不等待旧项目的在途
   `/products`；旧回复因 `?project=` 不符被丢弃，不会把上一个项目的树或错误画到新项目上。
 - **写路径按标记**：Agent 的工具从 workingDirectory 起点走 `resolveProjectRoot`，写最近
   `cad-data/project.json` 标记的语料（`projectStoresFor`）。「看 A 写 B」在结构上不可能；
   下拉的 tooltip 明说"只读浏览"。
 
-**边界**：项目选择是**项目**，不是会话事实。会话切换（`refreshProjectScope`）不清空
-override；只有选中项目不在新会话 workspace 的发现列表里时，才清空为「未选择」——**不回落**到
-会话项目或第一项。发现根是**最近的 `cad-workspace.json`；没有标记时是最近的祖先语料**
-（`<dir>/cad-data/`），再没有才是会话 cwd——所以会话 cwd 在项目子目录里（`<project>/src`）时
-仍能看到项目本身，而不是一个空下拉。发现范围不受当前浏览目标影响；不引入语料内"组件"分组
-——跨组件的联合装配检查仍要求所有零件在同一份语料里，那是另一件事。
+**边界**：项目选择是**项目**，不是会话事实。显式 override 在会话切换时不清空；没有 override
+时跟随会话默认（binding 优先，否则 cwd）。只有显式选中项目不在新会话 workspace 的发现列表里时，
+才清空 override 并回落到会话默认（默认也解析不到才显示「未选择」）。发现根是**最近的
+`cad-workspace.json`；没有标记时是最近的祖先语料**（`<dir>/cad-data/`），再没有才是会话 cwd
+——所以会话 cwd 在项目子目录里（`<project>/src`）时仍能看到项目本身，而不是一个空下拉。
+发现范围不受当前浏览目标影响；不引入语料内"组件"分组——跨组件的联合装配检查仍要求所有零件
+在同一份语料里，那是另一件事。
 
 **验证**：B 后 `discoverWorkspaces(examples)` 返回 10 份语料（含 `ball-and-stick` 的 glucose/fructose），
 深度 3 的分子项目可见；不存在的 root → `[]`；单语料 root（`examples/microscope5`）→ `[.] v83`。
@@ -2662,6 +2666,88 @@ host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错
 **验证**：`accept-browse-categories` 增 6 条（装配下 仿真 段仍在、`▶` 只给三种可回放 kind）；
 `accept-run-attention` 10 条（pin 写 run/part/project/seq/note，无会话/未知版本/零引用三种拒绝）；
 `accept-panel-target` / `accept-attention` / `accept-attention-view` / `accept-i18n` / `accept-ui` 全绿。
+
+---
+
+### 20.6 补充（2026-12-16）：机器栏成为固定类型的状态条目；契约声明与检查合并
+
+**机器栏**不再是一个“机器”条目跟着最新 run 换内容。它是一组固定入口（2026-12-16 二审：
+用户明确「装配清单不是没人读的 BOM 表格；要爆炸视图和装配视图，基于现有装配路径做装配步骤动画，
+装配路径要有两个消费者；装配顺序要显式补上」），顺序固定、有数据才出现、缺项不显示、不互换：
+
+- **整机预览**（空间：manifest 的 part@version 拼装整机，3D 舞台按装配位显示）
+- **爆炸视图**（同一份装配路径驱动的静态爆炸：`PartsPreview` 以爆炸态进入，滑块调幅度）
+- **装配视图**（装配步骤动画；见下）
+- **契约**（要求与符合性：当前声明的接口 / 公差 + 最新装配检查 / 历史；宽视图舞台是 3D 零件台）
+- **功能仿真**（时域行为：选中的 motion / physics / fluid run 在舞台播放，含时间轴、播放 / 暂停、
+  关键帧、速度；下方列表点一行就地切换）
+
+**装配清单不做主导航**：不再渲染 BOM 表格视图，只保留整机概览里的「导出 BOM」动作（CSV 七列：
+零件名 / 版本 / 数量 / 材料 / 工艺 / 来源 / 库存编号）。**装配体不单列机器栏**：`validate_assembly`
+是一次运行，仍在「运行」栏的装配体筛选与机器页「证据」页签。
+
+其余栏保持既有固定语义（本轮确认，不随项目数据改成另一种条目）：最近 = MRU ≤5；零件 = 未注销
+零件；运行 = 四类 run（装配体 / 契约 / 仿真 / 检查）；已注销 = 注销件；未登记 = 扫描到的未登记
+文件；版本 = 当前零件的版本。
+
+机器页页签 = 概览 / 爆炸 / 装配 / 契约 / 功能仿真（回放）/ 证据 / 导出 / 用法：
+- **概览** = 整机预览（初始组装态）；**爆炸** = 同一个 `PartsPreview` 初始爆炸（key 随页签重挂载）；
+- **装配** = `AssemblyPlaybackView`（占满舞台，沿用 `PlaybackFrame` 的视口 / 传输条 / 视图背景 rail）；
+- **契约** = 宽视图（舞台 ≥640px）最新装配检查的 3D 零件台，窄视图退回声明 / 检查页；
+- **功能仿真** = 仿真播放器（列表默认选中最新 sim run，点行就地切换，不跳运行页；run 报告 / 几何
+  仍可从「证据」或导航「运行」进入）；**证据**是全高列表、不渲染舞台；导出 / 用法沿用。
+机器级 run 不再自动成为机器页的选中记录（只有回放页签默认选中最新 sim run 用于播放）。
+`machineStage` 布尔量只对从零件页打开的整机预览 / 整机爆炸生效（`kind === 'part'`）或机器页自身，
+导航到 run / 零件时清掉，避免整机舞台盖住回放。静态整机预览的传输条把「存图」直接放在可见行，
+不再套只含存图的「更多（导出 / 显示 / 分析）」；回放播放器的「更多」保留导出 / 分析 / 图例。
+
+**装配路径的两个消费者**：`src/client/assembly-path.ts` 的 `motionFromInsertion`（方向 / 行程 /
+`twist` / `unseatMm` / `retract`）与 `resolveAssemblyPlan`（顺序 + 每步运动）被两处共用：
+爆炸视图（`explode.ts` 的 `hintsFromCheck` 调同一提取函数）与装配视图（`AssemblyPlaybackView`）。
+`PartSpec.nodeId` 携带节点 id（显示名可能与 id 不同，例如 `housing` vs `壳体（含内齿圈）`），
+报告 `insertions[].part` / `assemblySequence[].part` 按节点 id 匹配，修掉之前按显示名对不上而
+退回几何猜测的错配。`attachTo` 成员随宿主刚体移动，不单独成步；`printInPlace` / `insertionWaived`
+停在装配位。
+
+**装配顺序（显式补上）**：
+- 契约 `assembly.json` 的每个 assembly 节点（含 root 与子装配）可写可选 `assemblySequence`：
+  该层参与装配的直接子节点 id，按安装先后排列（先装在先）；只列 `free` / `blocked-until` 的
+  零件或子装配单元，不列 `attachedTo` 成员、`printInPlace`、`insertionWaived`、`blocked` / `skipped`。
+  结构校验在 `manifest.ts` 的 `validateManifest`（assembly 节点、数组、去重、直接子节点）与 JSON Schema。
+- 语义校验在 `insertions.ts` 的 `buildAssemblySequence`：必须恰好覆盖本层可安装步骤一次，且满足
+  `blocked-until` 的 `order.removedBefore` 逆序约束（B 的 `removedBefore` 含 R ⇒ 安装顺序 B 在 R 前）。
+- 报告 `assembly-check` 必带 `assemblySequence: { source: 'declared' | 'check', steps: [{step, part}],
+  issues? }`：声明合法 → `declared`；未声明 → 由检查器已验证的拆卸 `sequence` 反转并按可安装步骤过滤
+  （补齐未出现的步骤），标 `check`；声明非法 → `issues`（报告仍带可用顺序，`source:'check'`），
+  `overallStatus=fail`、`check_assembly` judgement `excluded`。嵌套子装配层同样校验，其 issues 合入报告。
+- `check_assembly` 工具输出 schema / 返回值带 `assemblySequence`；`applyInsertionResults` 写入报告并让
+  issues 参与判定。旧报告（该字段出现前生成的 run）没有字段时，客户端只在装配视图回退推导并标
+  「旧报告回退」；新检查一律使用报告字段。
+
+**装配视图**：`AssemblyPlaybackView` 取最新 assembly-check 报告（`/api/cad/run/report?id=<runId>`），
+载入零件 STL，固定取景为「装配位 + 各步外侧起点」的并集；时间轴 `pos ∈ [0, N]`，每步约 0.8s，
+速度 0.5/1/2/4×，支持播放 / 暂停 / 上一步 / 下一步 / 拖时间轴 / 跳步下拉。单步姿态是拆卸路径的
+逆序：起点在座装位沿出向外移 `span`（另加 `retract` / `unseat` 偏移，若有 `twist` 先带转角）→
+主行程沿 `-dir` 回到预落位 → 逆 `twist` → 逆 `unseat` → 逆 `retract`。`blocked` / `skipped` 不进
+动画并在数据条标数量，`snap` / 压装不编造形变；步骤说明与 `source` 标注在播放器数据条。
+
+**契约**把 `assembly.json` 的接口声明和最新装配检查合并在一个“契约”页：声明区列接口、类型、
+严重级、公差；检查区列最新 run、判定、时间、来源并链接报告；历史检查从该页进入，不再另设
+“装配检查”选择器条目。宽视图的契约页舞台仍显示最新检查的 **3D 零件台**（铭牌、侧表、点击钉住），
+不把 3D 标识牌藏进“看报告”；该舞台由契约页自己取最新检查的 report 计算，不是把机器页换回
+最新 run。数据模型仍分开（声明是工件，检查是 run），`parseMachine` 保留接口明细。
+
+**视口 chrome**以零件视口为唯一标准：工具顺序 = 截图 → 标注 → 测量 → 壁厚 → 剖切 → 热力图（各
+视口按能力取子集，顺序不变）；视图/背景 rail 共用同一组文案与位置；视图、背景、复原走同一
+popover；悬浮零件列表统一“静止半透明（0.4）/ hover 不透明（0.98）+ blur”；合同零件台的视图按钮
+移到右上并与视口 rail 同 label（顶 / 等轴 / 复原视图），截图移到左上。签名与语言由 `ui.tool.*` /
+`ui.view.*` 一处提供。
+
+**验证**：`accept-assembly-sequence`（17 项：manifest 结构、声明覆盖/逆序约束、未声明反推、
+报告 wiring / fail）、`accept-assembly-plan`（8 项：共享路径提取与 legacy 回退）；`accept-insert-path`
+全绿；`accept-machine`（含接口明细）；`accept-project-scope`；`accept-ui` 的 `machine`（5 项机器栏、
+不含装配清单/装配体、页签含爆炸/装配）/ `machine-contract` / `navmap` / `playback*` / `layout-380`;
+`accept-ui-i18n` / `accept-i18n`；沙箱实拍见 2026-12-16 的 machine / explode / assembly / contract 截图。
 
 ---
 

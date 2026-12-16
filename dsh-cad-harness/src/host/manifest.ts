@@ -432,6 +432,17 @@ export interface ManifestNode {
    * the root host is the one that travels. See `groups.ts`.
    */
   attachedTo?: string;
+  /**
+   * Optional EXPLICIT installation order for THIS assembly level: direct-child
+   * ids in assembly order (first installed first). Lists only children that
+   * are assembly steps (a part or subassembly unit with an insertion path);
+   * attachedTo members, printInPlace parts and waived parts are not steps and
+   * are not listed. Absent: the check reports a geometry-valid order derived
+   * from its removal sequence with source:"check". Present: the check verifies
+   * that it covers the steps exactly once and agrees with the blocked-until
+   * order constraints, and reports it with source:"declared".
+   */
+  assemblySequence?: string[];
   children?: ManifestNode[];
   interfaces?: ManifestInterface[];
 }
@@ -1371,6 +1382,38 @@ function checkNode(node: unknown, ptr: string, isRoot: boolean, ids: Set<string>
       issues.push({ path: `${ptr}/features`, expected: 'a part node (features describe a part version)', got: `kind "${got(node.kind)}"` });
     } else {
       checkFeatures(node.features, `${ptr}/features`, issues);
+    }
+  }
+
+  if (node.assemblySequence !== undefined) {
+    if (node.kind !== 'assembly') {
+      issues.push({
+        path: `${ptr}/assemblySequence`,
+        expected: 'an assembly node (the explicit installation order belongs to a level)',
+        got: `kind "${got(node.kind)}"`,
+      });
+    } else if (!Array.isArray(node.assemblySequence)) {
+      issues.push({ path: `${ptr}/assemblySequence`, expected: 'an array of direct-child ids in installation order', got: got(node.assemblySequence) });
+    } else {
+      const direct = new Set<string>((Array.isArray(node.children) ? node.children : [])
+        .map((c: any) => c?.id).filter((id: unknown): id is string => typeof id === 'string'));
+      const seen = new Set<string>();
+      node.assemblySequence.forEach((id: unknown, i: number) => {
+        if (typeof id !== 'string' || !id.trim()) {
+          issues.push({ path: `${ptr}/assemblySequence/${i}`, expected: 'a direct-child node id', got: got(id) });
+        } else if (seen.has(id)) {
+          issues.push({ path: `${ptr}/assemblySequence/${i}`, expected: 'each installation step listed once', got: `duplicate "${id}"` });
+        } else {
+          seen.add(id);
+          if (!direct.has(id)) {
+            issues.push({
+              path: `${ptr}/assemblySequence/${i}`,
+              expected: `a direct child of "${node.id}"`, got: `"${id}"`,
+              hint: 'the installation order is per level: a subassembly unit is one step here, and its own children are ordered on that unit',
+            });
+          }
+        }
+      });
     }
   }
 

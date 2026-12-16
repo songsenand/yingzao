@@ -125,7 +125,7 @@ Validate the assembly manifest (BOM + interface contracts): distance (datum-kind
 cad_assembly({ action: "check", args: { manifestPath: "…" } })
 ```
 
-returns: `overallStatus`, `judgement`, `judgedBy`, `manifestPath`, `contractRevision`, `contractHash`, `adjacencyThresholdMm`, `summary`, `features`, `printInPlace`, `insertions`, `insertionCoverage`, `insertionScope`, `hardViolations`, `intentFlags`, `skipped`, `undeclared`
+returns: `overallStatus`, `judgement`, `judgedBy`, `manifestPath`, `contractRevision`, `contractHash`, `adjacencyThresholdMm`, `summary`, `features`, `printInPlace`, `insertions`, `insertionCoverage`, `insertionScope`, `assemblySequence`, `hardViolations`, `intentFlags`, `skipped`, `undeclared`
 
 
 ## `check_cnc_access`

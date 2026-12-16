@@ -125,9 +125,96 @@ export interface InsertionCoverage {
   notAnAssemblyStep: string[];
 }
 
+export interface AssemblySequenceStep {
+  /** 1-based installation step. */
+  step: number;
+  /** Manifest node id of the part or subassembly unit installed at this step. */
+  part: string;
+}
+
+export interface AssemblySequenceReport {
+  /** declared = the manifest's assemblySequence passed validation; check = derived from the removal sequence. */
+  source: 'declared' | 'check';
+  /** Installation order (first installed first). */
+  steps: AssemblySequenceStep[];
+  /** Why a declared order was rejected; non-empty fails the check. */
+  issues?: string[];
+}
+
 export interface InsertionCheck {
   results: InsertionResult[];
   coverage: InsertionCoverage;
+  assemblySequence?: AssemblySequenceReport;
+}
+
+/**
+ * Resolve the assembly order for one level:
+ * - an explicit `assemblySequence` is accepted only when it lists every
+ *   installable step (free / blocked-until) exactly once and every blocked-until
+ *   witness is installed before all parts that must be removed before it
+ *   (assembly is the reverse of removal);
+ * - otherwise (absent or rejected) the order is the validated removal sequence
+ *   reversed, filtered to installable steps. A rejected declaration keeps its
+ *   issues so the check fails and the UI can say why.
+ */
+export function buildAssemblySequence(
+  declared: unknown,
+  results: readonly InsertionResult[],
+  removalSequence: readonly { step: number; name: string }[] = [],
+): AssemblySequenceReport {
+  const installable = results.filter((r) => r.verdict === 'free' || r.verdict === 'blocked-until');
+  const stepIds: string[] = [];
+  for (const r of installable) if (!stepIds.includes(r.part)) stepIds.push(r.part);
+  const stepSet = new Set(stepIds);
+  const derived = (): AssemblySequenceReport => {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    for (let i = removalSequence.length - 1; i >= 0; i--) {
+      const name = removalSequence[i]!.name;
+      if (stepSet.has(name) && !seen.has(name)) { seen.add(name); ordered.push(name); }
+    }
+    for (const id of stepIds) if (!seen.has(id)) { seen.add(id); ordered.push(id); }
+    return { source: 'check', steps: ordered.map((part, index) => ({ step: index + 1, part })) };
+  };
+  if (declared === undefined) return derived();
+  const issues: string[] = [];
+  if (!Array.isArray(declared)) {
+    issues.push('assemblySequence must be an array of node ids');
+  } else {
+    const seen = new Set<string>();
+    declared.forEach((id: unknown, i: number) => {
+      if (typeof id !== 'string' || !id) {
+        issues.push(`assemblySequence[${i}] is not a node id`);
+        return;
+      }
+      if (seen.has(id)) {
+        issues.push(`assemblySequence lists "${id}" more than once`);
+        return;
+      }
+      seen.add(id);
+      if (!stepSet.has(id)) {
+        issues.push(`assemblySequence lists "${id}", which is not an installable step in this check (blocked, skipped, waived, grouped, printed-in-place, or unknown)`);
+      }
+    });
+    for (const id of stepIds) if (!seen.has(id)) issues.push(`assemblySequence omits installation step "${id}"`);
+    if (issues.length === 0) {
+      const pos = new Map<string, number>();
+      (declared as string[]).forEach((id, i) => pos.set(id, i));
+      for (const r of installable) {
+        if (r.verdict !== 'blocked-until') continue;
+        for (const before of r.order?.removedBefore ?? []) {
+          if (!pos.has(before)) continue;
+          if (pos.get(r.part)! >= pos.get(before)!) {
+            issues.push(`assemblySequence installs "${r.part}" after "${before}", but the removal check requires "${before}" to be removed before "${r.part}" (assembly must install "${r.part}" first)`);
+          }
+        }
+      }
+    }
+  }
+  if (issues.length === 0) {
+    return { source: 'declared', steps: (declared as string[]).map((part, i) => ({ step: i + 1, part })) };
+  }
+  return { ...derived(), issues };
 }
 
 /** Measurement tolerance for "contact, not interference", mm3. This is noise
@@ -154,6 +241,7 @@ export function applyInsertionResults(
   report: {
     insertions?: InsertionResult[];
     insertionCoverage?: InsertionCoverage;
+    assemblySequence?: AssemblySequenceReport;
     insertionScope?: string;
     overallStatus: 'pass' | 'check' | 'fail';
     summary: {
@@ -165,6 +253,7 @@ export function applyInsertionResults(
   },
   results: InsertionResult[],
   coverage?: InsertionCoverage,
+  assemblySequence?: AssemblySequenceReport,
 ): void {
   // Without coverage this is the geometry-only helper the older tests call; with
   // coverage it is the contract gate (a part nobody accounted for is not a pass).
@@ -191,6 +280,10 @@ export function applyInsertionResults(
         }
       : {}),
   };
+  if (assemblySequence) {
+    report.assemblySequence = assemblySequence;
+    if ((assemblySequence.issues?.length ?? 0) > 0) report.overallStatus = 'fail';
+  }
   if (report.summary.insertions.blocked > 0) report.overallStatus = 'fail';
   else if ((coverage?.missing ?? 0) > 0) report.overallStatus = 'fail';
   else if ((report.summary.insertions.skipped > 0 || (coverage?.waived ?? 0) > 0) && report.overallStatus === 'pass') {
@@ -365,15 +458,29 @@ async function checkOneLevel(
   const nonRemovable = [...new Set((manifest.printInPlace ?? []).flatMap((p) => [p.a, p.b]))];
   const interfaces = collectInterfaces(manifest.root);
   const poseCache = new Map<string, { bytes: Uint8Array; aabb: { min: [number, number, number]; max: [number, number, number] } }>();
+  // The worker's removal sequence (all movable bodies, one pass per step) is
+  // the geometry-validated order; the assembly order is its reverse.
+  let removalSequence: { step: number; name: string; direction: number[]; removedBefore?: string[] }[] = [];
 
   // Nothing declared: the coverage rows are the answer, and no sweep is needed.
-  if (targets.length === 0) return { results: [], coverage };
+  if (targets.length === 0) {
+    return {
+      results: [],
+      coverage,
+      assemblySequence: buildAssemblySequence(manifest.root.assemblySequence, [], removalSequence),
+    };
+  }
 
   // A lone part has nothing to collide with, so a worker call would be rejected
   // ("retention needs at least two parts"). Answer it here: the path is clear by
   // definition, which is exactly why a single-part assembly must still declare one.
   if (flats.length === 1) {
-    return { results: await singlePartInsertions(store, flats[0]!), coverage };
+    const results = await singlePartInsertions(store, flats[0]!);
+    return {
+      results,
+      coverage,
+      assemblySequence: buildAssemblySequence(manifest.root.assemblySequence, results, removalSequence),
+    };
   }
 
   // One shared view of the placed geometry. A posed part is baked into world
@@ -457,10 +564,22 @@ async function checkOneLevel(
   if (sweepParts.length === 1 && targets.length > 0) {
     const only = sweepParts[0]!.name;
     const unit = units.find((u) => u.id === only);
-    if (unit) return { results: singleUnitInsertions(unit), coverage };
+    if (unit) {
+      const results = singleUnitInsertions(unit);
+      return {
+        results,
+        coverage,
+        assemblySequence: buildAssemblySequence(manifest.root.assemblySequence, results, removalSequence),
+      };
+    }
     const onlyFlat = flats.find((f) => f.node.id === only);
     if (onlyFlat && flats.every((f) => f.node.id === only || memberIds.has(f.node.id) || unitLeaves.has(f.node.id))) {
-      return { results: await singlePartInsertions(store, onlyFlat), coverage };
+      const results = await singlePartInsertions(store, onlyFlat);
+      return {
+        results,
+        coverage,
+        assemblySequence: buildAssemblySequence(manifest.root.assemblySequence, results, removalSequence),
+      };
     }
   }
 
@@ -784,6 +903,7 @@ async function checkOneLevel(
         // short can hide a blocker (the welded-canopy fixture read `free` at
         // travel 10.5 and `blocked @18.5` at 33 — same geometry).
         report = await sweep(posed, true);
+        if ((report.sequence?.length ?? 0) > removalSequence.length) removalSequence = report.sequence ?? [];
       } catch (error) {
         results.push(skip(`the sweep failed: ${(error as Error).message}`));
         continue;
@@ -1030,7 +1150,11 @@ async function checkOneLevel(
       });
     }
   }
-  return { results, coverage };
+  return {
+    results,
+    coverage,
+    assemblySequence: buildAssemblySequence(manifest.root.assemblySequence, results, removalSequence),
+  };
 }
 
 /** Geometry-only view kept for callers that do not judge coverage. */
@@ -1370,10 +1494,21 @@ export async function checkManifestInsertionsDetailed(
   const level = await checkOneLevel(store, manifestPath);
   const manifest = await loadAssemblyManifest(manifestPath);
   const results = [...level.results];
+  const issues = [...(level.assemblySequence?.issues ?? [])];
   for (const unit of assemblyUnits(manifest.root)) {
     const child = await checkUnitLevel(store, manifest, unit);
     results.push(...child.results);
     mergeCoverage(level.coverage, child.coverage);
+    if (child.assemblySequence?.issues?.length) {
+      issues.push(...child.assemblySequence.issues.map((s) => `${unit.id}: ${s}`));
+    }
   }
-  return { results, coverage: level.coverage };
+  if (level.assemblySequence && issues.length > 0) {
+    level.assemblySequence = { ...level.assemblySequence, issues };
+  }
+  return {
+    results,
+    coverage: level.coverage,
+    ...(level.assemblySequence ? { assemblySequence: level.assemblySequence } : {}),
+  };
 }

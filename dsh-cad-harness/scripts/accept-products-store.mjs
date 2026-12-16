@@ -25,7 +25,7 @@ globalThis.fetch = async () => {
 };
 
 const { subscribeProducts, refreshProducts, productsSnapshot } = await import('../src/client/products-store.ts');
-const { setProjectOverride } = await import('../src/client/project.ts');
+const { setProjectOverride, setConversationProject } = await import('../src/client/project.ts');
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -33,11 +33,24 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
 };
 
-// The panel has no default project: an empty path must not fetch at all.
+// With neither a conversation default nor a selection, there is no project to
+// ask about: no request at all.
 setProjectOverride(null);
+setConversationProject(null);
 await refreshProducts();
 check(calls === 0 && productsSnapshot().data === null,
-  'no project selected → no request (no cwd/root default)', `${calls} calls`);
+  'no conversation default and no selection → no request', `${calls} calls`);
+// The conversation default is a real request target. It is not the host cwd,
+// and the panel sets it from the session binding / working directory.
+calls = 0;
+setConversationProject('/tmp/cad-conversation-default');
+await refreshProducts();
+check(calls === 1, 'the conversation default is requested once', `${calls} calls`);
+setConversationProject(null);
+calls = 0;
+await refreshProducts();
+check(calls === 0 && productsSnapshot().data === null,
+  'clearing the conversation default clears the tree and stops requesting', `${calls} calls`);
 setProjectOverride('/tmp/cad-products-store-project');
 
 const seen = [];

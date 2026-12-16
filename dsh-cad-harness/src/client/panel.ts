@@ -7,6 +7,7 @@ import { t, t as tr, useLocaleRevision } from './i18n.ts';
 import {
   currentProject, currentSessionId, currentSessionPreset, currentSessionBlank, cadMissingToolsNotice, environmentNotice,
   refreshProjectScope, withProject, setProjectOverride, projectOverride, sessionCwd,
+  setConversationProject, conversationProject, projectForDefault,
   type CadScope,
 } from './project';
 import * as THREE from 'three';
@@ -19,7 +20,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { fraction, readBodyWithProgress, type Progress } from './stream-progress';
 import { sharedMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
-import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, RunKeyframeStrip, type PartSpec } from './playback';
+import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
@@ -709,7 +710,7 @@ const S: Record<string, React.CSSProperties> = {
   // header rows (4 x 26px), so the height the table of contents used to eat now
   // holds content. Fixed height, like every region except the viewport.
   tabs: {
-    display: 'flex', alignItems: 'center', gap: 3, flex: 'none',
+    display: 'flex', alignItems: 'center', gap: 2, flex: 'none',
     height: 26, flexWrap: 'nowrap', overflow: 'hidden',
   },
   // The section body. FIXED basis (see the strip above): with `flex-basis: auto`
@@ -762,12 +763,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [error, setError] = useState<string | null>(null);
   /**
    * Which PROJECT the panel is looking at. '' until the project list resolves;
-   * after that it is an absolute project dir selected in the project dropdown.
-   * There is no "follow the session" mode: the root corpus and a nested corpus
-   * are peers, and a selection survives a session switch when the project is
-   * still in the new session's workspace.
+   * after that it is an absolute project dir. Without an explicit selection the
+   * panel follows the conversation default (binding, else cwd); a human pick is
+   * an override and survives a session switch while that project still exists.
    */
-  const [workspaceCwd, setWorkspaceCwd] = useState<string>(() => projectOverride() ?? '');
+  const [workspaceCwd, setWorkspaceCwd] = useState<string>(() => projectOverride() ?? currentProject());
   /** Corpora discoverable under the session's workspace root. */
   const [workspaces, setWorkspaces] = useState<WorkspaceEntry[]>([]);
   /**
@@ -780,6 +780,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [workspacesReady, setWorkspacesReady] = useState(false);
   /** Bumped on a session switch so the discovery effect re-runs. */
   const [scopeTick, setScopeTick] = useState(0);
+  /**
+   * The active session and its conversation-scoped default corpus. The panel is
+   * a shared tab, so these move when the human switches conversations; an
+   * explicit project selection (override) still wins over the default.
+   */
+  const [sessionIdState, setSessionIdState] = useState<string>(() => currentSessionId());
+  const [defaultProject, setDefaultProject] = useState<string>(() => conversationProject());
   /**
    * Bumped when the products tree changes. The project dropdown shows each
    * corpus's part/version COUNTS, and those counts only move when a tool writes;
@@ -844,7 +851,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [attentionBack, setAttentionBack] = useState<
     { project: string; kind: string; subject: string; record: string | null } | null
   >(null);
-  /** The project the panel is showing: the explicit selection, else none. */
+  /** The project the panel is showing: explicit selection, else conversation default. */
   const currentViewProject = () => workspaceCwd || currentProject();
   /** What the view is, for the target effect (which must not re-subscribe). */
   const viewStateRef = useRef<{ project: string; kind: string }>({ project: '', kind: 'machine' });
@@ -1251,6 +1258,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // not in a dialog: the user asked "为啥不能直接在视口里面显示？" after the first
   // cut opened a modal. Explode lives inside PartsPreview either way.
   const [machineStage, setMachineStage] = useState(false);
+  /**
+   * The whole-machine preview is the machine page's own stage. `machineStage`
+   * remains the flag for opening the preview from a PART page; on the machine
+   * page itself there is no "back to part" state to leave.
+   */
+  const machineStageActive = (kind === 'machine' && Boolean(machine))
+    || (machineStage && kind === 'part');
   // Whether that stage view opens already exploded. Two entry points share it:
   // 整机页's 整机预览 opens at the authored pose, while the viewport's 整机爆炸
   // chip opens exploded — the exploded view is what the chip promises, and the
@@ -1335,9 +1349,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // A run is MACHINE-level when it cites two or more parts: that is the machine's
   // evidence. One part means the evidence belongs under that part, not at the top.
   const partOfVersion = new Map<string, string>();
-  const partByName = new Map<string, string>();
   for (const p of parts) {
-    partByName.set(p.name, p.id);
     for (const v of p.versions) partOfVersion.set(v.id, p.id);
   }
   const ownersOfRun = (r: RunProduct): Set<string> =>
@@ -1366,7 +1378,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ? currentPart.versions.slice().sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0))
       : (subjectId === SCENE ? scene : [])
   );
-  const flatCategoryRuns: PartRecord[] | null = kind === 'machine' ? machineRuns
+  // The machine page is the MACHINE, not whichever run happens to be newest.
+  // Runs are reached from their own 运行 pages or the machine's evidence/replay
+  // lists; clearing this list removes the old auto-land on a machine run.
+  const flatCategoryRuns: PartRecord[] | null = kind === 'machine' ? []
     : kind === 'sim' ? simRuns
     : kind === 'assembly' ? assemblyRuns
     : kind === 'check' ? checkRuns
@@ -1384,6 +1399,32 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const version: VersionProduct | null = record?.type === 'version' ? record : null;
   const run: RunProduct | null = record?.type === 'run' ? record : null;
   /**
+   * The latest contract check while the machine's 契约 tab is open. Its bench
+   * is the 3D reading of the contract — the same placard view the check run
+   * page shows — so it must not disappear when declaration and check share one
+   * navigation entry.
+   */
+  const contractRun: RunProduct | null = kind === 'machine' && tab === 'contract'
+    ? (contractRuns[0] ?? null) : null;
+  /**
+   * 功能仿真 is the machine's TIME-DOMAIN information: the selected sim run
+   * (newest by default) plays in the viewport with its transport/timeline,
+   * while the list below switches runs. It is not the machine preview with a
+   * list under it.
+   */
+  const machineReplayRun: RunProduct | null = kind === 'machine' && tab === 'replay' && recordId
+    ? (simRuns.find((r) => r.id === recordId) ?? null)
+    : null;
+  /** What the viewport actually shows: the picked run, the replay run, or nothing. */
+  const stageRun = machineReplayRun ?? run;
+  /**
+   * 证据 is the machine run list: a table, not another copy of the machine
+   * preview, so it takes the stage height instead of repeating the 3D picture.
+   */
+  const machineListMode = kind === 'machine' && tab === 'evidence';
+  /** 装配视图 owns the stage (the assembly-step player). */
+  const machineAssemblyView = kind === 'machine' && tab === 'assembly';
+  /**
    * A contract check has no geometry, so there is no 4:3 frame for the viewport to
    * protect: the document takes the stage and the function area keeps only its
    * minimum. This is NOT "making it look different" — tokens, type scale, tab
@@ -1391,7 +1432,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * a page with no picture is allowed to spend on nothing. A manual split still
    * wins (the user dragged it for a reason).
    */
-  const reportOnly = Boolean(run && !run.hasGeometry);
+  const reportOnly = Boolean(stageRun && !stageRun.hasGeometry);
   const stageBody = reportOnly && bodyH === null ? BODY_MIN_PX : bodyHeight;
   const versionId = version?.id ?? null;
   // What the viewport shows: a version's stored mesh, or an unregistered file's
@@ -1655,17 +1696,19 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A run's report is fetched on selection (and only for runs).
+  // A run's report is fetched on selection, and for the latest contract check
+  // while the machine's 契约 tab is open (its bench needs the per-part rows).
+  const reportRun = stageRun ?? contractRun;
   useEffect(() => {
     setRunReport(null);
-    if (!run) return;
+    if (!reportRun) return;
     let dead = false;
-    fetch(withProject(`/api/cad/run/report?id=${encodeURIComponent(run.id)}`))
+    fetch(withProject(`/api/cad/run/report?id=${encodeURIComponent(reportRun.id)}`))
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (!dead) setRunReport(d); })
       .catch(() => { /* the entry itself still renders */ });
     return () => { dead = true; };
-  }, [run?.id]);
+  }, [reportRun?.id]);
 
   // Repaint the ground when the choice changes. Deliberately NOT a scene
   // rebuild: `scene.background` is one property, and rebuilding would burn a
@@ -1720,9 +1763,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         setRecordId(null);
         setRunReport(null);
         setError(null);
-        // The project selection is NOT cleared here: a project is a project, not
-        // a session fact. The discovery effect below re-lists projects under the
-        // new session's workspace and keeps the selection if it is still present.
+        // An EXPLICIT project selection is not cleared here: a project is a
+        // project, not a session fact. With no override, the binding effect below
+        // follows the new conversation's corpus; the discovery list keeps the
+        // selection only if it is still present.
         // The 未登记 list and any selected file belong to the old session's
         // workspace; a path from there is not addressable in the new one.
         setUnregistered([]);
@@ -1757,6 +1801,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const dir = sessionCwd();
       setSessionDir((cur) => (cur === dir ? cur : dir));
       const active = currentSessionId();
+      setSessionIdState((cur) => (cur === active ? cur : active));
       if (active && lastSessionRef.current && active !== lastSessionRef.current) {
         // Same project, different conversation: the corpus is shared but the
         // old conversation's part/version must not stay in the viewport.
@@ -1778,6 +1823,34 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const timer = setInterval(sync, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // The conversation's corpus is the panel's default view. The host knows the
+  // explicit binding (`bind_project`); without one the session cwd is the only
+  // fact. The panel is read-only, so following it cannot change where the tools
+  // write — that path still requires an explicit project of its own.
+  useEffect(() => {
+    let dead = false;
+    const fallback = sessionDir || sessionCwd();
+    const choose = (bound: string) => {
+      if (dead) return;
+      const chosen = bound || fallback;
+      // The dispatcher resolves the candidate against the discovery list; do
+      // not expose an unresolved path (a workspace container, say) as the
+      // request target in the meantime.
+      if (!chosen) setConversationProject(null);
+      setDefaultProject(chosen);
+    };
+    if (!sessionIdState) { choose(''); return () => { dead = true; }; }
+    fetch(`/api/cad/binding?session=${encodeURIComponent(sessionIdState)}`, {
+      headers: { accept: 'application/json' },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { projectRoot?: unknown } | null) => {
+        choose(typeof d?.projectRoot === 'string' ? d.projectRoot.trim() : '');
+      })
+      .catch(() => { choose(''); });
+    return () => { dead = true; };
+  }, [sessionIdState, sessionDir]);
 
   // Discover the corpora under this SESSION's workspace root (read-only).
   // Deliberately keyed on the session cwd, not on the pinned workspace: the
@@ -1805,10 +1878,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     return () => { dead = true; };
   }, [scopeTick, sessionDir, workspaceTick]);
 
-  // Validate the explicit selection; NEVER pick a default. If the selected
-  // project disappears (session switch / deleted corpus), clear the view and
-  // show the "not selected" state. Root is not preferred, and neither is the
-  // session's own corpus: the human (or the LLM, on the tool side) must name a path.
+  // Validate the selection against the discovered list. If an explicit project
+  // disappears (deleted corpus / new workspace), drop the override; the effect
+  // below then falls back to the conversation default. Only when that default
+  // cannot be resolved either is the "not selected" state shown.
   useEffect(() => {
     if (!workspaceCwd || !workspacesReady) return;
     if (workspaces.some((w) => w.cwd === workspaceCwd)) return;
@@ -1825,6 +1898,48 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setFileSubject('');
     setFileMeta(null);
   }, [workspaces, workspaceCwd]);
+
+  // Follow the conversation until the human pins a different project. An
+  // explicit override (including an agent navigation) always wins; this only
+  // fills the "nothing selected yet" case with the conversation's own corpus.
+  useEffect(() => {
+    if (!workspacesReady || !defaultProject || projectOverride()) return;
+    const target = projectForDefault(defaultProject, workspaces);
+    if (!target) {
+      // A workspace container with several corpora (or a cwd we cannot map)
+      // has no safe default. Do not keep querying a path that is not a corpus.
+      setConversationProject(null);
+      if (!workspaceCwd) return;
+      setWorkspaceCwd('');
+      prevIdsRef.current = new Set();
+      subjectRef.current = '';
+      setParts([]);
+      setScene([]);
+      setSubjectId('');
+      setRecordId(null);
+      setRunReport(null);
+      setError(null);
+      setUnregistered([]);
+      setFileSubject('');
+      setFileMeta(null);
+      return;
+    }
+    setConversationProject(target);
+    if (target === workspaceCwd) return;
+    setWorkspaceCwd(target);
+    prevIdsRef.current = new Set();
+    subjectRef.current = '';
+    setParts([]);
+    setScene([]);
+    setSubjectId('');
+    setRecordId(null);
+    setRunReport(null);
+    setError(null);
+    setUnregistered([]);
+    setFileSubject('');
+    setFileMeta(null);
+    void refreshProducts();
+  }, [workspaces, workspacesReady, defaultProject, workspaceCwd]);
 
   // (Re)build the Three.js scene whenever the selected *version* changes.
   // Run products render through their own view instead.
@@ -1979,10 +2094,19 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             { url: res.url.split('?')[0], v: new URL(res.url, location.origin).searchParams.get('v'), body: Boolean(res.body), reader: typeof (res.body as any)?.getReader },
           ];
           try {
+            // The pill needs a few updates, not one React render per network
+            // chunk: a 20 MB STL arrives in hundreds of chunks, and every
+            // `setLoadProgress` repaints this whole panel. Throttle to ~10 Hz
+            // while bytes are moving; the terminal tick always lands.
+            let lastProgressAt = 0;
             buf = await readBodyWithProgress(res, (p) => {
               // Debug hook for `?assert=load-progress`: distinguishes "the stream
               // never ticked" from "it ticked but the pill did not render".
               (globalThis as unknown as { __loadTicks?: number }).__loadTicks = ((globalThis as any).__loadTicks ?? 0) + 1;
+              const now = performance.now();
+              const terminal = p.total !== null && p.done >= p.total;
+              if (!terminal && now - lastProgressAt < 100) return;
+              lastProgressAt = now;
               setLoadProgress(p);
             });
           } finally {
@@ -2385,8 +2509,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       disposed = true;
       versionSceneRef.current = null;
       versionResetRef.current = null;
+      const ownedMesh = meshRef.current;
+      const ownedPick = pickMeshRef.current;
+      const ownedTint = tintRef.current;
       pickMeshRef.current = null;
       tintRef.current = null;
+      // The three meshes share one geometry. Nothing else owns it: the context
+      // loss below frees the GPU copy, but the JS arrays (tens of MB on a large
+      // STL) otherwise wait for GC while the next version is already loading.
+      ownedMesh?.geometry.dispose();
+      const ownedMaterials = [ownedMesh?.material, ownedPick?.material, ownedTint?.material];
+      for (const m of ownedMaterials) {
+        if (Array.isArray(m)) m.forEach((x) => x.dispose());
+        else (m as THREE.Material | undefined)?.dispose();
+      }
+      meshRef.current = null;
       life.abort();
       cleanupResize?.();
       glSurface.removeEventListener('webglcontextlost', onContextLost as EventListener, false);
@@ -3837,8 +3974,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const statusIdentity = record
     ? [record.id, run ? RUN_KIND_LABEL[run.kind] : t('ui.nav.versions'), revText, fmtTime(record.timestamp)]
       .filter(Boolean).join(' · ')
-    : (parts.length === 0 ? tr('ui.status.noParts') : activeParts.length === 0 ? tr('ui.status.onlyRetired') : tr('ui.status.noRecords'));  // The description is the elidable tail: identity and revision come first.
-  const statusDetail = record ? (run ? run.summary || runTitle(run) : version?.title ?? '') : '';
+    : kind === 'machine' && machine
+      ? machine.name
+      : (parts.length === 0 ? tr('ui.status.noParts') : activeParts.length === 0 ? tr('ui.status.onlyRetired') : tr('ui.status.noRecords'));  // The description is the elidable tail: identity and revision come first.
+  const statusDetail = record
+    ? (run ? run.summary || runTitle(run) : version?.title ?? '')
+    : kind === 'machine' && machine
+      ? tr('ui.machine.summary', { nodes: machine.nodes.length, parts: machine.distinctParts, runs: machineRuns.length })
+      : '';
   const statusTooltip = record
     ? [
       statusIdentity, statusDetail,
@@ -3963,11 +4106,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const tabs: { id: string; label: string }[] = kind === 'machine'
     ? [
       { id: 'overview', label: t('ui.tab.overview') },
-      { id: 'evidence', label: `${t('ui.tab.evidence')}${machineRuns.length ? ` ${machineRuns.length}` : ''}` },
-      // One page that answers "where do I watch it": all three playback kinds,
-      // including the ones the machine evidence list would not carry.
+      { id: 'explode', label: t('ui.tab.explode') },
+      ...(contractRuns.length > 0 ? [{ id: 'assembly', label: t('ui.tab.assembly') }] : []),
+      { id: 'contract', label: t('ui.tab.contract') },
+      // 功能仿真: one page that answers "where do I watch it" (all playback kinds).
       ...(simRuns.length ? [{ id: 'replay', label: `${t('ui.tab.replay')} ${simRuns.length}` }] : []),
-      { id: 'nodes', label: `${t('ui.tab.nodes')}${machine ? ` ${machine.nodes.length}` : ''}` },
+      { id: 'evidence', label: `${t('ui.tab.evidence')}${machineRuns.length ? ` ${machineRuns.length}` : ''}` },
       { id: 'export', label: t('ui.tab.export') },
       { id: 'help', label: t('ui.tab.help') },
     ]
@@ -4111,7 +4255,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         + (r.summary ? `\n${r.summary}` : '')
         + (r.staleVersionIds?.length ? tr('ui.run.old', { versions: r.staleVersionIds.join(', ') }) : '')
         + (r.supersededBy ? tr('ui.run.superseded', { id: r.supersededBy }) : ''),
-      onClick: () => { muteAttention(); setKind(browseKindOf(r)); setRecordId(r.id); },
+      onClick: () => { muteAttention(); setMachineStage(false); setKind(browseKindOf(r)); setRecordId(r.id); },
       // A list ROW (two lines + divider): the variant owns the plate, the divide
       // and the selected tint; only the flow direction is geometry and stays here.
       ...btn({ variant: 'row', on: r.id === recordId }, { flexDirection: 'column' }),
@@ -4231,6 +4375,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     .filter((n) => n.version && !retiredPartNames.has(n.part))
     .map((n) => ({
       name: n.part,
+      nodeId: n.id,
+      ...(n.attachedTo ? { attachedTo: n.attachedTo } : {}),
       url: withProject(`/api/cad/stl?v=${encodeURIComponent(n.version!)}`),
       translate: n.translate,
       rotate: n.rotate,
@@ -4245,9 +4391,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * the ground with a placard; the document stays one click away. Only when the
    * run cites versions (an inline-SCAD check has no geometry to place).
    */
+  const benchRun = run ?? contractRun;
   const bench = React.useMemo(() => {
-    if (!run || run.kind !== 'assembly-check' || run.hasGeometry || !runReport) return null;
-    const r = run as RunProduct;
+    if (!benchRun || benchRun.kind !== 'assembly-check' || benchRun.hasGeometry || !runReport) return null;
+    const r = benchRun as RunProduct;
     const nodes = machine?.nodes ?? [];
     const nodeOf = (id: string) => nodes.find((n) => n.id === id);
     // The version the RUN verified — a cited version whose parent part is the
@@ -4340,11 +4487,101 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     });
     return { parts: list, views, side, rowsFor, allRows, notInRun: nodes.length - nodes.filter((n) => benchOrder.includes(n.id)).length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run?.id, runReport, machine, parts]);
+  }, [benchRun?.id, runReport, machine, parts]);
 
   // Wide stage → the bench; the 380px dock → the table. An explicit toggle wins.
-  const benchOn = Boolean(bench && (benchChoice[run?.id ?? ''] ?? stageW >= 640));
-  useEffect(() => { setBenchSel(null); }, [run?.id]);
+  const benchOn = Boolean(bench && (benchChoice[benchRun?.id ?? ''] ?? stageW >= 640));
+  const selectedBenchVisible = Boolean(run && run.kind === 'assembly-check' && !run.hasGeometry
+    && bench && benchOn && !machineStageActive);
+  const contractBenchVisible = Boolean(kind === 'machine' && tab === 'contract' && contractRun
+    && !contractRun.hasGeometry && bench && benchOn);
+  const machinePreviewVisible = machineStageActive && !contractBenchVisible
+    && !(kind === 'machine' && (tab === 'replay' || tab === 'assembly' || tab === 'evidence'));
+  const machineExplodeView = kind === 'machine' && tab === 'explode';
+  /**
+   * The bench's stage children for one check run: the placard scene, its
+   * contract summary, and the pinned detail strip. The same helper serves the
+   * selected check run and the latest check under the machine's 契约 tab, so the
+   * 3D reading of the contract cannot diverge between the two doors.
+   */
+  const benchStage = (r: RunProduct, b: NonNullable<typeof bench>, rep: any) =>
+    React.createElement(React.Fragment, null,
+        React.createElement(ContractBench, {
+          key: `bench-${r.id}`,
+          parts: b.views,
+          side: b.side,
+          selected: benchSel,
+          onPick: (id: string | null) => setBenchSel(id),
+          background: bg.hex,
+          shotLabel: runShotCaption(r, t('bench.entry')),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string) => openShotDraft(canvas, label),
+        }),
+        React.createElement('div', {
+          'data-bench-head': '1',
+          style: {
+            position: 'absolute', left: 8, top: 36, zIndex: 7, pointerEvents: 'none',
+            fontSize: 10, color: T.soft, background: T.plate, border: `1px solid ${T.line}`,
+            borderRadius: 6, padding: '3px 7px', maxWidth: '62%', whiteSpace: 'nowrap',
+            overflow: 'hidden', textOverflow: 'ellipsis',
+          },
+        }, `${rep?.manifestName ?? runTitle(r)} · ${t('bench.count', { n: b.views.length })} · ` +
+           `${t('bench.headIface', { n: rep?.summary?.interfaces ?? 0 })} · ${t('bench.headPass', { n: rep?.summary?.pass ?? 0 })}` +
+           `${rep?.summary?.hardViolations ? ` · ${t('bench.headHard', { n: rep.summary.hardViolations })}` : ''}` +
+           `${rep?.summary?.skipped ? ` · ${t('bench.headSkip', { n: rep.summary.skipped })}` : ''}` +
+           `${b.parts.some((x) => !x.version) ? ` · ${t('bench.missingCount', { n: b.parts.filter((x) => !x.version).length })}` : ''}` +
+           `${b.notInRun > 0 ? ` · ${t('bench.notChecked', { n: b.notInRun })}` : ''}` +
+           ` · ${t('bench.pinHint')}`),
+      benchSel &&
+        (() => {
+          const part = b.side.find((x) => x.id === benchSel);
+          if (!part) return null;
+          const knownIds = new Set((machine?.nodes ?? []).map((n) => n.id));
+          const named = (ep?: string): string => {
+            if (!ep) return '?';
+            const own = endpointOwner(ep, knownIds);
+            const rest = ep.startsWith(`${own}.`) ? ep.slice(own.length + 1) : '';
+            const nm = machine?.nodes.find((n) => n.id === own)?.part ?? own;
+            return rest ? `${nm}.${rest}` : nm;
+          };
+          const mine = b.rowsFor(benchSel);
+          const undecl = ((rep?.undeclared ?? []) as { partA: string; partB: string; minDistance: number; intersectionVolume: number }[])
+            .filter((u) => u.partA === benchSel || u.partB === benchSel);
+          return React.createElement('div', {
+            'data-bench-detail': benchSel,
+            style: {
+              position: 'absolute', left: 8, bottom: 8, zIndex: 8, maxWidth: '58%', maxHeight: '66%',
+              overflowY: 'auto', background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
+              boxShadow: T.shadowMd, padding: '7px 9px', fontSize: 10.5, lineHeight: 1.5,
+              color: T.ink,
+            },
+          },
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 } },
+              React.createElement('span', { style: { fontWeight: 600, fontSize: 12 } }, part.name),
+              React.createElement('span', { style: { color: T.muted, fontSize: 10 } },
+                `${part.version ? `${part.version} · ` : ''}${t('bench.detailTitle')}`),
+              React.createElement('button', {
+                type: 'button', 'data-bench-detail-close': '1',
+                onClick: () => setBenchSel(null),
+                ...btn({ size: 'xs' }, { marginLeft: 'auto' }),
+              }, t('bench.detailClose')),
+            ),
+            ...(part.onBench ? [] : [React.createElement('div', { key: 'off', style: { color: T.muted } }, t('bench.detailOff'))]),
+            ...mine.map((x, i) => React.createElement('div', { key: `r${i}`, style: { color: T.soft } },
+              `#${x.interfaceId ?? '—'}  ${named(x.a)} ↔ ${named(x.b)}   ` +
+              `${reqText(x.expected, x.verdict)} · ${t('bench.measured', { v: x.measured === undefined ? '—' : String(x.measured) })} · `,
+              React.createElement('b', {
+                style: { color: x.verdict === 'pass' ? T.ok : x.verdict === 'intent-flag' ? T.warn : T.danger },
+              }, x.verdict ?? '—'))),
+            ...undecl.map((u, i) => React.createElement('div', { key: `u${i}`, style: { color: T.warn } },
+              `${named(u.partA)} ↔ ${named(u.partB)}  ${u.intersectionVolume > 0
+                ? `${t('rf.interference')} ${u.intersectionVolume.toFixed(1)}mm³`
+                : u.minDistance.toFixed(2)}`)),
+            ...(b.parts.find((x) => x.id === benchSel)?.warnings ?? []).map((w, i) => React.createElement('div', { key: `w${i}`, style: { color: T.warn } }, w)),
+          );
+        })(),
+    );
+
+  useEffect(() => { setBenchSel(null); }, [run?.id, contractRun?.id]);
 
   // U11: Home restores the initial framing, the way every CAD viewport does.
   // Not stolen from a field the user is typing in.
@@ -4504,35 +4741,86 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       React.createElement('button', {
         type: 'button', onClick: () => setTab('evidence'), ...btn({ size: 'xs' }),
       }, tr('ui.machine.evidenceCta', { count: machineRuns.length })),
-      React.createElement('button', {
-        type: 'button', onClick: () => setTab('nodes'), ...btn({ size: 'xs' }),
-      }, tr('ui.machine.nodesCta', { count: machine?.nodes.length ?? 0 })),
     ),
   );
 
-  /** The manifest's nodes: which part@version is installed where. */
-  const machineNodes = () => React.createElement('div', { style: { display: 'flex', flexDirection: 'column' } },
-    ...(machine?.nodes ?? []).map((n) => {
-      const partId = partByName.get(n.part) ?? null;
-      const known = Boolean(partId && n.version);
-      return React.createElement('button', {
-        key: n.id,
+  /**
+   * One page for the contract: the CURRENT DECLARATION (assembly.json) and the
+   * LATEST CHECK (a run), together. They are the same object viewed as "what
+   * should hold" and "what was measured"; two selector entries made the user
+   * ask which one they were looking at.
+   */
+  const machineContract = () => {
+    const latest = contractRuns[0] ?? null;
+    const ifaces = machine?.interfaces ?? [];
+    const line = (key: string, children: React.ReactNode, opts: { muted?: boolean } = {}) =>
+      React.createElement('div', {
+        key,
+        'data-contract-declaration': '1',
+        style: {
+          display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0,
+          padding: '3px 6px', borderBottom: `1px solid ${T.divider}`,
+          fontSize: 11, color: opts.muted ? T.muted : T.ink, lineHeight: 1.45,
+        },
+      }, children);
+    return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 5 } },
+      React.createElement('div', { style: { fontSize: 12, fontWeight: 600, color: T.ink } }, t('ui.contract.declaration')),
+      React.createElement('div', { style: S.hint },
+        machine
+          ? tr('ui.contract.declarationMeta', {
+            interfaces: machine.contract.interfaces,
+            tolerated: machine.contract.withTolerance,
+          })
+          : t('ui.contract.noDeclaration')),
+      ifaces.length === 0
+        ? React.createElement('div', { style: S.hint }, t('ui.contract.declarationEmpty'))
+        : React.createElement('div', {
+          style: { display: 'flex', flexDirection: 'column', maxHeight: 260, overflowY: 'auto', borderTop: `1px solid ${T.divider}` },
+        }, ...ifaces.map((it, i) => line(`iface-${it.id}-${i}`,
+          React.createElement(React.Fragment, null,
+            React.createElement('span', { style: { flex: 'none', fontWeight: 600, minWidth: 22 } }, it.id),
+            React.createElement('span', {
+              style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+              title: it.note ?? '',
+            }, `${it.a || '?'} ↔ ${it.b || '?'}`),
+            React.createElement('span', { style: { flex: 'none', color: T.muted, fontSize: 10 } },
+              [it.type, it.severity].filter(Boolean).join(' · ')),
+            React.createElement('span', {
+              style: { flex: 'none', color: T.soft, fontSize: 10 },
+              title: it.nominal?.quantity ? tr('ui.contract.ifaceNominal', {
+                quantity: it.nominal.quantity,
+                value: it.nominal.value ?? 0,
+              }) : '',
+            }, it.tolerance
+              ? tr('ui.contract.ifaceTolerance', { min: it.tolerance.min, max: it.tolerance.max })
+              : t('ui.contract.noTolerance')),
+          )))),
+      React.createElement('div', { style: { height: 1, background: T.border, margin: '2px 0' } }),
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+        React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: T.ink } }, t('ui.contract.latestCheck')),
+        latest && React.createElement('span', { style: { fontSize: 10, color: T.muted } },
+          `${latest.id} · ${fmtTime(latest.timestamp)}`),
+      ),
+      latest
+        ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+          statusGlyph(latest.status),
+          React.createElement('span', {
+            style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: T.soft },
+            title: latest.summary,
+          }, latest.summary || runTitle(latest)),
+          React.createElement('button', {
+            type: 'button', 'data-contract-latest': '1', onClick: () => navPickRun(latest),
+            ...btn({ size: 'xs' }, { flex: 'none' }),
+          }, t('ui.contract.openRun')),
+        )
+        : React.createElement('div', { style: S.hint }, t('ui.contract.noCheck')),
+      contractRuns.length > 1 && React.createElement('button', {
         type: 'button',
-        disabled: !known,
-        title: known ? tr('ui.node.open', { part: n.part, version: n.version ?? '' }) : tr('ui.node.missing'),
-        onClick: () => { if (partId && n.version) navPickVersion(partId, n.version); },
-        // A list ROW; "this part is missing" is an attribute (`data-muted` + the
-        // disabled state), not an inline colour — inline paint kills hover.
-        ...(known ? {} : { 'data-muted': '1' }),
-        ...btn({ variant: 'row' }, { padding: '3px 6px', fontSize: 12 }),
-      },
-        React.createElement('span', {
-          style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-        }, n.part),
-        React.createElement('span', { style: { flex: 'none', color: T.muted, fontSize: 11 } }, n.version ?? tr('ui.node.unpinned')),
-      );
-    }),
-  );
+        onClick: () => { setKind('machine'); setRecordId(null); setTab('evidence'); setEvidenceFilter('contract'); },
+        ...btn({ size: 'xs' }, { alignSelf: 'flex-start' }),
+      }, tr('ui.contract.history', { count: contractRuns.length })),
+    );
+  };
 
   /**
    * Whole-project downloads. They are deliberately separate from the per-version
@@ -4714,9 +5002,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const newestSimRunId = simRuns[0]?.id ?? '';
   useEffect(() => {
     if (kind !== 'machine' || tab !== 'replay') return;
-    if (recordId || !newestSimRunId) return;
+    if (!newestSimRunId) return;
+    if (recordId && simRuns.some((r) => r.id === recordId)) return;
     setRecordId(newestSimRunId);
-  }, [kind, tab, recordId, newestSimRunId]);
+  }, [kind, tab, recordId, newestSimRunId, simRuns]);
 
   /**
    * Every playable run, newest first, one click from the player.
@@ -4734,7 +5023,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       type: 'button',
       'data-replay-run': r.id,
       title: r.summary,
-      onClick: () => navPickRun(r),
+      // Select in place: the player above switches to this run and the list
+      // stays available (点一行就播). The run page is still reachable from
+      // 证据 / the navigator's 运行 section.
+      onClick: () => { muteAttention(); setRecordId(r.id); },
       // A bordered card row: `solid` keeps the box, `data-on` marks the open one.
       ...btn({ variant: 'solid', on: recordId === r.id }, {
         width: '100%', justifyContent: 'flex-start', alignItems: 'baseline', gap: 6, fontSize: 12,
@@ -4756,9 +5048,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // The machine's own page: these must be answered BEFORE the generic overview,
     // which would otherwise render the selected run's card as "the machine".
     if (kind === 'machine' && id === 'overview') return machineOverview();
+    if (kind === 'machine' && id === 'explode') return React.createElement('div', { style: S.hint }, tr('ui.machine.explodeHint'));
+    if (kind === 'machine' && id === 'assembly') return React.createElement('div', { style: S.hint }, tr('ui.machine.assemblyHint'));
     if (kind === 'machine' && id === 'evidence') return evidenceBody('machine');
     if (kind === 'machine' && id === 'replay') return replayBody();
-    if (kind === 'machine' && id === 'nodes') return machineNodes();
+    if (kind === 'machine' && id === 'contract') return machineContract();
     if (kind === 'machine' && id === 'export') return projectExportRow();
     if (id === 'tray') return trayBody();
     if (id === 'help') return helpBody();
@@ -4843,7 +5137,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * the height from the details area (which scrolls) keeps the canvas at ~416px
    * even at 380/320px, instead of the 109/85px the old caption produced.
    */
-  const playbackRun = Boolean(run?.hasGeometry && ['motion', 'physics', 'fluid', 'assembly'].includes(run.kind));
+  const playbackRun = Boolean(machineAssemblyView || (stageRun && stageRun.hasGeometry
+    && ['motion', 'physics', 'fluid', 'assembly'].includes(stageRun.kind)));
   const stageStyle = playbackRun ? { ...S.stage, minHeight: 'clamp(360px, 70vh, 550px)' } : S.stage;
 
   // Section controls used to be the last flex item of the 25px feedback row.
@@ -4853,7 +5148,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // instruction, the panel keeps the MODE CONTROLS, and neither can starve the
   // other. Absolute, so opening the cut never changes the viewport's height
   // (which would re-fit the camera and move the model — the old layout bug).
-  const sectionBar = !machineStage && version && section
+  const sectionBar = !machineStageActive && version && section
     ? React.createElement('div', {
       'data-section-panel': '',
       role: 'group',
@@ -4995,7 +5290,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setHint(tr('ui.restore.hint'));
   };
 
-  const viewMenu = !machineStage && !glError && React.createElement('span', {
+  const viewMenu = !machineStageActive && !glError && React.createElement('span', {
     ref: viewMenuRef,
     style: { position: 'absolute', right: 8, top: 8, pointerEvents: 'auto', zIndex: 12 },
   },
@@ -5122,7 +5417,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
   );
 
-  const ghostToggle = !machineStage && version && ghostVersionId && !glError
+  const ghostToggle = !machineStageActive && version && ghostVersionId && !glError
     ? React.createElement('button', {
       type: 'button',
       'data-compare-toggle': '',
@@ -5138,7 +5433,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     }, `${compareActive ? '◫' : '▢'} ${tr('ui.compare.label')} ${ghostVersionId}`)
     : null;
 
-  const bgPicker = !machineStage && version && !glError
+  const bgPicker = !machineStageActive && version && !glError
     ? React.createElement(
       'div',
       {
@@ -5239,6 +5534,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const navClose = () => { setNavOpen(false); setNavQuery(''); setRunFilter('all'); };
   const navPickPart = (id: string) => {
     muteAttention();
+    setMachineStage(false);
     setRecent(pushRecent(id));
     setKind('part');
     setSubjectId(id);
@@ -5251,8 +5547,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setRecordId(parts.find((p) => p.id === id)?.versions[0]?.id ?? null);
     navClose();
   };
-  const navPickVersion = (partId: string, vid: string) => { muteAttention(); setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
-  const navPickRun = (r: RunProduct) => { muteAttention(); setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
+  const navPickVersion = (partId: string, vid: string) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
+  const navPickRun = (r: RunProduct) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
   const navPickMachine = () => { muteAttention(); setKind('machine'); setRecordId(null); navClose(); };
 
   const navPickFile = (path: string) => { muteAttention(); setRecent(pushRecent(`f:${path}`)); setKind('unregistered'); setRecordId(null); setFileSubject(path); setFileMeta(null); navClose(); refreshUnregistered(); };
@@ -5544,6 +5840,47 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       t('ui.nav.emptyRun'),
     );
 
+    // The machine is an OBJECT and a small set of STATE VIEWS, not one ambiguous
+    // entry whose content follows the newest run. Each row below has a fixed
+    // target; the section shows only the rows the project actually has. Order is
+    // fixed: missing rows disappear, they never change meaning.
+    const machineRows: React.ReactNode[] = [];
+    const openMachine = (nextTab: string, opts: { evidence?: EvidenceFilter } = {}) => {
+      muteAttention();
+      setMachineStage(false);
+      setKind('machine');
+      setRecordId(null);
+      setTab(nextTab);
+      if (opts.evidence) { setEvidenceFilter(opts.evidence); }
+      navClose();
+    };
+    if (machine) {
+      machineRows.push(navRow('machine', t('ui.machine.preview'), machine.name,
+        () => openMachine('overview'), kind === 'machine' && tab === 'overview'));
+      machineRows.push(navRow('machine:explode', t('ui.nav.machineExplode'),
+        tr('ui.nav.nodeMeta', { count: machine.nodes.length }),
+        () => openMachine('explode'), kind === 'machine' && tab === 'explode'));
+      if (contractRuns.length > 0) {
+        machineRows.push(navRow('machine:assembly', t('ui.nav.machineAssembly'),
+          tr('ui.nav.assemblyMeta', { check: contractRuns[0]?.id ?? '' }),
+          () => openMachine('assembly'), kind === 'machine' && tab === 'assembly'));
+      }
+    }
+    if (machine || contractRuns.length > 0) {
+      const latestCheck = contractRuns[0] ?? null;
+      machineRows.push(navRow('machine:contract', t('ui.nav.contract'),
+        tr('ui.nav.contractMeta', {
+          interfaces: machine?.contract.interfaces ?? 0,
+          check: latestCheck ? latestCheck.id : t('ui.nav.noCheck'),
+        }),
+        () => openMachine('contract'), kind === 'machine' && tab === 'contract'));
+    }
+    if (simRuns.length > 0) {
+      machineRows.push(navRow('machine:sim', t('ui.nav.machineSim'),
+        tr('ui.nav.countMeta', { count: simRuns.length }),
+        () => openMachine('replay'), kind === 'machine' && tab === 'replay'));
+    }
+
     const body = q
       ? [navSection('results', t('ui.nav.results', { q }), [
         ...versionRows, ...partRows, ...retiredPartRows, ...fileRows,
@@ -5563,12 +5900,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           }
           return rows;
         })()),
-        // The machine is an OBJECT, not a run category: its evidence lives on
-        // its own page. This row is the object; 运行 below is the flat index.
-        machine
-          ? navSection('machine', t('ui.nav.machineOne'), [navRow('machine', machine.name,
-            t('ui.nav.machineMeta', { nodes: machine.nodes.length, runs: machineRuns.length }), navPickMachine, kind === 'machine')])
-          : null,
+        navSection('machine', t('ui.nav.machine', { count: machineRows.length }), machineRows),
         navSection('parts', t('ui.nav.parts', { count: activeParts.length }), partRows),
         runSection,
         retiredSection,
@@ -6130,6 +6462,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         'select',
         {
           key: 'workspace',
+          'data-project-select': '1',
           value: workspaceCwd,
           onChange: (e: any) => {
             const next = e.target.value;
@@ -6209,11 +6542,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     reviewOpen && reviewOverlay(),
 
     // ── the viewport: filled by what the product *is* ──
-    React.createElement(
+    // Machine list tabs (装配清单 BOM / 证据) are tables, not another copy of
+    // the machine preview: they take the stage's height themselves.
+    !machineListMode && React.createElement(
       'div',
       { style: stageStyle, 'data-stage': '1' },
       // Stale-version banner (DESIGN §20): the user demanded it be obvious.
-      !machineStage && kind === 'part' && version && latestVersionId && versionId !== latestVersionId &&
+      !machineStageActive && kind === 'part' && version && latestVersionId && versionId !== latestVersionId &&
         React.createElement('div', {
           title: tr('ui.stale.tooltip'),
           style: {
@@ -6235,7 +6570,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       // The inset's frame and colour key are DOM: the WebGL picture is drawn by
       // the renderer, but a border and a legend must stay crisp — and a canvas
       // has no DOM inside it.
-      !machineStage && compareActive && ghostVersionId && React.createElement('div', {
+      !machineStageActive && compareActive && ghostVersionId && React.createElement('div', {
         'data-compare-inset': '',
         style: {
           position: 'absolute', right: 6, bottom: 6, height: '54%', aspectRatio: '1 / 1',
@@ -6285,7 +6620,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       // U21: the download is visible while it runs. A pill at the bottom of the
       // viewport, not a full-screen spinner: the previous model is still there
       // and still usable while the next one arrives.
-      loadProgress && !machineStage && React.createElement('div', {
+      loadProgress && !machineStageActive && React.createElement('div', {
         'data-load-progress': fraction(loadProgress) === null ? 'bytes' : 'fraction',
         style: {
           position: 'absolute', left: 8, bottom: 8, zIndex: 5,
@@ -6357,10 +6692,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         // because that viewport has no view menu.
         labels: probeLabels,
       }),
-      run && (run.kind === 'motion' || run.kind === 'physics') && run.hasGeometry &&
+      machineAssemblyView && React.createElement(AssemblyPlaybackView, {
+        key: `assembly-${contractRuns[0]?.id ?? 'none'}`,
+        runId: contractRuns[0]?.id ?? null,
+        parts: machineSpecs,
+        background: bg.hex,
+        backgroundId: bgChoice,
+        onPickBackground: (id: string | null) => {
+          setBgChoice(id);
+          if (id) saveBackgroundId(id); else clearBackgroundId();
+        },
+      }),
+      stageRun && (stageRun.kind === 'motion' || stageRun.kind === 'physics') && stageRun.hasGeometry &&
         React.createElement(MotionPlaybackView, {
-          key: run.id, runId: run.id,
-          report: runReport, status: run.status,
+          key: stageRun.id, runId: stageRun.id,
+          report: runReport, status: stageRun.status,
           background: bg.hex,
           backgroundId: bgChoice,
           onPickBackground: (id: string | null) => {
@@ -6370,10 +6716,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           partColors: partColors,
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
         }),
-      run && run.kind === 'fluid' &&
+      stageRun && stageRun.kind === 'fluid' &&
         React.createElement(FluidPlaybackView, {
-          key: run.id, runId: run.id,
-          report: runReport, status: run.status,
+          key: stageRun.id, runId: stageRun.id,
+          report: runReport, status: stageRun.status,
           background: bg.hex,
           backgroundId: bgChoice,
           onPickBackground: (id: string | null) => {
@@ -6382,97 +6728,24 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           },
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
         }),
-      run && run.kind === 'assembly' && run.hasGeometry &&
+      stageRun && stageRun.kind === 'assembly' && stageRun.hasGeometry &&
         React.createElement(StaticPartsView, {
-          key: run.id, runId: run.id, parts: run.parts,
+          key: stageRun.id, runId: stageRun.id, parts: stageRun.parts,
           background: bg.hex,
           partColors: partColors,
           // The run stores each part's placement; without it StaticPartsView
           // draws every part at the origin, so a translated assembly looks like
           // a pile. Latent until now only because every corpus part so far was
           // modelled in world coordinates.
-          placements: run.placements,
+          placements: stageRun.placements,
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
         }),
       // The contract as a place (DECISION-LOG 2026-12-15): a check run has no
       // geometry, so the stage used to be the document. The bench puts every
       // part on the ground with a placard; the document is one click away.
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && !machineStage &&
-        React.createElement(ContractBench, {
-          key: `bench-${run.id}`,
-          parts: bench.views,
-          side: bench.side,
-          selected: benchSel,
-          onPick: (id: string | null) => setBenchSel(id),
-          background: bg.hex,
-          shotLabel: runShotCaption(run, t('bench.entry')),
-          onScreenshot: (canvas: HTMLCanvasElement, label: string) => openShotDraft(canvas, label),
-        }),
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && !machineStage &&
-        React.createElement('div', {
-          'data-bench-head': '1',
-          style: {
-            position: 'absolute', left: 8, top: 8, zIndex: 7, pointerEvents: 'none',
-            fontSize: 10, color: T.soft, background: T.plate, border: `1px solid ${T.line}`,
-            borderRadius: 6, padding: '3px 7px', maxWidth: '62%', whiteSpace: 'nowrap',
-            overflow: 'hidden', textOverflow: 'ellipsis',
-          },
-        }, `${runReport?.manifestName ?? runTitle(run)} · ${t('bench.count', { n: bench.views.length })} · ` +
-           `${t('bench.headIface', { n: runReport?.summary?.interfaces ?? 0 })} · ${t('bench.headPass', { n: runReport?.summary?.pass ?? 0 })}` +
-           `${runReport?.summary?.hardViolations ? ` · ${t('bench.headHard', { n: runReport.summary.hardViolations })}` : ''}` +
-           `${runReport?.summary?.skipped ? ` · ${t('bench.headSkip', { n: runReport.summary.skipped })}` : ''}` +
-           `${bench.parts.some((x) => !x.version) ? ` · ${t('bench.missingCount', { n: bench.parts.filter((x) => !x.version).length })}` : ''}` +
-           `${bench.notInRun > 0 ? ` · ${t('bench.notChecked', { n: bench.notInRun })}` : ''}` +
-           ` · ${t('bench.pinHint')}`),
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && !machineStage && benchSel &&
-        (() => {
-          const part = bench.side.find((x) => x.id === benchSel);
-          if (!part) return null;
-          const knownIds = new Set((machine?.nodes ?? []).map((n) => n.id));
-          const named = (ep?: string): string => {
-            if (!ep) return '?';
-            const own = endpointOwner(ep, knownIds);
-            const rest = ep.startsWith(`${own}.`) ? ep.slice(own.length + 1) : '';
-            const nm = machine?.nodes.find((n) => n.id === own)?.part ?? own;
-            return rest ? `${nm}.${rest}` : nm;
-          };
-          const mine = bench.rowsFor(benchSel);
-          const undecl = ((runReport?.undeclared ?? []) as { partA: string; partB: string; minDistance: number; intersectionVolume: number }[])
-            .filter((u) => u.partA === benchSel || u.partB === benchSel);
-          return React.createElement('div', {
-            'data-bench-detail': benchSel,
-            style: {
-              position: 'absolute', left: 8, bottom: 8, zIndex: 8, maxWidth: '58%', maxHeight: '66%',
-              overflowY: 'auto', background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
-              boxShadow: T.shadowMd, padding: '7px 9px', fontSize: 10.5, lineHeight: 1.5,
-              color: T.ink,
-            },
-          },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 } },
-              React.createElement('span', { style: { fontWeight: 600, fontSize: 12 } }, part.name),
-              React.createElement('span', { style: { color: T.muted, fontSize: 10 } },
-                `${part.version ? `${part.version} · ` : ''}${t('bench.detailTitle')}`),
-              React.createElement('button', {
-                type: 'button', 'data-bench-detail-close': '1',
-                onClick: () => setBenchSel(null),
-                ...btn({ size: 'xs' }, { marginLeft: 'auto' }),
-              }, t('bench.detailClose')),
-            ),
-            ...(part.onBench ? [] : [React.createElement('div', { key: 'off', style: { color: T.muted } }, t('bench.detailOff'))]),
-            ...mine.map((x, i) => React.createElement('div', { key: `r${i}`, style: { color: T.soft } },
-              `#${x.interfaceId ?? '—'}  ${named(x.a)} ↔ ${named(x.b)}   ` +
-              `${reqText(x.expected, x.verdict)} · ${t('bench.measured', { v: x.measured === undefined ? '—' : String(x.measured) })} · `,
-              React.createElement('b', {
-                style: { color: x.verdict === 'pass' ? T.ok : x.verdict === 'intent-flag' ? T.warn : T.danger },
-              }, x.verdict ?? '—'))),
-            ...undecl.map((u, i) => React.createElement('div', { key: `u${i}`, style: { color: T.warn } },
-              `${named(u.partA)} ↔ ${named(u.partB)}  ${u.intersectionVolume > 0
-                ? `${t('rf.interference')} ${u.intersectionVolume.toFixed(1)}mm³`
-                : u.minDistance.toFixed(2)}`)),
-            ...(bench.parts.find((x) => x.id === benchSel)?.warnings ?? []).map((w, i) => React.createElement('div', { key: `w${i}`, style: { color: T.warn } }, w)),
-          );
-        })(),
-      run && !run.hasGeometry && !(run.kind === 'assembly-check' && bench && benchOn) && reportOnlyCard(run),
+        ...((selectedBenchVisible && run && bench) ? [benchStage(run, bench, runReport)] : []),
+        ...((contractBenchVisible && contractRun && bench) ? [benchStage(contractRun, bench, runReport)] : []),
+      stageRun && !stageRun.hasGeometry && !(stageRun.kind === 'assembly-check' && bench && benchOn) && reportOnlyCard(stageRun),
       // committed annotation boxes stay visible (any viewport with a mesh)
       meshSource && annotations.map((r, i) => React.createElement('div', {
         key: i,
@@ -6499,7 +6772,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // and point at a problem. 测量 / 壁厚 / 剖切 / 热力图 need a stored mesh whose
     // facts a version owns; offering them here would produce numbers nothing
     // could cite (DESIGN §30.18: preview is not evidence).
-    !machineStage && !version && meshSource && React.createElement(
+    !machineStageActive && !version && meshSource && React.createElement(
       'div',
       { style: toolStripStyle },
       React.createElement('button', {
@@ -6516,7 +6789,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
     // ── markup tools, in the viewport (top-left): these only make sense on a
     // single part version ──
-    !machineStage && version && React.createElement(
+    !machineStageActive && version && React.createElement(
       'div',
       { style: toolStripStyle },
       React.createElement('button', {
@@ -6587,7 +6860,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // returns. It sits last in the stage so it covers the part's canvas and tool
     // strip; the part's own chrome (视图/背景/对比/整机爆炸) is gated off while
     // this is on, because those controls act on the part camera.
-    machineStage && machine && React.createElement('div', {
+    machinePreviewVisible && machine && React.createElement('div', {
       'data-machine-stage': '1',
       style: {
         position: 'absolute', inset: 0, zIndex: 6, background: T.stage,
@@ -6598,6 +6871,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         ? React.createElement('div', { style: { padding: 16, fontSize: 12, color: T.muted } },
             tr('ui.machine.previewEmpty'))
         : React.createElement(PartsPreview, {
+            key: `machine-preview-${tab}`,
             parts: machineSpecs,
             background: bg.hex,
             backgroundId: bgChoice,
@@ -6608,13 +6882,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             label: `${machine.name} · ${machineSpecs.length}/${machine.nodes.length}`,
             shotLabel: tr('ui.machine.shot'),
             fileBase: 'machine',
-            initialExplode: machineStageExplode,
+            // 整机预览 opens assembled; 爆炸视图 opens pre-exploded. The in-view
+            // Explode toggle/slider remains free to change either.
+            initialExplode: kind === 'machine' ? machineExplodeView : machineStageExplode,
             initialExplodePct: machineStageExplodePct,
             onExplodeChange: rememberExplode,
+            // On the machine page the preview IS the page: back leaves the
+            // machine and returns to the part view. When the preview was opened
+            // from a part page, the same control just closes the preview.
             extraControls: [React.createElement('button', {
               key: 'back', type: 'button', 'data-machine-stage-close': '1',
               title: tr('ui.machine.backToPartTitle'),
-              onClick: () => setMachineStage(false),
+              onClick: () => {
+                if (kind === 'machine') { setKind('part'); setRecordId(null); }
+                setMachineStage(false);
+              },
               ...btn({ size: 'xs' }, {  flex: 'none' }),
             }, tr('ui.machine.backToPart'))],
             onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) =>
@@ -6649,7 +6931,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       !section && measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
       // The contract bench / table switch. The stage shows one at a time; the
       // choice is per run and wins over the width default.
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && !machineStage && React.createElement('button', {
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && !machineStageActive && React.createElement('button', {
         type: 'button', 'data-bench-toggle': benchOn ? 'bench' : 'table',
         title: t('bench.toggleTitle'),
         onClick: () => setBenchChoice((cur) => ({ ...cur, [run.id]: !benchOn })),
@@ -6790,7 +7072,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       }, sheet ? '⤡' : '⤢'),
     ),
 
-    React.createElement('div', { style: { ...S.details, flexBasis: stageBody }, ref: detailsRef },
+    React.createElement('div', {
+      style: machineListMode
+        ? { ...S.details, flex: '1 1 0', minHeight: 0 }
+        : { ...S.details, flexBasis: stageBody },
+      ref: detailsRef,
+    },
       sheet
         ? React.createElement('div', { style: S.hint }, tr('ui.overlay.expanded', { label: tabLabel(sheet) }))
         : sectionBody(tab),
@@ -6802,8 +7089,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       {
         style: {
           ...S.sheet,
-          bottom: SHEET_BELOW_FIXED + stageBody,
-          maxHeight: `calc(100% - ${SHEET_BELOW_FIXED + stageBody + 12 + 26 + 8}px)`,
+          bottom: (machineListMode ? SHEET_BELOW_FIXED : SHEET_BELOW_FIXED + stageBody),
+          maxHeight: `calc(100% - ${(machineListMode ? SHEET_BELOW_FIXED : SHEET_BELOW_FIXED + stageBody) + 12 + 26 + 8}px)`,
         },
       },
       React.createElement(

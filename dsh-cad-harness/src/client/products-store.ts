@@ -80,9 +80,9 @@ function onVisibility(): void {
 export function tick(): Promise<void> {
   if (!visible()) return Promise.resolve();
   const project = currentProject();
-  // No selection = no request. The panel shows an explicit "not selected"
-  // state; falling back to the session cwd here would make _cwd_ the default
-  // project, which is exactly the special treatment this UI must not have.
+  // No conversation default and no selection = no request. The panel shows
+  // an explicit "not selected" state; a default comes only from the
+  // conversation (binding / cwd), never from the host process's own cwd.
   if (!project) {
     snapshot = { data: null, error: null, at: 0 };
     lastProject = null;

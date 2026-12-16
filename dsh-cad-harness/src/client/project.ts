@@ -4,15 +4,16 @@
 // src/host/project.ts), so a request that addresses a version or a run
 // (`?v=v001`, `?id=r001`) is ambiguous until it also names its project — every
 // project numbers its own versions from `v001`. The CAD tab is a single sidebar
-// tab shared by every session, but the PROJECT is selected explicitly: the
-// dropdown lists the root corpus and nested corpora as peers, and a selection
-// survives a session switch when the project is still in the new workspace.
-// The session cwd is only the write target and the initial preference.
+// tab shared by every session. The dropdown lists the root corpus and nested
+// corpora as peers; with no explicit selection the panel follows the
+// conversation's corpus (binding, else cwd), and an explicit selection survives
+// a session switch when the project is still in the new workspace.
 //
 // This lives in its own module so the panel and the playback views can both
 // build URLs without importing each other.
 
 import { t } from './i18n.ts';
+import type { WorkspaceEntry } from '../shared/types';
 
 let sessionsService: any = null;
 
@@ -34,12 +35,32 @@ let cwd = '';
 let override: string | null = null;
 
 /**
- * The explicitly selected project, or '' when the human has not chosen one.
- * There is deliberately NO fallback to the session cwd/root: an empty path is a
- * visible "not selected" state, not a hidden default.
+ * The corpus the conversation is about, when the human has not pinned a view.
+ *
+ * The panel fills this from the conversation's explicit binding (`/api/cad/binding`)
+ * and falls back to the session cwd. It is NOT a write-target default: the tool
+ * side still requires an explicit project (DECISION-LOG 2026-11-02), while the
+ * read-only panel follows the conversation the human is looking at.
+ */
+let conversationDefault = '';
+
+/** Set the conversation-scoped default view corpus (binding, else cwd). */
+export function setConversationProject(dir: string | null): void {
+  conversationDefault = dir && dir.trim() ? dir.trim() : '';
+}
+
+/** The conversation-scoped default view corpus, or ''. */
+export function conversationProject(): string {
+  return conversationDefault;
+}
+
+/**
+ * The corpus the panel should show: the human's explicit selection, else the
+ * conversation's own corpus. There is no root/first-project fallback beyond
+ * that — without either, the selector stays visibly unselected.
  */
 export function currentProject(): string {
-  return override ?? '';
+  return override ?? conversationDefault;
 }
 
 /** The session's own working directory, ignoring any pinned view override. */
@@ -48,11 +69,12 @@ export function sessionCwd(): string {
 }
 
 /**
- * Select a project (read-only browse); null clears the selection.
+ * Select a project (read-only browse); null clears the explicit selection and
+ * returns the view to the conversation default.
  *
  * A selection is a PROJECT, not "this corpus in this session": it survives a
- * session switch. If the selected project disappears, the panel goes back to
- * the explicit "not selected" state — it never picks a default.
+ * session switch. If the selected project disappears, the explicit override is
+ * cleared and the panel falls back to the conversation default.
  */
 export function setProjectOverride(dir: string | null): void {
   override = dir && dir.trim() ? dir : null;
@@ -308,6 +330,27 @@ export function refreshProjectScope(): { cwd: string; switched: boolean } {
   // The panel validates the selection against the newly discovered projects and
   // clears it (no default) when the selected project is gone.
   return { cwd: next, switched };
+}
+
+
+/**
+ * Resolve a conversation default to a corpus the dropdown actually lists.
+ *
+ * Exact match first; then the nearest enclosing corpus (a session cwd may sit in
+ * a project subdirectory); then, only when there is exactly one corpus under the
+ * root, that one. A workspace container with several corpora has no safe default:
+ * picking a sibling by accident is worse than showing the unselected state.
+ */
+export function projectForDefault(project: string, workspaces: readonly WorkspaceEntry[]): string {
+  if (!project) return '';
+  const normalized = project.replace(/\/+$/, '');
+  const exact = workspaces.find((w) => w.cwd.replace(/\/+$/, '') === normalized);
+  if (exact) return exact.cwd;
+  const enclosing = workspaces
+    .filter((w) => normalized.startsWith(w.cwd.replace(/\/+$/, '') + '/'))
+    .sort((a, b) => b.cwd.length - a.cwd.length)[0];
+  if (enclosing) return enclosing.cwd;
+  return workspaces.length === 1 ? workspaces[0]!.cwd : '';
 }
 
 /** Append the project to a `/api/cad/...` URL. The one way to build one. */

@@ -43,7 +43,9 @@ const SCENARIOS = [
   { name: 'evidence', query: 'w=380&h=900&t=p005&assert=evidence&debug=0' },
   { name: 'history', query: 'w=380&h=900&recent=p005&assert=history&debug=0' },
   { name: 'compare', query: 'w=380&h=900&recent=p005&navpick=v030&assert=ghost&debug=0' },
+  { name: 'project-follow', query: 'w=380&h=900&assert=project-follow&debug=0', conversation: true },
   { name: 'machine', query: 'w=380&h=900&assert=machine&expect=显微镜&debug=0' },
+  { name: 'machine-contract', query: 'w=863&h=1000&assert=machine-contract&debug=0&slow=12000' },
   { name: 'deeplink', query: 'w=380&h=900&t=v030&assert=deeplink&expect=v030&debug=0' },
   // The agent-attention strip. Needs a live pin, which the sandbox has no host
   // for: run this one with CAD_SANDBOX_ATTENTION=1 (the server then serves one
@@ -64,6 +66,9 @@ const SCENARIOS = [
   // `t` is filled in after the server is up: the newest contract run of whichever
   // corpus this is (the scenario must not hard-code an id from one example).
   { name: 'contract', query: 'w=520&h=1200&assert=contract&debug=0', resolve: 'contract' },
+  // The contract bench: fixed cells, placards, side list, and the view controls
+  // now in the same top-right corner as the other viewports.
+  { name: 'contract-bench', query: 'w=863&h=900&assert=contract-bench&debug=0&slow=20000', resolve: 'contract' },
   // The playback's data strip + keyframe controls are the comprehension surface;
   // the corpus decides which motion run, never a hard-coded id.
   { name: 'playback', query: 'w=520&h=1200&assert=playback&debug=0', resolve: 'motion' },
@@ -205,9 +210,11 @@ try {
   if (!newestMotion) console.log('note: no motion run in this corpus — the playback scenario needs one');
   else for (const s of chosen) if (s.resolve === 'motion') s.query = `t=${newestMotion.id}&${s.query}`;
   for (const s of chosen) {
-    // The panel now requires an explicit project; the sandbox session is the
-    // corpus directory, so every scenario must stand one in front of the panel.
-    if (!/(^|&)project=/.test(s.query)) s.query += `&project=${encodeURIComponent(DATA)}`;
+    // The panel follows the conversation by default. Normal scenarios pin the
+    // corpus with ?project= (an explicit override); project-follow stands the
+    // corpus as the conversation cwd and passes no override.
+    if (s.conversation) s.query += `&conversation=${encodeURIComponent(DATA)}&expect=${encodeURIComponent(DATA)}`;
+    else if (!/(^|&)project=/.test(s.query)) s.query += `&project=${encodeURIComponent(DATA)}`;
     await fetch(`${BASE}api/cad/assert-result?clear=1`).catch(() => {});
     // Give the page a window longer than the assert needs: the capture fires at
     // the load event, and a verdict posted after that would be lost with the tab.

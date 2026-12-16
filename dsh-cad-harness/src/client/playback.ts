@@ -29,6 +29,7 @@ import {
 import { withProject } from './project';
 import { placementEuler } from './placement';
 import { hintsFromCheck, planExplosion } from './explode';
+import { resolveAssemblyPlan, type AssemblyPlan, type AssemblyCheckReportLike, type MotionPath } from './assembly-path';
 import { sharedMeshCache } from './mesh-cache';
 import type { ShotFrame } from './shot-caption';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
@@ -536,12 +537,12 @@ const PlaybackFrame: React.FC<{
         React.createElement('button', {
           type: 'button', 'data-playback-view-home': '1',
           onClick: () => { onReset?.(); setViewOpen(false); },
-          title: tr('ui.view.restoreTitle'),
+          title: tr('ui.view.homeTitle'),
           ...prim({ size: 'xs' }, {
             padding: '4px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
           }),
         },
-          React.createElement('span', null, tr('ui.view.restore')),
+          React.createElement('span', null, `⤾ ${tr('ui.view.home')}`),
           React.createElement('span', { style: { fontSize: 10, color: T.muted } }, 'Home'))),
     ),
     // 背景: the same five rows as the part viewport's picker, on the same
@@ -1478,29 +1479,29 @@ export function MotionPlaybackView(props: {
           display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
         },
       },
-      // 截图 leads the column, exactly where the part viewport puts it: it is the
-      // one tool that needs no mode, and hunting for it behind 更多 was the
-      // 2026-12-09 report.
+      // Same order and wording as the part viewport's tool column: screenshot,
+      // annotate, measure, section (thickness/heatmap do not exist here). One
+      // function has one label wherever it appears.
       props.onScreenshot ? React.createElement('button', {
         type: 'button', 'data-playback-shot': '1', title: tr('ui.tool.shotTitle'),
         onClick: takeShot,
         ...prim({ variant: 'chip', size: 'sm', strip: true }),
-      }, tr('playback.shot')) : null,
-      React.createElement('button', {
-        type: 'button', title: tr('playback.sectionTitle'), onClick: () => setSection((cur) => ({ ...cur, on: !cur.on })),
-        ...prim({ variant: 'chip', size: 'sm', strip: true, on: section.on, accent: T.clip }),
-      }, tr('playback.section')),
-      React.createElement('button', {
-        type: 'button', title: tr('playback.measureTitle'), onClick: () => setMeasureOn((v) => !v),
-        ...prim({ variant: 'chip', size: 'sm', strip: true, on: measureOn, accent: T.measure }),
-      }, tr('playback.measure')),
+      }, tr('ui.tool.screenshot')) : null,
       // Screen-space box: works here because it does not need the picking stack.
       React.createElement('button', {
         type: 'button', 'data-annotate-toggle': '1',
-        title: tr('playback.annotateTitle'),
+        title: annotOn ? tr('ui.tool.annotateOnTitle') : tr('ui.tool.annotateTitle'),
         onClick: () => setAnnotOn((v) => !v),
         ...prim({ variant: 'chip', size: 'sm', strip: true, on: annotOn, accent: T.danger }),
-      }, annotOn ? tr('playback.annotateOn') : tr('playback.annotate')),
+      }, tr('ui.tool.annotate')),
+      React.createElement('button', {
+        type: 'button', title: tr('playback.measureTitle'), onClick: () => setMeasureOn((v) => !v),
+        ...prim({ variant: 'chip', size: 'sm', strip: true, on: measureOn, accent: T.measure }),
+      }, tr('ui.tool.measure')),
+      React.createElement('button', {
+        type: 'button', title: tr('playback.sectionTitle'), onClick: () => setSection((cur) => ({ ...cur, on: !cur.on })),
+        ...prim({ variant: 'chip', size: 'sm', strip: true, on: section.on, accent: T.clip }),
+      }, tr('ui.tool.section')),
       boxes.length
         ? React.createElement('button', {
             type: 'button', 'data-annotate-clear': '1', title: tr('playback.annotateClearTitle'),
@@ -1706,13 +1707,6 @@ export function MotionPlaybackView(props: {
       ]),
       sep('sep-settings'),
       groupEl('export', [
-      props.onScreenshot && sceneRef.current
-        ? React.createElement('button', {
-            key: 'shot',
-            onClick: takeShot,
-            style: btn(false),
-          }, tr('playback.shot'))
-        : null,
       // Same image, saved instead of sent: annotations are baked in both cases, so
       // what lands on disk is exactly what the agent would have seen.
       props.onScreenshot && sceneRef.current
@@ -2081,14 +2075,31 @@ export function FluidPlaybackView(props: {
     )
     : null;
 
+  const takeFluidShot = (): void => {
+    if (!props.onScreenshot || !sceneRef.current) return;
+    props.onScreenshot(sceneRef.current.renderer.domElement, tr('playback.fluidShot', { time: entry.timeSec }),
+      { index: frameIdx + 1, total: manifest.frames.length, timeSec: entry.timeSec,
+        stepSec: manifest.frames.length > 1 ? manifest.frames[1]!.timeSec - manifest.frames[0]!.timeSec : 0 });
+  };
+  const fluidTool = props.onScreenshot && sceneRef.current && React.createElement('div', {
+    'data-fluid-tools': '1',
+    style: {
+      position: 'absolute', top: 6, left: 6, zIndex: 7,
+      display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
+    },
+  },
+    React.createElement('button', {
+      type: 'button', title: tr('ui.tool.shotTitle'), onClick: takeFluidShot,
+      ...prim({ variant: 'chip', size: 'sm', strip: true }),
+    }, tr('ui.tool.screenshot')),
+  );
+
   return React.createElement(PlaybackFrame, {
     mountRef,
     backgroundId: props.backgroundId,
     onPickBackground: props.onPickBackground,
-    moreKeys: ['data', 'legend', 'shot', 'save-shot'],
-    overlay: verdictCard || advancedPanel
-      ? React.createElement(React.Fragment, null, verdictCard, advancedPanel)
-      : undefined,
+    moreKeys: ['data', 'legend', 'save-shot'],
+    overlay: React.createElement(React.Fragment, null, fluidTool, verdictCard, advancedPanel),
     data: fluidFacts ? React.createElement(RunDataStrip, {
       facts: fluidFacts,
       dense: true,
@@ -2135,15 +2146,6 @@ export function FluidPlaybackView(props: {
           : ` 0…${manifest.vmaxMmPerSec.toFixed(0)}mm/s`),
       props.onScreenshot && sceneRef.current
         ? React.createElement('button', {
-            key: 'shot',
-            onClick: () => props.onScreenshot?.(sceneRef.current!.renderer.domElement, tr('playback.fluidShot', { time: entry.timeSec }),
-              { index: frameIdx + 1, total: manifest.frames.length, timeSec: entry.timeSec,
-                stepSec: manifest.frames.length > 1 ? manifest.frames[1]!.timeSec - manifest.frames[0]!.timeSec : 0 }),
-            style: btn(false),
-          }, tr('playback.shot'))
-        : null,
-      props.onScreenshot && sceneRef.current
-        ? React.createElement('button', {
             key: 'save-shot', title: tr('playback.saveShotTitle'),
             onClick: () => downloadCanvasPng(sceneRef.current!.renderer.domElement, `${props.runId}_fluid_f${frameIdx + 1}`),
             style: btn(false),
@@ -2158,6 +2160,10 @@ export function FluidPlaybackView(props: {
 /** One part as the static preview needs it: URL + authored placement. */
 export interface PartSpec {
   name: string;
+  /** Manifest / report node id when it differs from the display name (path rows key on it). */
+  nodeId?: string;
+  /** Host node id when this part is a group member (moves with the host). */
+  attachedTo?: string;
   /** Absolute URL (already `withProject`-wrapped by the caller). */
   url: string;
   translate?: number[];
@@ -2221,6 +2227,9 @@ export function PartsPreview(props: {
   // 380px wide, so the stage is ~355px) an open 168px list covers half the model.
   // It starts collapsed there and is one click away otherwise.
   const [legendOpen, setLegendOpen] = useState(true);
+  // Same interaction as the contract bench's part list: resting translucent so
+  // the machine behind stays visible, opaque while the pointer is on it (read).
+  const [legendHot, setLegendHot] = useState(false);
   // Progress while the (possibly 40+) part files are fetched one by one; a
   // blank viewport for ten seconds reads as a hang.
   const [load, setLoad] = useState<{ done: number; total: number } | null>(null);
@@ -2276,7 +2285,7 @@ export function PartsPreview(props: {
       const geoCache = new Map<string, THREE.BufferGeometry>();
       setLoad({ done: 0, total: props.parts.length });
       let loaded = 0;
-      const loadedMeshes: { mesh: THREE.Mesh; name: string }[] = [];
+      const loadedMeshes: { mesh: THREE.Mesh; name: string; nodeId: string }[] = [];
       for (let i = 0; i < props.parts.length; i++) {
         const part = props.parts[i]!;
         try {
@@ -2303,7 +2312,7 @@ export function PartsPreview(props: {
           mesh.updateMatrixWorld(true);
           handle.scene.add(mesh);
           box.expandByObject(mesh);
-          loadedMeshes.push({ mesh, name: part.name });
+          loadedMeshes.push({ mesh, name: part.name, nodeId: part.nodeId ?? part.name });
           loaded++;
         } catch { /* skip a part that failed to load */ }
         if (dead) return;
@@ -2344,7 +2353,7 @@ export function PartsPreview(props: {
             const held = new Set((rep.printInPlace ?? []).flatMap((p) => [p.a, p.b]));
             hints = hintsFromCheck(
               rep.insertions ?? [],
-              loadedMeshes.map(({ name }) => name),
+              loadedMeshes.map(({ nodeId }) => nodeId),
               partBoxes,
               held,
             );
@@ -2364,9 +2373,9 @@ export function PartsPreview(props: {
           centre: b.getCenter(new THREE.Vector3()),
           size: b.getSize(new THREE.Vector3()),
         })), hints);
-        const records = loadedMeshes.map(({ mesh, name }, i) => ({
+        const records = loadedMeshes.map(({ mesh, name, nodeId }, i) => ({
           mesh, base: mesh.position.clone(), baseQuat: mesh.quaternion.clone(),
-          dir: steps[i]!.dir, span: steps[i]!.span, pose: poses.get(name),
+          dir: steps[i]!.dir, span: steps[i]!.span, pose: poses.get(nodeId),
           twist: (() => {
             const t = hints?.[i]?.twist;
             return t ? {
@@ -2487,13 +2496,20 @@ export function PartsPreview(props: {
   // row says what the machine calls the part.
   const legend = ready > 0 && React.createElement('div', {
     'data-parts-legend': '1',
+    onMouseEnter: () => setLegendHot(true),
+    onMouseLeave: () => setLegendHot(false),
     style: {
-      position: 'absolute', top: 6, right: 6, zIndex: 4,
+      // Below the right rail (视图/背景), not under it: both are floating
+      // viewport chrome and used to occupy the same corner.
+      position: 'absolute', top: 60, right: 8, zIndex: 4,
       maxHeight: legendOpen ? '62%' : undefined,
-      width: legendOpen ? 168 : 116,
+      width: legendOpen ? 190 : 116,
       overflowY: legendOpen ? 'auto' : 'visible',
       background: T.plate, border: `1px solid ${T.line}`, borderRadius: 6,
       boxShadow: T.shadowSm, fontSize: 10, lineHeight: '15px',
+      backdropFilter: 'blur(3px)',
+      opacity: legendHot ? 0.98 : 0.4,
+      transition: 'opacity .15s ease',
     },
   },
     React.createElement('div', {
@@ -2569,12 +2585,32 @@ export function PartsPreview(props: {
     }),
   );
 
+  const takeStaticShot = (): void => {
+    if (!props.onScreenshot || !sceneRef.current) return;
+    props.onScreenshot(sceneRef.current.renderer.domElement,
+      explode ? tr('playback.explodeShot', { pct: explodePct }) : (props.shotLabel ?? tr('playback.staticShot')));
+  };
+  const shotTool = props.onScreenshot && sceneRef.current && React.createElement('div', {
+    'data-static-tools': '1',
+    style: {
+      position: 'absolute', top: 6, left: 6, zIndex: 7,
+      display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
+    },
+  },
+    React.createElement('button', {
+      type: 'button', title: tr('ui.tool.shotTitle'), onClick: takeStaticShot,
+      ...prim({ variant: 'chip', size: 'sm', strip: true }),
+    }, tr('ui.tool.screenshot')),
+  );
+
   return React.createElement(PlaybackFrame, {
     mountRef,
     backgroundId: props.backgroundId,
     onPickBackground: props.onPickBackground,
-    moreKeys: ['shot', 'save-shot'],
-    overlay: legend,
+    // The static assembly preview has no export/analysis/settings to hide: its
+    // only extra action is 存图, and burying that behind a 更多 disclosure whose
+    // label promises 导出/显示/分析 made an otherwise simple bar look broken.
+    overlay: React.createElement(React.Fragment, null, shotTool, legend),
     getScene: () => (sceneRef.current
       ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }
       : null),
@@ -2614,20 +2650,385 @@ export function PartsPreview(props: {
       err && React.createElement('span', { key: 'err', style: { fontSize: 11, color: T.danger } }, err),
       props.onScreenshot && sceneRef.current
         ? React.createElement('button', {
-            key: 'shot',
-            onClick: () => props.onScreenshot?.(sceneRef.current!.renderer.domElement,
-              explode ? tr('playback.explodeShot', { pct: explodePct }) : (props.shotLabel ?? tr('playback.staticShot'))),
-            style: btn(false),
-          }, tr('playback.shot'))
-        : null,
-      props.onScreenshot && sceneRef.current
-        ? React.createElement('button', {
             key: 'save-shot', title: tr('playback.saveShotTitle'),
             onClick: () => downloadCanvasPng(sceneRef.current!.renderer.domElement, props.fileBase ?? 'assembly'),
             style: btn(false),
           }, tr('playback.saveShot'))
         : null,
     ],
+  });
+}
+
+// -------------------------------------------- assembly-step animation view
+
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+const easeInOut = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+/**
+ * 装配视图: the declared/validated assembly paths played as a step animation.
+ * Same player frame as the simulation playback (viewport + transport + timeline
+ * + speed); the motion is the reverse of the check's removal path.
+ *
+ * One path source, two consumers: `resolveAssemblyPlan` is the same
+ * `assembly-path.ts` module the exploded preview's hints come from.
+ */
+export function AssemblyPlaybackView(props: {
+  parts: PartSpec[];
+  /** Latest assembly-check run id (report carries insertions + assemblySequence). */
+  runId: string | null;
+  background?: string;
+  backgroundId?: string | null;
+  onPickBackground?: (id: string | null) => void;
+}): React.ReactElement {
+  const [report, setReport] = useState<AssemblyCheckReportLike | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [plan, setPlan] = useState<AssemblyPlan | null>(null);
+  const [ready, setReady] = useState(0);
+  const [pos, setPos] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [load, setLoad] = useState<{ done: number; total: number } | null>(null);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<SceneHandle | null>(null);
+  const recordsRef = useRef<{
+    nodeId: string; name: string; mesh: THREE.Mesh;
+    basePos: THREE.Vector3; baseQuat: THREE.Quaternion; box: THREE.Box3;
+  }[]>([]);
+  const planRef = useRef<AssemblyPlan | null>(null);
+  const attachedRef = useRef<Map<string, string>>(new Map());
+  useGround(sceneRef, props.background);
+
+  const partsKey = props.parts.map((p) => `${p.nodeId ?? p.name}:${p.url}`).join('|');
+  const total = plan?.steps.length ?? 0;
+
+  // 1) the latest assembly-check report (the only artifact holding paths + order)
+  useEffect(() => {
+    let dead = false;
+    setReport(null); setLoadErr(null); setErr(null); setPlan(null);
+    setPos(0); setPlaying(false); setReady(0);
+    if (!props.runId) { setLoadErr(tr('ui.assembly.noRun')); return; }
+    void (async () => {
+      try {
+        const res = await fetch(withProject(`/api/cad/run/report?id=${encodeURIComponent(props.runId!)}`));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json() as AssemblyCheckReportLike;
+        if (dead) return;
+        if (!data || !Array.isArray(data.insertions)) { setLoadErr(tr('ui.assembly.noPath')); return; }
+        setReport(data);
+      } catch { if (!dead) setLoadErr(tr('ui.assembly.noReport')); }
+    })();
+    return () => { dead = true; };
+  }, [props.runId]);
+
+  // 2) scene: one mesh per part, seated pose; plan built from report + world boxes
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount || !report) return;
+    const handle = createScene(mount, props.background);
+    if (!handle) { setErr(tr('playback.webgl')); return; }
+    sceneRef.current = handle;
+    const attached = new Map<string, string>();
+    for (const p of props.parts) if (p.attachedTo) attached.set(p.nodeId ?? p.name, p.attachedTo);
+    attachedRef.current = attached;
+    let dead = false;
+    setLoad({ done: 0, total: props.parts.length });
+    setErr(null);
+
+    void (async () => {
+      const box = new THREE.Box3();
+      const records: typeof recordsRef.current = [];
+      for (let i = 0; i < props.parts.length; i++) {
+        const part = props.parts[i]!;
+        try {
+          let buf = runMeshCache.get(part.url);
+          if (!buf) {
+            const res = await fetch(part.url);
+            if (!res.ok) continue;
+            buf = await res.arrayBuffer();
+            runMeshCache.set(part.url, buf);
+          }
+          if (dead) return;
+          const geo = new STLLoader().parse(buf);
+          const material = new THREE.MeshStandardMaterial({
+            color: part.color ?? partColor(part.name, i, false),
+            metalness: 0.1, roughness: 0.6,
+            transparent: true, opacity: 0.94,
+          });
+          const mesh = new THREE.Mesh(geo, material);
+          if (part.rotate) mesh.rotation.copy(placementEuler(part.rotate));
+          if (part.translate) mesh.position.set(part.translate[0] ?? 0, part.translate[1] ?? 0, part.translate[2] ?? 0);
+          mesh.updateMatrixWorld(true);
+          handle.scene.add(mesh);
+          const partBox = new THREE.Box3().setFromObject(mesh);
+          box.union(partBox);
+          records.push({
+            nodeId: part.nodeId ?? part.name, name: part.name, mesh,
+            basePos: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), box: partBox,
+          });
+        } catch { /* skip a part that failed to load */ }
+        if (dead) return;
+        setLoad({ done: i + 1, total: props.parts.length });
+      }
+      if (dead) return;
+      setLoad(null);
+      if (records.length === 0) { setErr(tr('playback.fluidLoadFailed')); return; }
+      recordsRef.current = records;
+      const boxes = new Map(records.map((r) => [r.nodeId, r.box]));
+      const nextPlan = resolveAssemblyPlan(report, records.map((r) => r.nodeId), boxes);
+      planRef.current = nextPlan;
+      setPlan(nextPlan);
+
+      // Frame the union of seated + every step's outside start so playback never
+      // re-fits (the camera must not jump while an animation is running).
+      const frame = box.clone();
+      const stepById = new Map(nextPlan.steps.map((s) => [s.nodeId, s.motion]));
+      for (const rec of records) {
+        let driver = rec.nodeId;
+        for (let guard = 0; guard < 16 && attached.get(driver); guard++) driver = attached.get(driver)!;
+        const m = stepById.get(driver);
+        if (!m) continue;
+        const off = new THREE.Vector3().addScaledVector(m.dir, m.span);
+        if (m.retract) off.addScaledVector(m.retract.axis, m.retract.distanceMm);
+        if (m.axis && typeof m.unseatMm === 'number') off.addScaledVector(m.axis, m.unseatMm);
+        frame.union(rec.box.clone().translate(off));
+      }
+      handle.setBounds(frame);
+      handle.frameBox(frame, true);
+      setReady((v) => v + 1);
+    })();
+
+    return () => {
+      dead = true;
+      handle.dispose();
+      sceneRef.current = null;
+      recordsRef.current = [];
+    };
+  }, [report, partsKey]);
+
+  // The seated/world pose of one record at progress 0..1 through its step.
+  const poseFor = (rec: (typeof recordsRef.current)[number], m: MotionPath, p: number) => {
+    const retractOff = m.retract ? m.retract.axis.clone().multiplyScalar(m.retract.distanceMm) : new THREE.Vector3();
+    const unseatOff = m.axis && typeof m.unseatMm === 'number' ? m.axis.clone().multiplyScalar(m.unseatMm) : new THREE.Vector3();
+    let posV = rec.basePos.clone().add(retractOff).add(unseatOff);
+    let quat = rec.baseQuat.clone();
+    if (m.twist) {
+      const q = new THREE.Quaternion().setFromAxisAngle(m.twist.axisDir, THREE.MathUtils.degToRad(m.twist.angleDeg));
+      posV = m.twist.axisPoint.clone().add(posV.clone().sub(m.twist.axisPoint).applyQuaternion(q));
+      quat = q.multiply(quat);
+    }
+    posV.addScaledVector(m.dir, m.span);
+    const extra = Boolean(m.twist) || (Boolean(m.axis) && typeof m.unseatMm === 'number') || Boolean(m.retract);
+    const phases: { kind: 'travel' | 'twist' | 'unseat' | 'retract'; w: number }[] = [{ kind: 'travel', w: 1 }];
+    if (m.twist) phases.push({ kind: 'twist', w: extra ? 0.3 : 0 });
+    if (m.axis && typeof m.unseatMm === 'number') phases.push({ kind: 'unseat', w: 0.22 });
+    if (m.retract) phases.push({ kind: 'retract', w: 0.22 });
+    const totalW = phases.reduce((sum, ph) => sum + ph.w, 0) || 1;
+    let remaining = clamp01(p) * totalW;
+    for (const ph of phases) {
+      const local = clamp01(remaining / ph.w);
+      remaining = Math.max(0, remaining - ph.w);
+      const t = easeInOut(local);
+      if (t <= 0) break;
+      if (ph.kind === 'travel') posV.addScaledVector(m.dir, -m.span * t);
+      else if (ph.kind === 'twist' && m.twist) {
+        const q = new THREE.Quaternion().setFromAxisAngle(m.twist.axisDir, THREE.MathUtils.degToRad(-m.twist.angleDeg * t));
+        posV = m.twist.axisPoint.clone().add(posV.clone().sub(m.twist.axisPoint).applyQuaternion(q));
+        quat = q.multiply(quat);
+      } else if (ph.kind === 'unseat' && m.axis && typeof m.unseatMm === 'number') {
+        posV.addScaledVector(m.axis, -m.unseatMm * t);
+      } else if (ph.kind === 'retract' && m.retract) {
+        posV.addScaledVector(m.retract.axis, -m.retract.distanceMm * t);
+      }
+      if (local < 1) break;
+    }
+    return { pos: posV, quat };
+  };
+
+  const applyPose = (position: number) => {
+    const cur = planRef.current;
+    const records = recordsRef.current;
+    if (!cur || records.length === 0) return;
+    const byId = new Map(records.map((r) => [r.nodeId, r]));
+    const stepIdx = new Map(cur.steps.map((s, i) => [s.nodeId, i]));
+    const attached = attachedRef.current;
+    for (const rec of records) {
+      let driver = rec.nodeId;
+      for (let guard = 0; guard < 16 && attached.get(driver); guard++) driver = attached.get(driver)!;
+      const idx = stepIdx.get(driver);
+      if (idx === undefined) {
+        rec.mesh.position.copy(rec.basePos);
+        rec.mesh.quaternion.copy(rec.baseQuat);
+        continue;
+      }
+      const host = byId.get(driver);
+      if (!host) continue;
+      const m = cur.steps[idx]!.motion;
+      const frac = clamp01(position - idx);
+      const hostPose = poseFor(host, m, frac);
+      if (driver === rec.nodeId) {
+        rec.mesh.position.copy(hostPose.pos);
+        rec.mesh.quaternion.copy(hostPose.quat);
+      } else {
+        // attached member: rigidly follows the host (seated→moving delta)
+        const deltaQ = hostPose.quat.clone().multiply(host.baseQuat.clone().invert());
+        rec.mesh.quaternion.copy(deltaQ).multiply(rec.baseQuat);
+        rec.mesh.position.copy(hostPose.pos).add(
+          rec.basePos.clone().sub(host.basePos).applyQuaternion(deltaQ),
+        );
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (ready > 0) applyPose(pos);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pos, ready, plan]);
+
+  // 3) transport: play / pause / step / scrub / speed
+  useEffect(() => {
+    if (!playing || total <= 0) return;
+    let raf = 0;
+    let last = performance.now();
+    const STEP_SEC = 0.8;
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      setPos((cur) => Math.min(total, cur + (dt * speed) / STEP_SEC));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, speed, total]);
+  useEffect(() => {
+    if (playing && total > 0 && pos >= total) setPlaying(false);
+  }, [playing, pos, total]);
+
+  const goStep = (delta: number) => {
+    setPlaying(false);
+    setPos((p) => (delta > 0 ? Math.min(total, Math.floor(p + 1e-6) + 1) : Math.max(0, Math.ceil(p - 1e-6) - 1)));
+  };
+
+  const nameOf = (nodeId: string): string => props.parts.find((p) => (p.nodeId ?? p.name) === nodeId)?.name ?? nodeId;
+  const motionText = (m: MotionPath): string => {
+    const mm = (v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1));
+    const bits = [tr('ui.assembly.motionTravel', { mm: mm(m.span) })];
+    if (m.twist) bits.push(tr('ui.assembly.motionTwist', { deg: m.twist.angleDeg.toFixed(0) }));
+    if (m.axis && typeof m.unseatMm === 'number') bits.push(tr('ui.assembly.motionUnseat', { mm: mm(m.unseatMm) }));
+    if (m.retract) bits.push(tr('ui.assembly.motionRetract', { mm: mm(m.retract.distanceMm) }));
+    return bits.join(' · ');
+  };
+
+  const hintBox = (text: string) => React.createElement('div', {
+    'data-assembly-hint': '1',
+    style: {
+      position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
+      alignItems: 'center', justifyContent: 'center', gap: 6, padding: 16,
+      textAlign: 'center', color: T.soft, fontSize: 12, lineHeight: 1.5,
+    },
+  }, text);
+
+  if (loadErr) return hintBox(loadErr);
+  if (err) return hintBox(err);
+  if (!report) return hintBox(tr('ui.assembly.loading'));
+  if (ready > 0 && plan && plan.steps.length === 0) return hintBox(tr('ui.assembly.noPath'));
+
+  const done = total > 0 && pos >= total;
+  const activeIdx = total > 0 ? Math.min(total - 1, Math.floor(Math.min(pos, total - 1e-6))) : -1;
+  const active = activeIdx >= 0 && plan ? plan.steps[activeIdx] : null;
+  const stepText = done
+    ? tr('ui.assembly.done', { total })
+    : active
+      ? tr('ui.assembly.stepLabel', { step: activeIdx + 1, total, name: nameOf(active.nodeId) })
+      : '';
+  const sourceText = plan
+    ? tr(plan.source === 'declared' ? 'ui.assembly.sourceDeclared'
+      : plan.source === 'check' ? 'ui.assembly.sourceCheck' : 'ui.assembly.sourceLegacy')
+    : '';
+  const issues = plan?.issues ?? [];
+  const unavailable = plan?.unavailable.length ?? 0;
+
+  const facts = React.createElement('div', {
+    'data-assembly-data': '1',
+    style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 11, color: T.soft, lineHeight: '16px' },
+  },
+    stepText && React.createElement('span', { style: { fontWeight: 600, color: T.ink, flex: 'none' } }, stepText),
+    active && React.createElement('span', { style: { flex: 'none' } }, motionText(active.motion)),
+    plan && React.createElement('span', { 'data-assembly-source': plan.source, style: { color: T.muted, flex: 'none' } }, sourceText),
+    unavailable > 0 && React.createElement('span', { style: { color: T.muted, flex: 'none' } },
+      tr('ui.assembly.unavailable', { count: unavailable })),
+    issues.length > 0 && React.createElement('span', { style: { color: T.warnInk, flex: '1 1 100%' } },
+      tr('ui.assembly.issues', { issues: issues.join('；') })),
+    load && React.createElement('span', { style: { color: T.muted, flex: 'none' } },
+      tr('playback.loadingParts', { done: load.done, total: load.total })),
+  );
+
+  const controls: React.ReactNode[] = [
+    React.createElement('button', {
+      key: 'prev', type: 'button', title: tr('ui.assembly.prev'), disabled: total === 0,
+      onClick: () => goStep(-1),
+      style: { ...btn(false), opacity: total === 0 ? 0.35 : 1 },
+    }, '⏮'),
+    React.createElement('button', {
+      key: 'play', type: 'button', title: playing ? tr('playback.pause') : tr('playback.play'), disabled: total === 0,
+      onClick: () => {
+        if (total === 0) return;
+        if (!playing && pos >= total) setPos(0);
+        setPlaying((v) => !v);
+      },
+      style: { ...btn(playing), opacity: total === 0 ? 0.35 : 1 },
+    }, playing ? '⏸' : '▶'),
+    React.createElement('button', {
+      key: 'next', type: 'button', title: tr('ui.assembly.next'), disabled: total === 0,
+      onClick: () => goStep(1),
+      style: { ...btn(false), opacity: total === 0 ? 0.35 : 1 },
+    }, '⏭'),
+    React.createElement('div', { key: 'seek', style: { flex: '1 1 150px', minWidth: 80 } },
+      React.createElement('input', {
+        type: 'range', min: 0, max: Math.max(1, total), step: 0.01, value: Math.min(pos, Math.max(1, total)),
+        'data-assembly-timeline': '1',
+        'aria-label': tr('ui.assembly.timeline'),
+        disabled: total === 0,
+        onChange: (e: any) => { setPlaying(false); setPos(Number(e.target.value)); },
+        style: { width: '100%' },
+      })),
+    React.createElement('span', {
+      key: 'count', 'data-assembly-count': `${activeIdx + 1}/${total}`,
+      style: { flex: 'none', fontSize: 10, color: T.soft, fontVariantNumeric: 'tabular-nums' },
+    }, `${done ? total : Math.max(0, Math.floor(pos) + (pos > 0 ? 1 : 0))}/${total}`),
+    total > 0 && React.createElement('select', {
+      key: 'step', 'data-assembly-step-select': '1', value: activeIdx,
+      title: tr('ui.assembly.stepSelect'),
+      onChange: (e: any) => { setPlaying(false); setPos(Number(e.target.value)); },
+      style: { fontSize: 11, padding: '2px 4px', flex: '0 0 150px', width: 150, minWidth: 0 },
+    }, ...[...Array(total).keys()].map((i) => React.createElement('option', { key: i, value: i },
+      `${i + 1}. ${nameOf(plan!.steps[i]!.nodeId)}`))),
+    React.createElement('select', {
+      key: 'speed', value: speed, title: tr('playback.speed'),
+      'aria-label': tr('playback.speed'),
+      onChange: (e: any) => setSpeed(Number(e.target.value)),
+      style: { fontSize: 11, padding: '2px 4px', flex: '0 0 52px', width: 52 },
+    }, ...[0.5, 1, 2, 4].map((v) => React.createElement('option', { key: v, value: v }, `${v}×`))),
+  ];
+
+  return React.createElement(PlaybackFrame, {
+    mountRef,
+    backgroundId: props.backgroundId,
+    onPickBackground: props.onPickBackground,
+    data: facts,
+    controls,
+    getScene: () => (sceneRef.current
+      ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }
+      : null),
+    onReset: () => sceneRef.current?.refit(),
+    onLook: (view) => sceneRef.current?.look(view),
+    overlay: load && React.createElement('div', {
+      style: {
+        position: 'absolute', left: 8, bottom: 8, zIndex: 5,
+        fontSize: 11, color: T.soft, background: T.plate, padding: '3px 8px',
+        borderRadius: 999, border: `1px solid ${T.line}`,
+      },
+    }, tr('playback.loadingParts', { done: load.done, total: load.total })),
   });
 }
 

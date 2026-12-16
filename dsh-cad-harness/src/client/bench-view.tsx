@@ -31,6 +31,7 @@ import { ViewportOverlay } from './overlay';
 import { cameraUpFor, viewDirection, type AxisSnap, type StandardView } from './view-orientation';
 import { t as tr } from './i18n.ts';
 import { SCENE, T } from './tokens.ts';
+import { btn } from './controls.ts';
 
 /** One part as the bench receives it (the panel owns all wording). */
 export interface BenchPartView {
@@ -648,25 +649,27 @@ export function ContractBench(props: {
         <div
           data-bench-tools="1"
           style={{
-            position: 'absolute', left: 8, top: 44, zIndex: 6,
-            display: 'flex', flexDirection: 'column', gap: 4,
+            // Same corner as the part/playback view controls; the left is
+            // reserved for the screenshot chip and the bench's contract head.
+            position: 'absolute', right: 8, top: 8, zIndex: 7,
+            display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end',
           }}
         >
           <button
             type="button" data-bench-view="top" title={tr('bench.viewTopTitle')}
             onClick={() => viewRef.current?.top()}
-            style={benchToolStyle()}
-          >{tr('bench.viewTop')}</button>
+            {...btn({ variant: 'chip', size: 'sm', strip: true })}
+          >{tr('ui.view.top')}</button>
           <button
             type="button" data-bench-view="iso" title={tr('bench.viewIsoTitle')}
             onClick={() => viewRef.current?.iso()}
-            style={benchToolStyle()}
-          >{tr('bench.viewIso')}</button>
+            {...btn({ variant: 'chip', size: 'sm', strip: true })}
+          >{tr('ui.view.iso')}</button>
           <button
             type="button" data-bench-view="reset" title={tr('bench.viewResetTitle')}
             onClick={() => viewRef.current?.iso()}
-            style={benchToolStyle()}
-          >{tr('bench.viewReset')}</button>
+            {...btn({ variant: 'chip', size: 'sm', strip: true })}
+          >{`⤾ ${tr('ui.view.home')}`}</button>
         </div>
       )}
       {/* Hover tooltip: DOM so it is crisp and assertable; the placard text is
@@ -690,13 +693,12 @@ export function ContractBench(props: {
           data-bench-shot="1"
           title={tr('bench.shotTitle')}
           onClick={shot}
-          style={{
-            position: 'absolute', top: 8, right: 8, zIndex: 6,
-            background: SCENE.benchPlate, border: `1px solid ${SCENE.benchEdge}`, borderRadius: 6,
-            padding: '2px 7px', fontSize: 11, color: SCENE.benchInk, cursor: 'pointer',
-          }}
+          // The same top-left screenshot chip as the part/playback viewports.
+          {...btn({ variant: 'chip', size: 'sm', strip: true }, {
+            position: 'absolute', top: 8, left: 8, zIndex: 6,
+          })}
         >
-          {tr('bench.shot')}
+          {tr('ui.tool.screenshot')}
         </button>
       )}
       {/* The side list FLOATS over the viewport: a 190px translucent panel that
@@ -757,12 +759,4 @@ export function ContractBench(props: {
       </div>
     </div>
   );
-}
-
-/** One small plate button (same look as 截图). */
-function benchToolStyle(): React.CSSProperties {
-  return {
-    background: SCENE.benchPlate, border: `1px solid ${SCENE.benchEdge}`, borderRadius: 6,
-    padding: '2px 7px', fontSize: 11, color: SCENE.benchInk, cursor: 'pointer', textAlign: 'center',
-  };
 }
