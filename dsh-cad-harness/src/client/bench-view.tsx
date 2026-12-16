@@ -169,6 +169,8 @@ export function ContractBench(props: {
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(0);
   const [scale, setScale] = useState(1);
+  const [sideHot, setSideHot] = useState(false);
+  const viewRef = useRef<{ top: () => void; iso: () => void } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const liveRef = useRef<{
@@ -178,6 +180,7 @@ export function ContractBench(props: {
     plates: Map<string, THREE.Mesh>;
     anchor: Map<string, THREE.Vector3>;
     pickables: THREE.Object3D[];
+    extent: THREE.Box3;
     tooltipFor: string | null;
     hovered: string | null;
   } | null>(null);
@@ -197,6 +200,7 @@ export function ContractBench(props: {
     const meshes = new Map<string, THREE.Mesh>();
     const plates = new Map<string, THREE.Mesh>();
     const cells = new Map<string, BenchCell>();
+    let benchExtent = new THREE.Box3();
     const anchor = new Map<string, THREE.Vector3>();
     const textures: THREE.Texture[] = [];
     const madeGeometries: THREE.BufferGeometry[] = [];
@@ -212,6 +216,33 @@ export function ContractBench(props: {
       w: Math.max(mount.clientWidth, 1),
       h: Math.max(mount.clientHeight || 420, 1),
     });
+
+    // Named views for the bench: top (the floor plan), the default three-quarter
+    // table view, and 复原 (re-fit + re-orient). Distance always comes from the
+    // same corner-projection fit as the initial framing.
+    const setView = (dir: THREE.Vector3): void => {
+      const ext = liveRef.current?.extent;
+      if (!ext) return;
+      const d = dir.clone().normalize();
+      const center = ext.getCenter(new THREE.Vector3());
+      const distance = fitBoxDistance(handle.camera, ext, d) * 1.06;
+      handle.controls.target.copy(center);
+      if (Math.abs(d.z) > 0.999) handle.camera.up.set(0, 1, 0);
+      else handle.camera.up.set(0, 0, 1);
+      handle.camera.position.copy(center).addScaledVector(d, Math.max(distance, 1));
+      handle.controls.update();
+      // Keep the test hook's copy of the camera in step with the live one (the
+      // hook is otherwise written only by apply()).
+      const hook = (mount as unknown as { __bench?: { camera?: number[]; target?: number[] } }).__bench;
+      if (hook) {
+        hook.camera = handle.camera.position.toArray();
+        hook.target = handle.controls.target.toArray();
+      }
+    };
+    viewRef.current = {
+      top: () => setView(new THREE.Vector3(0, 0, 1)),
+      iso: () => setView(new THREE.Vector3(1, 1, 2.4).normalize()),
+    };
 
     /** Place meshes/placards for `plan` (already at `scale`) and (re)frame. */
     const apply = (plan: BenchPlan, usedScale: number, refit: boolean): void => {
@@ -242,6 +273,7 @@ export function ContractBench(props: {
         new THREE.Vector3(-capW / 2, -capD / 2, 0),
         new THREE.Vector3(capW / 2, capD / 2, Math.max(topZ, plateH + 1, 1)),
       );
+      benchExtent = extent.clone();
       handle.setBounds(extent, { tightGround: true });
       handle.camera.aspect = w / h;
       handle.camera.updateProjectionMatrix();
@@ -380,7 +412,7 @@ export function ContractBench(props: {
       cleanupFns.push(() => ro.disconnect());
 
       liveRef.current = {
-        handle, cells, meshes, plates, anchor, pickables,
+        handle, cells, meshes, plates, anchor, pickables, extent: benchExtent,
         tooltipFor: null, hovered: null,
       };
       setReady((v) => v + 1);
@@ -540,65 +572,97 @@ export function ContractBench(props: {
   };
 
   return (
-    <div style={{ position: 'absolute', inset: 0, display: 'flex', background: 'transparent' }}>
-      <div style={{ position: 'relative', flex: '1 1 auto', minWidth: 0 }}>
-        <div ref={mountRef} data-bench-mount="1" style={{ position: 'absolute', inset: 0 }} />
-        {err && (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: SCENE.benchNone }}>
-            {err}
-          </div>
-        )}
-        {ready > 0 && scale > 0 && (
-          <div
-            data-bench-scale="1"
-            title={tr('bench.scaleTitle')}
-            style={{
-              position: 'absolute', left: 8, bottom: 8, zIndex: 4, pointerEvents: 'none',
-              fontSize: 10, color: SCENE.benchInk, background: SCENE.benchPlate,
-              border: `1px solid ${SCENE.benchEdge}`, borderRadius: 5, padding: '2px 6px',
-            }}
-          >
-            {tr('bench.scale', { s: scale < 1 ? scale.toFixed(2) : scale.toFixed(1) })}
-          </div>
-        )}
-        {/* Hover tooltip: DOM so it is crisp and assertable; the placard text is
-            in the scene so a screenshot still carries names and states. */}
+    <div style={{ position: 'absolute', inset: 0, background: 'transparent' }}>
+      <div ref={mountRef} data-bench-mount="1" style={{ position: 'absolute', inset: 0 }} />
+      {err && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: SCENE.benchNone }}>
+          {err}
+        </div>
+      )}
+      {ready > 0 && scale > 0 && (
         <div
-          ref={tipRef}
-          data-bench-tip="1"
+          data-bench-scale="1"
+          title={tr('bench.scaleTitle')}
           style={{
-            display: 'none', position: 'absolute', zIndex: 5, maxWidth: 300,
-            background: SCENE.benchPlate, border: `1px solid ${SCENE.benchEdge}`, borderRadius: 8,
-            boxShadow: T.shadowMd, padding: '7px 9px',
-            pointerEvents: 'none', fontSize: 11, lineHeight: 1.45, color: SCENE.benchInk,
+            position: 'absolute', left: 8, bottom: 8, zIndex: 4, pointerEvents: 'none',
+            fontSize: 10, color: SCENE.benchInk, background: SCENE.benchPlate,
+            border: `1px solid ${SCENE.benchEdge}`, borderRadius: 5, padding: '2px 6px',
           }}
         >
-          <div ref={titleRef} style={{ fontWeight: 600, marginBottom: 3 }} />
-          <div ref={bodyRef} style={{ color: SCENE.benchInkSoft, fontSize: 10.5 }} />
+          {tr('bench.scale', { s: scale < 1 ? scale.toFixed(2) : scale.toFixed(1) })}
         </div>
-        {ready > 0 && props.onScreenshot && (
+      )}
+      {/* Common viewport buttons: the bench has its own camera, so 俯视（平面图）,
+          立体（默认台面视角）and 复原 have to live here too. */}
+      {ready > 0 && (
+        <div
+          data-bench-tools="1"
+          style={{
+            position: 'absolute', left: 8, top: 44, zIndex: 6,
+            display: 'flex', flexDirection: 'column', gap: 4,
+          }}
+        >
           <button
-            type="button"
-            data-bench-shot="1"
-            title={tr('bench.shotTitle')}
-            onClick={shot}
-            style={{
-              position: 'absolute', top: 8, right: 8, zIndex: 6,
-              background: SCENE.benchPlate, border: `1px solid ${SCENE.benchEdge}`, borderRadius: 6,
-              padding: '2px 7px', fontSize: 11, color: SCENE.benchInk, cursor: 'pointer',
-            }}
-          >
-            {tr('bench.shot')}
-          </button>
-        )}
+            type="button" data-bench-view="top" title={tr('bench.viewTopTitle')}
+            onClick={() => viewRef.current?.top()}
+            style={benchToolStyle()}
+          >{tr('bench.viewTop')}</button>
+          <button
+            type="button" data-bench-view="iso" title={tr('bench.viewIsoTitle')}
+            onClick={() => viewRef.current?.iso()}
+            style={benchToolStyle()}
+          >{tr('bench.viewIso')}</button>
+          <button
+            type="button" data-bench-view="reset" title={tr('bench.viewResetTitle')}
+            onClick={() => viewRef.current?.iso()}
+            style={benchToolStyle()}
+          >{tr('bench.viewReset')}</button>
+        </div>
+      )}
+      {/* Hover tooltip: DOM so it is crisp and assertable; the placard text is
+          in the scene so a screenshot still carries names and states. */}
+      <div
+        ref={tipRef}
+        data-bench-tip="1"
+        style={{
+          display: 'none', position: 'absolute', zIndex: 5, maxWidth: 300,
+          background: SCENE.benchPlate, border: `1px solid ${SCENE.benchEdge}`, borderRadius: 8,
+          boxShadow: T.shadowMd, padding: '7px 9px',
+          pointerEvents: 'none', fontSize: 11, lineHeight: 1.45, color: SCENE.benchInk,
+        }}
+      >
+        <div ref={titleRef} style={{ fontWeight: 600, marginBottom: 3 }} />
+        <div ref={bodyRef} style={{ color: SCENE.benchInkSoft, fontSize: 10.5 }} />
       </div>
-      {/* The persistent side list: every manifest node, including the ones with
-          no geometry (they have no place in 3D but must not disappear). */}
+      {ready > 0 && props.onScreenshot && (
+        <button
+          type="button"
+          data-bench-shot="1"
+          title={tr('bench.shotTitle')}
+          onClick={shot}
+          style={{
+            position: 'absolute', top: 8, right: 8, zIndex: 6,
+            background: SCENE.benchPlate, border: `1px solid ${SCENE.benchEdge}`, borderRadius: 6,
+            padding: '2px 7px', fontSize: 11, color: SCENE.benchInk, cursor: 'pointer',
+          }}
+        >
+          {tr('bench.shot')}
+        </button>
+      )}
+      {/* The side list FLOATS over the viewport: a 190px translucent panel that
+          gets more transparent while the pointer is on it, so the bench behind
+          can still be seen while you scan or point at a row. */}
       <div
         data-bench-side="1"
+        data-hot={sideHot ? '1' : '0'}
+        onMouseEnter={() => setSideHot(true)}
+        onMouseLeave={() => setSideHot(false)}
         style={{
-          flex: 'none', width: 196, borderLeft: `1px solid ${T.line}`, background: T.plate,
-          overflowY: 'auto', padding: '6px 4px 8px', fontSize: 11,
+          position: 'absolute', right: 8, top: 44, width: 190, zIndex: 6,
+          maxHeight: 'calc(100% - 52px)', overflowY: 'auto', padding: '6px 4px 8px',
+          fontSize: 11, borderRadius: 8, border: `1px solid ${T.line}`,
+          background: T.plate, boxShadow: T.shadowMd, backdropFilter: 'blur(3px)',
+          opacity: sideHot ? 0.42 : 0.84, transition: 'opacity .15s ease',
         }}
       >
         <div style={{ fontSize: 10, color: T.muted, padding: '0 6px 4px' }}>
@@ -636,4 +700,12 @@ export function ContractBench(props: {
       </div>
     </div>
   );
+}
+
+/** One small plate button (same look as 截图). */
+function benchToolStyle(): React.CSSProperties {
+  return {
+    background: SCENE.benchPlate, border: `1px solid ${SCENE.benchEdge}`, borderRadius: 6,
+    padding: '2px 7px', fontSize: 11, color: SCENE.benchInk, cursor: 'pointer', textAlign: 'center',
+  };
 }

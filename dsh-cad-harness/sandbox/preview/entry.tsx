@@ -2555,6 +2555,17 @@ if (q.get('assert') === 'contract-bench') {
     } else {
       lines.push('FAIL  no canvas / no projected placard to point at');
     }
+    const topBtn = document.querySelector('[data-bench-view="top"]') as HTMLElement | null;
+    topBtn?.click();
+    await new Promise((r) => setTimeout(r, 400));
+    const tb = (document.querySelector('[data-bench-mount]') as any)?.__bench;
+    const dx = tb ? Math.abs(tb.camera[0] - tb.target[0]) + Math.abs(tb.camera[1] - tb.target[1]) : 9;
+    lines.push(`${topBtn && dx < 1 ? 'PASS' : 'FAIL'}  俯视 button looks straight down (xy offset ${dx.toFixed(2)})`);
+    (document.querySelector('[data-bench-view="iso"]') as HTMLElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 400));
+    const side = document.querySelector('[data-bench-side]') as HTMLElement | null;
+    const op0 = side ? Number(getComputedStyle(side).opacity) : 9;
+    lines.push(`${op0 > 0 && op0 < 1 ? 'PASS' : 'FAIL'}  the side list is translucent over the viewport (opacity ${op0})`);
     const sideRows = document.querySelectorAll('[data-bench-side] [data-bench-row]').length;
     lines.push(`${sideRows >= (h?.cells?.length ?? 0) && sideRows > 0 ? 'PASS' : 'FAIL'}  the side list lists every node, bench or not (${sideRows})`);
     const off = document.querySelectorAll('[data-bench-side] [data-bench-row][data-on-bench="0"]').length;
