@@ -10087,3 +10087,113 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `scripts/accept-contract-bench.mjs`：统一牌宽、部分占地不相交、`fitBench` 小台面放大到上限（×6.6→533×400 ≤ 600×400）、超上限报告 `fits:false`；sandbox `assert=contract-bench` 在手摇发电机 r015 与显微镜 r034 各 11/11 PASS（含侧表行数、无几何只进侧表）。截图：`sandbox/shots/gen-bench-user-aspect.png`、`bench-new-micro.png`。
 
 **影响：** `src/client/contract-bench.ts`（统一 plate、fitBench、overlappingParts）、`bench-view.tsx`（平面牌子、侧表、台面视角）、`panel.ts`（views 只给有几何的件，side 给全部节点）、`i18n`；`sandbox/preview/entry.tsx` 断言加侧表两项。**边界：** 没有做牌子避让零件的视觉遮挡；不做正交相机；侧表宽度固定 196px。
+
+## 2026-12-16：交付证据改为「义务—见证—单一 resolver」的基础结构（Evidence Core v1 / E0a 第一切片）
+
+**触发条件：** 第 1 条（用户批准三例报告中的 Evidence Core 为 P0 直接方案，并说「开始实现」）+ 第 4 条（它是 plan/verify/audit/preflight/present 的证据判定底座，影响后续所有 gate 迁移）。
+
+**要解决的问题：** 三个示例的交付门各自从 `runs + sourceVersionIds + claims + exceptions` 推导“有没有新鲜证据”。同一个 assembly-check 在 plan 里被 `latestForSet` 排除、在 verify 的 interface ledger 里被等值比较排除、在 audit 里走另一套 `freshOfKind`：发电机 r076、涡扇 r031、减速器 r060 都引用了当前 stock 版本，却被“当前集 = 制造件集”的相等要求判为 stale，三个示例的接口 ledger 全部 `unproven`。claims 又由 plan、verify、audit 各自解释显式 `runId` / `versionIds`，于是“还缺什么证据”没有一个共同答案。
+
+**决策内容：**
+1. 新增只读证据核心 `src/host/evidence/`：从 claims 和 manifest interfaces 派生 obligations，把 run 规范化为 witnesses，用同一个 resolver 产出 `covered / inconclusive / failed / stale / missing`（`hash`/`waived` 留给后续闭包切片）。它不是状态文件、数据库或第二套 claim 系统；义务与状态都从既有声明确认后派生。
+2. 覆盖按义务主体和价值关系判断，而不是让 run 的版本全集等于项目集合：`all` 要求必选版本被引用且允许额外当前版本（含 stock），`exact` 用于显式 `versionIds` 的精确请求，`any` 用于机构 claim 实际演练的子集。witness 是否 stale 由引用的版本是否真的 superseded/retired 决定，不因它引用了当前 stock 版本而 stale；profile/checker/manifest 判据要等 E0b 接入后成为 witness 依赖。
+3. 先迁移 **plan 的 claims + interfaces、verify 的 `checkClaim` + interface ledger**，保留各门禁既有状态词和出口；`delivery-audit` 的 claims/scope（motion coverage 是更低的“有无新鲜证据”问题）以及 process/manufacturability obligations 留待下一片迁移，避免一次改动同时改变三个门的判定语义。旧 run 直接归一化，不另造状态。
+4. 验收和为失败保留的断言不删：`scripts/accept-evidence-core.mjs` 固定 claims/interfaces 的覆盖语义、exact 请求、stock 与 superseded 的相反结果、缺失/错类型/退役/契约换 manifest 的失败码；`accept-interface-ledger` 增补“当前 stock 版本不使 ledger stale”；`accept-plan-verdict`、`accept-retired-runs`、`accept-delivery-audit`、`accept-verify` 全部保持绿。
+
+**理由：** 证据是“某条义务在什么输入下被什么结果证明”，不是“某个 run 的版本集像不像项目集”。只有当覆盖关系显式写出来，额外 stock、机构演练子集、显式版本范围和 superseded 才能被同一处解释；各门禁只剩投影，才能回答同一义务为何不同。把判断集中到纯派生 resolver 也避免每修一个示例就再给某个 gate 加一个例外，符合一个事实一个权威（HARNESS §11.8）。
+
+**依据：** 新验收 `accept-evidence-core` **18/18**（assembly claim 允许当前 stock 额外引用；显式 `versionIds` 精确；motion claim 接受演练子集；superseded 引用 stale；显式 run 缺失 `claim-run-missing`、类型不匹配 `claim-kind-mismatch`；interface 从 assembly-check report 解析、motion-clearance 带上 cited motion witness、换 manifest 即 stale）；`accept-interface-ledger` **28/28**（新增 stock 场景；r002/r031 形态）；`accept-plan-verdict` 14/14、`accept-retired-runs` 16/16、`accept-delivery-audit` 49/49、`accept-verify` 102/102；`tsc --noEmit` 通过。真实三例经 `ledgerForProject`：generator r076 fresh 21/21 pass、turbofan r031 fresh 56/56 pass、reducer r060 fresh 39/39 pass（修复前全 unproven）。未验证且明确延后：audit claims/scope 迁移、process/manufacturability 义务、profile/checker 指纹、present 闭包、preflight 复用；见 `docs/dev/TODO.md` E0a–E0c 与 `experiments/20261215_three_examples_plugin_stage_report.md` §7.2。
+
+**影响：** 新增 `src/host/evidence/{types,obligations,witness,resolve,load,versions,index}.ts` 与 `scripts/accept-evidence-core.mjs`；改 `src/host/deliver-plan.ts`、`src/host/verify/freshness.ts`、`src/host/verify/interfaces.ts`、`scripts/accept-interface-ledger.mjs`、`package.json`（`accept:evidence-core`，进 `accept` / `accept:preview`）；`docs/dev/TODO.md`、`DESIGN.md` 与阶段报告记录 E0a 进度。**边界：** 还没把 audit 的 claims/scope、process/manufacturability、run provenance 写入、present closure、preflight 复用纳入；不改变发布线，不执行 push/tag/publish。
+
+## 2026-12-16：交付回执携带 Evidence closure snapshot（E0c 第一切片）
+
+**触发条件：** 第 4 条（Receipt schema 与交付状态模型是后续 `present` / 回放的基础，属于跨模块契约变更）。
+
+**要解决的问题：** `delivery-receipt.json` 只记录 revision、channel、files、warnings，能回答“这个 revision 在何时经由什么渠道交付”，不能回答“当时哪些证据义务是 required、由哪条 witness 满足”。交付之后如果要求复算，只能回到当前 run 目录猜；而报告已经指出证据状态分散在五个门禁。
+
+**决策内容：**
+1. `DeliveryReceipt` 增加可选 `closure`：由 Evidence Core 的同一 resolver 派生，记录声明 scope（fabricated / assembly / superseded 版本集与 manifest / contract / claims hash）、`required` 义务 → witness 列表、`status`（closed / open / empty）与 `contextHash` / `snapshotHash`；`generatedAt` 不进 hash。
+2. 只在 receipt 的 `revision` 与当前 `deliveryRevision()` 一致时附带，避免旧 revision 的回执夹带新 closure；closure 计算是 best-effort，失败不得把已经成功的交付动作变成失败，receipt 仍可没有 snapshot。
+3. 这仍是派生快照，不新增第二份状态；它不改变 `computeDeliveryState` 的 ready/blocked 判定，也不把 `present` 改成硬门。把 closure 收成硬门、解释型例外与 waiver 显示留给后续切片。
+4. 提供 `replayEvidenceClosure(projectRoot, recorded)` 用同输入重算并比较 `snapshotHash`，为后续只读回放和 preflight 复用留接口。
+
+**理由：** 回执是“交付发生时证明了什么”的不可变凭证；如果它只写 revision，证据义务会随当前 run 更新而丢失。把 closure 作为派生快照写入 receipt，既让历史可解释，又保持一个事实一个权威——义务仍从 claims/manifest 派生，文件不是状态机。限制只在当前 revision 时写入，是为了不让测试或旧 revision 的 receipt 声称证明了一个不存在的当下状态。
+
+**依据：** `accept-evidence-core` **25/25**（新增闭包：covered claim 关闭、missing 打开、context/snapshot hash 跨重算确定、receipt 携带 snapshot、replay 匹配）；既有的 `accept-delivery-gate` 44/44 与 `accept-present-channel` 14/14 全部通过，`tsc --noEmit` 通过。旧 receipt 无 closure 仍由 `readDeliveryReceipt` 读取，属于 additive 兼容。
+
+**影响：** `src/host/evidence/closure.ts`（新）、`src/host/evidence/index.ts`、`src/host/delivery-state.ts`（DeliveryReceipt 与 receipt 写者）、`scripts/accept-evidence-core.mjs`、`docs/dev/TODO.md` E0c、`DESIGN.md` 与阶段报告 §12。**边界：** 不改变 present 的判定，不把 closure 暴露为新的 gate；未做 `preflight` 复用与结构化 waiver。
+
+## 2026-12-16：run 提交写入 witness provenance，旧 run 由 Evidence Core 归一化
+
+**触发条件：** 第 4 条（`RunProduct` / run.json manifest 的持久字段与 commit 契约变化，影响产品线、证据回放和后续 auto-supersede）。
+
+**要解决的问题：** 现有 run 只有 `sourceVersionIds`、kind、timestamp、subject/request；证据层能说“某条 run 引用了哪些版本”，但说不出一份结论依赖的 profile、checker、manifest/agreement 前提。三个示例里 stock 引用被错判、接口 ledger 全 unproven，正是“覆盖到底按什么算”没有显式承载的结果；没有前提字段，后续也无法在 profile 或检查器变化时自动让证据失效。
+
+**决策内容：**
+1. `RunProduct` 增加可选 `witness`：`{ schemaVersion: 1, proves?: string[], dependsOn: { versions, profiles: [{id, hash?, source?}], checker: {kind, version?, hash?}, manifest: {revision?, hash?, contractHash?}, agreement: {revision?}, requestHash?, options? } }`。
+2. `RunWriter.commit` 接受可选 `witness` 输入，并总是写一个基础块：`versions` 默认提交的 `sourceVersionIds`、`checker.kind` 默认 run kind；调用方可补 profile hash、checker version/hash、manifest/agreement revision、request hash、options。声明式 `proves` 只有 intent；resolver 的 `proves` 仍是派生权威，二者在 `EvidenceWitness` 中分开保存（`declaredProves` / `proves`）。
+3. 旧 run 没有该块时由 `toEvidenceWitness` 用 sourceVersionIds + kind 补齐同形 `dependsOn`，不强制迁移历史文件。
+4. `EvidenceClosure` 增加去重后的 selected witness 及其 `dependsOn`；`snapshotHash` 使用稳定键序把 witness premise 绑定进去。profile hash 变化会改变台账 hash。
+
+**理由：** witness 必须能回答“这个结果是在什么输入前提下得到的”，否则 profile/checker 变动、版本取代、机器异机回放都只能靠人工记忆。把版本/checker 等基础依赖默认写入，让新 run 不需要额外的“补证据”步骤；把可选前提留给调用方，避免工具假装知道未声明的 profile。声明性 proves 与推导 proves 分开，避免调用方手写一个未经 resolver 确认的覆盖。旧 run 归一化使三个已归档示例可以同场比较。
+
+**依据：** `accept-evidence-core` **31/31**（新增：witness provenance 归一化、legacy run 归一化、commit 后 readRun 保留 witness、closure 携带 selected witness/dependsOn、改 profile premise 后 snapshot hash 变化）；同时通过 `accept-run-index`、`accept-products-wire`、`accept-products-store`、`accept-tool-output`、`accept-tool-contracts`、`accept-plan-verdict`、`accept-retired-runs`、`accept-verify`、`accept-interface-ledger`、`accept-delivery-audit`、`accept-delivery-gate`、`accept-present-channel` 与 `tsc --noEmit`。未修改/未重跑真实会话；三个示例的 ledger 仍记录为 r076 / r031 / r060 fresh。
+
+**影响：** `src/shared/types.ts`（RunWitness / RunWitnessDependency / RunProduct.witness）、`src/host/runs.ts`（commit 写块）、`src/host/evidence/{types,witness,closure}.ts`（归一化与 closure）、`scripts/accept-evidence-core.mjs`、`docs/dev/TODO.md` E0b、`DESIGN.md` 与阶段报告。**边界：** 尚未有工具调用方补 profile/checker 前提；`proves` 声明尚未用于自动 supersede；本块不改变 runner 泛化行为，旧 run.json 不重写。
+
+## 2026-12-16：证据读模型显式区分 fabricated / stock / BOM-only scope
+
+**触发条件：** 第 1 条（用户批准的 E0 范围含 scope / roles / BOM-only）+ 第 4 条（`EvidenceContext` / `EvidenceClosureScope` 与 receipt 快照的字段变化，后续判据与 waiver 都依赖这个 scope 口径）。
+
+**要解决的问题：** 现有 `currentVersionSet` 只按 manifest 节点的 `source !== 'stock'` 过滤；正投影里 fabricated 与 stock 的边界、没有版本的 BOM-only 节点都只存在于各门禁的局部变量里。一个 role=purchased 却忘记写 source=stock 的节点会被当成制件要求制造证据，而“哪些节点不是制件、哪些没有几何”在回执与 closure 中无法回答。
+
+**决策内容：**
+1. `EvidenceContext` 显式记录 `stockVersionIds`（assembly 节点 `source=stock` 或 `role=purchased|reference`，以及 parts-store 里 `partRoleOf` 非 `printed` 的版本）和 `bomOnlyPartIds`（没有 version 的 part 节点）。
+2. fabricated 集合剔除 stock 集合；BOM-only 节点没有几何，不生成几何义务。assembly 接口义务仍覆盖所有 versioned 端点（stock 可作端点），所以 stock 既不要求制造证据，也不会被接口检查遗漏。
+3. `EvidenceClosureScope` / receipt 原样携带这两个集合与既有 fabricated/assembly/superseded 集合；未给值的合成索引仍可构造（空数组），不改旧测试接口。
+
+**理由：** “制件”“有几何的购买件”“只有 BOM 名的件”是三种不同事实；它们在义务层必须分开，否则 role 只是 audit 的豁免词，进不了 plan/verify/closure。把这些集合放进派生 scope 而不是复制一份白名单，可以让 receipt 与 closure 在没有手工清单时回答“哪些节点不在几何证据范围内”。BOM-only 无版本，不能冒充被验证对象。
+
+**依据：** `accept-evidence-core` **34/34**（新增临时 manifest：fabricated v1 / stock vs / BOM-only b 的分离与 closure 携带；现含 stock/roles/BOM-only、provenance、closure、receipt、scope 断言）；`accept-plan-verdict`、`accept-retired-runs`、`accept-verify`、`accept-interface-ledger`、`accept-delivery-audit`、`accept-delivery-gate`、`accept-present-channel`、`accept-preflight`、`accept-run-index`、`accept-products-wire`、`accept-products-store`、`accept-tool-output`、`accept-tool-contracts` 与 `tsc --noEmit` 通过。三例 closure：generator closed 24 required（20 stock/14 BOM-only 节点），turbofan closed 68 required（9 stock），reducer open 42 required（11 stock，1 个既有 claim:3 scope 不匹配）。
+
+**影响：** `src/host/evidence/{types,load,closure}.ts`、`src/host/runs.ts` 与 `src/shared/types.ts` 的既有 provenance、`scripts/accept-evidence-core.mjs`、`docs/dev/TODO.md` E0b、`DESIGN.md`、阶段报告 §15。**边界：** 尚未消费 `agreement.scope`，也未把 profile/checker 当前值与 witness 比较；本决策不改变 assembly-check 的几何检查对象，只收起 evidence 范围的读模型。
+
+## 2026-12-16：Evidence Core 将 profile 内容哈希作为 witness 的当前判据
+
+**触发条件：** 第 1 条（用户批准的 E0 范围含 process/profile criteria）+ 第 4 条（新增共享 profile resolver 模块，证据 freshness 的定义从版本扩展为 profile 内容前提，影响所有后续门禁）。
+
+**要解决的问题：** run 的 report/witness 已记录 `profileId` 与 `profileHash`，但各门禁仍只看 run 引用版本是否 superseded；修改项目 profile 文件或切换 profile 内容后，旧 verdict 依旧能作新鲜证据，无法回答“这个 pass 是针对当前 profile 得出的吗”。同时解析 profile 的逻辑埋在工具注册文件里，证据层无法复用。
+
+**决策内容：**
+1. 把 `resolveProcessProfiles` 与 profile 目录候选抽到 `src/host/process-profiles.ts`；`tools.ts` 继续导入并 re-export，保持既有调用/测试兼容。
+2. Evidence Core 的 async 索引在选 witness 前，对每条有 profile 前提的 printability witness：
+   - 优先用 run 提交的 `witness.dependsOn.profiles`；旧 run 从 report.json 的 `profiles` 补全；
+   - 按项目 `profiles/`、`cad-data/profiles/` 与内建 `schemas/examples/` 解析当前 profile、重算 `profileHash`；
+   - hash 不一致即设置 `staleProfileIds`，freshness 把该 witness 视为 stale，不再作为候选。
+3. 记录 hash 但当前 profile 无法解析（inline `profilesJson` id 或已删文件）时保持“未判定”，不静默当作 stale；等有可靠的 profile 来源/内容记录再收严，避免对 inline 证据误杀。
+4. 同步入口 `checkClaim` 暂不执行 profile 解析（它是同步函数，没有 project root/report）；当前判据在 async 完整索引与 closure/receipt 路径生效。plan 的 P 行与 audit 的 claim loop 接入是后续切片。
+
+**理由：** verdict 的新鲜度必须相对于其前提：几何版本变了会 stale，profile 内容变了同样应该 stale。独立解析文件哈希比要求调用方每次重跑更接近事实；但拿不到当前 profile 时把 inline 证据误判为 stale 会制造假阻断，故保留 `unverifiable` 边界。共享 resolver 避免证据层 reverse-import 工具注册表，也避免两个 hash 算法。
+
+**依据：** `accept-evidence-core` **38/38**（新增 profile criteria 四条：内建 profile 解析、old premise 变后 witness/义务 stale、匹配当前 hash 仍 covered、旧 report premise 补全）；`accept-interface-ledger`、`accept-verify`、`accept-delivery-audit`、`accept-delivery-gate`、`accept-present-channel`、`accept-plan-verdict`、`accept-retired-runs`、`accept-run-index`、`accept-plugin-issues` 通过；`tsc --noEmit` 通过。`accept-process-profiles` 的失败来自既有 `schemas/examples/xlb.fluid-solver.json`，不是本次改动。三例 closure 结果未变（generator/turbofan closed，reducer 1 个既有 claim:3 scope 不匹配）。
+
+**影响：** 新增 `src/host/process-profiles.ts`、`src/host/evidence/profiles.ts`；改 `src/host/tools.ts`（import/re-export，无行为变更）、`src/host/evidence/{types,resolve,closure}.ts`、`scripts/accept-evidence-core.mjs`、`docs/dev/TODO.md` E0b、`DESIGN.md` 与阶段报告 §16。**边界：** plan P 行、audit claims、verify 同步 `checkClaim` 尚未接入 profile 判据；checker version/hash 与 agreement.scope 仍未做。
+
+## 2026-12-16：audit 的 claim 迁移保留 existence 阈值，由 obligations 表达
+
+**触发条件：** 第 4 条（这一边界决定后续各门禁如何把 scope/coverage 政策写成 obligations，并影响 resolver 的 API）。
+
+**要解决的问题：** `delivery-audit` 的 claim loop 一直用自己的 `freshOfKind` / `freshPassCovered`：非运动 claim 只要存在引用任一 newest version 的新鲜 run，运动 claim 要求 PASS+完整 joint-pair coverage；plan/verify 对显式版本范围则要求全量覆盖。用户批准 E0 的“单一 resolver”并已问过“audit 是否也应升级成全量语义”，但在本轮没有得到答复。直接把 audit 改接 resolver 的默认义务会静默提高门槛，可能让原本可交付的语料变成 blocked；只保留旧函数又违背“只有一个 resolver”的方向。
+
+**决策内容：**
+1. `buildEvidenceIndex` 接受可选的 `obligations` 覆盖；`EvidenceObligation` 新增 `requiresPass`。resolver 仍只有一份，政策由 obligation 表达。
+2. `delivery-audit` 用自己构造的 obligations 调用 resolver：非 manufacturability claim 以全部 newest versions 为 `versionIds`、`versionMode:'any'`；motion claim 加 `requiresPass`。failed run 在进入 index 前过滤，motion-kind run 用既有 `motionCoverage` 结果预过滤；coverage 的含义不变。
+3. 结果判定计数 `covered/inconclusive/failed`（非 missing/stale）都算 claim 有证据，保留 audit 的 existence 阈值和“verdict 质量不是 claim 声明门槛”的既有语义。
+4. audit 的 verify-scope requirements 仍暂用 `freshOfKind`/`freshPassCovered`，留待下一轮把 scope 也改成 obligations。`evidence/obligations.ts` 反向依赖 audit 的 `CLAIM_EVIDENCE`，本次以函数内 dynamic import 隔开模块初始化循环，静态模块关系在注释中说明。
+
+**理由：** 统一执行器不等于统一政策：政策差异（任一 newest vs 全量覆盖、check 是否可用于 motion）必须可见、可审、可切换。现在把 audit 的现有政策写成 obligation，用户以后若要升级到全量覆盖，只需改义务构造与测试；否则在 resolver 里再分叉会重新产生第二个判定器。
+
+**依据：** `accept-evidence-core` 43/43；`accept-delivery-audit` 49 项（含 microscope5 的既有基准）、`accept-retired-runs`、`accept-plan-verdict`、`accept-verify`、`accept-interface-ledger`、`accept-delivery-gate`、`accept-present-channel` 与 `tsc --noEmit` 全绿。迁移未改变三例/真实语料的 audit verdict。
+
+**影响：** `src/host/evidence/{types,resolve}.ts` 新增 obligations override / `requiresPass`；`delivery-audit.ts` 的 claim loop 改用 resolver，但 scope requirements 暂留旧 helper；`docs/dev/TODO.md` E0a、`DESIGN.md` 与报告 §19 记录边界。**待用户确认：** audit 是否要从 existence 升级到全量覆盖。

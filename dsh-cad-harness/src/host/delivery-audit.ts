@@ -27,6 +27,8 @@ import { SCAN_BUDGET, scanUnregistered, type UnregisteredFile, type Unregistered
 import type { ProjectStores } from './project.ts';
 import { readVisualReview, reviewCoversRequiredViews, reviewIsFresh } from './visual-review.ts';
 import { validateDesignException, type DesignException } from './design-exceptions.ts';
+import { staleProfileRunIds } from './evidence/profiles.ts';
+import type { EvidenceContext, EvidenceObligation, EvidenceResolution } from './evidence/types.ts';
 
 export type AuditSeverity = 'blocked' | 'warn' | 'info';
 
@@ -187,6 +189,20 @@ export async function auditDelivery(
   // stale failure was to move its directory by hand, outside every tool.
   const retiredRuns = allRuns.filter((r) => r.retiredAt);
   const runs = allRuns.filter((r) => !r.retiredAt);
+
+  // Profile content is part of the premise: a printability run whose profile
+  // hash no longer matches the current profile file is stale evidence, even
+  // though its geometry version is still current. This uses the same helper as
+  // the evidence index; the claim-source loop below must not call it fresh.
+  const profileReportCache = new Map<string, Promise<unknown>>();
+  const profileStale = await staleProfileRunIds(project.cwd, runs, (runId) => {
+    let pending = profileReportCache.get(runId);
+    if (!pending) {
+      pending = readFile(join(project.runStore.root, runId, 'report.json'), 'utf8').then((raw) => JSON.parse(raw));
+      profileReportCache.set(runId, pending);
+    }
+    return pending;
+  });
   const versionById = new Map(versions.map((v) => [v.id, v]));
   const versionList = versions.map((v) => ({ ...v })) as VersionManifestEntry[];
 
@@ -732,8 +748,9 @@ export async function auditDelivery(
   // the audit answers the question it can answer — is there fresh evidence of the right
   // kind behind it? — instead of pretending to have checked the looking.
   const staleIds = new Set(staleRuns.map((r) => r.id));
+  const profileStaleIds = new Set(profileStale.keys());
   const newestVersions = new Set([...newestOfPart.values()]);
-  const freshRuns = runs.filter((r) => !staleIds.has(r.id));
+  const freshRuns = runs.filter((r) => !staleIds.has(r.id) && !profileStaleIds.has(r.id));
   // Motion COVERAGE, not just "a run exists". A motion run can pass while it
   // never put its revolute pairs in the timeline (or while an in-envelope
   // overlap has no declared fit). Such a run is not motion evidence: the sewing
@@ -764,12 +781,6 @@ export async function auditDelivery(
       (r) => kinds.includes(r.kind) && r.status !== 'fail' &&
         (r.sourceVersionIds ?? []).some((id) => newestVersions.has(id)),
     );
-  // Delivery evidence must be a PASS with complete motion coverage. `check` is
-  // not evidence for a required scope: it says "inconclusive", and an
-  // inconclusive mechanism is exactly what this audit must not deliver.
-  const freshPassCovered = (kinds: string[]) =>
-    freshOfKind(kinds).filter((r) => r.status === 'pass'
-      && (r.kind !== 'motion' || motionCoverage.get(r.id)?.covered === true));
   // ── declared/derived verification scope → evidence ───────────────────────
   //
   // The wind-up-frog delivery carried "未测: simulate_physics" in its README and
@@ -777,62 +788,61 @@ export async function auditDelivery(
   // mechanism is not a claim the model may drop: when the ICD declares a
   // kinematic interface, a fresh motion/physics run is REQUIRED, and only the
   // user's explicit `brief.verify` can narrow that scope.
+  //
+  // The required kinds become obligations for the same Evidence Core resolver as
+  // the claims below. They keep the stricter scope rule: PASS, and for motion a
+  // complete joint-pair coverage (the run set is pre-filtered on that).
+  const verifyDeclared = brief.present && brief.verify.length > 0 ? brief.verify : null;
+  const verifyDerivedMotion = contract.kinematicInterfaces > 0;
+  const verifyRequired = new Set<string>(verifyDeclared ?? (verifyDerivedMotion ? ['motion'] : []));
+  // Only the kinds that have no other gate are enforced here: an assembly check
+  // already has currency findings, and manufacturability is screened per part.
+  // `flow` belongs here: the user declaring it in `brief.verify` is the scope,
+  // and no other finding checks whether a fresh fluid run exists.
+  // `appearance` is deliberately absent (2026-12-01 user decision): declaring it
+  // adds neither a warning nor a block. It is scope information only; the check
+  // is run on demand. See docs/APPEARANCE-FRONTLOAD-PLAN.md Q7.
+  const VERIFY_ENFORCED = new Set(['motion', 'strength', 'flow', 'retention']);
+  const verifyScopeKinds = [...verifyRequired].filter((k) => VERIFY_ENFORCED.has(k));
+  const verifyScopeObligations: EvidenceObligation[] = [];
+  for (const kind of verifyScopeKinds) {
+    const spec = CLAIM_EVIDENCE[kind as keyof typeof CLAIM_EVIDENCE];
+    if (!spec) continue; // unknown kinds are surfaced by the claims loop
+    verifyScopeObligations.push({
+      id: `scope:${kind}`,
+      kind: 'claim',
+      source: 'manifest',
+      target: `verify scope ${kind}`,
+      required: true,
+      checkKinds: spec.kinds,
+      versionIds: [...newestVersions],
+      versionMode: 'any',
+      requiresPass: true,
+    });
+  }
   {
-    const declared = brief.present && brief.verify.length > 0 ? brief.verify : null;
-    const derivedMotion = contract.kinematicInterfaces > 0;
-    const required = new Set<string>(declared ?? (derivedMotion ? ['motion'] : []));
-    // Only the kinds that have no other gate are enforced here: an assembly check
-    // already has currency findings, and manufacturability is screened per part.
-    // `flow` belongs here: the user declaring it in `brief.verify` is the scope,
-    // and no other finding checks whether a fresh fluid run exists.
-    // `appearance` is deliberately absent (2026-12-01 user decision): declaring it
-    // adds neither a warning nor a block. It is scope information only; the check
-    // is run on demand. See docs/APPEARANCE-FRONTLOAD-PLAN.md Q7.
-    const ENFORCED = new Set(['motion', 'strength', 'flow', 'retention']);
-    for (const kind of [...required].filter((k) => ENFORCED.has(k))) {
-      const spec = CLAIM_EVIDENCE[kind as keyof typeof CLAIM_EVIDENCE];
-      if (!spec) continue; // unknown kinds are surfaced by the claims loop
-      if (freshPassCovered(spec.kinds).length > 0) continue;
-      const why = declared
-        ? `brief.verify declares "${kind}"`
-        : `the ICD declares ${contract.kinematicInterfaces} kinematic interface(s)`;
-      const tail = kind === 'flow'
-        ? 'a flow scope with no fresh fluid run is not a flow check.'
-        : kind === 'retention'
-          ? 'a part nobody checked for escape is not a captured part.'
-          : 'a mechanism that was never run is not a delivered mechanism.';
-      const any = freshOfKind(spec.kinds);
-      const coverageNote = any.length > 0 && kind === 'motion'
-        ? ` ${any.length} fresh motion run(s) exist but none is a PASS with complete joint-pair coverage ` +
-          '(excludedJointPairs empty, jointFitsUnresolved 0); re-run with scanJointPairs and declared envelopes/fits.'
-        : '';
-      push('blocked', `verify-required-${kind}`,
-        `${why}, but no FRESH PASS run of the right kind exists (${spec.label}).${coverageNote} ` +
-        `Run it, or narrow the scope explicitly in assembly.json \`brief.verify\` — ${tail}`);
-    }
-    if (!declared && derivedMotion) {
+    if (!verifyDeclared && verifyDerivedMotion) {
       push('info', 'verify-derived',
         `motion coverage is required because the ICD declares ${contract.kinematicInterfaces} kinematic interface(s); ` +
         'declare `brief.verify` to state the scope yourself');
     }
-    if (declared && derivedMotion && !declared.includes('retention')) {
+    if (verifyDeclared && verifyDerivedMotion && !verifyDeclared.includes('retention')) {
       push('info', 'verify-waived',
         'the ICD declares kinematic interfaces but `brief.verify` does not include "retention": whether the parts are held is OUT of scope by declaration — a decision, not a pass');
     }
-    if (declared && derivedMotion && !declared.includes('motion')) {
+    if (verifyDeclared && verifyDerivedMotion && !verifyDeclared.includes('motion')) {
       push('info', 'verify-waived',
         'the ICD declares kinematic interfaces but `brief.verify` does not include "motion": motion is treated as OUT of scope by the user\'s declaration — that is a decision, not a pass');
     }
   }
 
-  const partsMissingManufacturability = [...newestOfPart.entries()]
-    .filter(([pid, vid]) => {
-      if (roleExemptIds.has(pid)) return false;
-      if (stockVersionIds.has(vid)) return false;
-      return !freshRuns.some((r) => MANUFACTURING_RUN_KINDS.has(r.kind) && r.status !== 'fail' &&
-        (r.sourceVersionIds ?? []).includes(vid));
-    })
-    .map(([pid]) => parts.find((x) => x.id === pid)?.name ?? pid);
+  // The audit's manufacturability floor: every printed, non-stock part's newest
+  // version needs at least one non-failed manufacturing run. The per-process
+  // evaluator/profile criteria live in the plan; these obligations keep this
+  // audit floor inside the shared resolver instead of a local run predicate.
+  const manufacturingTargets = [...newestOfPart.entries()]
+    .filter(([pid, vid]) => !roleExemptIds.has(pid) && !stockVersionIds.has(vid))
+    .map(([pid, vid]) => ({ pid, vid, name: parts.find((x) => x.id === pid)?.name ?? pid }));
   // An explicit per-call claim list wins; otherwise read the claims persisted with
   // the contract. Before this, no-claims-declared was unfixable: the writer had no
   // claims field, so the next audit always forgot the previous call's list.
@@ -855,7 +865,105 @@ export async function auditDelivery(
       }
     }
   }
-  for (const claim of claims) {
+
+  // Claim obligations use the audit's existence semantics: at least one newest
+  // version must be cited (not the whole assembly), failed runs are not evidence,
+  // and a motion claim needs a PASS with complete joint-pair coverage. Scope
+  // obligations use the stricter PASS rule. Both go to the shared resolver; the
+  // legacy freshOfKind helper remains only for wording (how many runs existed).
+  const auditEvidenceById = new Map<string, EvidenceResolution>();
+  {
+    const claimObligations: EvidenceObligation[] = [];
+    for (const [i, claim] of claims.entries()) {
+      if (claim.kind === 'manufacturability') continue;
+      const spec = CLAIM_EVIDENCE[claim.kind];
+      if (!spec) continue;
+      claimObligations.push({
+        id: `claim:${i + 1}`,
+        kind: 'claim',
+        source: 'claims',
+        target: claim.statement,
+        required: true,
+        checkKinds: spec.kinds,
+        versionIds: [...newestVersions],
+        versionMode: 'any',
+        claimKind: claim.kind,
+        claimIndex: i + 1,
+        ...(claim.kind === 'motion' ? { requiresPass: true } : {}),
+      });
+    }
+    const manufacturingObligations: EvidenceObligation[] = manufacturingTargets.map(({ pid, vid, name }) => ({
+      id: `make:${pid}`,
+      kind: 'claim',
+      source: 'manifest',
+      target: `manufacturability of ${name} ${vid}`,
+      required: true,
+      checkKinds: [...MANUFACTURING_RUN_KINDS],
+      versionIds: [vid],
+      versionMode: 'all',
+    }));
+    const auditObligations = [...verifyScopeObligations, ...manufacturingObligations, ...claimObligations];
+    if (auditObligations.length > 0 && newestVersions.size > 0) {
+      const evidenceRuns = freshRuns.filter((r) =>
+        r.status !== 'fail' &&
+        (r.kind !== 'motion' || motionCoverage.get(r.id)?.covered === true));
+      const versionTimes = Object.fromEntries(versionList.map((v) => [v.id, v.timestamp]));
+      const context: EvidenceContext = {
+        projectRoot: project.cwd,
+        fabricatedVersionIds: [...newestVersions],
+        assemblyVersionIds: [],
+        supersededVersionIds: versionList.filter((v) => !newestVersions.has(v.id)).map((v) => v.id),
+        versionTimes,
+      };
+      // A static import would close a module cycle: obligations.ts imports the
+      // shared CLAIM_EVIDENCE constants from this file. The dynamic boundary
+      // loads the resolver after this module has finished initializing.
+      const { buildEvidenceIndex } = await import('./evidence/resolve.ts');
+      const claimIndex = await buildEvidenceIndex({
+        context,
+        assembly: null,
+        claims: [],
+        runs: evidenceRuns,
+        obligations: auditObligations,
+      });
+      for (const resolution of claimIndex.resolutions) auditEvidenceById.set(resolution.obligationId, resolution);
+    }
+  }
+
+  const partsMissingManufacturability = manufacturingTargets
+    .filter(({ pid }) => {
+      const resolved = auditEvidenceById.get(`make:${pid}`);
+      return !(resolved && resolved.status !== 'missing' && resolved.status !== 'stale');
+    })
+    .map(({ name }) => name);
+
+  // A required scope with no qualifying witness blocks the delivery, regardless
+  // of whether any claim was declared. This is the migrated form of the old
+  // freshPassCovered check, now using the same resolver and PASS obligation.
+  for (const kind of verifyScopeKinds) {
+    const spec = CLAIM_EVIDENCE[kind as keyof typeof CLAIM_EVIDENCE];
+    if (!spec) continue;
+    const resolved = auditEvidenceById.get(`scope:${kind}`);
+    if (resolved && resolved.status !== 'missing' && resolved.status !== 'stale') continue;
+    const why = verifyDeclared
+      ? `brief.verify declares "${kind}"`
+      : `the ICD declares ${contract.kinematicInterfaces} kinematic interface(s)`;
+    const tail = kind === 'flow'
+      ? 'a flow scope with no fresh fluid run is not a flow check.'
+      : kind === 'retention'
+        ? 'a part nobody checked for escape is not a captured part.'
+        : 'a mechanism that was never run is not a delivered mechanism.';
+    const any = freshOfKind(spec.kinds);
+    const coverageNote = any.length > 0 && kind === 'motion'
+      ? ` ${any.length} fresh motion run(s) exist but none is a PASS with complete joint-pair coverage ` +
+        '(excludedJointPairs empty, jointFitsUnresolved 0); re-run with scanJointPairs and declared envelopes/fits.'
+      : '';
+    push('blocked', `verify-required-${kind}`,
+      `${why}, but no FRESH PASS run of the right kind exists (${spec.label}).${coverageNote} ` +
+      `Run it, or narrow the scope explicitly in assembly.json \`brief.verify\` — ${tail}`);
+  }
+
+  for (const [i, claim] of claims.entries()) {
     const spec = CLAIM_EVIDENCE[claim.kind];
     if (!spec) {
       push('warn', 'unknown-claim-kind', `claim "${claim.statement}" has an unknown kind "${claim.kind}" — it cannot be backed or checked`);
@@ -868,8 +976,12 @@ export async function auditDelivery(
       }
       continue;
     }
-    const evidence = claim.kind === 'motion' ? freshPassCovered(spec.kinds) : freshOfKind(spec.kinds);
-    if (evidence.length === 0) {
+    const resolved = auditEvidenceById.get(`claim:${i + 1}`);
+    // A selected witness whose own verdict is failed still proves existence —
+    // this is the audit's lower-threshold claim semantics (the finding above is
+    // about missing evidence, not about the verdict's quality).
+    const evidence = resolved !== undefined && resolved.status !== 'missing' && resolved.status !== 'stale';
+    if (!evidence) {
       const coverageNote = claim.kind === 'motion'
         ? ' (a motion claim needs a PASS with complete joint-pair coverage, not a check or a legacy run)'
         : '';
@@ -941,6 +1053,12 @@ export async function auditDelivery(
     const sample = staleRuns.slice(-5).map((r) => `${r.id}(${r.kind}, superseded ${r.superseded.join('/')})`);
     push('warn', 'stale-evidence',
       `${staleRuns.length}/${runs.length} runs cite geometry that has since been replaced — e.g. ${sample.join(', ')}`);
+  }
+  if (profileStale.size > 0) {
+    const sample = [...profileStale.entries()].slice(0, 5).map(([id, profiles]) => `${id}(${profiles.join('/')})`);
+    push('warn', 'profile-premise-stale',
+      `${profileStale.size}/${runs.length} run(s) used profile(s) whose recorded content hash no longer matches the current profile — ` +
+      `e.g. ${sample.join(', ')}; re-run them before treating their verdicts as evidence`);
   }
   // A motion run without its input is result-only: you can read what happened,
   // but you cannot re-run it on a new version without rebuilding the mechanism.

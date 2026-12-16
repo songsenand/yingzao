@@ -3,7 +3,8 @@
 // WHY: `verify/rows.ts` imports `observeBrief` / `observeMake`; the six-row ledger is the V1 evidence read.
 // TODO(refactor): replace this import with a verify-owned observer, then delete
 // this file. See docs/archive/PEARL-PLAN.md for the old design.
-// Do not add new behavior here.
+// E0's profile-freshness criterion (2026-12-16) is the one behavior added here
+// before that refactor, because this is still the only make observer verify calls.
 
 // Read-only six-pearl ledger. It never runs a tool: it maps existing runs/files
 // to a status, and every missing evidence is `unobserved`, never a pass.
@@ -14,7 +15,8 @@ import { loadAssemblyManifest, flattenParts } from '../manifest.ts';
 import { projectStores } from '../project.ts';
 import { listParts } from '../parts.ts';
 import { listVersions } from '../version.ts';
-import { isRunRetired } from '../runs.ts';
+import { isRunRetired, listRuns } from '../runs.ts';
+import { staleProfileRunIds } from '../evidence/profiles.ts';
 import { processCapability } from '../process-catalog.ts';
 import { manifestLocation, type PearlFailure } from './failure.ts';
 import { observeModel, type ModelObservation } from './model.ts';
@@ -199,7 +201,9 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
   // A retired run is history: the make row used to read `runs/manifest.json`
   // raw, so a retired FDM failure on a sheet-metal part kept the delivery gate
   // blocked forever. Filter it here, like the audit and the plan already do.
-  const runs = (await readRuns(projectRoot)).filter((r) => !isRunRetired(r));
+  const runs = (await listRuns(projectStores(projectRoot).runStore)).filter((r) => !isRunRetired(r));
+  const profileStale = await staleProfileRunIds(projectRoot, runs, (runId) =>
+    readJson(join(projectRoot, 'cad-data/runs', runId, 'report.json')));
   const current = [...new Map((await currentPrintedVersions(projectRoot)).map((p) => [p.version, p])).values()];
   if (current.length === 0) {
     return { status: 'unobserved', failures: [missing('make.no-parts', 'no current fabricated parts', ['assembly manifest missing or all parts stock'])], evidence: {} };
@@ -226,13 +230,15 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
     const candidates = runs
       .filter((r) => r.kind === kind && (r.sourceVersionIds ?? []).includes(p.version))
       .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
-    let picked: RunEntry | undefined = candidates[0];
+    const staleCandidates = candidates.filter((r) => profileStale.has(r.id));
+    const currentCandidates = candidates.filter((r) => !profileStale.has(r.id));
+    let picked: RunEntry | undefined = currentCandidates[0];
     let pickedReport: any = null;
     // Prefer the run screened against the DECLARED process profile. Taking the
     // newest run blindly let a later built-in-default fallback hide the
     // calibrated run that actually answered the process question.
     if (kind === 'printability' && p.processId) {
-      for (const candidate of candidates) {
+      for (const candidate of currentCandidates) {
         const report = await readJson<any>(join(projectRoot, 'cad-data/runs', candidate.id, 'report.json')).catch(() => null);
         const profiles = (report?.profiles ?? []).map((x: any) => x.profileId);
         if (profiles.includes(p.processId)) {
@@ -243,6 +249,21 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
       }
     }
     if (!picked) {
+      if (staleCandidates.length > 0) {
+        if (status === 'pass') status = 'warn';
+        anyRun = true;
+        const stale = staleCandidates[0];
+        const staleProfiles = profileStale.get(stale.id) ?? [];
+        failures.push({
+          code: 'make.profile-stale', severity: 'warn',
+          what: `${p.id} ${p.version}: ${kind} run ${stale.id} used profile(s) ${staleProfiles.join('/')} whose content hash changed`,
+          why: ['the verdict was measured against an older profile content', 'a profile change can change the verdict'],
+          location: { kind: 'part', parts: [p.id], approximate: true, note: `run ${stale.id}` },
+          evidence: { run: stale.id, version: p.version, process: p.processId, kind, staleProfiles },
+          next: [`re-run check_${kind} on the current profile${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`],
+        });
+        continue;
+      }
       if (status === 'pass') status = 'warn';
       failures.push({
         code: 'make.coverage', severity: 'warn',

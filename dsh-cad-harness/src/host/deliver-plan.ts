@@ -12,8 +12,9 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CLAIM_EVIDENCE, type DeliveryClaim } from './delivery-audit.ts';
-import { citedRunId } from './evidence-pointer.ts';
+import { CLAIM_EVIDENCE } from './delivery-audit.ts';
+import { loadEvidenceIndex, resolutionsById, type EvidenceStatus } from './evidence/index.ts';
+import { staleProfileRunIds } from './evidence/profiles.ts';
 import { flattenParts, type AssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
 import { listActiveParts, partRoleOf, type PartEntry } from './parts.ts';
 import { processCapability } from './process-catalog.ts';
@@ -152,6 +153,18 @@ function statusOfPrintability(report: RunReport | null, run: RunEntry): PlanStat
   if (v === 'not-excluded') return 'pass';
   return statusOfRun(run);
 }
+function planStatusFromEvidence(status: EvidenceStatus): PlanStatus {
+  switch (status) {
+    case 'covered': return 'pass';
+    case 'inconclusive': return 'warn';
+    case 'failed': return 'fail';
+    case 'waived': return 'warn';
+    case 'handoff':
+    case 'stale':
+    case 'missing':
+    default: return 'unobserved';
+  }
+}
 
 function roleOfVersion(parts: readonly PartEntry[], version: string): string {
   const part = parts.find((p) => p.versionIds.includes(version));
@@ -217,11 +230,28 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     ...(options.claimsPath ? { claimsPath: options.claimsPath } : {}),
     checks: checksEnabled,
   });
+  // Claims and interfaces now read the one resolver (E0); process/manufacturing
+  // rows are still on their legacy path until their criteria model lands.
+  const evidence = await loadEvidenceIndex(project.root, options.claimsPath ? { claimsPath: options.claimsPath } : {});
+  const evidenceByObligation = resolutionsById(evidence);
 
   const stores = project.stores;
   // A retired run is history, not current evidence (see `isRunRetired`): the
   // plan counts states, cites witnesses and reads failures from active runs only.
   const runs = stores ? (await listRuns(stores.runStore)).filter((r) => !isRunRetired(r)) : [];
+  // A printability run whose recorded profile hash no longer matches the current
+  // profile file is stale evidence even when its version is current. The P-row
+  // chooser below must not take it over an older run with a current premise.
+  const profileReportCache = new Map<string, Promise<RunReport | null>>();
+  const readProfileReport = (runId: string): Promise<RunReport | null> => {
+    let pending = profileReportCache.get(runId);
+    if (!pending) {
+      pending = stores ? readJson<RunReport>(join(stores.runStore.root, runId, 'report.json')) : Promise.resolve(null);
+      profileReportCache.set(runId, pending);
+    }
+    return pending;
+  };
+  const profileStale = stores ? await staleProfileRunIds(project.root, runs, readProfileReport) : new Map<string, string[]>();
   // Retired parts are out of the design: a plan that still asks to print them is noise.
   const parts = stores ? await listActiveParts(stores.partStore) : [];
   const assembly = project.assembly;
@@ -249,9 +279,6 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   const unconfirmedProcesses: string[] = [];
 
   const asmCheck = latestForSet(runs, 'assembly-check', versionSet);
-  const asmCheckReport = asmCheck && stores
-    ? await readJson<RunReport>(join(stores.runStore.root, asmCheck.id, 'report.json'))
-    : null;
   const checkPointer = stores
     ? await readJson<{ manifestHash?: string }>(join(project.root, 'assembly', 'assembly-check-report.json'))
     : null;
@@ -427,10 +454,12 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
       } else if (cap.verification.evaluator === 'check_printability') {
         const candidates = runs.filter((r) => r.kind === 'printability' && r.sourceVersionIds.includes(version));
         let picked: { run: RunEntry; report: RunReport | null } | null = null;
+        let staleCandidate: RunEntry | null = null;
         for (const r of candidates) {
           const report = stores ? await readJson<RunReport>(join(stores.runStore.root, r.id, 'report.json')) : null;
           const profiles = (report?.profiles ?? []).map((p) => p.profileId).filter((x): x is string => !!x);
           if (profiles.includes(partProcess)) {
+            if (profileStale.has(r.id)) { staleCandidate = r; continue; }
             picked = { run: r, report };
             break;
           }
@@ -440,7 +469,9 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
             id: `P:${part.id}`,
             target: `${node.name} ${version}`,
             check: 'check_printability',
-            why: `no printability run under ${partProcess}`,
+            why: staleCandidate
+              ? `printability run ${staleCandidate.id} used profile ${partProcess} whose content hash changed (${profileStale.get(staleCandidate.id)?.join('/') ?? 'stale'}); re-run under the current profile`
+              : `no printability run under ${partProcess}`,
             status: 'unobserved',
             evidence: { versionIds: [version], profileId: partProcess, processSource: decl.source, processConfirmed: true },
             next: nextOf('check_printability', { versionId: version, profileIds: [partProcess] }),
@@ -662,74 +693,36 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     };
     walk(assembly.root);
   }
-  const resultByInterface = new Map<string, { verdict: string; measured?: number; detail?: string }>();
-  for (const r of asmCheckReport?.results ?? []) resultByInterface.set(r.interfaceId, r);
-
+  // A plan row is a projection of the resolver's state; it does not re-read
+  // the report or re-decide freshness on its own.
   for (const { owner, iface } of interfaces) {
-    const result = resultByInterface.get(iface.id);
-    const motionRunId = citedRunId(iface);
-    const motionRun = motionRunId ? runs.find((r) => r.id === motionRunId) ?? null : null;
-    const motionStale = motionRun
-      ? !motionRun.sourceVersionIds.every((v) => versionSet.includes(v))
-      : false;
-
-    let status: PlanStatus = 'unobserved';
-    let why = '';
-    let next: string | undefined;
-    let evidence: PlanEvidence | undefined;
-
-    if (!asmCheck) {
-      why = 'no check_assembly run for the current version set';
-      next = nextOf('check_assembly', {});
-    } else if (!contractFresh) {
-      why = `check_assembly ${asmCheck.id} predates the current manifest (hash changed); re-run it`;
-      next = nextOf('check_assembly', {});
-    } else if (!result) {
-      why = `check_assembly ${asmCheck.id} has no result for ${iface.id}`;
-      next = nextOf('check_assembly', {});
-    } else if (result.verdict === 'hard-violation') {
-      status = 'fail';
-      why = result.detail ?? 'hard violation';
-    } else if (result.verdict === 'intent-flag') {
-      status = 'warn';
-      why = result.detail ?? 'intent flag';
-    } else if (result.verdict === 'skipped') {
-      // Skipped is not pass, but it is also not "nobody looked": the engine
-      // cannot express this operator yet. The audit already carries it as a
-      // warning, so the plan must not turn every legacy interface into a block.
-      status = 'warn';
-      why = result.detail ?? 'skipped: no implementable operator or missing tolerance';
-    } else {
-      status = 'pass';
-      why = result.detail ?? 'pass';
-      evidence = { runId: asmCheck.id };
+    const ob = evidence.obligations.find((o) => o.id === `interface:${iface.id}`);
+    const res = ob ? evidenceByObligation.get(ob.id) : undefined;
+    if (!res) {
+      rows.push({
+        id: `I:${iface.id}`,
+        target: `${owner}.${iface.a} ↔ ${owner}.${iface.b}`,
+        check: iface.check ?? iface.type,
+        why: 'the evidence resolver produced no obligation for this interface',
+        status: 'unobserved',
+        next: nextOf('check_assembly', {}),
+      });
+      continue;
     }
-
-    if (iface.check === 'motion-clearance') {
-      if (!motionRunId) {
-        status = 'unobserved';
-        why = 'motion-clearance has no runId (evidence.runId, or the legacy params.runId)';
-      } else if (!motionRun) {
-        status = 'unobserved';
-        why = `cited motion run ${motionRunId} does not exist`;
-      } else if (motionStale) {
-        status = 'warn';
-        why = `motion run ${motionRunId} cites a version that is no longer current`;
-      } else if (status === 'pass') {
-        status = statusOfRun(motionRun);
-        why = `motion evidenced by ${motionRun.id} (${motionRun.summary ?? ''})`;
-        evidence = { runId: motionRun.id };
-      }
-    }
-
-    // Interface ids are stable inside a manifest; the row id uses them.
+    const status = planStatusFromEvidence(res.status);
+    const witnessId = iface.check === 'motion-clearance' && res.witnessIds.length > 1
+      ? res.witnessIds[res.witnessIds.length - 1]
+      : res.witnessIds[0];
+    const next = status === 'unobserved' && !res.code?.startsWith('interface-motion')
+      ? nextOf('check_assembly', {})
+      : undefined;
     rows.push({
       id: `I:${iface.id}`,
       target: `${owner}.${iface.a} ↔ ${owner}.${iface.b}`,
       check: iface.check ?? iface.type,
-      why,
+      why: res.why,
       status,
-      ...(evidence ? { evidence } : {}),
+      ...(witnessId ? { evidence: { runId: witnessId } } : {}),
       ...(next ? { next } : {}),
     });
   }
@@ -796,22 +789,19 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
         why = `${pRows.length} fabricated part(s) screened under their declared processes`;
       }
     } else {
-      const spec = CLAIM_EVIDENCE[claim.kind as DeliveryClaim['kind']];
-      const kinds = spec?.kinds ?? [];
-      // Whole-assembly claims (assembly/review) need a run covering every
-      // fabricated version; a motion/retention/flow/strength claim may cite the
-      // subset it actually exercised. Extra stock versions in the run are fine:
-      // the current set is the fabricated set, not the geometry set.
-      const covering = runs.find((r) => kinds.includes(r.kind) && coversSet(r.sourceVersionIds, versionSet));
-      const run = covering ?? ((claim.kind === 'assembly' || claim.kind === 'review')
-        ? undefined
-        : runs.find((r) => kinds.includes(r.kind) && r.sourceVersionIds.some((v) => versionSet.includes(v))));
-      if (run) {
-        status = statusOfRun(run);
-        why = `${spec?.label ?? claim.kind} witnessed by ${run.id}`;
-        evidence = { runId: run.id };
+      const res = evidenceByObligation.get(`claim:${i + 1}`);
+      if (res) {
+        status = planStatusFromEvidence(res.status);
+        why = res.why;
+        const witnessId = res.witnessIds[0];
+        if (witnessId) evidence = { runId: witnessId };
+        if (status === 'unobserved') {
+          const kinds = CLAIM_EVIDENCE[claim.kind as keyof typeof CLAIM_EVIDENCE]?.kinds ?? [];
+          next = `run ${kinds[0] ?? 'the matching check'} for the current versions`;
+        }
       } else {
-        why = `no fresh ${kinds.join('/')} run for ${claim.kind}`;
+        const kinds = CLAIM_EVIDENCE[claim.kind as keyof typeof CLAIM_EVIDENCE]?.kinds ?? [];
+        why = `no evidence obligation was derived for ${claim.kind}`;
         next = `run ${kinds[0] ?? 'the matching check'} for the current versions`;
       }
     }

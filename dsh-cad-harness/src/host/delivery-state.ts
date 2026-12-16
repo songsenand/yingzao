@@ -24,6 +24,7 @@ import { writeJsonAtomic } from './file-lock.ts';
 import { listActiveParts, partRoleOf } from './parts.ts';
 import { loadClaims } from './verify/claims.ts';
 import { loadVerifyProject } from './verify/project.ts';
+import { buildEvidenceClosure, type EvidenceClosure } from './evidence/closure.ts';
 
 export type DeliveryVerdict = 'blocked' | 'ready';
 
@@ -62,6 +63,13 @@ export interface DeliveryReceipt {
   files?: DeliveryFile[];
   exportId?: string;
   warnings?: DeliveryGap[];
+  /**
+   * The evidence closure as computed at the delivery act, when the caller is
+   * delivering the current revision. It is a derived snapshot of required
+   * obligations and their selected witnesses; it is not a second approval
+   * record. Later reads can replay it with `replayEvidenceClosure`.
+   */
+  closure?: EvidenceClosure;
 }
 
 export interface DeliveryDefer {
@@ -210,6 +218,18 @@ export async function writeDeliveryReceipt(
   channel: DeliveryReceipt['channel'],
   extra: { files?: DeliveryFile[]; exportId?: string; warnings?: DeliveryGap[] } = {},
 ): Promise<DeliveryReceipt> {
+  // Best-effort: a closure snapshot must never turn a successful delivery act
+  // into a failed one. Only snapshot when the caller's revision is the current
+  // declaration revision; an old-revision record must not carry a newer
+  // closure. The receipt remains valid without one.
+  let closure: EvidenceClosure | undefined;
+  try {
+    if (await deliveryRevision(projectRoot) === revision) {
+      closure = await buildEvidenceClosure(projectRoot);
+    }
+  } catch {
+    closure = undefined;
+  }
   const receipt: DeliveryReceipt = {
     schemaVersion: 1,
     revision,
@@ -218,6 +238,7 @@ export async function writeDeliveryReceipt(
     ...(extra.files?.length ? { files: extra.files } : {}),
     ...(extra.exportId ? { exportId: extra.exportId } : {}),
     ...(extra.warnings?.length ? { warnings: extra.warnings } : {}),
+    ...(closure ? { closure } : {}),
   };
   await writeJsonAtomic(deliveryRecordPath(projectRoot, DELIVERY_RECEIPT_FILE), receipt);
   await clearDeliveryLadder(projectRoot);

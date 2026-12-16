@@ -51,9 +51,11 @@ import { reconcileExposure } from './appearance-exposure.ts';
 import { computeAppearanceDelta, type AppearanceReportLike } from './appearance-delta.ts';
 import { resolveWorkspaceFile } from './unregistered.ts';
 import {
-  builtinDefaultProfile, disclosureLists, evaluableRules, measuredResolutionMm, profileHash, validateProfile, violatesRule,
-  type ProcessProfile,
+  disclosureLists, evaluableRules, measuredResolutionMm, profileHash, violatesRule,
 } from './process-profile.ts';
+import { resolveProcessProfiles } from './process-profiles.ts';
+
+export { resolveProcessProfiles };
 import { connectedBodies, parseBinaryStl, boundingBox as boundingBoxOf, boundingBoxCentre, isWatertight, rebaseMesh, shellCount, writeBinaryStl } from './mesh.ts';
 import { suspectParts, formatSuspects, transformedAabb, SUSPECT_RULE, type SceneSolid } from './geometry-sanity.ts';
 import { runPhysics, renderKeyframes, type PhysicsPartInput, type PhysicsReport } from './physics.ts';
@@ -490,82 +492,6 @@ export function cadToolNames(): readonly string[] {
 /** Register a surface name in the CAD catalog (used by the surface builder). */
 export function rememberCadToolName(name: string): void {
   if (!registeredCadTools.includes(name)) registeredCadTools.push(name);
-}
-
-/**
- * Where the shipped example profiles live, from BOTH build layouts: `src/host/` when a
- * script imports the source, `lib/` when the bundled plugin runs.
- */
-const PROFILE_DIR_CANDIDATES = [
-  new URL('../../schemas/examples/', import.meta.url),
-  new URL('../schemas/examples/', import.meta.url),
-];
-
-/**
- * Resolve the profiles a call declared. NO SILENT DEFAULT: with nothing declared the
- * answer is the built-in fallback, and the caller is TOLD so (its id and hash go into
- * the report). An invalid profile is refused with the offending rule named — never
- * repaired, never partially applied.
- */
-export async function resolveProcessProfiles(
-  a: { profileIds?: string[]; profilesJson?: string },
-  extraDirs: string[] = [],
-): Promise<{ profiles: ProcessProfile[]; source: 'declared' | 'builtin-default'; errors: string[] }> {
-  const errors: string[] = [];
-  const profiles: ProcessProfile[] = [];
-  if (a.profilesJson !== undefined) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(a.profilesJson);
-    } catch (e) {
-      errors.push(`profilesJson is not valid JSON: ${(e as Error).message}`);
-      parsed = undefined;
-    }
-    if (parsed !== undefined) {
-      for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
-        const v = validateProfile(item);
-        if (v.ok) profiles.push(v.profile);
-        else errors.push(...v.errors);
-      }
-    }
-  }
-  // Project-local profiles first: an authored `profiles/cnc-3axis-alu.json`
-  // used to be rejected ("no shipped profile") even though the file sat in the
-  // project, so the only path was pasting the whole JSON into every call.
-  const localDirs = extraDirs.filter(Boolean);
-  for (const id of a.profileIds ?? []) {
-    const clean = id.replace(/\.json$/i, '');
-    let file: string | null = null;
-    for (const dir of localDirs) {
-      const candidate = join(dir, `${clean}.json`);
-      if (existsSync(candidate)) { file = candidate; break; }
-    }
-    if (!file) {
-      const dir = PROFILE_DIR_CANDIDATES.find((u) => existsSync(u));
-      if (dir) {
-        const candidate = new URL(`${clean}.json`, dir);
-        if (existsSync(candidate)) file = candidate.pathname;
-      }
-    }
-    if (!file) {
-      errors.push(`no profile "${id}" — looked for ${clean}.json in ${[...localDirs, 'schemas/examples/'].join(', ')}`);
-      continue;
-    }
-    let raw: unknown;
-    try {
-      raw = JSON.parse(await readFile(file, 'utf8'));
-    } catch (e) {
-      errors.push(`${clean}.json is not readable JSON: ${(e as Error).message}`);
-      continue;
-    }
-    const v = validateProfile(raw);
-    if (v.ok) profiles.push(v.profile);
-    else errors.push(...v.errors.map((m) => `${clean}: ${m}`));
-  }
-  if (profiles.length === 0 && errors.length === 0) {
-    return { profiles: [builtinDefaultProfile()], source: 'builtin-default', errors };
-  }
-  return { profiles, source: 'declared', errors };
 }
 
 /**
@@ -8763,6 +8689,12 @@ export function registerCadTools(
         title: `制造筛查 · ${a.versionId}`,
         sourceVersionIds: [a.versionId],
         subject: `printability:${a.versionId}`,
+        witness: {
+          dependsOn: {
+            profiles: evaluations.map((e) => ({ id: e.profileId, hash: e.profileHash })),
+            options: { profileSource: resolved.source },
+          },
+        },
       });
     }
     // DESIGN §25.7: the two channels are separated STRUCTURALLY in the REPLY. The run
@@ -11888,6 +11820,17 @@ export function registerCadTools(
       // design change replaces the previous verdict, while a negative control
       // (a different manifest) stays a separate, still-meaningful record.
       subject: `manifest:${relativeSubject(project, path)}`,
+      // The premise: which manifest hash and sealed-contract revision this
+      // verdict audited. A change to either makes the run historical evidence.
+      witness: {
+        dependsOn: {
+          manifest: {
+            ...(report.manifestHash ? { hash: report.manifestHash } : {}),
+            ...(report.contractRevision !== undefined ? { contractRevision: report.contractRevision } : {}),
+            ...(report.contractHash ? { contractHash: report.contractHash } : {}),
+          },
+        },
+      },
     });
     // ONE authority: the run holds the report; the file next to the manifest is a
     // pointer that names it (2026-10-23 audit, FIX-C1).

@@ -1,14 +1,17 @@
-// Freshness rules for V1. One definition, used by the delivery row and by the
-// explicit claim checker.
+// Freshness helpers for V1 row checks. The explicit claim checker delegates to
+// Evidence Core (`../evidence/`), which expresses coverage as a relation between
+// each obligation's required versions and the witness's cited versions.
 //
-// Assembly-level run: sourceVersionIds must EQUAL the current version set.
-// Part-level run:     sourceVersionIds must CONTAIN the claimed version(s).
-// In both cases the run must be at or after the latest cited version's timestamp.
-// A run without sourceVersionIds cannot prove freshness (blocked, never pass).
+// `isFresh`/`latestFreshRun` remain for part-scope and legacy row checks:
+// assembly scope may allow extra current versions (stock), part scope requires
+// the claimed versions, and the run must be at or after the newest required
+// version's timestamp. A run without sourceVersionIds cannot prove freshness.
 
 import { isRunRetired, type RunEntry } from '../runs.ts';
 import { CLAIM_EVIDENCE } from '../delivery-audit.ts';
 import type { VerifyClaim } from './types.ts';
+import { resolveClaimsEvidence } from '../evidence/resolve.ts';
+import type { EvidenceContext } from '../evidence/types.ts';
 
 export type RunScope = 'assembly' | 'part';
 
@@ -146,79 +149,50 @@ export function checkClaim(
   runs: readonly RunEntry[],
   currentSet: readonly string[],
   versionTimes: Map<string, string>,
+  opts: { supersededVersionIds?: string[]; profileStaleRunIds?: ReadonlyMap<string, string[]> } = {},
 ): ClaimCheck {
   const kinds = CLAIM_EVIDENCE[claim.kind].kinds;
 
-  if (claim.runId) {
-    const run = runs.find((r) => r.id === claim.runId);
-    if (!run) return { checked: true, ok: false, code: 'claim-run-missing', detail: `run ${claim.runId} is not in the run store` };
-    if (isRunRetired(run)) {
-      return {
-        checked: true, ok: false, code: 'claim-run-retired',
-        detail: `run ${run.id} was retired (${run.retiredAt}); a retired run is history, not a witness`,
-        run,
-      };
-    }
-    if (!kinds.includes(run.kind)) {
-      return { checked: true, ok: false, code: 'claim-kind-mismatch', detail: `run ${run.id} is ${run.kind}; claim "${claim.kind}" needs ${kinds.join('/')}` };
-    }
-    const scope = scopeOfKind(run.kind);
-    // An explicit runId with no versionIds: judge it against the versions it
-    // actually cites that are current. An assembly run may cite stock parts on
-    // top of the fabricated set, so extras are allowed; an explicit versionIds
-    // list remains an exact request.
-    const versions = claim.versionIds?.length
-      ? claim.versionIds
-      : (Array.isArray(run.sourceVersionIds) ? run.sourceVersionIds.filter((v) => currentSet.includes(v)) : []);
-    if (versions.length === 0) {
-      return { checked: true, ok: false, code: 'claim-run-stale', detail: `run ${run.id} does not cite a current version`, run, scope };
-    }
-    const allowExtraVersions = !claim.versionIds?.length && scope === 'assembly';
-    const fresh = isFresh(run, versions, versionTimes, scope, { allowExtraVersions });
-    if (!fresh.fresh) {
-      return {
-        checked: true, ok: false,
-        code: fresh.unverifiable ? 'claim-run-unverifiable' : 'claim-run-stale',
-        detail: fresh.reason ?? 'run is not fresh', run, scope,
-      };
-    }
-    return { checked: true, ok: true, run, scope };
+  // Without an explicit run, manufacturability is per printed part; the audit
+  // owns that check. A named run is still checked, as it was before Evidence
+  // Core (the per-part expansion belongs to the audit/plan path).
+  if (!claim.runId && claim.kind === 'manufacturability') return { checked: false, ok: true };
+
+  // The evidence core treats an empty required version set as vacuous for the
+  // "any" mode. Keep the explicit no-current-versions refusal here: a run
+  // cannot prove a claim against nothing.
+  if (!claim.versionIds?.length && currentSet.length === 0) {
+    return claim.runId
+      ? { checked: true, ok: false, code: 'claim-run-stale', detail: 'run does not cite a current version' }
+      : { checked: true, ok: false, code: 'claim-without-witness', detail: 'no current versions to compare' };
   }
 
-  // Manufacturability is per printed part; the audit owns that check. Do not
-  // turn a single fresh printability run into a pass for all parts.
-  if (claim.kind === 'manufacturability') return { checked: false, ok: true };
-
-  const scope: RunScope = kinds.includes('printability') ? 'part' : 'assembly';
-  const versions = claim.versionIds?.length ? claim.versionIds : currentSet;
-  if (versions.length === 0) {
-    return { checked: true, ok: false, code: 'claim-without-witness', detail: 'no current versions to compare' };
-  }
-
-  if (claim.versionIds?.length) {
-    const run = latestFreshRun(runs, kinds, versions, versionTimes, scope);
-    if (!run) {
-      return {
-        checked: true, ok: false, code: 'claim-without-witness',
-        detail: `no fresh ${kinds.join('/')} run for ${versions.join(',')}`,
-      };
-    }
-    return { checked: true, ok: true, run, scope };
-  }
-
-  // Assembly claims are about the delivered whole: the run must cover every
-  // current fabricated version, and extra stock versions are legitimate.
-  const covering = latestFreshRun(runs, kinds, currentSet, versionTimes, scope, {
-    allowExtraVersions: scope === 'assembly',
+  const context: EvidenceContext = {
+    projectRoot: '',
+    fabricatedVersionIds: [...currentSet],
+    assemblyVersionIds: [...currentSet],
+    supersededVersionIds: [...(opts.supersededVersionIds ?? [])],
+    versionTimes: Object.fromEntries(versionTimes),
+  };
+  const { resolutions } = resolveClaimsEvidence({ context, claims: [claim], runs }, {
+    ...(opts.profileStaleRunIds && opts.profileStaleRunIds.size ? { staleProfileRunIds: opts.profileStaleRunIds } : {}),
   });
-  const run = covering ?? (scope === 'assembly' && claim.kind !== 'assembly' && claim.kind !== 'review'
-    ? latestFreshRunAnyCurrent(runs, kinds, currentSet, versionTimes)
-    : undefined);
-  if (!run) {
-    return {
-      checked: true, ok: false, code: 'claim-without-witness',
-      detail: `no fresh ${kinds.join('/')} run for ${versions.join(',')}`,
-    };
+  const res = resolutions[0];
+  if (!res) {
+    return { checked: true, ok: false, code: 'claim-without-witness', detail: `no evidence obligation was derived for ${claim.kind}` };
   }
-  return { checked: true, ok: true, run, scope };
+
+  const witness = res.witnessIds.length > 0 ? runs.find((r) => r.id === res.witnessIds[0]) : undefined;
+  const scope: RunScope = claim.runId && witness
+    ? scopeOfKind(witness.kind)
+    : kinds.includes('printability') ? 'part' : 'assembly';
+  const ok = res.status === 'covered' || res.status === 'inconclusive';
+  return {
+    checked: true,
+    ok,
+    ...(res.code ? { code: res.code } : {}),
+    detail: res.why,
+    ...(witness ? { run: witness } : {}),
+    ...(scope ? { scope } : {}),
+  };
 }

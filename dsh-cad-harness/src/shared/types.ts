@@ -34,6 +34,34 @@ export type RunStatus = 'pass' | 'check' | 'fail';
  */
 export type RunJudgement = 'excluded' | 'difficult' | 'not-excluded';
 
+/**
+ * Inputs a run says its evidence depends on. `versions` is the geometry set the
+ * caller asked for (defaults to sourceVersionIds); the remaining fields are
+ * filled when the caller has them (profile content hash, checker version/hash,
+ * manifest/agreement revision, request hash, options). Older runs lack the
+ * container and are normalized by Evidence Core at read time.
+ */
+export interface RunWitnessDependency {
+  versions?: string[];
+  profiles?: { id: string; hash?: string; source?: string }[];
+  checker?: { kind?: string; version?: string; hash?: string };
+  manifest?: { revision?: string; hash?: string; contractHash?: string; contractRevision?: number };
+  agreement?: { revision?: number };
+  requestHash?: string;
+  options?: Record<string, unknown>;
+}
+
+/**
+ * Persisted witness provenance on a run. `proves` is optional intent (a caller
+ * may name obligations it expects this run to satisfy); the authoritative
+ * obligation→witness projection is still derived by the Evidence Core resolver.
+ */
+export interface RunWitness {
+  schemaVersion: 1;
+  proves?: string[];
+  dependsOn: RunWitnessDependency;
+}
+
 export interface RunProduct {
   type: 'run';
   id: string;
@@ -85,6 +113,12 @@ export interface RunProduct {
    * treat its absence as "not replayable" rather than "no inputs" (U14).
    */
   request?: Record<string, unknown>;
+  /**
+   * Evidence provenance recorded at commit: the dependency inputs plus optional
+   * declared obligation intent. Additive; old runs are normalized by Evidence
+   * Core, and the resolver remains the authority for `proves`.
+   */
+  witness?: RunWitness;
   /**
    * Id of the newer run of the same kind about the same subject that replaced
    * this one. The run is still readable — this is a lifecycle pointer, not a

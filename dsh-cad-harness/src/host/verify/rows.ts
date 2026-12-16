@@ -2,11 +2,13 @@
 // decides whether the design is good.
 
 import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import type { DeliveryAudit } from '../delivery-audit.ts';
 import { observeBrief, observeMake } from '../pearls/ledger.ts';
 import { observeModel } from '../pearls/model.ts';
 import { observeFit } from '../pearls/observe.ts';
 import { checkClaim } from './freshness.ts';
+import { staleProfileRunIds } from '../evidence/profiles.ts';
 import { listRuns } from '../runs.ts';
 import {
   auditFindingDraft, briefFailureDraft, claimFindingDraft, evidenceMissingDraft,
@@ -286,11 +288,21 @@ export async function evaluateRows(
     // Explicit claim witnesses (kind-level per-part manufacturability stays with the audit).
     if (audit) {
       const runList = project.stores ? await listRuns(project.stores.runStore) : [];
+      // Profile content is part of a claim witness's premise. Precompute the
+      // ids before the synchronous claim checker (same helper the full evidence
+      // index and audit use); an explicitly cited run with a changed profile is
+      // then claim-run-stale, not a silent pass.
+      const profileStale = project.stores && runList.length > 0
+        ? await staleProfileRunIds(project.root, runList, (runId) => readFile(
+          join(project.stores!.runStore.root, runId, 'report.json'), 'utf8').then((raw) => JSON.parse(raw)))
+        : new Map<string, string[]>();
       for (const claim of claims.claims) {
         // A check-backed claim is owned by the custom-check run; do not also
         // judge it by run-kind.
         if (claim.checkId) continue;
-        const res = checkClaim(claim, runList, project.currentVersionSet, project.versionTimes);
+        const res = checkClaim(claim, runList, project.currentVersionSet, project.versionTimes, {
+          ...(profileStale.size ? { profileStaleRunIds: profileStale } : {}),
+        });
         if (!res.checked) continue;
         if (res.ok) {
           if (res.run) checked.push({ runId: res.run.id, kind: res.run.kind });

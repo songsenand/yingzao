@@ -92,6 +92,31 @@ const base = {
   check(/version set|current set/.test(ledger.reason ?? ''), 'stale reason names the version set', ledger.reason);
 }
 
+
+// 2b) a run that includes a CURRENT stock version is fresh -------------------
+{
+  const ledger = await buildInterfaceLedger({
+    assembly: manifest([
+      { id: 'I1', a: 'base.top', b: 'beam.bottom', severity: 'hard', check: 'distance' },
+      { id: 'I2', a: 'base.axis', b: 'beam.axis', severity: 'hard', check: 'coaxial' },
+    ], [{ id: 'stock', kind: 'part', name: 'stock', version: 'v003', source: 'stock' }]),
+    currentVersionSet: ['v001', 'v002'],
+    versionTimes: new Map([
+      ['v001', '2026-01-01T00:00:00.000Z'],
+      ['v002', '2026-01-01T00:00:00.000Z'],
+      ['v003', '2026-01-01T00:00:00.000Z'],
+    ]),
+    runs: [run({ sourceVersionIds: ['v001', 'v002', 'v003'] })],
+    readReport: async () => report([
+      { interfaceId: 'I1', ownerPath: ['machine'], verdict: 'pass' },
+      { interfaceId: 'I2', ownerPath: ['machine'], verdict: 'pass' },
+    ]),
+  });
+  check(ledger.fresh === true && ledger.runId === 'r002',
+    'a current stock version in the check does not make the ledger stale', `${ledger.runId}/${ledger.fresh}`);
+  check(ledger.counts.pass === 2, 'stock-inclusive check proves the fabricated interfaces', JSON.stringify(ledger.counts));
+}
+
 // 3) manifest grew after the run: the new interface is unproven -------------
 {
   const ledger = await buildInterfaceLedger({

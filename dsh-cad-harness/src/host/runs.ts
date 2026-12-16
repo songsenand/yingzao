@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { readPythonOverlay } from './python-runtime.ts';
 import { readCounter, withFileLock, writeCounter, writeJsonAtomic } from './file-lock.ts';
 import { originSessionId } from './provenance.ts';
-import type { RunJudgement, RunKind, RunProduct, RunStatus } from '../shared/types.ts';
+import type { RunJudgement, RunKind, RunProduct, RunStatus, RunWitness } from '../shared/types.ts';
 
 export type { RunKind, RunStatus } from '../shared/types.ts';
 
@@ -305,6 +305,16 @@ export interface RunWriter {
     subject?: string;
     /** U14: the caller's inputs, persisted so the same question can be re-asked. */
     request?: Record<string, unknown>;
+    /**
+     * Evidence provenance. `dependsOn.versions` defaults to the committed
+     * sourceVersionIds and `checker.kind` to the run kind; callers add profile
+     * hashes, checker version/hash, manifest/agreement revision and options
+     * when they have them.
+     */
+    witness?: {
+      proves?: string[];
+      dependsOn?: NonNullable<RunWitness['dependsOn']>;
+    };
   }): Promise<RunEntry>;
 }
 
@@ -396,6 +406,17 @@ export async function beginRun(
           }
         }
         const origin = originSessionId();
+        const sourceVersionIds = [...new Set(final.sourceVersionIds ?? [])].filter(Boolean).sort();
+        const declared = final.witness?.dependsOn;
+        const witness: RunWitness = {
+          schemaVersion: 1,
+          proves: [...new Set(final.witness?.proves ?? [])],
+          dependsOn: {
+            ...(declared ?? {}),
+            versions: [...new Set(declared?.versions ?? sourceVersionIds)].filter(Boolean).sort(),
+            checker: { kind: init.kind, ...(declared?.checker ?? {}) },
+          },
+        };
         const entry: RunEntry = {
           id,
           kind: init.kind,
@@ -407,13 +428,17 @@ export async function beginRun(
           // needs, and defaulting it to 'not-excluded' would manufacture a clean bill.
           ...(final.judgement ? { judgement: final.judgement } : {}),
           summary: final.summary,
-          sourceVersionIds: [...new Set(final.sourceVersionIds ?? [])].filter(Boolean).sort(),
+          sourceVersionIds,
           hasGeometry: parts.length > 0,
           parts: parts.slice().sort(),
           ...(final.subject ? { subject: final.subject } : {}),
           // U14: the question, so a re-run is a re-run. Absent stays absent — a run
           // written before this field is NOT replayable, and the planner says so.
           ...(final.request ? { request: final.request } : {}),
+          // Evidence provenance is additive: the committed source versions and
+          // checker kind are always recorded, and callers can add the premise
+          // (profile/checker/manifest/agreement/options) when they have it.
+          witness,
           ...(superseded.length ? { supersedes: superseded } : {}),
           ...(Object.keys(placements).length ? { placements } : {}),
           // The user overlay is part of the environment a number came out of, and
