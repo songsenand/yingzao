@@ -5138,27 +5138,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     }, `${compareActive ? '◫' : '▢'} ${tr('ui.compare.label')} ${ghostVersionId}`)
     : null;
 
-  // ── the exploded view's one-click entry ──
-  // It used to be reachable only through 整机 → 整机预览, two navigations away
-  // from the model you are looking at; the viewport therefore carries the chip,
-  // and it opens the shared overlay ALREADY exploded. It joins the right-hand
-  // control column (视角 / 背景 / 对比) instead of the top-left tool strip: that
-  // strip already covers the model's top-left, and this is a jump to another
-  // view, not a measurement tool.
-  const machineChip = !machineStage && machine && machineSpecs.length > 0 && !glError
-    ? React.createElement('button', {
-      type: 'button',
-      'data-machine-explode': '1',
-      'aria-label': tr('ui.machine.explodeChip'),
-      title: tr('ui.machine.explodeChipTitle'),
-      onClick: () => openMachineStage(true),
-      // 对比 only exists for a ghost version; with it the column grows by one.
-      ...btn({ variant: 'chip', size: 'xs' }, {
-        position: 'absolute', right: 8, top: ghostToggle ? 96 : 66, zIndex: 8,
-      }),
-    }, tr('ui.machine.explodeChip'))
-    : null;
-
   const bgPicker = !machineStage && version && !glError
     ? React.createElement(
       'div',
@@ -6372,7 +6351,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         // The cube's faces are the view control: same entry point as the menu's
         // standard views, so a click and a menu item cannot drift apart.
         onLook: (view) => viewToolsRef.current?.look(viewDirection(view), view),
-        chrome: React.createElement(React.Fragment, null, viewMenu, ghostToggle, bgPicker, machineChip),
+        chrome: React.createElement(React.Fragment, null, viewMenu, ghostToggle, bgPicker),
         // No `onReset` here on purpose: 复原 is the view menu's footer item (the
         // corner chip it used to be is gone). Playback keeps the overlay chip,
         // because that viewport has no view menu.
@@ -6418,7 +6397,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       // The contract as a place (DECISION-LOG 2026-12-15): a check run has no
       // geometry, so the stage used to be the document. The bench puts every
       // part on the ground with a placard; the document is one click away.
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn &&
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && !machineStage &&
         React.createElement(ContractBench, {
           key: `bench-${run.id}`,
           parts: bench.views,
@@ -6429,7 +6408,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           shotLabel: runShotCaption(run, t('bench.entry')),
           onScreenshot: (canvas: HTMLCanvasElement, label: string) => openShotDraft(canvas, label),
         }),
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn &&
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && !machineStage &&
         React.createElement('div', {
           'data-bench-head': '1',
           style: {
@@ -6445,7 +6424,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
            `${bench.parts.some((x) => !x.version) ? ` · ${t('bench.missingCount', { n: bench.parts.filter((x) => !x.version).length })}` : ''}` +
            `${bench.notInRun > 0 ? ` · ${t('bench.notChecked', { n: bench.notInRun })}` : ''}` +
            ` · ${t('bench.pinHint')}`),
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && benchSel &&
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && benchOn && !machineStage && benchSel &&
         (() => {
           const part = bench.side.find((x) => x.id === benchSel);
           if (!part) return null;
@@ -6670,7 +6649,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       !section && measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
       // The contract bench / table switch. The stage shows one at a time; the
       // choice is per run and wins over the width default.
-      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && React.createElement('button', {
+      run && run.kind === 'assembly-check' && !run.hasGeometry && bench && !machineStage && React.createElement('button', {
         type: 'button', 'data-bench-toggle': benchOn ? 'bench' : 'table',
         title: t('bench.toggleTitle'),
         onClick: () => setBenchChoice((cur) => ({ ...cur, [run.id]: !benchOn })),

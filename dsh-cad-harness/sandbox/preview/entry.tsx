@@ -582,21 +582,25 @@ if (q.get('viewmenu') === '1') {
   };
   setTimeout(tick, 1200);
 }
-// ?machine=1 — open the in-viewport machine view (the 整机爆炸 chip) as soon as it
-// exists. A fixed-time click races the part/mesh load, so wait for the chip the
-// same way viewmenu=1 waits for its button. Capture with `freezeat=` late enough
-// that the machine's canvas is the frozen one, not the part's.
+// ?machine=1 — open the in-viewport machine view through the machine page's
+// 整机预览 button (the viewport 整机爆炸 chip was removed: it did not work).
+// A fixed-time click races the part/mesh load, so retry while the view is closed.
 if (q.get('machine') === '1') {
   const started = performance.now();
   const tick = () => {
-    // Re-click while the view is closed: the panel may still be resolving the
-    // part the chip belongs to, and an early click must not be lost.
     const open = Boolean(document.querySelector('[data-machine-stage]'));
-    const chip = document.querySelector('[data-machine-explode]') as HTMLElement | null;
-    if (!open && chip) chip.click();
-    // Keep polling even while open: a scripted subject switch may close it right
-    // after the first click, and the capture wants the settled state.
-    if (performance.now() - started < 20000) setTimeout(tick, 300);
+    if (!open) {
+      // The preview button only exists after the machine page has rendered, so
+      // it has to be a LATER tick than selecting the machine row.
+      const preview = document.querySelector('[data-machine-preview]') as HTMLElement | null;
+      if (preview) preview.click();
+      else {
+        const row = document.querySelector('[data-nav-id="machine"]') as HTMLElement | null;
+        if (row) row.click();
+        else document.querySelector('[aria-label="打开产物导航"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      }
+    }
+    if (performance.now() - started < 20000) setTimeout(tick, 400);
   };
   setTimeout(tick, 1200);
 }
@@ -3318,15 +3322,18 @@ if (q.get('assert') === 'explode-entry') {
       pre.textContent = lines.join('\n');
     };
     const view = () => document.querySelector('[data-machine-stage]') as HTMLElement | null;
-    const chip = await waitFor(() => Boolean(document.querySelector('[data-machine-explode]')), 12000);
-    lines.push(`${chip ? 'PASS' : 'FAIL'}  the part viewport carries a 整机爆炸 chip`);
-    // The old route started on 整机; this assert starts on a PART page (that is
-    // how the scenario is launched), so the chip existing here is the claim.
-    lines.push(`${!document.querySelector('[data-machine-preview]') ? 'PASS' : 'FAIL'}  the chip is not the machine page's 整机预览 button`);
-    if (!chip) { show(); return; }
-    (document.querySelector('[data-machine-explode]') as HTMLElement).click();
+    // The viewport 整机爆炸 chip was removed (it did not work). The entry is now
+    // the machine page: navigator → 机器 → 整机预览, then the same in-viewport stage.
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    const row = await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
+    (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
+    const preview = await waitFor(() => Boolean(document.querySelector('[data-machine-preview]')), 8000);
+    lines.push(`${row ? 'PASS' : 'FAIL'}  the navigator offers the 机器 row`);
+    lines.push(`${preview ? 'PASS' : 'FAIL'}  the machine page offers 整机预览`);
+    lines.push(`${!document.querySelector('[data-machine-explode]') ? 'PASS' : 'FAIL'}  the broken 整机爆炸 viewport chip is gone`);
+    (document.querySelector('[data-machine-preview]') as HTMLElement | null)?.click();
     const opened = await waitFor(() => Boolean(view()), 8000);
-    lines.push(`${opened ? 'PASS' : 'FAIL'}  one click puts the machine in this viewport`);
+    lines.push(`${opened ? 'PASS' : 'FAIL'}  the machine opens in this viewport`);
     // It must be the SAME box the part occupied — the complaint was the dialog,
     // not the distance. A fixed-position element would be the dialog coming back.
     const inStage = Boolean(view()?.closest('[data-stage]'));
@@ -3334,11 +3341,13 @@ if (q.get('assert') === 'explode-entry') {
     const dialog = Boolean(document.querySelector('[data-machine-preview-overlay]'));
     lines.push(`${inStage ? 'PASS' : 'FAIL'}  it renders inside the viewport box`);
     lines.push(`${!fixed && !dialog ? 'PASS' : 'FAIL'}  no dialog appears (fixed=${fixed}, modal=${dialog})`);
-    // No second click: the slider belongs to the exploded state, so its presence
-    // on the first frame after opening IS the preset.
+    // The 整机预览 opens at the authored pose; the toggle inside the stage is
+    // what produces the exploded state and its slider.
+    const toggle = await waitFor(() => Boolean(document.querySelector('[data-explode-toggle]')), 8000);
+    (document.querySelector('[data-explode-toggle]') as HTMLElement | null)?.click();
     const slider = await waitFor(() => Boolean(document.querySelector('[data-explode-range]')), 8000);
-    const pctText = document.querySelector('[data-explode-pct]')?.textContent ?? '';
-    lines.push(`${slider ? 'PASS' : 'FAIL'}  it opens ALREADY exploded (slider present, ${JSON.stringify(pctText)})`);
+    lines.push(`${toggle ? 'PASS' : 'FAIL'}  the machine view carries its 爆炸 toggle`);
+    lines.push(`${slider ? 'PASS' : 'FAIL'}  the toggle turns explode on (slider appears)`);
     const handle = () => {
       for (const node of Array.from(document.querySelectorAll('[data-machine-stage] div'))) {
         const parts = (node as any).__parts;
@@ -3384,11 +3393,12 @@ if (q.get('assert') === 'machine-capture') {
       if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
       pre.textContent = lines.join('\n');
     };
-    const chip = await waitFor(() => Boolean(document.querySelector('[data-machine-explode]')), 15000);
-    // Let the scripted part selection settle: clicking during that switch is a
-    // real navigation and the view would (correctly) close under us.
-    await new Promise((r) => setTimeout(r, 2500));
-    (document.querySelector('[data-machine-explode]') as HTMLElement | null)?.click();
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
+    (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-machine-preview]')), 8000);
+    await new Promise((r) => setTimeout(r, 1200));
+    (document.querySelector('[data-machine-preview]') as HTMLElement | null)?.click();
     const open = await waitFor(() => Boolean(document.querySelector('[data-machine-stage]')), 8000);
     const handle = () => {
       for (const node of Array.from(document.querySelectorAll('[data-machine-stage] div'))) {
@@ -3398,7 +3408,7 @@ if (q.get('assert') === 'machine-capture') {
       return null;
     };
     const ready = await waitFor(() => Boolean(handle()?.count?.() > 0), 25000);
-    lines.push(`${chip ? 'PASS' : 'FAIL'}  the 整机爆炸 chip exists on the part page`);
+    lines.push(`${!document.querySelector('[data-machine-explode]') ? 'PASS' : 'FAIL'}  the broken viewport chip is gone`);
     lines.push(`${open ? 'PASS' : 'FAIL'}  the machine view opens in the stage (no dialog)`);
     lines.push(`${ready ? 'PASS' : 'FAIL'}  its parts are loaded (${handle()?.count?.() ?? 0})`);
     lines.push(`${handle()?.visible?.() === handle()?.count?.() ? 'PASS' : 'FAIL'}  every part is drawn`);

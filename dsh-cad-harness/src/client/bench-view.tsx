@@ -27,6 +27,8 @@ import { createScene, partColor, type SceneHandle } from './playback';
 import { fitBoxDistance } from './fit';
 import { sharedMeshCache } from './mesh-cache';
 import { fitBench, type BenchBox, type BenchCell, type BenchPlan, type BenchTone } from './contract-bench';
+import { ViewportOverlay } from './overlay';
+import { cameraUpFor, viewDirection, type AxisSnap, type StandardView } from './view-orientation';
 import { t as tr } from './i18n.ts';
 import { SCENE, T } from './tokens.ts';
 
@@ -170,7 +172,7 @@ export function ContractBench(props: {
   const [ready, setReady] = useState(0);
   const [scale, setScale] = useState(1);
   const [sideHot, setSideHot] = useState(false);
-  const viewRef = useRef<{ top: () => void; iso: () => void } | null>(null);
+  const viewRef = useRef<{ top: () => void; iso: () => void; look: (v: StandardView | AxisSnap) => void } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const liveRef = useRef<{
@@ -228,8 +230,10 @@ export function ContractBench(props: {
       const center = ext.getCenter(new THREE.Vector3());
       const distance = fitBoxDistance(handle.camera, ext, d) * 1.06;
       handle.controls.target.copy(center);
-      if (Math.abs(d.z) > 0.999) handle.camera.up.set(0, 1, 0);
-      else handle.camera.up.set(0, 0, 1);
+      // Same up rule as the part viewport (cameraUpFor): +Z everywhere except the
+      // two poles, where +Y keeps lookAt defined.
+      const up = cameraUpFor([d.x, d.y, d.z]);
+      handle.camera.up.set(up[0], up[1], up[2]);
       handle.camera.position.copy(center).addScaledVector(d, Math.max(distance, 1));
       handle.controls.update();
       // Keep the test hook's copy of the camera in step with the live one (the
@@ -243,6 +247,7 @@ export function ContractBench(props: {
     viewRef.current = {
       top: () => setView(new THREE.Vector3(0, 0, 1)),
       iso: () => setView(new THREE.Vector3(1, 1, 2.4).normalize()),
+      look: (view) => setView(new THREE.Vector3(...viewDirection(view))),
     };
 
     /** Same zoom range as the part viewport (0.3 r … 10 r) so wheel feel matches. */
@@ -610,6 +615,15 @@ export function ContractBench(props: {
   return (
     <div style={{ position: 'absolute', inset: 0, background: 'transparent' }}>
       <div ref={mountRef} data-bench-mount="1" style={{ position: 'absolute', inset: 0 }} />
+      {/* The view cube + scale bar, the same instrument as the part viewport:
+          one entry point for 顶/前/后/左/右 and the one honest scale read-out. */}
+      <ViewportOverlay
+        getScene={() => {
+          const st = liveRef.current;
+          return st ? { camera: st.handle.camera, focus: st.handle.controls.target } : null;
+        }}
+        onLook={(view) => viewRef.current?.look(view)}
+      />
       {err && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: SCENE.benchNone }}>
           {err}
@@ -620,7 +634,7 @@ export function ContractBench(props: {
           data-bench-scale="1"
           title={tr('bench.scaleTitle')}
           style={{
-            position: 'absolute', left: 8, bottom: 8, zIndex: 4, pointerEvents: 'none',
+            position: 'absolute', left: 8, top: 132, zIndex: 4, pointerEvents: 'none',
             fontSize: 10, color: SCENE.benchInk, background: SCENE.benchPlate,
             border: `1px solid ${SCENE.benchEdge}`, borderRadius: 5, padding: '2px 6px',
           }}

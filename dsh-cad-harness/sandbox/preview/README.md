@@ -47,9 +47,9 @@ Open `http://127.0.0.1:4173/?w=380&h=900` in a real browser to click around.
 | `navq` | type into the navigator's search box (native setter + input event), e.g. `navq=滑座` |
 | `open` | click something after mount — a tab (`参数`, `用法`), a toolbar chip (`剖切`, `壁厚`, `测量`, `截图`) or `⤢`/`⤡`. **Comma-separated for a sequence**: `open=参数,⤢` selects the tab then expands it into the overlay |
 | `viewmenu` | `1` = open the `视图` popover as soon as its button exists. The button renders only after a version mesh is selected, so a fixed-time click races the load (and a screenshot of the closed menu looks like "nothing happened") |
-| `machine` | `1` = click the viewport's `整机爆炸` chip as soon as it exists (it retries while the view is closed, so a scripted subject switch cannot swallow the click). Capture with `freezeat=` late enough that the machine's canvas is the frozen one, e.g. `subject=p005&machine=1&freezeat=9000&slow=12000` |
+| `machine` | `1` = open the machine page (navigator → 机器 → 整机预览); the viewport `整机爆炸` chip was removed. Capture with `freezeat=` late enough that the machine's canvas is the frozen one |
 | `explodepct` | `0..100` = set the machine view's explode slider once it exists (native setter + input event, like a drag). Pair with `machine=1` (chip) or `open=整机预览,爆炸`; re-applies while the view remounts |
-| `assert=explode-entry` | the exploded view is ONE click from a part page and renders IN the viewport: `[data-machine-stage]` is inside `[data-stage]`, not `position:fixed`, no modal exists; the explode slider is present on the first frame; toggling it moves the parts back; `← 零件` (`data-machine-stage-close`) restores the part viewport |
+| `assert=explode-entry` | the machine view is reached via 机器 → 整机预览 and renders IN the viewport: `[data-machine-stage]` inside `[data-stage]`, not `position:fixed`, no modal; the in-stage 爆炸 toggle shows the slider; `← 零件` restores the previous viewer |
 | `assert=machine-capture` | open the machine view and stop (no close) so the screenshot shows it — the visual-review twin of `assert=explode-entry`; also reports `parts loaded / drawn` from the live scene |
 | `wheel` | wheel-delta to push through OrbitControls (e.g. `-1400` zooms in) — lets a screenshot prove the scale bar re-ranges |
 | `reset` | open `视图` and click `复原视图` after the wheel, to prove the camera returns to its initial framing |
