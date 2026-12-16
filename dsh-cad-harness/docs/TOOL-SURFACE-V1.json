@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-15",
-  "revision": 14,
+  "updatedAt": "2026-12-16",
+  "revision": 15,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -28,6 +28,7 @@
       "affected",
       "audit",
       "defer",
+      "evidence",
       "invite",
       "plan",
       "preflight",
@@ -168,6 +169,10 @@
     "init_project": {
       "surface": "cad_session",
       "action": "init"
+    },
+    "inspect_evidence": {
+      "surface": "cad_deliver",
+      "action": "evidence"
     },
     "library_part": {
       "surface": "cad_part",

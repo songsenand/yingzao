@@ -6,7 +6,7 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 56 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 57 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
@@ -18,7 +18,7 @@ A production session exposes **9 surfaces / 56 ops**. The call form is `cad_<sur
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 
 `catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters.
 
@@ -28,11 +28,13 @@ Six actions added on 2026-11-25: `cad_session kernel` (switch the project author
 
 Added on 2026-12-15: `cad_session agreement` (design agreement) — the project-level `<project>/agreement.json` with four tables (space budget / assembly sequence / scope and acceptance / decisions), evaluable `space.checks`, and a gate before the second generated part type. It is **not** `cad_deliver.plan` (the delivery evidence checklist). See `agreement.md`.
 
+Added on 2026-12-16: `cad_deliver evidence` — read-only recomputation of the evidence closure, returning obligations, selected witnesses, status and why anything is open. It runs no check and writes nothing. See `delivery.md`.
+
 ## Reading order
 
 1. **`skills/cad-toolbox`** — read the router first: which question belongs to which tool, and what each output family may claim.
 2. **`docs/en/llm/` (this directory)** — read deeper when needed: engine boundaries, traps, delivery discipline, coordinate/manifest conventions.
-3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** — the authority for each internal op's parameters and fields (generated; do not hand-edit; call names are the table above; surface-only `present` / `defer` / `invite` are in `delivery.md`).
+3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** — the authority for each internal op's parameters and fields (generated; do not hand-edit; call names are the table above; surface-only `present` / `defer` / `invite` / `evidence` are in `delivery.md`).
 4. **`HARNESS.en.md` / `DESIGN.md`** — only when the question is “why was it designed this way?”.
 
 ## In this directory

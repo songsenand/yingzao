@@ -36,6 +36,7 @@ const { registerCadTools } = await import('../src/host/tools.ts');
 const { createPresentDeliveryTool } = await import('../src/host/deliver-present.ts');
 const { createDeferDeliveryTool } = await import('../src/host/deliver-defer.ts');
 const { createInviteTool } = await import('../src/host/deliver-attention.ts');
+const { createEvidenceInspectionTool } = await import('../src/host/deliver-evidence.ts');
 const tools = new Map();
 const ctx = {
   tools: { register: (definition) => { tools.set(definition.name, definition); return () => {}; } },
@@ -56,6 +57,7 @@ try {
   tools.set('defer_delivery', createDeferDeliveryTool(ctx));
   // Attention is surface-only for the same reason: never a global legacy tool.
   tools.set('raise_attention', createInviteTool(ctx));
+  tools.set('inspect_evidence', createEvidenceInspectionTool(ctx));
 } catch (error) {
   console.error(`tool-surface: registration failed: ${error?.stack ?? error}`);
   rmSync(home, { recursive: true, force: true });

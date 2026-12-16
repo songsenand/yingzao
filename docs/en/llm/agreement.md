@@ -16,7 +16,7 @@ The project-level intent written before geometry, at `<project>/agreement.json`.
 |---|---|---|
 | `space` | `facts` (value + unit + source) and `checks` (evaluable inequalities); or `noChecks` (reason + by) | Centre distance vs sum of radii, collar vs axial stack — computable without geometry |
 | `assembly` | `units` (assembly units) and `sequence` (insert / remove / service order) | Which fastener becomes reachable after which removal; keep path/order out of the late check |
-| `scope` | `inEvidence` / `notPromised` / `profiles` | Which parts carry evidence, which are BOM-only, which process profile applies; a decision, not a check default |
+| `scope` | `inEvidence` / `notPromised` / `profiles` | Which parts carry evidence, which are BOM-only, which process profile applies; a decision, not a check default. The evidence layer maps a label to an evidence domain (geometry/assembly/motion/strength/flow/retention/manufacturability/appearance/review) or a part id; `notPromised` wins, and out-of-scope obligations stay visible but are not required |
 | `decisions` | `question / answer / by / at` | Keep user decisions separate from `assumed` defaults; only a named USER decision can waive a failed check |
 
 `brief` still holds the four kickoff decisions (processes / verify / buyVsMake / limits). `agreement` holds space, assembly, scope and the decisions that follow. `assembly.json`'s `interfaces` remain the sealed contract. Do not copy the brief or the interface list into the agreement.

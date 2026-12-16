@@ -14,6 +14,7 @@
 import type { AssemblyManifest } from '../manifest.ts';
 import type { RunEntry } from '../runs.ts';
 import type { VerifyClaim } from '../verify/types.ts';
+import type { EvidenceWaiver } from './waivers.ts';
 
 export type EvidenceStatus =
   | 'covered'       // a fresh, qualifying witness exists
@@ -56,6 +57,10 @@ export interface EvidenceObligation {
   requiresPass?: boolean;
   /** A claim may name its witness run explicitly. */
   citedRunId?: string;
+  /** Declared as not verifiable by this harness; a human/other tool owns it. */
+  handoff?: { reason: string };
+  /** Set when agreement.scope narrowed this obligation out of the required set. */
+  scopeNote?: string;
 }
 
 /** The agreement's declared evidence scope, carried into the read model without
@@ -77,6 +82,8 @@ export interface EvidenceContext {
   stockVersionIds?: string[];
   /** Part nodes with no version — BOM-only, no geometry to check. */
   bomOnlyPartIds?: string[];
+  /** Versions per part id (for agreement.scope part labels). */
+  partVersionIds?: Record<string, string[]>;
   /** Versions a part has since replaced (and versions of retired parts). */
   supersededVersionIds: string[];
   /** ISO timestamps of every version in the store. */
@@ -84,6 +91,8 @@ export interface EvidenceContext {
   manifestHash?: string;
   contractHash?: string;
   claimsHash?: string;
+  /** Current checker implementation fingerprints, keyed by run kind. */
+  checkers?: Record<string, { version?: string; hash?: string }>;
   /** Read-only agreement scope declaration, when agreement.json is valid. */
   agreementScope?: EvidenceAgreementScope;
   agreementRevision?: number;
@@ -121,6 +130,8 @@ export interface EvidenceWitness {
   staleVersionIds: string[];
   /** Profile ids whose recorded content hash no longer matches the current profile. */
   staleProfileIds?: string[];
+  /** Non-profile premise ids (checker/manifest/contract/agreement/versions) that changed. */
+  stalePremiseIds?: string[];
   /** Filled by the resolver for the obligations this witness was selected for. */
   proves: string[];
 }
@@ -146,6 +157,8 @@ export interface EvidenceResolution {
   unverifiable?: boolean;
   /** Interface only: the base assembly-check selection, before the report result. */
   base?: EvidenceResolutionBase;
+  /** Evidence-exceptions entry that waived this obligation, when one matched. */
+  waiverId?: string;
 }
 
 export interface EvidenceIndex {
@@ -168,4 +181,8 @@ export interface EvidenceInput {
    *  When present they replace the declaration-derived set; the resolver is still
    *  the same. The delivery audit uses this for its any-newest claim semantics. */
   obligations?: EvidenceObligation[];
+  /** Active evidence-exceptions entries usable as structured waivers. */
+  waivers?: EvidenceWaiver[];
 }
+
+export type { EvidenceWaiver } from './waivers.ts';

@@ -27,7 +27,9 @@ import { SCAN_BUDGET, scanUnregistered, type UnregisteredFile, type Unregistered
 import type { ProjectStores } from './project.ts';
 import { readVisualReview, reviewCoversRequiredViews, reviewIsFresh } from './visual-review.ts';
 import { validateDesignException, type DesignException } from './design-exceptions.ts';
-import { staleProfileRunIds } from './evidence/profiles.ts';
+import { premiseStaleRunIds } from './evidence/profiles.ts';
+import { manufacturingRoute } from './manufacturing-route.ts';
+import { loadEvidenceWaivers } from './evidence/waivers.ts';
 import type { EvidenceContext, EvidenceObligation, EvidenceResolution } from './evidence/types.ts';
 
 export type AuditSeverity = 'blocked' | 'warn' | 'info';
@@ -190,12 +192,13 @@ export async function auditDelivery(
   const retiredRuns = allRuns.filter((r) => r.retiredAt);
   const runs = allRuns.filter((r) => !r.retiredAt);
 
-  // Profile content is part of the premise: a printability run whose profile
-  // hash no longer matches the current profile file is stale evidence, even
-  // though its geometry version is still current. This uses the same helper as
-  // the evidence index; the claim-source loop below must not call it fresh.
+  // Profile content and the checker implementation are part of the premise: a
+  // printability run whose recorded profile/checker no longer matches the
+  // current project is stale evidence, even though its geometry version is
+  // still current. This uses the same helper as the evidence index; the
+  // claim-source loop below must not call it fresh.
   const profileReportCache = new Map<string, Promise<unknown>>();
-  const profileStale = await staleProfileRunIds(project.cwd, runs, (runId) => {
+  const premiseStale = await premiseStaleRunIds(project.cwd, runs, (runId) => {
     let pending = profileReportCache.get(runId);
     if (!pending) {
       pending = readFile(join(project.runStore.root, runId, 'report.json'), 'utf8').then((raw) => JSON.parse(raw));
@@ -203,6 +206,12 @@ export async function auditDelivery(
     }
     return pending;
   });
+  const profileStale = new Map([...premiseStale.entries()]
+    .filter(([, ids]) => ids.some((id) => id.startsWith('profile:')))
+    .map(([id, ids]) => [id, ids.filter((x) => x.startsWith('profile:')).map((x) => x.slice('profile:'.length))] as const));
+  const nonProfilePremiseStale = [...premiseStale.entries()]
+    .filter(([, ids]) => ids.some((id) => !id.startsWith('profile:')));
+  const evidenceWaivers = await loadEvidenceWaivers(project.cwd).catch(() => []);
   const versionById = new Map(versions.map((v) => [v.id, v]));
   const versionList = versions.map((v) => ({ ...v })) as VersionManifestEntry[];
 
@@ -387,6 +396,8 @@ export async function auditDelivery(
   const mixedManifestParts: { part: string; versions: string[] }[] = [];
   /** Delivered versions named by the manifest: the visual gate's subject. */
   const manifestVersions = new Map<string, string>();
+  /** Declared process (or the root default) by version, for the manufacturing floor. */
+  const manifestProcessByVersion = new Map<string, string>();
   let brief: DeliveryAudit['brief'] = { manifest: false, present: false, processes: [], verify: [], assumed: [] };
   let manifestClaims: NonNullable<import('./manifest.ts').AssemblyManifest['claims']> = [];
   try {
@@ -401,7 +412,13 @@ export async function auditDelivery(
     contract.revision = manifest.contractRevision ?? 0;
     contract.hash = manifest.contractHash ?? manifest.manifestHash ?? null;
     const root: any = (manifest as any).root ?? manifest;
-    const walk = (node: any): void => {
+    const walk = (node: any, inheritedProcess?: string): void => {
+      const processId = typeof node?.process?.id === 'string' && node.process.id
+        ? node.process.id as string
+        : inheritedProcess;
+      if (node?.kind === 'part' && typeof node.version === 'string' && processId) {
+        manifestProcessByVersion.set(node.version, processId);
+      }
       for (const iface of node?.interfaces ?? []) {
         contract.interfaces += 1;
         if (KINEMATIC_INTERFACE_TYPES.has(String(iface?.type ?? ''))) contract.kinematicInterfaces += 1;
@@ -428,9 +445,9 @@ export async function auditDelivery(
         // BOM-only stock nodes have no version; the name is the only signal.
         contract.retiredNodes.push({ id: String(node.id ?? ''), name: String(node.name ?? node.id ?? ''), version: null });
       }
-      for (const child of node?.children ?? []) walk(child);
+      for (const child of node?.children ?? []) walk(child, node?.kind === 'assembly' ? processId : inheritedProcess);
     };
-    walk(root);
+    walk(root, typeof root?.process?.id === 'string' ? root.process.id as string : undefined);
 
     // ONE PART, ONE VERSION: the writer refuses a mixed contract, but a
     // hand-edited (unsealed) manifest can still reach disk — block it here too.
@@ -748,9 +765,9 @@ export async function auditDelivery(
   // the audit answers the question it can answer — is there fresh evidence of the right
   // kind behind it? — instead of pretending to have checked the looking.
   const staleIds = new Set(staleRuns.map((r) => r.id));
-  const profileStaleIds = new Set(profileStale.keys());
+  const premiseStaleIds = new Set(premiseStale.keys());
   const newestVersions = new Set([...newestOfPart.values()]);
-  const freshRuns = runs.filter((r) => !staleIds.has(r.id) && !profileStaleIds.has(r.id));
+  const freshRuns = runs.filter((r) => !staleIds.has(r.id) && !premiseStaleIds.has(r.id));
   // Motion COVERAGE, not just "a run exists". A motion run can pass while it
   // never put its revolute pairs in the timeline (or while an in-envelope
   // overlap has no declared fit). Such a run is not motion evidence: the sewing
@@ -892,16 +909,21 @@ export async function auditDelivery(
         ...(claim.kind === 'motion' ? { requiresPass: true } : {}),
       });
     }
-    const manufacturingObligations: EvidenceObligation[] = manufacturingTargets.map(({ pid, vid, name }) => ({
-      id: `make:${pid}`,
-      kind: 'claim',
-      source: 'manifest',
-      target: `manufacturability of ${name} ${vid}`,
-      required: true,
-      checkKinds: [...MANUFACTURING_RUN_KINDS],
-      versionIds: [vid],
-      versionMode: 'all',
-    }));
+    const manufacturingObligations: EvidenceObligation[] = manufacturingTargets.map(({ pid, vid, name }) => {
+      const processId = manifestProcessByVersion.get(vid);
+      const route = manufacturingRoute(processId);
+      return {
+        id: `make:${pid}`,
+        kind: 'claim' as const,
+        source: 'manifest' as const,
+        target: `manufacturability of ${name} ${vid}${processId ? ` via ${processId}` : ''}`,
+        required: true,
+        checkKinds: route.kind ? [route.kind] : [],
+        versionIds: [vid],
+        versionMode: 'all' as const,
+        ...(route.kind ? {} : { handoff: { reason: route.why ?? 'no built evaluator for the declared process' } }),
+      };
+    });
     const auditObligations = [...verifyScopeObligations, ...manufacturingObligations, ...claimObligations];
     if (auditObligations.length > 0 && newestVersions.size > 0) {
       const evidenceRuns = freshRuns.filter((r) =>
@@ -925,6 +947,7 @@ export async function auditDelivery(
         claims: [],
         runs: evidenceRuns,
         obligations: auditObligations,
+        ...(evidenceWaivers.length ? { waivers: evidenceWaivers } : {}),
       });
       for (const resolution of claimIndex.resolutions) auditEvidenceById.set(resolution.obligationId, resolution);
     }
@@ -936,6 +959,24 @@ export async function auditDelivery(
       return !(resolved && resolved.status !== 'missing' && resolved.status !== 'stale');
     })
     .map(({ name }) => name);
+  // Custom or not-yet-built processes are an explicit handoff: the harness does
+  // not pretend an FDM wall screen answers them. The warning travels with the
+  // delivery (and can be explained by an evidence-exceptions entry).
+  {
+    const handoffs: string[] = [];
+    for (const target of manufacturingTargets) {
+      const resolved = auditEvidenceById.get(`make:${target.pid}`);
+      if (resolved?.status === 'handoff') {
+        const processId = manifestProcessByVersion.get(target.vid);
+        handoffs.push(`${target.name}${processId ? ` (${processId})` : ''}: ${resolved.why}`);
+      }
+    }
+    if (handoffs.length > 0) {
+      push('warn', 'process-handoff',
+        `${handoffs.length} part(s) have a declared process with no harness evaluator — ` +
+        `${handoffs.slice(0, 3).join('; ')}${handoffs.length > 3 ? `; +${handoffs.length - 3} more` : ''}`);
+    }
+  }
 
   // A required scope with no qualifying witness blocks the delivery, regardless
   // of whether any claim was declared. This is the migrated form of the old
@@ -1058,6 +1099,12 @@ export async function auditDelivery(
     const sample = [...profileStale.entries()].slice(0, 5).map(([id, profiles]) => `${id}(${profiles.join('/')})`);
     push('warn', 'profile-premise-stale',
       `${profileStale.size}/${runs.length} run(s) used profile(s) whose recorded content hash no longer matches the current profile — ` +
+      `e.g. ${sample.join(', ')}; re-run them before treating their verdicts as evidence`);
+  }
+  if (nonProfilePremiseStale.length > 0) {
+    const sample = nonProfilePremiseStale.slice(0, 5).map(([id, ids]) => `${id}(${ids.filter((x) => !x.startsWith('profile:')).join('/')})`);
+    push('warn', 'premise-stale',
+      `${nonProfilePremiseStale.length}/${runs.length} run(s) rest on a checker/manifest/contract/agreement premise that is no longer current — ` +
       `e.g. ${sample.join(', ')}; re-run them before treating their verdicts as evidence`);
   }
   // A motion run without its input is result-only: you can read what happened,
@@ -1281,6 +1328,7 @@ export async function affectedChecks(
   ]);
   const runs = allRuns.filter((r) => !r.retiredAt);
   const newest = newestVersionPerPart(versions);
+  const evidenceWaivers = await loadEvidenceWaivers(project.cwd).catch(() => []);
   const versionById = new Map(versions.map((v) => [v.id, v]));
   const partById = new Map(parts.map((p) => [p.id, p]));
   const activePartIds = new Set(parts.filter((p) => !p.retiredAt).map((p) => p.id));

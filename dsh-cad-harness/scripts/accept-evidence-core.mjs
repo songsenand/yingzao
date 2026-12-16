@@ -472,5 +472,161 @@ console.log('\nevidence-core receipt closure\n');
   }
 }
 
+
+console.log('\nevidence-core checker/fingerprint criteria\n');
+{
+  const recorded = run('r-checker', 'assembly-check', ['v1'], {
+    witness: {
+      schemaVersion: 1,
+      dependsOn: { checker: { kind: 'assembly-check', version: '1.0.0', hash: 'old-hash' } },
+    },
+  });
+  const claims = [{ kind: 'assembly', statement: 'whole assembly' }];
+  const stale = await buildEvidenceIndex({
+    context: context({ checkers: { 'assembly-check': { version: '1.0.0', hash: 'new-hash' } } }),
+    assembly: null, claims, runs: [recorded],
+  });
+  check(byId(stale, 'claim:1')?.status === 'stale' && /premise/.test(byId(stale, 'claim:1')?.why ?? ''),
+    'a changed checker implementation makes the run stale', JSON.stringify(byId(stale, 'claim:1')));
+  const current = await buildEvidenceIndex({
+    context: context({ checkers: { 'assembly-check': { version: '1.0.0', hash: 'old-hash' } } }),
+    assembly: null, claims, runs: [recorded],
+  });
+  check(byId(current, 'claim:1')?.status === 'covered',
+    'a matching checker implementation keeps the run current', JSON.stringify(byId(current, 'claim:1')));
+  const dir = await mkdtemp(join(tmpdir(), 'evidence-checker-'));
+  try {
+    const store = openRunStore(dir);
+    const writer = await beginRun(store, { kind: 'assembly-check', title: 'fingerprint' });
+    await writer.commit({ status: 'pass', judgement: 'not-excluded', summary: 'fingerprint', sourceVersionIds: ['v1'] });
+    const committed = await readRun(store, 'r001').catch(() => null);
+    check(typeof committed?.witness?.dependsOn?.checker?.version === 'string' &&
+      /^[0-9a-f]{16}$/.test(committed?.witness?.dependsOn?.checker?.hash ?? ''),
+      'new runs record the current checker version and hash', JSON.stringify(committed?.witness));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+console.log('\nevidence-core agreement scope\n');
+{
+  const baseContext = (over = {}) => context({
+    fabricatedVersionIds: ['v1', 'v2'],
+    partVersionIds: { a: ['v1'], b: ['v2'] },
+    ...over,
+  });
+  const scope = (inEvidence, notPromised = []) => ({ inEvidence, notPromised, profiles: [] });
+  const makeIndex = (agreementScope) => buildEvidenceIndex({
+    context: baseContext({ agreementScope }),
+    assembly: null,
+    claims: [
+      { kind: 'manufacturability', statement: 'all parts screened' },
+      { kind: 'assembly', statement: 'the assembly is checked' },
+      { kind: 'motion', statement: 'the mechanism turns' },
+    ],
+    runs: [
+      run('r-make1', 'printability', ['v1']),
+      run('r-make2', 'printability', ['v2']),
+      run('r-asm', 'assembly-check', ['v1', 'v2']),
+      run('r-motion', 'motion', ['v1']),
+    ],
+  });
+  const parts = await makeIndex(scope(['a'], ['b']));
+  const makeA = parts.obligations.find((o) => o.id === 'claim:1:make:v1');
+  const makeB = parts.obligations.find((o) => o.id === 'claim:1:make:v2');
+  check(makeA?.required === true && makeB?.required === false && /not promised/.test(makeB?.scopeNote ?? ''),
+    'agreement.scope part ids narrow obligations and notPromised wins', JSON.stringify({ makeA, makeB }));
+  check(parts.resolutions.find((r) => r.obligationId === makeA?.id)?.status === 'covered',
+    'an in-scope part obligation still resolves to its witness');
+  const domains = await makeIndex(scope(['motion', 'assembly'], ['manufacturability']));
+  check(domains.obligations.find((o) => o.id === 'claim:1:make:v1')?.required === false &&
+    domains.obligations.find((o) => o.id === 'claim:2')?.required === true &&
+    domains.obligations.find((o) => o.id === 'claim:3')?.required === true,
+    'agreement.scope domain labels narrow by obligation domain', JSON.stringify(domains.obligations.map((o) => [o.id, o.required, o.scopeNote])));
+  const noScope = await makeIndex(undefined);
+  check(noScope.obligations.every((o) => o.required === true),
+    'without an agreement every obligation stays required');
+}
+
+console.log('\nevidence-core handoff and structured waiver\n');
+{
+  const handoff = await buildEvidenceIndex({
+    context: context({ fabricatedVersionIds: [], assemblyVersionIds: [] }),
+    assembly: null,
+    claims: [],
+    runs: [],
+    obligations: [{
+      id: 'make:custom', kind: 'claim', source: 'manifest', target: 'custom part',
+      required: true, checkKinds: [], versionIds: ['v1'], versionMode: 'all',
+      handoff: { reason: 'custom-process: no harness evaluator' },
+    }],
+  });
+  check(byId(handoff, 'make:custom')?.status === 'handoff' && byId(handoff, 'make:custom')?.code === 'claim-handoff',
+    'an explicit custom-process handoff is a distinct status, not missing evidence', JSON.stringify(byId(handoff, 'make:custom')));
+
+  const waived = await buildEvidenceIndex({
+    context: context(),
+    assembly: null,
+    claims: [{ kind: 'assembly', statement: 'whole assembly' }],
+    runs: [],
+    waivers: [{ id: 'w1', finding: 'claim:1', reason: 'user accepted the gap', expiresAt: '2999-01-01T00:00:00.000Z' }],
+  });
+  const res = byId(waived, 'claim:1');
+  check(res?.status === 'waived' && res?.waiverId === 'w1' && /waived by evidence-exceptions/.test(res?.why ?? ''),
+    'an attributed evidence-exceptions entry turns an open obligation into waived', JSON.stringify(res));
+  const closed = closureFromIndex(waived);
+  check(closed.status === 'closed' && closed.totals.waived === 1 && closed.totals.open === 0,
+    'a waived obligation is visible in the closure and closes it',
+    JSON.stringify({ status: closed.status, totals: closed.totals }));
+
+  // The loader must read evidence-exceptions.json, not only the direct input.
+  const dir = await mkdtemp(join(tmpdir(), 'evidence-waiver-'));
+  try {
+    await writeFile(join(dir, 'claims.json'), JSON.stringify({
+      schemaVersion: 1, claims: [{ kind: 'assembly', statement: 'whole assembly' }],
+    }));
+    await writeFile(join(dir, 'evidence-exceptions.json'), JSON.stringify({
+      schemaVersion: 1,
+      exceptions: [{ id: 'w-loader', finding: 'claim-without-witness', reason: 'accepted gap', expiresAt: '2999-01-01T00:00:00.000Z' }],
+    }));
+    const loaded = await loadEvidenceIndex(dir);
+    check(byId(loaded, 'claim:1')?.status === 'waived' && byId(loaded, 'claim:1')?.waiverId === 'w-loader',
+      'the evidence loader applies active evidence-exceptions as waivers', JSON.stringify(byId(loaded, 'claim:1')));
+    const expired = await mkdtemp(join(tmpdir(), 'evidence-waiver-expired-'));
+    try {
+      await writeFile(join(expired, 'claims.json'), JSON.stringify({
+        schemaVersion: 1, claims: [{ kind: 'assembly', statement: 'whole assembly' }],
+      }));
+      await writeFile(join(expired, 'evidence-exceptions.json'), JSON.stringify({
+        schemaVersion: 1,
+        exceptions: [{ id: 'w-old', finding: 'claim-without-witness', reason: 'old', expiresAt: '2000-01-01T00:00:00.000Z' }],
+      }));
+      const loadedExpired = await loadEvidenceIndex(expired);
+      check(byId(loadedExpired, 'claim:1')?.status !== 'waived',
+        'an expired evidence-exceptions entry does not waive an obligation', JSON.stringify(byId(loadedExpired, 'claim:1')));
+    } finally {
+      await rm(expired, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+
+console.log('\nevidence-core assembly witness determinism\n');
+{
+  const index = await buildEvidenceIndex({
+    context: context(), assembly: null,
+    claims: [{ kind: 'assembly', statement: 'whole assembly' }],
+    runs: [
+      run('r-b', 'assembly-check', ['v1']),
+      run('r-a', 'assembly-check', ['v1']),
+    ],
+  });
+  check(byId(index, 'claim:1')?.witnessIds[0] === 'r-a',
+    'equally fresh assembly witnesses resolve to one deterministic run',
+    JSON.stringify(byId(index, 'claim:1')));
+}
+
 console.log(failures ? `\naccept-evidence-core: ${failures} FAILURE(S)` : '\naccept-evidence-core: OK');
 process.exit(failures === 0 ? 0 : 1);

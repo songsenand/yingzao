@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { readPythonOverlay } from './python-runtime.ts';
 import { readCounter, withFileLock, writeCounter, writeJsonAtomic } from './file-lock.ts';
 import { originSessionId } from './provenance.ts';
+import { currentCheckerFingerprint } from './checker-fingerprint.ts';
 import type { RunJudgement, RunKind, RunProduct, RunStatus, RunWitness } from '../shared/types.ts';
 
 export type { RunKind, RunStatus } from '../shared/types.ts';
@@ -388,6 +389,7 @@ export async function beginRun(
       // lock can mark an already-superseded run current (or drop a concurrent
       // run's row from the index).
       const overlay = await readPythonOverlay();
+      const checkerFingerprint = await currentCheckerFingerprint();
       await ensureDir();
       return withFileLock(join(store.root, MANIFEST), async () => {
         const manifest = await readRunManifest(store);
@@ -414,7 +416,12 @@ export async function beginRun(
           dependsOn: {
             ...(declared ?? {}),
             versions: [...new Set(declared?.versions ?? sourceVersionIds)].filter(Boolean).sort(),
-            checker: { kind: init.kind, ...(declared?.checker ?? {}) },
+            checker: {
+              kind: init.kind,
+              version: checkerFingerprint.version,
+              hash: checkerFingerprint.hash,
+              ...(declared?.checker ?? {}),
+            },
           },
         };
         const entry: RunEntry = {

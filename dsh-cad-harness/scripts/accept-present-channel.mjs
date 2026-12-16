@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Acceptance: the CAD-owned model present channel (cad_deliver present).
-import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -81,6 +81,36 @@ if (existsSync(receiptPath)) {
   check(String(receipt.files?.[0]?.path ?? '').includes('/cad-data/deliveries/'), 'the receipt points at the gate-generated delivery path', JSON.stringify(receipt.files));
 }
 check(value.turn === 1 && value.files.length === 1, 'the nested present value is returned');
+
+// E0c hard gate: an open evidence closure refuses presentation; an attributed
+// evidence-exceptions waiver is the explanatory exception that closes it.
+writeFileSync(join(PROJ, 'claims.json'), JSON.stringify({
+  schemaVersion: 1, claims: [{ kind: 'assembly', statement: 'whole assembly' }],
+}));
+let dispatchesBeforeClosure = dispatched;
+const closureTool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } }, {
+  state: async () => state('ready'),
+  versionInProject: async () => true,
+  exportVersion: async () => { throw new Error('must not export with an open closure'); },
+  dispatch: async () => { dispatched++; return {}; },
+});
+let closureError = '';
+try { await closureTool.execute({ versionId: 'v001', format: 'stl' }, exec); } catch (e) { closureError = String(e?.message ?? e); }
+check(/evidence closure is open/.test(closureError), 'an open evidence closure is a hard present gate', closureError);
+check(dispatched === dispatchesBeforeClosure, 'an open closure never exports or dispatches');
+writeFileSync(join(PROJ, 'evidence-exceptions.json'), JSON.stringify({
+  schemaVersion: 1,
+  exceptions: [{ id: 'w-present', finding: 'claim:1', reason: 'user accepted the gap', expiresAt: '2999-01-01T00:00:00.000Z' }],
+}));
+const waivedTool = createPresentDeliveryTool({ tools: { execute: async () => ({}) } }, {
+  state: async () => state('ready'),
+  versionInProject: async () => true,
+  exportVersion: async () => ({ bytes: new TextEncoder().encode('solid v001'), name: 'part_v001.stl', sha256: 'abc123' }),
+  dispatch: async (_ctx, got) => { dispatched++; return { turn: 1, files: got }; },
+});
+const waivedValue = await waivedTool.execute({ versionId: 'v001', format: 'stl' }, exec);
+check(waivedValue.turn === 1 && dispatched === dispatchesBeforeClosure + 1,
+  'an attributed waiver closes the obligation and allows delivery', JSON.stringify({ dispatched, turn: waivedValue.turn }));
 
 const surface = buildCadDeliverSurface(new Map([['present_delivery', readyTool]]));
 const ops = surface[SURFACE_OPS] ?? [];

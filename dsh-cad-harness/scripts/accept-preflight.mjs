@@ -46,6 +46,8 @@ check(/routePreflightPart\(/.test(src), 'the tool routes each part by its declar
 check(/stockParts\.add\(/.test(src), 'stock/purchased parts are excluded from fabrication screening');
 check(/runAssemblyCheckJob\(undefined, project\)/.test(src), 'assembly is orchestrated through the same job check_assembly runs');
 check(/an absent manifest is NOT a pass/.test(src), 'and a missing manifest is declared, not silently green');
+check(/reusedAssembly/.test(src) && /reused fresh run/.test(src),
+  'a fresh current assembly-check witness is reused instead of recomputed');
 check(CAD_TOOL_GROUPS.deliver.includes('preflight'), 'preflight is in the deliver group (a group-scoped session still sees it)');
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nOK');

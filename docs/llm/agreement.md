@@ -16,7 +16,7 @@
 |---|---|---|
 | `space` | `facts`（数值 + 单位 + 来源）与 `checks`（可求值的不等式）；或 `noChecks`（理由 + by） | 中心距 vs 半径之和、轴环 vs 轴向堆叠；不用几何就能算 |
 | `assembly` | `units`（装配单元）与 `sequence`（插入/拆出/服务顺序） | 先拆谁才能到哪颗螺钉；不把路径/顺序问题留到装配检查 |
-| `scope` | `inEvidence` / `notPromised` / `profiles` | 哪些件进证据、哪些 BOM-only、哪个工艺 profile 有效；它是决定，不是检查默认值 |
+| `scope` | `inEvidence` / `notPromised` / `profiles` | 哪些件进证据、哪些 BOM-only、哪个工艺 profile 有效；它是决定，不是检查默认值。证据层把 label 映射为证据 domain（geometry/assembly/motion/strength/flow/retention/manufacturability/appearance/review）或 part id；`notPromised` 优先，范围外的义务仍可见但不算 required |
 | `decisions` | `question / answer / by / at` | 用户拍板与 `assumed` 假设分开；失败检查只有命名的用户决定才能豁免 |
 
 `brief` 仍记四件开工决定（processes / verify / buyVsMake / limits）；`agreement` 只记空间、装配、范围与随之而来的决定；`assembly.json` 的 `interfaces` 仍是封存后的契约。不要在 agreement 里复制 brief 或接口清单。

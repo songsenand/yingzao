@@ -102,6 +102,7 @@ for (const definition of base.values()) {
 declared.get('cad_deliver')?.push('present');
 declared.get('cad_deliver')?.push('defer');
 declared.get('cad_deliver')?.push('invite');
+declared.get('cad_deliver')?.push('evidence');
 for (const [name, actions] of declared) {
   const definition = cutover.get(name);
   let catalog = null;

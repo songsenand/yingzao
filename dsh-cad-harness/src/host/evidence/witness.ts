@@ -15,6 +15,7 @@ export function toEvidenceWitness(run: RunEntry, context: EvidenceContext): Evid
   const versions = [...new Set(recorded?.versions ?? versionIds)].filter(Boolean).sort();
   const checker = { ...(recorded?.checker ?? {}), kind: recorded?.checker?.kind ?? run.kind };
   const declaredProves = [...new Set(run.witness?.proves ?? [])];
+  const cited = [...new Set([...versionIds, ...versions])];
   return {
     runId: run.id,
     kind: run.kind,
@@ -35,7 +36,8 @@ export function toEvidenceWitness(run: RunEntry, context: EvidenceContext): Evid
       ...(recorded?.options ? { options: recorded.options } : {}),
     },
     ...(declaredProves.length ? { declaredProves } : {}),
-    staleVersionIds: versionIds.filter((v) => superseded.has(v)),
+    staleVersionIds: cited.filter((v) => superseded.has(v)),
+    stalePremiseIds: [],
     proves: [],
   };
 }

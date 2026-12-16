@@ -10197,3 +10197,29 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-evidence-core` 43/43；`accept-delivery-audit` 49 项（含 microscope5 的既有基准）、`accept-retired-runs`、`accept-plan-verdict`、`accept-verify`、`accept-interface-ledger`、`accept-delivery-gate`、`accept-present-channel` 与 `tsc --noEmit` 全绿。迁移未改变三例/真实语料的 audit verdict。
 
 **影响：** `src/host/evidence/{types,resolve}.ts` 新增 obligations override / `requiresPass`；`delivery-audit.ts` 的 claim loop 改用 resolver，但 scope requirements 暂留旧 helper；`docs/dev/TODO.md` E0a、`DESIGN.md` 与报告 §19 记录边界。**待用户确认：** audit 是否要从 existence 升级到全量覆盖。
+
+## 2026-12-16：Evidence Core 收口——前提判据、scope 映射、工艺 handoff 与交付闭包硬门
+
+**触发条件：** 第 1 条（用户要求接着完成未决部分并收口）+ 第 4 条（这些选择会成为 plan / audit / verify / present / preflight 共同遵守的证据规则）。
+
+**要解决的问题：** E0 的核心读模型与三例回归已落，但仍有几处会让“同一义务在不同门禁里不同判”：
+1. witness 记录了 checker / manifest / contract / agreement 前提，但没有与当前值比较；
+2. 自定义或 evaluator 未实现的工艺在 audit 里仍落到 generic manufacturing floor，或被 FDM fallback 冒充；
+3. `agreement.scope` 只是声明上下文，没有进入义务范围；
+4. 缺失/过期证据没有结构化 waiver，`present` 也不检查 closure；
+5. `preflight` 每次重跑已有 fresh assembly-check，多个同样新鲜的 assembly witness 没有确定性 tie-break；
+6. 模型无法只读查看证据义务及未闭合原因。
+
+**决策内容：**
+1. **前提判据统一**：新增 `checker-fingerprint.ts`（源码模式哈希 `src/host` 与 `src/shared`，构建模式哈希当前 bundle；`version` 取 package.json）；run commit 默认写 checker version/hash。Evidence Core 用 `markStalePremises` 比较 witness 记录的 checker version/hash、manifest/contract hash、agreement revision、profile 内容 hash 与当前值，不一致标 `staleProfileIds` / `stalePremiseIds`；`premiseStaleRunIds` 把同一判据投影给 plan P 行、audit、verify `checkClaim` 与 make observer。没有记录前提的旧 run 不作 stale，保持 legacy 兼容。
+2. **工艺 handoff**：`manufacturingRoute` 把声明工艺映射到实际 run kind；未知/custom 工艺与未实现 evaluator 返回 `kind:null` 和明确 reason。audit 的 `make:<pid>` obligation 使用该 kind 或显式 `handoff`，并报 `process-handoff` warning；make observer 报 `make.handoff`；plan P 行说明这是 handoff、不是可借用的 FDM fallback。
+3. **agreement.scope 映射**：labels 同时支持 evidence domain 与 part id。domain 按义务 domain（interface 归 geometry/assembly；claim 用其 kind，`manufacturing`/`make` 归一为 `manufacturability`）过滤，part id 按该 part 的版本过滤；`inEvidence` 作 allowlist，`notPromised` 优先做排除。范围外的义务不删除，保留可见并置 `required:false` + `scopeNote`；未知 label 仅保留为声明上下文，不凭空生成义务。
+4. **结构化 waiver 与 present 硬门**：复用 `evidence-exceptions.json`，有效（未过期、project 匹配）且 `finding` 等于 obligation id 或 resolution code 的条目把义务置为 `waived`，closure 携带 `waiverId`；过期条目不生效。`present` 在导出前计算 closure，`open` 时拒绝并列出未闭合义务；`covered` / `waived` / `empty` 放行。这使 waiver 既可见又可过期，且不引入第二份 waiver 文件。
+5. **preflight 与唯一解析**：`preflight` 在 manifest/contract/版本都匹配时复用最新 fresh assembly-check witness 的 report；resolver 对同等 fresh 的 witness 先按完整覆盖、再按 timestamp、最后按 runId 排序，保证多个 assembly witness 唯一确定性解析。
+6. **只读检查**：新增 `cad_deliver({action:"evidence"})`（surface-only），重算同一 closure 并可按 obligationId 过滤，不运行检查、不写文件。
+
+**理由：** 证据只有在“当前几何 + 当前 profile + 当前 checker + 当前契约/约定”仍是同一个前提时才有效；把这些比较集中在一个 resolver/一个 helper 中，四个门禁才不会各有一套 stale 规则。`agreement.scope` 用 `required:false` 而不是删除义务，既尊重用户缩小范围的决定，也保留完整可回顾的读模型。waiver 必须来自带 id、reason、expiry 的署名决定，故直接复用现有 exceptions 而不是新增一个文件。handoff 是对“当前 harness 无法判断”的诚实回答，不能静默算作 pass。
+
+**依据：** `accept-evidence-core` **60/60**（新增 checker 指纹 stale/current/commit、agreement domain/part scope、custom handoff、结构化 waiver + 过期、loader 读取 exceptions、assembly witness 确定性）；`accept-present-channel` **17/17**（open closure 拒绝、有效 waiver 放行）；`accept-preflight` 新增复用 source 断言；`accept-delivery-audit`、`accept-verify`、`accept-retired-runs`、`accept-plan-verdict`、`accept-interface-ledger`、`accept-delivery-gate`、`accept-present-gate`、`accept-plugin-issues`、`accept-tool-surface`、`accept-cad-all-surfaces`、`accept-tool-boundary`、`accept-docs-consistency`、`accept-skill-tools`、`accept-tool-contracts`、`accept-clean-room`、`accept-docs-parity`、`accept-three-examples` 10/10 与 `tsc --noEmit` 通过。`accept-process-profiles` 仍失败于既有 `schemas/examples/xlb.fluid-solver.json`，与本决策无关；`accept-token-budget` 的两个 skill body 增长来自既有 agreement 提交、非本次改动（本次未改 skill 文件）。
+
+**影响：** 新增 `src/host/checker-fingerprint.ts`、`src/host/manufacturing-route.ts`、`src/host/evidence/waivers.ts`、`src/host/deliver-evidence.ts`；改 `src/host/evidence/{types,resolve,load,obligations,profiles,closure,witness}.ts`、`runs.ts`、`deliver-plan.ts`、`delivery-audit.ts`、`deliver-present.ts`、`verify/{freshness,rows}.ts`、`pearls/ledger.ts`、`register-with-surfaces.ts`、工具面 ledger/map 与相关 acceptance。**边界：** run.json 的 `supersededBy` 仍由既有 subject 生命周期维护，premise 变化以 stale 表达而非回改历史 run；`retire_run` 仍是人工撤回；plan 的过程 P 行仍保留自己的过程模型，但共享 premise 判据与工艺路由。

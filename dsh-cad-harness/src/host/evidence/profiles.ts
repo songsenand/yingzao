@@ -10,6 +10,7 @@
 import { join } from 'node:path';
 import { resolveProcessProfiles } from '../process-profiles.ts';
 import { profileHash } from '../process-profile.ts';
+import { currentCheckerFingerprint } from '../checker-fingerprint.ts';
 import { evidenceWitnesses } from './witness.ts';
 import type { EvidenceContext, EvidenceWitness } from './types.ts';
 import type { RunEntry } from '../runs.ts';
@@ -98,4 +99,69 @@ export async function markStaleProfilePremises(
     }
     if (stale.size > 0) witness.staleProfileIds = [...stale].sort();
   }
+}
+
+/**
+ * All dependency-premise criteria a witness records: profile content hashes,
+ * the checker implementation that produced the verdict, and (when the caller
+ * supplies them) the manifest/contract/agreement revision the run audited.
+ * A premise that changed means the run is no longer evidence about the current
+ * project; legacy runs that recorded no premise stay unjudged, not stale.
+ */
+export async function markStalePremises(
+  witnesses: readonly EvidenceWitness[],
+  context: EvidenceContext,
+): Promise<void> {
+  await markStaleProfilePremises(witnesses, context);
+  for (const witness of witnesses) {
+    const stale = new Set(witness.stalePremiseIds ?? []);
+    const current = context.checkers?.[witness.kind];
+    const recorded = witness.dependsOn.checker;
+    if (current) {
+      if (current.version && recorded.version && current.version !== recorded.version) stale.add(`checker:${witness.kind}`);
+      if (current.hash && recorded.hash && current.hash !== recorded.hash) stale.add(`checker:${witness.kind}`);
+    }
+    const manifest = witness.dependsOn.manifest;
+    if (manifest?.hash && context.manifestHash && manifest.hash !== context.manifestHash) stale.add('manifest');
+    if (manifest?.contractHash && context.contractHash && manifest.contractHash !== context.contractHash) stale.add('contract');
+    if (witness.dependsOn.agreement?.revision !== undefined && context.agreementRevision !== undefined
+      && witness.dependsOn.agreement.revision !== context.agreementRevision) stale.add('agreement');
+    if (stale.size > 0) witness.stalePremiseIds = [...stale].sort();
+  }
+}
+
+/**
+ * The same premise criteria for gates that hold raw runs. Returns the stale
+ * premise ids per run; the current checker fingerprint is attached per run
+ * kind when it can be computed.
+ */
+export async function premiseStaleRunIds(
+  projectRoot: string,
+  runs: readonly RunEntry[],
+  readReport: (runId: string) => Promise<unknown>,
+): Promise<Map<string, string[]>> {
+  const context: EvidenceContext = {
+    projectRoot,
+    fabricatedVersionIds: [],
+    assemblyVersionIds: [],
+    supersededVersionIds: [],
+    versionTimes: {},
+  };
+  const kinds = [...new Set(runs.map((run) => run.kind))];
+  const fingerprint = await currentCheckerFingerprint().catch(() => null);
+  if (fingerprint) context.checkers = Object.fromEntries(kinds.map((kind) => [kind, fingerprint]));
+  const witnesses = evidenceWitnesses(runs, context);
+  await attachReportProfilePremises(witnesses, async (runId) => {
+    try { return await readReport(runId); } catch { return null; }
+  });
+  await markStalePremises(witnesses, context);
+  const out = new Map<string, string[]>();
+  for (const witness of witnesses) {
+    const ids = [
+      ...(witness.staleProfileIds ?? []).map((id) => `profile:${id}`),
+      ...(witness.stalePremiseIds ?? []),
+    ];
+    if (ids.length > 0) out.set(witness.runId, [...new Set(ids)].sort());
+  }
+  return out;
 }

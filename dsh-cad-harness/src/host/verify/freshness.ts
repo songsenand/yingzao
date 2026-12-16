@@ -149,7 +149,7 @@ export function checkClaim(
   runs: readonly RunEntry[],
   currentSet: readonly string[],
   versionTimes: Map<string, string>,
-  opts: { supersededVersionIds?: string[]; profileStaleRunIds?: ReadonlyMap<string, string[]> } = {},
+  opts: { supersededVersionIds?: string[]; profileStaleRunIds?: ReadonlyMap<string, string[]>; stalePremiseRunIds?: ReadonlyMap<string, string[]>; agreementScope?: EvidenceContext['agreementScope']; agreementRevision?: number; agreementHash?: string; partVersionIds?: Record<string, string[]>; waivers?: import('../evidence/waivers.ts').EvidenceWaiver[] } = {},
 ): ClaimCheck {
   const kinds = CLAIM_EVIDENCE[claim.kind].kinds;
 
@@ -173,11 +173,21 @@ export function checkClaim(
     assemblyVersionIds: [...currentSet],
     supersededVersionIds: [...(opts.supersededVersionIds ?? [])],
     versionTimes: Object.fromEntries(versionTimes),
+    ...(opts.agreementScope ? { agreementScope: opts.agreementScope } : {}),
+    ...(opts.agreementRevision !== undefined ? { agreementRevision: opts.agreementRevision } : {}),
+    ...(opts.agreementHash ? { agreementHash: opts.agreementHash } : {}),
+    ...(opts.partVersionIds ? { partVersionIds: opts.partVersionIds } : {}),
   };
-  const { resolutions } = resolveClaimsEvidence({ context, claims: [claim], runs }, {
+  const { resolutions, obligations } = resolveClaimsEvidence({ context, claims: [claim], runs }, {
     ...(opts.profileStaleRunIds && opts.profileStaleRunIds.size ? { staleProfileRunIds: opts.profileStaleRunIds } : {}),
+    ...(opts.stalePremiseRunIds && opts.stalePremiseRunIds.size ? { stalePremiseRunIds: opts.stalePremiseRunIds } : {}),
+    ...(opts.waivers?.length ? { waivers: opts.waivers } : {}),
   });
   const res = resolutions[0];
+  const obligation = obligations[0];
+  if (obligation && !obligation.required) {
+    return { checked: true, ok: true, code: 'claim-out-of-scope', detail: obligation.scopeNote ?? 'outside agreement.scope' };
+  }
   if (!res) {
     return { checked: true, ok: false, code: 'claim-without-witness', detail: `no evidence obligation was derived for ${claim.kind}` };
   }
@@ -186,7 +196,7 @@ export function checkClaim(
   const scope: RunScope = claim.runId && witness
     ? scopeOfKind(witness.kind)
     : kinds.includes('printability') ? 'part' : 'assembly';
-  const ok = res.status === 'covered' || res.status === 'inconclusive';
+  const ok = res.status === 'covered' || res.status === 'inconclusive' || res.status === 'waived';
   return {
     checked: true,
     ok,

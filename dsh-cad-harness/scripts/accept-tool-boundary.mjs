@@ -160,7 +160,7 @@ for (const [name, def] of surfaceTools) {
     // `present_delivery` is registered by the surface layer, not the legacy catalog
     // (it must not leak into the model's global tool list); every other route must
     // still resolve to a legacy tool.
-    const surfaceOnly = ['present_delivery', 'defer_delivery', 'raise_attention'].includes(route?.tool);
+    const surfaceOnly = ['present_delivery', 'defer_delivery', 'raise_attention', 'inspect_evidence'].includes(route?.tool);
     check(Boolean(route && (surfaceOnly || tools.has(route.tool))), `${name}.${op.op}: routed to a registered legacy tool`, route?.tool);
     const required = Array.isArray(op.required) ? op.required : [];
     if (!required.length) continue;
@@ -172,7 +172,7 @@ for (const [name, def] of surfaceTools) {
     if (!refused.ok && missing.length === 0) wired++;
   }
 }
-check(opCount === 55, 'the surfaces expose all 55 ops (no orphan tool)', `${opCount}`);
+check(opCount === 57, 'the surfaces expose all 57 ops (no orphan tool)', `${opCount}`);
 check(wired > 0, 'the wired-op check looked at something', `${wired} op(s) with required fields`);
 
 // ---------------------------------------------------------------- 2. fixture

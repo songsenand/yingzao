@@ -14,6 +14,7 @@ import {
 } from './delivery-state.ts';
 import { consumeGeneratedDelivery, markGeneratedDelivery } from './delivery-handoff.ts';
 import { projectStores, resolveProjectCwd, type ProjectStores } from './project.ts';
+import { buildEvidenceClosure } from './evidence/closure.ts';
 import { loadVerifyProject } from './verify/project.ts';
 import { exportVersionBytes, type VersionExport } from './version-export.ts';
 import type { LegacyTool } from './surface.ts';
@@ -95,6 +96,23 @@ export function createPresentDeliveryTool(ctx: any, deps: PresentDeliveryDeps = 
       if (!(await versionInProject(cwd, versionId))) {
         throw new Error(`cad_deliver present: version ${versionId} is not in the current assembly; `
           + 'present the pinned version, or write the new version into the assembly and re-run the gate.');
+      }
+      // The evidence closure is the hard gate's last look: every required
+      // obligation must be covered, waived by an attributed evidence-exceptions
+      // entry, or there must be no required obligation at all. The receipt
+      // already records the closure; this makes an open closure refuse delivery
+      // instead of merely travelling as a warning.
+      const closure = await buildEvidenceClosure(cwd);
+      if (closure.status === 'open') {
+        const open = closure.obligations
+          .filter((o) => o.required && o.status !== 'covered' && o.status !== 'waived')
+          .slice(0, 8)
+          .map((o) => `${o.id} (${o.status}${o.code ? `, ${o.code}` : ''}): ${o.why ?? 'no witness'}`);
+        throw new Error(
+          `cad_deliver present: the evidence closure is open (${closure.totals.open}/${closure.totals.required} required obligation(s) not closed). ` +
+          `Open obligations:\n- ${open.join('\n- ')}` +
+          '\nProduce the missing evidence, narrow the declared scope, or add an attributed evidence-exceptions waiver (id/finding/reason/expiresAt).',
+        );
       }
 
       const project = projectStores(cwd);

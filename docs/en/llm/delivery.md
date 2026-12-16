@@ -65,6 +65,8 @@ denial. Export uses the same `auditExport` verdict. A single-version export also
 requires the version to be in the current assembly; a draft/old version is treated
 as blocked (confirm is required and the file is marked unverified).
 
+**Evidence closure gate**: before `present`, the plugin recomputes the evidence closure over claims and manifest interfaces. If any required obligation is still open (missing, stale, failed, inconclusive, or unverifiable), `present` refuses and lists those obligations; a covered obligation, an attributed `evidence-exceptions.json` waiver matching the obligation id or resolution code, or an empty closure lets it proceed. The same waiver is visible as `waived` with its `waiverId` in the closure and receipt. `cad_deliver({action:"evidence"})` is the read-only query for the current closure, obligations and selected witnesses; it runs no check and writes nothing.
+
 **Invite (attention, not evidence)**: `cad_deliver` (`invite`) takes `{versionId, note}`
 (`note` ≤ 200 chars) and pins **one version** into this conversation's attention list. A fresh
 invitation opens/points the CAD panel at that version only when the panel is closed or on

@@ -16,8 +16,8 @@ import { projectStores } from '../project.ts';
 import { listParts } from '../parts.ts';
 import { listVersions } from '../version.ts';
 import { isRunRetired, listRuns } from '../runs.ts';
-import { staleProfileRunIds } from '../evidence/profiles.ts';
-import { processCapability } from '../process-catalog.ts';
+import { premiseStaleRunIds } from '../evidence/profiles.ts';
+import { manufacturingRoute } from '../manufacturing-route.ts';
 import { manifestLocation, type PearlFailure } from './failure.ts';
 import { observeModel, type ModelObservation } from './model.ts';
 import { observeFit, type FitObservation, type FitTemplate } from './observe.ts';
@@ -121,23 +121,11 @@ type MakeKind = 'printability' | 'sheet2d' | 'turning' | 'machinability';
  * Which evaluator actually decides this part's make evidence. The process is
  * declared on the assembly node; without a process we keep the historical FDM
  * fallback (the audit also treats an undeclared process as printed). A declared
- * sheet/turning/CNC part must NOT be judged by the FDM wall rule.
+ * sheet/turning/CNC part must NOT be judged by the FDM wall rule, and a custom
+ * or unbuilt process is an explicit handoff, not a fallback.
  */
 function makeRoute(processId: string | undefined): { kind: MakeKind | null; why?: string } {
-  if (!processId) return { kind: 'printability' };
-  const cap = processCapability(processId);
-  if (!cap) return { kind: 'printability' };
-  if (!cap.verification.built) {
-    return { kind: null, why: `${processId} has no built evaluator yet (${cap.verification.method})` };
-  }
-  switch (cap.verification.evaluator) {
-    case 'check_sheet2d': return { kind: 'sheet2d' };
-    case 'check_turning': return { kind: 'turning' };
-    case 'check_machinability': return { kind: 'machinability' };
-    case 'check_printability': return { kind: 'printability' };
-    default:
-      return { kind: null, why: `${processId} names evaluator ${String(cap.verification.evaluator)} — not wired into the make row` };
-  }
+  return manufacturingRoute(processId);
 }
 
 function missing(code: string, what: string, why: string[]): PearlFailure {
@@ -202,7 +190,7 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
   // raw, so a retired FDM failure on a sheet-metal part kept the delivery gate
   // blocked forever. Filter it here, like the audit and the plan already do.
   const runs = (await listRuns(projectStores(projectRoot).runStore)).filter((r) => !isRunRetired(r));
-  const profileStale = await staleProfileRunIds(projectRoot, runs, (runId) =>
+  const premiseStale = await premiseStaleRunIds(projectRoot, runs, (runId) =>
     readJson(join(projectRoot, 'cad-data/runs', runId, 'report.json')));
   const current = [...new Map((await currentPrintedVersions(projectRoot)).map((p) => [p.version, p])).values()];
   if (current.length === 0) {
@@ -217,9 +205,9 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
     if (!route.kind) {
       if (status === 'pass') status = 'warn';
       failures.push({
-        code: 'make.coverage', severity: 'warn',
+        code: 'make.handoff', severity: 'warn',
         what: `${p.id} ${p.version}: no evaluator for ${p.processId ?? 'the declared process'}`,
-        why: [route.why ?? 'the process has no built evaluator', 'a pass would be a rubber stamp'],
+        why: [route.why ?? 'the process has no built evaluator', 'this is a manual/other-tool handoff, not a pass'],
         location: { kind: 'part', parts: [p.id], approximate: true, note: `version ${p.version}` },
         evidence: { part: p.id, version: p.version, process: p.processId },
         next: ['implement/attach the named evaluator, or record a manual check'],
@@ -230,8 +218,8 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
     const candidates = runs
       .filter((r) => r.kind === kind && (r.sourceVersionIds ?? []).includes(p.version))
       .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
-    const staleCandidates = candidates.filter((r) => profileStale.has(r.id));
-    const currentCandidates = candidates.filter((r) => !profileStale.has(r.id));
+    const staleCandidates = candidates.filter((r) => premiseStale.has(r.id));
+    const currentCandidates = candidates.filter((r) => !premiseStale.has(r.id));
     let picked: RunEntry | undefined = currentCandidates[0];
     let pickedReport: any = null;
     // Prefer the run screened against the DECLARED process profile. Taking the
@@ -253,14 +241,23 @@ export async function observeMake(projectRoot: string, policy?: RulePackMake): P
         if (status === 'pass') status = 'warn';
         anyRun = true;
         const stale = staleCandidates[0];
-        const staleProfiles = profileStale.get(stale.id) ?? [];
+        const staleIds = premiseStale.get(stale.id) ?? [];
+        const staleProfiles = staleIds.filter((id) => id.startsWith('profile:')).map((id) => id.slice('profile:'.length));
+        const otherPremises = staleIds.filter((id) => !id.startsWith('profile:'));
+        const profileOnly = staleProfiles.length > 0 && otherPremises.length === 0;
         failures.push({
-          code: 'make.profile-stale', severity: 'warn',
-          what: `${p.id} ${p.version}: ${kind} run ${stale.id} used profile(s) ${staleProfiles.join('/')} whose content hash changed`,
-          why: ['the verdict was measured against an older profile content', 'a profile change can change the verdict'],
+          code: profileOnly ? 'make.profile-stale' : 'make.premise-stale', severity: 'warn',
+          what: profileOnly
+            ? `${p.id} ${p.version}: ${kind} run ${stale.id} used profile(s) ${staleProfiles.join('/')} whose content hash changed`
+            : `${p.id} ${p.version}: ${kind} run ${stale.id} rests on premise(s) ${[...staleIds].join('/')} that are no longer current`,
+          why: profileOnly
+            ? ['the verdict was measured against an older profile content', 'a profile change can change the verdict']
+            : ['the checker implementation or audited contract changed after this run', 'the verdict is no longer evidence about the current project'],
           location: { kind: 'part', parts: [p.id], approximate: true, note: `run ${stale.id}` },
-          evidence: { run: stale.id, version: p.version, process: p.processId, kind, staleProfiles },
-          next: [`re-run check_${kind} on the current profile${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`],
+          evidence: { run: stale.id, version: p.version, process: p.processId, kind, staleProfiles, stalePremises: otherPremises },
+          next: [profileOnly
+            ? `re-run check_${kind} on the current profile${p.processId ? ` with profileIds:["${p.processId}"]` : ''}`
+            : `re-run check_${kind} under the current checker`],
         });
         continue;
       }

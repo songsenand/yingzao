@@ -29,6 +29,8 @@ export interface EvidenceClosureScope {
   agreementScope?: EvidenceAgreementScope;
   agreementRevision?: number;
   agreementHash?: string;
+  /** Checker implementation fingerprints used for this closure. */
+  checkers?: Record<string, { version?: string; hash?: string }>;
 }
 
 export interface EvidenceClosureObligation {
@@ -41,6 +43,7 @@ export interface EvidenceClosureObligation {
   witnessIds: string[];
   code?: string;
   why?: string;
+  waiverId?: string;
 }
 
 export interface EvidenceClosureWitness {
@@ -52,6 +55,8 @@ export interface EvidenceClosureWitness {
   retired: boolean;
   /** Profile ids whose recorded content hash no longer matches the current profile. */
   staleProfileIds?: string[];
+  /** Checker/manifest/contract/agreement premise ids that are no longer current. */
+  stalePremiseIds?: string[];
   dependsOn: EvidenceDependency;
   declaredProves?: string[];
   proves: string[];
@@ -115,6 +120,7 @@ function closureObligation(ob: EvidenceObligation, res: EvidenceResolution): Evi
     witnessIds: [...res.witnessIds],
     ...(res.code ? { code: res.code } : {}),
     ...(res.why ? { why: res.why } : {}),
+    ...(res.waiverId ? { waiverId: res.waiverId } : {}),
   };
 }
 
@@ -176,6 +182,7 @@ export function closureFromIndex(index: EvidenceIndex): EvidenceClosure {
     ...(agreementScope ? { agreementScope } : {}),
     ...(index.context.agreementRevision !== undefined ? { agreementRevision: index.context.agreementRevision } : {}),
     ...(index.context.agreementHash ? { agreementHash: index.context.agreementHash } : {}),
+    ...(index.context.checkers ? { checkers: index.context.checkers } : {}),
   };
   const usedWitnessIds = new Set(obligations.flatMap((o) => o.witnessIds));
   const witnesses: EvidenceClosureWitness[] = index.witnesses
@@ -190,6 +197,7 @@ export function closureFromIndex(index: EvidenceIndex): EvidenceClosure {
       ...(w.judgement ? { judgement: w.judgement } : {}),
       retired: w.retired,
       ...(w.staleProfileIds?.length ? { staleProfileIds: w.staleProfileIds } : {}),
+      ...(w.stalePremiseIds?.length ? { stalePremiseIds: w.stalePremiseIds } : {}),
       dependsOn: w.dependsOn,
       ...(w.declaredProves?.length ? { declaredProves: w.declaredProves } : {}),
       proves: w.proves,
@@ -208,6 +216,7 @@ export function closureFromIndex(index: EvidenceIndex): EvidenceClosure {
       status: o.status,
       witnessIds: o.witnessIds,
       ...(o.code ? { code: o.code } : {}),
+      ...(o.waiverId ? { waiverId: o.waiverId } : {}),
     })),
     witnesses,
   }).slice(0, 16);

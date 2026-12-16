@@ -20,6 +20,7 @@ import { withOutputContract } from './tool-contract.ts';
 import { registerPresentDelivery } from './deliver-present.ts';
 import { registerDeferDelivery } from './deliver-defer.ts';
 import { registerInvite } from './deliver-attention.ts';
+import { registerEvidenceInspection } from './deliver-evidence.ts';
 
 export interface SurfaceRegisterScope {
   toolScope?: string;
@@ -58,6 +59,8 @@ export function registerCadToolsWithSurfaces(ctx: any, scope?: SurfaceRegisterSc
   registerDeferDelivery(captured, ctx);
   // The invite is a surface action too: it never becomes a global legacy tool.
   registerInvite(captured, ctx);
+  // E0c: read-only evidence closure inspection, also a surface action.
+  registerEvidenceInspection(captured, ctx);
   const enabled = new Set(scope?.toolSurfaces ?? []);
   const surfaces = [
     enabled.has('session') ? buildCadSessionSurface(captured) : null,

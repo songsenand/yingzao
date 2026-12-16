@@ -8,9 +8,10 @@
 
 import type { EvidenceObligation, EvidenceContext, EvidenceIndex, EvidenceInput, EvidenceResolution, EvidenceStatus, EvidenceWitness } from './types.ts';
 import { evidenceStatusRank, evidenceWitnesses, witnessStatus } from './witness.ts';
-import { attachReportProfilePremises, markStaleProfilePremises } from './profiles.ts';
+import { attachReportProfilePremises, markStalePremises } from './profiles.ts';
 import type { RunEntry } from '../runs.ts';
-import { deriveClaimObligations, deriveEvidenceObligations } from './obligations.ts';
+import { applyAgreementScope, deriveClaimObligations, deriveEvidenceObligations } from './obligations.ts';
+import { waiverForObligation, type EvidenceWaiver } from './waivers.ts';
 
 interface Freshness {
   acceptable: boolean;
@@ -54,6 +55,10 @@ function freshness(ob: EvidenceObligation, witness: EvidenceWitness, context: Ev
     const why = `run ${witness.runId} used profile(s) whose recorded content hash is no longer current: ${witness.staleProfileIds.join(',')}`;
     return { acceptable: false, full: coverage.full, staleCause: why, why };
   }
+  if (witness.stalePremiseIds?.length) {
+    const why = `run ${witness.runId} rests on premise(s) that are no longer current: ${witness.stalePremiseIds.join(',')}`;
+    return { acceptable: false, full: coverage.full, staleCause: why, why };
+  }
   if (!coverage.ok) return { acceptable: false, full: coverage.full, why: coverage.why };
   // Required versions that the witness actually cites must have a timestamp,
   // and the run must be at or after the newest of them.
@@ -78,7 +83,10 @@ function freshness(ob: EvidenceObligation, witness: EvidenceWitness, context: Ev
 
 function byNewestFull(a: Evaluation, b: Evaluation): number {
   if (a.fresh.full !== b.fresh.full) return a.fresh.full ? -1 : 1;
-  return (Date.parse(b.witness.timestamp) || 0) - (Date.parse(a.witness.timestamp) || 0);
+  const byTime = (Date.parse(b.witness.timestamp) || 0) - (Date.parse(a.witness.timestamp) || 0);
+  if (byTime !== 0) return byTime;
+  // Two equally fresh witnesses must still resolve to ONE deterministic run.
+  return a.witness.runId < b.witness.runId ? -1 : a.witness.runId > b.witness.runId ? 1 : 0;
 }
 
 function resolveClaim(
@@ -87,6 +95,16 @@ function resolveClaim(
   context: EvidenceContext,
 ): EvidenceResolution {
   const kinds = ob.checkKinds;
+
+  if (ob.handoff) {
+    return {
+      obligationId: ob.id,
+      status: 'handoff',
+      witnessIds: [],
+      why: ob.handoff.reason,
+      code: 'claim-handoff',
+    };
+  }
 
   if (ob.citedRunId) {
     const witness = witnesses.find((w) => w.runId === ob.citedRunId);
@@ -316,6 +334,25 @@ async function resolveInterface(
   };
 }
 
+
+function applyWaivers(
+  obligations: readonly EvidenceObligation[],
+  resolutions: EvidenceResolution[],
+  waivers: readonly EvidenceWaiver[],
+): void {
+  if (waivers.length === 0) return;
+  const byId = new Map(obligations.map((ob) => [ob.id, ob]));
+  for (const resolution of resolutions) {
+    const ob = byId.get(resolution.obligationId);
+    if (!ob) continue;
+    const waiver = waiverForObligation(waivers, ob.id, resolution.code);
+    if (!waiver) continue;
+    resolution.status = 'waived';
+    resolution.why = `waived by evidence-exceptions ${waiver.id}: ${waiver.reason} (expires ${waiver.expiresAt})`;
+    resolution.waiverId = waiver.id;
+  }
+}
+
 /**
  * The synchronous claim-only projection used by the verify/freshness adapter
  * and other callers that already hold claims + runs and cannot await a report.
@@ -325,8 +362,8 @@ export function resolveClaimsEvidence(input: {
   context: EvidenceContext;
   claims: EvidenceInput['claims'];
   runs: readonly RunEntry[];
-}, opts: { staleProfileRunIds?: ReadonlyMap<string, string[]> } = {}): { obligations: EvidenceObligation[]; witnesses: EvidenceWitness[]; resolutions: EvidenceResolution[] } {
-  const obligations = deriveClaimObligations(input.claims, input.context);
+}, opts: { staleProfileRunIds?: ReadonlyMap<string, string[]>; stalePremiseRunIds?: ReadonlyMap<string, string[]>; waivers?: EvidenceWaiver[] } = {}): { obligations: EvidenceObligation[]; witnesses: EvidenceWitness[]; resolutions: EvidenceResolution[] } {
+  const obligations = applyAgreementScope(deriveClaimObligations(input.claims, input.context), input.context);
   const witnesses = evidenceWitnesses(input.runs, input.context);
   if (opts.staleProfileRunIds) {
     for (const witness of witnesses) {
@@ -334,7 +371,23 @@ export function resolveClaimsEvidence(input: {
       if (stale?.length) witness.staleProfileIds = [...stale].sort();
     }
   }
+  if (opts.stalePremiseRunIds) {
+    for (const witness of witnesses) {
+      const stale = opts.stalePremiseRunIds.get(witness.runId);
+      if (stale?.length) {
+        const profile = new Set(witness.staleProfileIds ?? []);
+        const other = new Set(witness.stalePremiseIds ?? []);
+        for (const id of stale) {
+          if (id.startsWith('profile:')) profile.add(id.slice('profile:'.length));
+          else other.add(id);
+        }
+        if (profile.size > 0) witness.staleProfileIds = [...profile].sort();
+        if (other.size > 0) witness.stalePremiseIds = [...other].sort();
+      }
+    }
+  }
   const resolutions = obligations.map((ob) => resolveClaim(ob, witnesses, input.context));
+  applyWaivers(obligations, resolutions, opts.waivers ?? []);
   for (const r of resolutions) {
     for (const id of r.witnessIds) {
       const w = witnesses.find((x) => x.runId === id);
@@ -364,7 +417,7 @@ export async function buildEvidenceIndex(input: EvidenceInput): Promise<Evidence
   // Profile criteria must be attached before selection: a printability run
   // whose profile premise changed is not a candidate, not merely a stale row.
   if (input.readReport) await attachReportProfilePremises(witnesses, reportOf);
-  await markStaleProfilePremises(witnesses, input.context);
+  await markStalePremises(witnesses, input.context);
 
   const resolutions: EvidenceResolution[] = [];
   for (const ob of obligations) {
@@ -372,6 +425,7 @@ export async function buildEvidenceIndex(input: EvidenceInput): Promise<Evidence
       ? await resolveInterface(ob, witnesses, input.context, reportOf)
       : resolveClaim(ob, witnesses, input.context));
   }
+  applyWaivers(obligations, resolutions, input.waivers ?? []);
   for (const r of resolutions) {
     for (const id of r.witnessIds) {
       const w = witnesses.find((x) => x.runId === id);

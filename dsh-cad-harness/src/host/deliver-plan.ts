@@ -14,7 +14,6 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CLAIM_EVIDENCE } from './delivery-audit.ts';
 import { loadEvidenceIndex, resolutionsById, type EvidenceStatus } from './evidence/index.ts';
-import { staleProfileRunIds } from './evidence/profiles.ts';
 import { flattenParts, type AssemblyManifest, type ManifestInterface, type ManifestNode } from './manifest.ts';
 import { listActiveParts, partRoleOf, type PartEntry } from './parts.ts';
 import { processCapability } from './process-catalog.ts';
@@ -232,26 +231,26 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   });
   // Claims and interfaces now read the one resolver (E0); process/manufacturing
   // rows are still on their legacy path until their criteria model lands.
-  const evidence = await loadEvidenceIndex(project.root, options.claimsPath ? { claimsPath: options.claimsPath } : {});
-  const evidenceByObligation = resolutionsById(evidence);
+  const evidenceIndex = await loadEvidenceIndex(project.root, options.claimsPath ? { claimsPath: options.claimsPath } : {});
+  const evidenceByObligation = resolutionsById(evidenceIndex);
 
   const stores = project.stores;
   // A retired run is history, not current evidence (see `isRunRetired`): the
   // plan counts states, cites witnesses and reads failures from active runs only.
   const runs = stores ? (await listRuns(stores.runStore)).filter((r) => !isRunRetired(r)) : [];
-  // A printability run whose recorded profile hash no longer matches the current
-  // profile file is stale evidence even when its version is current. The P-row
-  // chooser below must not take it over an older run with a current premise.
-  const profileReportCache = new Map<string, Promise<RunReport | null>>();
-  const readProfileReport = (runId: string): Promise<RunReport | null> => {
-    let pending = profileReportCache.get(runId);
-    if (!pending) {
-      pending = stores ? readJson<RunReport>(join(stores.runStore.root, runId, 'report.json')) : Promise.resolve(null);
-      profileReportCache.set(runId, pending);
-    }
-    return pending;
-  };
-  const profileStale = stores ? await staleProfileRunIds(project.root, runs, readProfileReport) : new Map<string, string[]>();
+  // A printability run whose recorded profile hash/checker premise no longer
+  // matches the current project is stale evidence even when its version is
+  // current. The P-row chooser below must not take it over an older run with a
+  // current premise. The index that already resolved claims/interfaces marks
+  // every witness, so the gates read the same premise judgment.
+  const premiseStale = new Map<string, string[]>();
+  for (const witness of evidenceIndex.witnesses) {
+    const ids = [
+      ...(witness.staleProfileIds ?? []).map((id) => `profile:${id}`),
+      ...(witness.stalePremiseIds ?? []),
+    ];
+    if (ids.length > 0) premiseStale.set(witness.runId, ids);
+  }
   // Retired parts are out of the design: a plan that still asks to print them is noise.
   const parts = stores ? await listActiveParts(stores.partStore) : [];
   const assembly = project.assembly;
@@ -444,12 +443,12 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
           why: cap
             ? `${partProcess} [${cap.support}]: ${cap.verification.method}` +
               (cap.verification.built ? '' : ' — evaluator not built yet; inputs: ' + cap.verification.inputs.join(', '))
-            : `unknown process id ${partProcess} (not in the process catalog)`,
+            : `unknown process id ${partProcess} (custom process, not in the process catalog) — explicit handoff, not a harness verdict`,
           status: 'unobserved',
           evidence: { versionIds: [version], profileId: partProcess, processSource: decl.source, processConfirmed: true },
           next: cap
             ? 'implement/attach the named evaluator, or record a manual check; do not reuse the printability profile'
-            : 'use a process id from the process catalog',
+            : 'declare the custom process check outside the harness (manual/other tool) or use a catalog id',
         });
       } else if (cap.verification.evaluator === 'check_printability') {
         const candidates = runs.filter((r) => r.kind === 'printability' && r.sourceVersionIds.includes(version));
@@ -459,7 +458,7 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
           const report = stores ? await readJson<RunReport>(join(stores.runStore.root, r.id, 'report.json')) : null;
           const profiles = (report?.profiles ?? []).map((p) => p.profileId).filter((x): x is string => !!x);
           if (profiles.includes(partProcess)) {
-            if (profileStale.has(r.id)) { staleCandidate = r; continue; }
+            if (premiseStale.has(r.id)) { staleCandidate = r; continue; }
             picked = { run: r, report };
             break;
           }
@@ -470,7 +469,9 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
             target: `${node.name} ${version}`,
             check: 'check_printability',
             why: staleCandidate
-              ? `printability run ${staleCandidate.id} used profile ${partProcess} whose content hash changed (${profileStale.get(staleCandidate.id)?.join('/') ?? 'stale'}); re-run under the current profile`
+              ? (premiseStale.get(staleCandidate.id)?.every((id) => id.startsWith('profile:'))
+                ? `printability run ${staleCandidate.id} used profile ${partProcess} whose content hash changed (${premiseStale.get(staleCandidate.id)?.map((id) => id.replace(/^profile:/, '')).join('/') ?? 'stale'}); re-run under the current profile`
+                : `printability run ${staleCandidate.id} rests on premise(s) ${premiseStale.get(staleCandidate.id)?.join('/') ?? 'stale'} that are no longer current; re-run under the current checker`)
               : `no printability run under ${partProcess}`,
             status: 'unobserved',
             evidence: { versionIds: [version], profileId: partProcess, processSource: decl.source, processConfirmed: true },
@@ -696,7 +697,7 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   // A plan row is a projection of the resolver's state; it does not re-read
   // the report or re-decide freshness on its own.
   for (const { owner, iface } of interfaces) {
-    const ob = evidence.obligations.find((o) => o.id === `interface:${iface.id}`);
+    const ob = evidenceIndex.obligations.find((o) => o.id === `interface:${iface.id}`);
     const res = ob ? evidenceByObligation.get(ob.id) : undefined;
     if (!res) {
       rows.push({
@@ -755,7 +756,11 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
     let why = '';
     let evidence: PlanEvidence | undefined;
     let next: string | undefined;
-    if (claim.checkId) {
+    const claimObligations = evidenceIndex.obligations.filter((o) => o.id === `claim:${i + 1}` || o.id.startsWith(`claim:${i + 1}:`));
+    if (claimObligations.length > 0 && claimObligations.every((o) => !o.required)) {
+      status = 'exempt';
+      why = `scoped out by agreement.scope (${claimObligations[0].scopeNote ?? 'not required'})`;
+    } else if (claim.checkId) {
       if (!check) {
         why = `custom check ${claim.checkId} is not mounted`;
         next = 'run verify --checks, or register the check';

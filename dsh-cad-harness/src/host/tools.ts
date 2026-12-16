@@ -10501,10 +10501,11 @@ export function registerCadTools(
       // The assembly node is where the process/role actually lives. Read it once;
       // if there is no manifest, keep the historical printability-for-all path.
       const nodeByVersion = new Map<string, { source?: string; role?: string; process?: { id?: string } }>();
+      let currentManifest: any = null;
       try {
         const resolved = await resolveAssemblyManifestPath(undefined, { workspace: project.cwd, dataRoot: project.root });
-        const manifest = await loadAssemblyManifest(resolved.path);
-        for (const fp of flattenParts((manifest as any).root ?? manifest)) {
+        currentManifest = await loadAssemblyManifest(resolved.path);
+        for (const fp of flattenParts((currentManifest as any).root ?? currentManifest)) {
           if (fp.node.kind === 'part' && typeof fp.node.version === 'string') {
             nodeByVersion.set(fp.node.version, fp.node as any);
           }
@@ -10673,20 +10674,55 @@ export function registerCadTools(
 
       // assembly: the SAME job check_assembly runs (runAssemblyCheckJob), so this is the
       // real contract evaluation, not a second implementation. Absence of a manifest is
-      // NOT a pass: it comes back as ran:false with the reason.
+      // NOT a pass. E0c: a fresh current assembly-check witness is REUSED instead of
+      // recomputed; preflight must not spend its budget repeating evidence that already
+      // answers the current contract and versions.
+      let reusedAssembly: { report: any; manifestFile: string; runId: string } | null = null;
+      if (currentManifest) {
+        try {
+          const assemblyVersions = new Set(flattenParts((currentManifest as any).root ?? currentManifest)
+            .filter((fp) => fp.node.kind === 'part' && typeof fp.node.version === 'string')
+            .map((fp) => fp.node.version as string));
+          const runs = await listRuns(project.runStore);
+          for (const run of runs) {
+            if (run.kind !== 'assembly-check' || run.retiredAt) continue;
+            let report: any;
+            try {
+              report = JSON.parse(await readFile(join(project.runStore.root, run.id, 'report.json'), 'utf8'));
+            } catch { continue; }
+            if (!report || !Array.isArray(report.results)) continue;
+            const cited = new Set(run.sourceVersionIds ?? []);
+            if (![...assemblyVersions].every((v) => cited.has(v))) continue;
+            if (currentManifest.manifestHash && report.manifestHash && report.manifestHash !== currentManifest.manifestHash) continue;
+            if (currentManifest.contractHash && report.contractHash && report.contractHash !== currentManifest.contractHash) continue;
+            reusedAssembly = { report, manifestFile: join(project.cwd, 'assembly', 'assembly.json'), runId: run.id };
+            break;
+          }
+        } catch { /* fall through to a fresh check */ }
+      }
       try {
-        const rAsm = await withDeadline(runAssemblyCheckJob(undefined, project), 60_000, 'assembly');
-        timings.assembly = rAsm.ms;
-        if (!rAsm.ok) throw new Error(rAsm.reason);
-        const { report, manifestFile } = rAsm.value;
-        const hard = (report.results ?? []).filter((r) => r.verdict === 'hard-violation').length;
-        const skipped = (report.results ?? []).filter((r) => r.verdict === 'skipped').length;
-        const intent = (report.results ?? []).filter((r) => r.verdict === 'intent-flag').length;
+        let report: any;
+        let manifestFile: string;
+        let reusedFrom: string | null = null;
+        if (reusedAssembly) {
+          report = reusedAssembly.report;
+          manifestFile = reusedAssembly.manifestFile;
+          reusedFrom = reusedAssembly.runId;
+        } else {
+          const rAsm = await withDeadline(runAssemblyCheckJob(undefined, project), 60_000, 'assembly');
+          timings.assembly = rAsm.ms;
+          if (!rAsm.ok) throw new Error(rAsm.reason);
+          ({ report, manifestFile } = rAsm.value);
+        }
+        const hard = (report.results ?? []).filter((r: any) => r.verdict === 'hard-violation').length;
+        const skipped = (report.results ?? []).filter((r: any) => r.verdict === 'skipped').length;
+        const intent = (report.results ?? []).filter((r: any) => r.verdict === 'intent-flag').length;
         steps.push({
           step: 'assembly',
           ran: true,
           judgement: hard > 0 ? 'excluded' : skipped > 0 || intent > 0 ? 'difficult' : 'not-excluded',
-          detail: `${manifestFile} · hard ${hard} · skipped ${skipped} · intent ${intent}`,
+          detail: `${manifestFile} · hard ${hard} · skipped ${skipped} · intent ${intent}` +
+            (reusedFrom ? ` · reused fresh run ${reusedFrom}` : ''),
         });
       } catch (e) {
         steps.push({

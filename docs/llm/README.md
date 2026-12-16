@@ -6,7 +6,7 @@
 
 ## 调用面（2026-11-16 起）
 
-生产会话只暴露 **9 个 surface / 56 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
+生产会话只暴露 **9 个 surface / 57 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
 
 | surface | actions |
 |---|---|
@@ -18,7 +18,7 @@
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 
 `catalog` / `help` 是每个 surface 自带的两个只读 action：`catalog` 列 op，`help` 给旧参数。
 
@@ -28,11 +28,13 @@
 
 2026-12-15 新增 `cad_session agreement`（设计约定）：项目级 `<project>/agreement.json`，四张表（空间预算 / 装配顺序 / 范围验收 / 决策）、可求值的 `space.checks` 和第二个生成件类型前的门。它**不是** `cad_deliver.plan`（交付检查清单）。见 `agreement.md`。
 
+2026-12-16 新增 `cad_deliver evidence`：只读重算证据闭包，返回义务、选中 witness、状态与未闭合原因；不跑检查、不写文件。见 `delivery.md`。
+
 ## 阅读顺序
 
 1. **`skills/cad-toolbox`** —— 先读路由：哪个问题找哪个工具、三组输出各允许说什么。
 2. **`docs/llm/`（本目录）** —— 需要深度时读：引擎边界、陷阱、交付纪律、坐标/清单约定。
-3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** —— 每个内部 op 的参数与字段权威（生成物，不手改；调用名以上表为准；surface-only `present` / `defer` / `invite` 见 `delivery.md`）。
+3. **`dsh-cad-harness/docs/TOOL-CONTRACTS.md`** —— 每个内部 op 的参数与字段权威（生成物，不手改；调用名以上表为准；surface-only `present` / `defer` / `invite` / `evidence` 见 `delivery.md`）。
 4. **`HARNESS.md` / `DESIGN.md`** —— 只在问“为什么这样设计”时读。
 
 ## 本目录

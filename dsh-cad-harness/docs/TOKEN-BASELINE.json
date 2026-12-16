@@ -1,36 +1,36 @@
 {
-  "recordedAt": "2026-11-26",
-  "surfaceSchemaChars": 4065,
-  "skillCatalogChars": 1865,
-  "fixedPrefixChars": 5930,
+  "recordedAt": "2026-12-16",
+  "surfaceSchemaChars": 4143,
+  "skillCatalogChars": 1910,
+  "fixedPrefixChars": 6053,
   "surfaceBudgetChars": 6144,
   "tolerance": 0.1,
-  "legacySchemaChars": 104675,
+  "legacySchemaChars": 137020,
   "components": {
     "surfaces": [
       {
         "name": "cad_session",
-        "chars": 395
+        "chars": 407
       },
       {
         "name": "cad_part",
-        "chars": 399
+        "chars": 437
       },
       {
         "name": "cad_assembly",
-        "chars": 420
+        "chars": 433
       },
       {
         "name": "cad_check",
-        "chars": 522
+        "chars": 534
       },
       {
         "name": "cad_simulate",
-        "chars": 485
+        "chars": 497
       },
       {
         "name": "cad_inspect",
-        "chars": 546
+        "chars": 557
       },
       {
         "name": "cad_see",
@@ -38,41 +38,41 @@
       },
       {
         "name": "cad_python",
-        "chars": 498
+        "chars": 448
       },
       {
         "name": "cad_deliver",
-        "chars": 425
+        "chars": 455
       }
     ],
     "skills": [
       {
         "name": "cad-assembly",
-        "chars": 335
+        "chars": 341
       },
       {
         "name": "cad-manufacturing",
-        "chars": 417
+        "chars": 423
       },
       {
         "name": "cad-modeling-measure",
-        "chars": 386
+        "chars": 398
       },
       {
         "name": "cad-simulation",
-        "chars": 445
+        "chars": 470
       },
       {
         "name": "cad-toolbox",
-        "chars": 282
+        "chars": 278
       }
     ]
   },
   "skillBodies": [
     {
       "name": "cad-assembly",
-      "chars": 9629,
-      "lines": 54
+      "chars": 10124,
+      "lines": 55
     },
     {
       "name": "cad-manufacturing",
@@ -81,18 +81,18 @@
     },
     {
       "name": "cad-modeling-measure",
-      "chars": 5345,
-      "lines": 50
+      "chars": 5598,
+      "lines": 52
     },
     {
       "name": "cad-simulation",
-      "chars": 11497,
-      "lines": 72
+      "chars": 11885,
+      "lines": 73
     },
     {
       "name": "cad-toolbox",
-      "chars": 18768,
-      "lines": 164
+      "chars": 20779,
+      "lines": 178
     }
   ]
 }

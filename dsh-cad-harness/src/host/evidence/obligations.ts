@@ -126,12 +126,85 @@ function deriveInterfaceObligations(assembly: AssemblyManifest | null, context: 
   return out;
 }
 
+
+const DOMAIN_ALIASES: Record<string, string> = {
+  make: 'manufacturability',
+  manufacturing: 'manufacturability',
+  geometry: 'geometry',
+  assembly: 'assembly',
+  motion: 'motion',
+  strength: 'strength',
+  flow: 'flow',
+  retention: 'retention',
+  appearance: 'appearance',
+  review: 'review',
+};
+
+function obligationDomains(ob: EvidenceObligation): string[] {
+  if (ob.kind === 'interface') {
+    // An interface is both a geometric relation and part of the assembly contract.
+    return ['geometry', 'assembly'];
+  }
+  const kind = ob.claimKind ?? '';
+  const mapped = DOMAIN_ALIASES[kind] ?? kind;
+  return mapped ? [mapped] : [];
+}
+
+function normalizeDomain(label: string): string | undefined {
+  return DOMAIN_ALIASES[label.trim().toLowerCase()];
+}
+
+/**
+ * agreement.scope is a project-level decision. Labels may name evidence
+ * domains (geometry / assembly / motion / strength / flow / retention /
+ * manufacturability / appearance / review) or part ids. Part ids filter by the
+ * versions of that part; domain labels filter by the obligation's domain.
+ * `notPromised` wins over `inEvidence`; an obligation narrowed out stays visible
+ * with `required: false` (and a scopeNote), never deleted and never silently
+ * counted as proved. Unknown labels are recorded in the agreement context but
+ * do not narrow obligations (nothing is derived from a word we cannot map).
+ */
+export function applyAgreementScope(
+  obligations: EvidenceObligation[],
+  context: EvidenceContext,
+): EvidenceObligation[] {
+  const scope = context.agreementScope;
+  if (!scope) return obligations;
+  const partVersions = context.partVersionIds ?? {};
+  const inLabels = [...scope.inEvidence];
+  const notLabels = [...scope.notPromised];
+  const inDomains = new Set(inLabels.map(normalizeDomain).filter((x): x is string => !!x));
+  const notDomains = new Set(notLabels.map(normalizeDomain).filter((x): x is string => !!x));
+  const inParts = new Set(inLabels.filter((x) => Object.prototype.hasOwnProperty.call(partVersions, x)));
+  const notParts = new Set(notLabels.filter((x) => Object.prototype.hasOwnProperty.call(partVersions, x)));
+  const hasAllowlist = inDomains.size > 0 || inParts.size > 0;
+  for (const ob of obligations) {
+    const domains = obligationDomains(ob);
+    const versions = new Set(ob.versionIds);
+    const inDomain = domains.some((d) => inDomains.has(d));
+    const inPart = [...inParts].some((pid) => (partVersions[pid] ?? []).some((v) => versions.has(v)));
+    const notDomain = domains.some((d) => notDomains.has(d));
+    const notPart = [...notParts].some((pid) => (partVersions[pid] ?? []).some((v) => versions.has(v)));
+    let note: string | undefined;
+    if (notDomain || notPart) {
+      note = 'not promised by agreement.scope';
+    } else if (hasAllowlist && !inDomain && !inPart) {
+      note = 'outside agreement.scope inEvidence';
+    }
+    if (note) {
+      ob.required = false;
+      ob.scopeNote = note;
+    }
+  }
+  return obligations;
+}
+
 /** Derive all obligations for this slice from the project's declarations. */
 export function deriveEvidenceObligations(
   input: Pick<EvidenceInput, 'assembly' | 'claims' | 'context'>,
 ): EvidenceObligation[] {
-  return [
+  return applyAgreementScope([
     ...deriveClaimObligations(input.claims, input.context),
     ...deriveInterfaceObligations(input.assembly, input.context),
-  ];
+  ], input.context);
 }
