@@ -34,6 +34,7 @@ const { registerCadTools } = await import('../src/host/tools.ts');
 const { projectStores } = await import('../src/host/project.ts');
 const { compileStlOnly } = await import('../src/host/compile.ts');
 const { readVersionEntry } = await import('../src/host/version.ts');
+const { listRuns } = await import('../src/host/runs.ts');
 
 const tools = new Map();
 const ctx = {
@@ -62,6 +63,8 @@ const check = (name, ok, detail = '') => {
 
 const project = projectStores(workspace);
 const store = project.store;
+const latestPrintRun = async (versionId) => (await listRuns(project.runStore)).find((r) =>
+  r.kind === 'printability' && r.subject === `printability:${versionId}`);
 
 // ================= P0-1: generate_part reports mesh truth ===================
 
@@ -675,6 +678,8 @@ check('an open mesh carries the watertight warning into its findings',
   const evSealed = sealed.value.profiles[0] ?? {};
   check('a sealed cavity EXCLUDES an SLA profile that requires an escape passage',
     evSealed.verdict === 'excluded', String(evSealed.verdict));
+  check('…and the TOP-LEVEL verdict carries that profile exclusion',
+    sealed.value.verdict === 'excluded', String(sealed.value.verdict));
   check('…and the witness names the rule and the VOID location, not just a number',
     evSealed.witnesses?.[0]?.rule === 'escapePassageMinMm' &&
     evSealed.witnesses[0].measured === 0 && evSealed.witnesses[0].required === 2 &&
@@ -701,6 +706,12 @@ check('an open mesh carries the watertight warning into its findings',
   const evNarrow = narrow.value.profiles[0] ?? {};
   check('a bore narrower than the declared cutter EXCLUDES the CNC profile',
     evNarrow.verdict === 'excluded', String(evNarrow.verdict));
+  check('…and the TOP-LEVEL verdict is excluded, not not-excluded',
+    narrow.value.verdict === 'excluded', String(narrow.value.verdict));
+  const narrowRun = await latestPrintRun(vNarrowBore);
+  check('…and the persisted printability run is fail/excluded, not pass',
+    narrowRun?.status === 'fail' && narrowRun?.judgement === 'excluded',
+    JSON.stringify({ status: narrowRun?.status, judgement: narrowRun?.judgement }));
   check('…with a witness in cutter-radius terms (measured 0.75 vs required 1.5), located at the bore',
     evNarrow.witnesses?.some((w) => w.rule === 'toolRadiusMm' && w.measured === 0.75 && w.required === 1.5 &&
       Array.isArray(w.locationMm)) === true,
@@ -710,6 +721,8 @@ check('an open mesh carries the watertight warning into its findings',
   check('a bore wide enough for the cutter does NOT exclude',
     (wide.value.profiles[0] ?? {}).verdict === 'not-excluded',
     String((wide.value.profiles[0] ?? {}).verdict));
+  check('…and a clean profile leaves the TOP-LEVEL verdict not-excluded',
+    wide.value.verdict === 'not-excluded', String(wide.value.verdict));
   check('…and the report says only CIRCULAR bores were checked (slots are not covered)',
     (wide.value.findings ?? []).some((f) => /非圆形的槽/.test(f)));
 
@@ -719,6 +732,19 @@ check('an open mesh carries the watertight warning into its findings',
     evDeep.verdict === 'excluded' &&
     evDeep.witnesses?.some((w) => w.rule === 'holeAspectMax' && w.measured > 6.6 && w.required === 5) === true,
     JSON.stringify(evDeep.witnesses ?? []));
+  check('…and the TOP-LEVEL verdict is excluded for holeAspectMax',
+    deep.value.verdict === 'excluded', String(deep.value.verdict));
+  const deepRun = await latestPrintRun(vDeepBore);
+  check('…and the persisted run is fail/excluded, not a pass',
+    deepRun?.status === 'fail' && deepRun?.judgement === 'excluded',
+    JSON.stringify({ status: deepRun?.status, judgement: deepRun?.judgement }));
+  const mixedProfiles = JSON.stringify([...JSON.parse(permissive), ...JSON.parse(cncProfile)]);
+  const mixed = await call('check_printability', { versionId: vDeepBore, profilesJson: mixedProfiles });
+  check('one excluded profile among several still excludes the TOP-LEVEL verdict',
+    mixed.value.profiles?.[0]?.verdict === 'not-excluded' &&
+    mixed.value.profiles?.[1]?.verdict === 'excluded' &&
+    mixed.value.verdict === 'excluded',
+    JSON.stringify({ top: mixed.value.verdict, per: (mixed.value.profiles ?? []).map((x) => x.verdict) }));
 
   // ---- S3: the feasible draw-direction cone (draft) ----------------------------
   const draftProfile = (d) => JSON.stringify([{
@@ -732,6 +758,8 @@ check('an open mesh carries the watertight warning into its findings',
   const ev45 = d45.value.profiles[0] ?? {};
   check('45° draft on a cube EXCLUDES — the empty cone a PAIRWISE test cannot prove',
     ev45.verdict === 'excluded', String(ev45.verdict));
+  check('…and the TOP-LEVEL verdict is excluded for draftMinDeg',
+    d45.value.verdict === 'excluded', String(d45.value.verdict));
   check('…and the witness is in degrees, carries the best achievable draft, and a face location',
     ev45.witnesses?.some((w) => w.rule === 'draftMinDeg' && w.unit === 'deg' && w.required === 45 &&
       typeof w.measured === 'number' && w.measured < 45 && Array.isArray(w.locationMm)) === true,
@@ -747,6 +775,8 @@ check('an open mesh carries the watertight warning into its findings',
     (dMarg.value.profiles[0] ?? {}).verdict === 'not-excluded' &&
     (dMarg.value.findings ?? []).some((f) => /拔模余量过小/.test(f)),
     (dMarg.value.findings ?? []).find((f) => /拔模/.test(f)) ?? '(no draft finding)');
+  check('…and that marginal case stays DIFFICULT at the TOP-LEVEL verdict',
+    dMarg.value.verdict === 'difficult', String(dMarg.value.verdict));
 
   // ---- S2-b: escape passages (exact for round through holes; UNDETERMINED otherwise)
   const escapeProfile = JSON.stringify([{
@@ -763,6 +793,8 @@ check('an open mesh carries the watertight warning into its findings',
     evEsc.witnesses?.some((w) => w.rule === 'escapePassageMinMm' && w.measured === 1.5 && w.required === 2 &&
       Array.isArray(w.locationMm)) === true,
     JSON.stringify(evEsc.witnesses ?? []));
+  check('…and the TOP-LEVEL verdict is excluded for escapePassageMinMm',
+    narrowEsc.value.verdict === 'excluded', String(narrowEsc.value.verdict));
 
   const wideEsc = await call('check_printability', { versionId: vWideBore, profilesJson: escapeProfile });
   check('a wide enough through passage does NOT exclude',
@@ -778,6 +810,8 @@ check('an open mesh carries the watertight warning into its findings',
     && evSlot.witnesses?.some((w) => w.rule === 'escapePassageMinMm' && w.measured === 1.5
       && w.required === 2 && Array.isArray(w.locationMm)) === true,
     JSON.stringify(evSlot.witnesses ?? []));
+  check('…and the TOP-LEVEL verdict is excluded for the non-circular passage',
+    narrowSlot.value.verdict === 'excluded', String(narrowSlot.value.verdict));
   const wideSlot = await call('check_printability', { versionId: vWideSlot, profilesJson: escapeProfile });
   check('a wide enough NON-CIRCULAR slot does NOT exclude (no false exclusion)',
     (wideSlot.value.profiles[0] ?? {}).verdict === 'not-excluded',

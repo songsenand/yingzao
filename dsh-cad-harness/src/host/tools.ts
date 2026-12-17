@@ -8685,7 +8685,13 @@ export function registerCadTools(
         '**通道内部的截面没有被测量**，所以"有通道但中途变细"无法在此被证明，也不构成通过。',
       );
     }
+    // The top-level verdict is the WORST of the geometry screen and every declared
+    // profile: excluded > difficult > not-excluded. A profile witness (hole aspect,
+    // cutter radius, draft, escape passage, ...) must not stay hidden in
+    // `profiles[]` while the top-level says `not-excluded` and the run is written
+    // as `pass` (v004: profiles[0] excluded, top-level not-excluded).
     let verdict = base!.verdict;
+    if (evaluations.some((e) => e.verdict === 'excluded')) verdict = 'excluded';
     // PRINT overhang is advisory by default (supports are mature, and a supported FDM
     // part is not impossible). A profile that declares `overhangDeg.hard: true` is
     // making a process claim — no supports / visible surface / trapped cavity — and

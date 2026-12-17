@@ -139,7 +139,10 @@ actually decide this part. Do not present a draft as a standard.
 
 **3. Two modes, one tool.** `mode: 'judge'` (default) returns the verdict/profiles only;
 `'scan'` returns the sampled field only and **no verdict**; `'both'` returns both. The run
-always records both halves — the mode trims the reply, not the record.
+always records both halves — the mode trims the reply, not the record. The top-level
+`verdict` is the worst of the geometry screen and every profile verdict
+(`excluded` > `difficult` > `not-excluded`): any profile witness makes the top-level
+`excluded` and the run `fail`.
 
 **3b. Validate by using it.** Pass the draft to `cad_check` (`action: "printability"`) (`profilesJson`). An
 invalid profile is REFUSED with the offending rule named — there is no separate validator

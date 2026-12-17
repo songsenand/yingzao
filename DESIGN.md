@@ -3715,6 +3715,9 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
 
 1. **两值判定**：`excluded`（带反例：规则 + 位置 + 测量值 vs 要求值）或 `not-excluded`。
    **`not-excluded` 的含义是"没有找到几何反例"，不是"能做出来"。**
+   顶层 `verdict` 是基础几何判定与所有 `profiles[].verdict` 的最坏值
+   （`excluded` > `difficult` > `not-excluded`）：任一 profile 有反例，顶层即 `excluded`，
+   打印性 run 记为 `fail`，不能只把反例留在 `profiles[]` 里而顶层写 `not-excluded`/`pass`。
 2. **永不推荐**：无排序、无打分、无 `recommended` 字段；schema 层面就拒绝这类字段。
    成本、良率、交期、可达公差不是几何事实。
 3. **不适用要说出来**：粉末床与机加工没有打印悬垂约束、只有注塑有拔模。把 SLS 件的打印悬垂报成
@@ -3756,7 +3759,7 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
   `profileSource`、`profiles[]` 两值判定、反例与披露）。
 - 几何引擎：`python/cad_worker/worker.py` 的 `op_check_printability`（含 `draft` 块）、
   `op_connectivity`（`voids`）、`op_void_reach`（**已实现未接线**）。
-- 验收：`accept-process-profiles` 27/27、`accept-p3` 89/89、`accept-generate-preflight`（Python 预检）、
+- 验收：`accept-process-profiles` 27/27、`accept-p3` 104/104、`accept-generate-preflight`（Python 预检）、
   `accept-connectivity` 12/12 与 `accept-connectivity-parity` 21/21。
 - 文档：`skills/cad-manufacturing/SKILL.md` 写清档案契约、四种规则与**如何撰写档案**
   （出处的信任阶梯、草稿是有名字的假设、用即验证、阶梯试件标定、每个反例都要解释）。
