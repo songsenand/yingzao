@@ -181,7 +181,7 @@ npx dsh-cad-doctor                  # kind=ok，或有解释的 degraded
 
 `setup` 先写预设，再准备两件硬前提；任一件失败时插件仍然已安装，退出码为 `3`，修好后重跑即可。
 Python 默认用内置 CPython 3.13（`--python=system` 可复用系统 3.13，`--from-python` 支持离线归档，
-`--python=off` 明确跳过）。OpenSCAD 系统已有 2025.06+ 就直接用，否则下载固定版本。
+`--python=off` 明确跳过）。在**「营造模式」会话**里，bash 的 `python` / `python3` 会默认指向这套固定运行时（PATH 按会话注入；`pip` 被快速拒绝，装包仍走 `cad_python runtime install`），标准模式和其他会话的 PATH 不变。OpenSCAD 系统已有 2025.06+ 就直接用，否则下载固定版本。
 作者内核写入 `$DSH_HOME/cad/backend.json`，`--kernel` 只记录选择；**CadQuery pack 约 1.6 GiB，属于后装**：
 流体默认 **native**（numpy+numba，无额外下载）；`--fluid=off|native|xlb-test|lettuce` 只记录 profile，
 `xlb-test`/`lettuce` 这类重后端还必须加 `--fluid-consent`，setup 不会替你下载。

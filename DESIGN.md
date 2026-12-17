@@ -3434,6 +3434,32 @@ python-lock.ts（生成物）          解释器归档名 + sha256（七平台�
   的 `install_only` 而不是官方 embeddable：后者没有 `venv`/`ensurepip`，要改 `._pth`，
   会把"一条代码路径"拆成两条。
 
+### 26.3c 营造模式的 bash 默认 Python（2026-12-17）
+
+**问题**：`cad_python` 已是固定运行时入口，但模型仍会为省事在 bash 里跑系统 `python3` + `pip` + `.venv`
+（2026-12-16 圣溪树会话实测浪费 5 分 39 秒）。在系统提示里补一句“不要用系统 Python”是增加每个人每轮的
+token 负担；正确路径应当是最短路径。
+
+**做法**：`src/host/bash-python.ts` 在 `$DSH_HOME/cad/shims/` 生成 `python` / `python3` / `python3.13` /
+`pip` / `pip3`。CAD 插件在 `apply` 时包装 shell 服务的 `resolve`（原始 Cordis service instance；终点的
+`dshEnv.DSH_SESSION_ID` 来自 `dsh-shell-env`），仅当该 session 的 **effective preset** 属于 `config.presets`
+（默认 `cad`）时，给解析后的 `ShellExecSpec.env.PATH` 前置 shim 目录。不改 `process.env`，不设全局 PATH；
+标准模式、无 preset、未知 preset 和无 session 的程序化 shell 原样返回。preset 切换在下一次 `resolve`
+立刻生效；已在运行的后台 job 保留启动时的 env。
+
+**shim 语义**：`python*` exec `$DSH_HOME/cad/runtime/venv/bin/python`；通过 `PYTHONPATH` 上一个只含
+`sitecustomize.py` 的目录，显式 `site.addsitedir` 挂载与 `cad_python` 相同的
+`$DSH_HOME/cad/user-site`（加装）与显式 override（置前），所以锁定版本仍优先、用户 overlay 可见
+（实测 numpy 2.5.3 而非用户 overlay 的 2.5.4，Pillow 13.0.0 可见）。`pip` 与 `python -m pip` 在 bash 里
+快速拒绝并指向 `cad_python runtime install`，避免污染锁定 venv；要额外包仍走带 approval 的 overlay 路径。
+runtime 未供给时不回退系统 Python，而是明确报出 `cad_python runtime provision`。runtime 明确
+`DSH_CAD_PYTHON=off` 时不安装 shim。
+
+**验收**：`scripts/accept-bash-python-env.mjs`（已加入 `npm run accept`）用真实 Cordis service proxy 验证
+cad / standard / 无 preset / 未知 preset / 无 session ID 五种解析结果、实时切换 preset、host
+`process.env.PATH` 不变；用假 runtime 验证 wrapper 的参数与环境传递、sitecustomize 路径和 pip/`-m pip`
+拒绝。标准模式不变量由此测试而非系统提示词保证。
+
 ### 26.4 工具面与用法
 
 > **工具名的时间线（2026-11-17 更新）**：下面按批次记录的是**迁移当时**的工具名。

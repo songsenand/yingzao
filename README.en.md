@@ -182,8 +182,10 @@ npx dsh-cad-doctor                  # kind=ok, or an explained degraded
 Setup writes the preset first, then provisions the two hard prerequisites. If one fails, the plugin is
 still installed and the command exits `3`; fix the network/source and re-run it. `--python=system` reuses
 an existing CPython 3.13, `--from-python` installs from a local archive (offline), and `--python=off`
-skips it. `--kernel` only records the authoring kernel; the CadQuery pack is installed later with
-`npx dsh-cad-provision --cadquery`.
+skips it. In a **Yingzao (cad) session**, bash `python` / `python3` default to this pinned runtime (the
+PATH is injected per session; `pip` is refused fast, and packages still go through `cad_python runtime
+install`). Standard and other sessions keep their PATH. `--kernel` only records the authoring kernel; the
+CadQuery pack is installed later with `npx dsh-cad-provision --cadquery`.
 
 > pnpm 12 prints `Agent skills awaiting approval: dsh-cad-harness` on first install. That is its approval prompt for the skills shipped in the package, not a failure; `pnpm approve` reviews them.
 

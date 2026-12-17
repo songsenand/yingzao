@@ -10337,3 +10337,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `accept-error-copy` 237/237（新增 validate 嵌套 schema、transform 错误追加字段/示例、agreement shape 错误追加 notes/示例、agreement help 四项表说明）；`accept-cad-all-surfaces` 全绿（每个 op 的 help 都断言完整 schema + example）；`accept-tool-contracts`、`accept-tool-boundary`、`accept-brief-gate`、`accept-error-envelope`、`accept-docs-consistency` 93/93、`accept-docs-parity`、`tsc --noEmit`、`npm run build` 通过；`accept-tool-contracts` 失败的旧 `docs/TOOL-CONTRACTS.md` 漂移已用 `audit-tool-contracts.mjs --write` 同步。
 
 **影响：** `src/host/surface.ts`、`src/host/tool-contract.ts`、`src/host/tools.ts`、`src/host/agreement.ts`、`scripts/accept-{error-copy,cad-all-surfaces}.mjs`、`docs/TOOL-CONTRACTS.md`。无模型/工具 schema 增量；help 只在显式调用时变长，错误信息只在失败时追加。
+
+## 2026-12-17：营造模式的 bash 默认 Python——按 session preset 注入 PATH，不改宿主环境
+
+**触发条件：** 第 1 条（用户选择方案 A：“在营造模式中让插件 python 作为 bash 默认”），并明确要求验证不影响其他模式；第 4 条（影响 shell 执行、CAD preset 与所有 profile 的隔离边界）。
+
+**要解决的问题：** 2026-12-16 圣诞树会话中模型虽然加载了 CAD skill，仍在 bash 里用系统 `python3`、建 `.venv`、反复 `pip install`（探索/等待合计约 5 分 39 秒），因为“系统 python 能直接跑”是当时最短路径；在系统提示词里再加规则会增加每个请求的负担。`dsh-tool-bash` 不暴露普通 `env`，`dsh-shell-env` 只允许 `DSH_*`，所以要在 shell 层按会话注入。
+
+**决策内容：**
+
+1. 新增 `src/host/bash-python.ts`，在 `$DSH_HOME/cad/shims/` 生成 `python`/`python3`/`python3.13`/`pip`/`pip3` 与只含 `sitecustomize.py` 的 `site/`。
+2. 插件 `apply` 时包装原始 shell 服务实例的 `resolve`（经 Cordis `cordis.original` 取得，避免改到 traceable proxy 的临时 shadow）；仅当请求 `dshEnv.DSH_SESSION_ID` 对应 live agent 的 **effective preset** 在 `config.presets`（默认 `cad`）内，才把 shim 目录前置到 `ShellExecSpec.env.PATH`。不修改 `process.env`，不重写命令参数。
+3. wrapper exec `$DSH_HOME/cad/runtime/venv/bin/python`；通过 `PYTHONPATH` + `sitecustomize.py` 显式 `site.addsitedir` 挂载与 `cad_python` 相同的 additive/override overlay，保持锁定包优先、用户包可见；runtime 未供给时报明确错误，不静默回退系统 Python；`pip` 与 `python -m pip` 快速拒绝并指向 `cad_python runtime install`，避免污染锁定 venv。
+4. 标准模式、无 preset、未知 preset、无 session id 的程序化 shell 原样返回；preset 切换在下一次 resolve 立即生效，后台 job 保留启动时 env；`DSH_CAD_PYTHON=off` 不安装/不注入。
+5. `README.md`/`README.en.md` 与 `DESIGN.md` §26.3c 记录用户可见行为与作用域。
+
+**理由：** 让正确路径变短，而不是让错误路径变长；系统提示词不增加每轮 token。按执行时的 session 判定而不是全局改 PATH，其他模式才能保持原语义。shim 复用同一套 overlay 而不是裸 venv，才能不破坏“锁优先、用户包显式记录”的既有决策。
+
+**依据：** 新增 `scripts/accept-bash-python-env.mjs`，用真实 Cordis service proxy 验证 cad / standard / 无 preset / 未知 preset / 无 session id 五种解析、实时切换 preset、其他 session 不受影响、host `process.env.PATH` 字节不变；用 fake runtime 验证 wrapper 参数与环境传递、sitecustomize 路径、pip 与 `-m pip` 快拒（22/22 PASS）。手工用真实 runtime 跑生成 shim：`sys.executable` 为 pinned venv Python，`numpy 2.5.3`（锁定版，不是 overlay 的 2.5.4），`PIL 13.0.0`（overlay）可见；`python3 -mpip` 退出 2。`npm run typecheck`、`npm run build`、`accept-kernel-context`、`accept-tool-boundary`、`accept-error-copy`、`accept-cad-all-surfaces`、`accept-docs-consistency`、`accept-docs-parity` 通过。
+
+**影响：** `src/host/bash-python.ts`（新）、`src/host/index.ts`、`package.json`（新增 `accept:bash-python-env` 并加入 `accept` 链）、`scripts/accept-bash-python-env.mjs`、`README.md`、`README.en.md`、`DESIGN.md` §26.3c。不新增依赖，不改 `dsh-tool-bash`/`dsh-shell` 源码，不改标准模式的工具、提示词或请求头；shim 文件仅落在 `$DSH_HOME/cad/shims/`。

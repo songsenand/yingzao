@@ -10,6 +10,7 @@ import { applyProtectedImageOffload } from './image-offload.ts';
 import { applyCadFsPolicy } from './fs-policy.ts';
 import { applyPresetToolScope, type ToolScopeConfig } from './tool-scope.ts';
 import { registerKernelPrompt } from './kernel-context.ts';
+import { applyBashPythonDefault } from './bash-python.ts';
 import { applyDeliveryGate } from './delivery-gate.ts';
 import { applyPresentGate } from './present-gate.ts';
 import { registerDeliveryRoutes } from './delivery-routes.ts';
@@ -99,6 +100,11 @@ export function apply(ctx: any, config: ToolScopeConfig = {}) {
   // `cad_session info` is too late for a model that has already chosen
   // scadCode vs code; this is the authoring preflight, stated once per session.
   registerKernelPrompt(ctx, config);
+
+  // Make the provisioned CAD Python the default for bash in cad sessions:
+  // PATH is augmented per execution, never via process.env. Standard sessions
+  // and unbound shells keep their original PATH (see bash-python.ts).
+  applyBashPythonDefault(ctx, config);
 
   // Image policy (DESIGN §16–17): NO route-level budget is applied —
   // standard-mode sessions run on dsh factory defaults. The 造物 preset's
