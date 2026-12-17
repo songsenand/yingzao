@@ -310,7 +310,7 @@ export function normalizeAgreement(value: unknown): AgreementNormalized {
     let noChecks: AgreementNoChecks | undefined;
     if (s.noChecks !== undefined) {
       if (!isObj(s.noChecks)) {
-        problems.push('space.noChecks must be an object');
+        problems.push('space.noChecks must be an object { reason: string, by: "user" | "assumed" }');
       } else {
         const reason = nonEmpty(s.noChecks.reason);
         if (!reason) problems.push('space.noChecks.reason must be a non-empty string');
@@ -324,7 +324,7 @@ export function normalizeAgreement(value: unknown): AgreementNormalized {
       }
     }
     if (checks.length > 0 && noChecks) {
-      problems.push('space.checks and space.noChecks cannot both be set');
+      problems.push('space.checks and space.noChecks cannot both be set — choose numeric checks[] OR noChecks:{reason,by}');
     }
     if (checks.length === 0 && !noChecks) missing.push('space.checks (or space.noChecks with a reason)');
     space = { facts, checks, ...(noChecks ? { noChecks } : {}) };
@@ -442,7 +442,7 @@ export function normalizeAgreement(value: unknown): AgreementNormalized {
         const where = `decisions[${i}]`;
         if (!isObj(d)) { problems.push(`${where} must be an object`); continue; }
         const id = nonEmpty(d.id);
-        if (!id) { problems.push(`${where}.id must be a non-empty string`); continue; }
+        if (!id) { problems.push(`${where}.id must be a non-empty string (decisions[] shape: {id, question, answer, by, at?})`); continue; }
         if (decisionIds.has(id)) problems.push(`decisions has duplicate id "${id}"`);
         decisionIds.add(id);
         const question = nonEmpty(d.question);

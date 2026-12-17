@@ -2910,7 +2910,19 @@ export function registerCadTools(
         warnings,
       };
     },
-  }), { id: 'cad_assembly', action: 'datums' });
+  }), {
+    id: 'cad_assembly',
+    action: 'datums',
+    helpExample: {
+      versionId: 'v001',
+      datums: [{ name: '轴', kind: 'axis', point: [0, 0, 0], dir: [0, 0, 1] }],
+    },
+    helpNotes: [
+      'datums[]: each item is { name*: string, kind?: "point"|"axis"|"plane"|"cylinder", point*: [x,y,z] mm, dir?: [x,y,z], normal?: [x,y,z], radius?: number mm }; kind can be omitted and inferred.',
+      'axis/cylinder need dir; plane needs normal; cylinder needs radius. A zero dir/normal is refused.',
+      'Omit datums to list existing anchors. Adding/replacing anchors creates a NEW version id (the mesh is copied); use the returned version id in interfaces.',
+    ],
+  });
 
   // --- set_part_role: the audit exempts what was DECLARED not-printed (G4) ---
 
@@ -3287,7 +3299,23 @@ export function registerCadTools(
       });
       return { ...result, changeId: result.changeId ?? '', diff: result.diff ?? {} };
     },
-  }), { id: 'cad_assembly', action: 'write' });
+  }), {
+    id: 'cad_assembly',
+    action: 'write',
+    helpExample: {
+      mode: 'merge',
+      expectedRevision: 1,
+      reason: 'update assembly contract',
+      root: { children: [], interfaces: [] },
+    },
+    helpNotes: [
+      'root.children[]: part/assembly node { id*, name?, kind: "part"|"assembly", version?, part?, source?, role?, process?, transform?, insertions?, ... }.',
+      'root.interfaces[]: { id*, a*: "part.datum", b*: "part.datum", type*, check*, severity*, nominal?: { quantity, value }, tolerance?: { min, max }, params?, evidence?, note? }.',
+      'check values: distance | diameter-match | coaxial | motion-clearance | spring-preload | spring-behaviour | snap-fit | ...; tolerance is required for a checkable interface; an unknown check or missing tolerance is reported in skipped, not passed.',
+      'root.brief: { processes: string[], verify: string[], buyVsMake: string[], limits: { source: "none", note } | {...} } is replaced WHOLE by merge; partial brief is refused.',
+      'Full manifest schema: schemas/assembly-manifest.schema.json; examples: docs/llm/assembly.md.',
+    ],
+  });
 
   registerTool(defineTool({
     name: 'suggest_interfaces',
@@ -3704,6 +3732,16 @@ export function registerCadTools(
     id: 'cad_assembly',
     action: 'validate',
     trim: trimValidateAssembly,
+    helpExample: {
+      parts: [{ name: 'part', versionId: 'v001', translate: [0, 0, 0] }],
+      contacts: [],
+    },
+    helpNotes: [
+      'parts[]: { name*: string, versionId?: string, scadCode?: string, translate?: [x,y,z] mm, rotate?: [rx,ry,rz] deg, pose?: { datum?: string, axis?: [x,y,z], angleDeg: number* } }; give versionId OR scadCode; this tool has NO top-level `transform` field (use translate/rotate/pose on each part).',
+      'parts[].pose rotates about a named datum of that part; pose.angleDeg is required when pose is present.',
+      'contacts[]: { a*: partName, b*: partName } declares intentional contact (a seat/sliding face): too-tight clearance is reported as contact:true, interference still fails.',
+      'Below 2 parts the call is refused; clearanceThreshold default 0.75mm, interferenceEpsilonMm3 default 1e-3.',
+    ],
   });
 
   /** Shared by the simulate_physics tool and POST /api/cad/physics/run (docs/archive/M4-PREP.md §4.6 path ②). */
@@ -5786,7 +5824,37 @@ export function registerCadTools(
       const { summary, ...rest } = report;
       return { op, ...rest, note: summary } as never;
     },
-  }), { id: 'cad_session', action: 'agreement' });
+  }), {
+    id: 'cad_session',
+    action: 'agreement',
+    helpExample: {
+      op: 'write',
+      expectedRevision: 0,
+      reason: 'kickoff',
+      agreement: {
+        schemaVersion: 1,
+        goal: 'assembly goal',
+        acceptance: ['observable acceptance criterion'],
+        space: {
+          facts: [],
+          noChecks: { reason: 'no numeric budget declared', by: 'assumed' },
+        },
+        assembly: {
+          units: [{ key: 'main', name: 'main assembly' }],
+          sequence: [{ step: 1, action: 'assemble', target: 'main' }],
+        },
+        scope: { inEvidence: ['assembly'], notPromised: [] },
+        decisions: [],
+      },
+    },
+    helpNotes: [
+      'agreement fields: { schemaVersion: 1, goal: string, acceptance: string[] (>=1), space, assembly, scope, decisions, revision?, updatedAt?, history? }.',
+      'space: { facts?: [{ id, value, unit, source: "prompt"|"user"|"library"|"assumed" }], checks?: [{ id, expr, why?, waivedBy? }], noChecks?: { reason, by: "user"|"assumed" } } — use checks OR noChecks, never both; an empty checks[] is not a pass.',
+      'assembly: { units: [{ key, name?, note? }] (>=1), sequence: [{ step, action, target, note? }] (>=1) }; scope: { inEvidence: string[], notPromised: string[], profiles?: [{ process, profile, source: "builtin"|"project"|"assumed", note? }] }.',
+      'decisions[]: { id, question, answer, by: "user"|"assumed", at?, note? }; by:"user" requires at; IDs must be non-empty and unique.',
+      'A ready agreement needs goal, acceptance, space.checks or space.noChecks, assembly.units, assembly.sequence, scope.inEvidence, scope.notPromised; full reference: docs/llm/agreement.md.',
+    ],
+  });
 
   // --- render_part: on-demand view with camera params (model-initiated) ---
   registerTool(defineTool({

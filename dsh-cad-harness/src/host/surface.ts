@@ -31,6 +31,14 @@ export interface SurfaceMeta {
    * can honour an explicit `includePairs`/`maxPairs`.
    */
   readonly trim?: (value: unknown, args: Record<string, unknown>) => unknown;
+  /**
+   * Curated args for the runnable `help`/catalog example. Use this when the
+   * generic "required fields only" example would be empty or misleading (e.g.
+   * an object parameter whose nested shape is the hard part).
+   */
+  readonly helpExample?: Record<string, unknown>;
+  /** Field/format notes the JSON schema cannot express (open JSON objects, units, aliases). */
+  readonly helpNotes?: readonly string[];
 }
 
 export interface LegacyTool {
@@ -53,6 +61,10 @@ export interface SurfaceOp {
   readonly render?: (value: unknown) => string;
   /** Optional value trim; see {@link SurfaceMeta.trim}. */
   readonly trim?: (value: unknown, args: Record<string, unknown>) => unknown;
+  /** Curated args for the runnable example; see {@link SurfaceMeta.helpExample}. */
+  readonly helpExample?: Record<string, unknown>;
+  /** Extra field/format notes; see {@link SurfaceMeta.helpNotes}. */
+  readonly helpNotes?: readonly string[];
 }
 
 /**
@@ -85,8 +97,13 @@ export function exampleArgs(tool: LegacyTool | undefined): Record<string, unknow
 }
 
 /** The one call a caller can paste: `cad_x({ action, args })`, JSON-encoded. */
-export function exampleCall(surfaceName: string, action: string, tool: LegacyTool | undefined): string {
-  return `${surfaceName}({ action: ${JSON.stringify(action)}, args: ${JSON.stringify(exampleArgs(tool))} })`;
+export function exampleCall(
+  surfaceName: string,
+  action: string,
+  tool: LegacyTool | undefined,
+  example?: Record<string, unknown>,
+): string {
+  return `${surfaceName}({ action: ${JSON.stringify(action)}, args: ${JSON.stringify(example ?? exampleArgs(tool))} })`;
 }
 
 export interface SurfaceSpec {
@@ -102,6 +119,117 @@ const RESERVED = new Set(['catalog', 'help']);
 
 /** Op → legacy-tool wiring, attached for tests (never serialized to the model). */
 export const SURFACE_OPS = Symbol.for('dsh-cad-harness.surface-ops');
+
+/** Help metadata attached to a built surface (never serialized to the model). */
+export const SURFACE_HELP = Symbol.for('dsh-cad-harness.surface-help');
+
+export interface SurfaceHelpEntry {
+  readonly spec: SurfaceSpec;
+  readonly ops: ReadonlyMap<string, SurfaceOp>;
+  readonly tools: ReadonlyMap<string, LegacyTool>;
+}
+
+function helpEntryOf(definition: unknown): SurfaceHelpEntry | undefined {
+  return (definition as { [SURFACE_HELP]?: SurfaceHelpEntry } | null | undefined)?.[SURFACE_HELP];
+}
+
+function typeTag(spec: Record<string, unknown>): string {
+  const type = typeof spec.type === 'string' ? spec.type : 'json';
+  if (Array.isArray(spec.enum) && spec.enum.length > 0) {
+    return `${type} ${spec.enum.map((v) => JSON.stringify(v)).join(' | ')}`;
+  }
+  if (type === 'array') return 'array';
+  if (type === 'object') return spec.additionalProperties === true ? 'object (open)' : 'object';
+  return type;
+}
+
+/**
+ * Compact nested field outline for a parameter schema. The error path must name
+ * the fields a caller can write without making it read source; `help` still
+ * carries the full descriptions.
+ */
+/**
+ * Normalize both parameter shapes to JSON schema: defineTool tools already
+ * carry `{type:"object", properties, required}`, while surface-only legacy
+ * tools (present/defer/invite/evidence) declare a flat field map with
+ * `required:true` on each field. `help.schema` and the error outline must be
+ * one shape regardless of which registration path a tool used.
+ */
+export function parameterSchema(parameters: Record<string, unknown> | undefined): Record<string, unknown> {
+  const schema = (parameters ?? {}) as Record<string, unknown>;
+  if (schema.properties && typeof schema.properties === 'object') return schema;
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  for (const [name, raw] of Object.entries(schema)) {
+    if (['type', 'properties', 'required', 'additionalProperties'].includes(name)) continue;
+    const spec = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+    properties[name] = spec;
+    if (spec.required === true) required.push(name);
+  }
+  return { type: 'object', properties, ...(required.length ? { required } : {}) };
+}
+
+function proseSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(proseSchema);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = key === 'description' && typeof child === 'string'
+        ? callableProse(child)
+        : proseSchema(child);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function schemaOutline(schema: unknown, depth = 0): string[] {
+  if (!schema || typeof schema !== 'object') return [];
+  const root = schema as Record<string, unknown>;
+  const props = root.properties && typeof root.properties === 'object'
+    ? root.properties as Record<string, unknown>
+    : null;
+  if (!props) return [];
+  const required = new Set(Array.isArray(root.required) ? root.required.map(String) : []);
+  const lines: string[] = [];
+  for (const [name, raw] of Object.entries(props)) {
+    const spec = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+    const req = required.has(name) || spec.required === true;
+    lines.push(`${'  '.repeat(depth)}${name}: ${typeTag(spec)}${req ? ' (required)' : ''}`);
+    if (spec.type === 'object' && spec.properties) {
+      lines.push(...schemaOutline(spec, depth + 1));
+    } else if (spec.type === 'array' && spec.items && typeof spec.items === 'object') {
+      const item = spec.items as Record<string, unknown>;
+      lines.push(`${'  '.repeat(depth + 1)}items: ${typeTag(item)}`);
+      if (item.properties) lines.push(...schemaOutline(item, depth + 2));
+    }
+  }
+  return lines;
+}
+
+/**
+ * The help suffix appended to an invalid-input error for a CAD surface call.
+ * It turns "that field is wrong" into "here are the accepted fields and one
+ * runnable call", so the caller does not need a second round trip or the source.
+ */
+export function surfaceErrorHelp(definition: unknown, action: string | undefined): string | null {
+  if (!action) return null;
+  const name = (definition as { name?: unknown } | null | undefined)?.name;
+  if (typeof name !== 'string' || !name.startsWith('cad_')) return null;
+  const help = helpEntryOf(definition);
+  const entry = help?.ops.get(action);
+  if (!help || !entry) return null;
+  const tool = help.tools.get(entry.tool);
+  const lines: string[] = [
+    `call ${name}({ action: "help", args: { op: ${JSON.stringify(action)} } }) lists the accepted fields, full schema and notes`,
+  ];
+  const outline = schemaOutline(parameterSchema(tool?.parameters));
+  if (outline.length > 0) lines.push(`accepted fields for ${action}:`, ...outline);
+  for (const note of entry.helpNotes ?? []) lines.push(`note: ${callableProse(note)}`);
+  lines.push(`example: ${exampleCall(name, action, tool, entry.helpExample)}`);
+  const text = lines.join('\n');
+  return text.length > 6000 ? `${text.slice(0, 5990)}…` : text;
+}
 
 /** Convert either the original flat declaration or defineTool's JSON schema. */
 export function paramRows(parameters: Record<string, unknown> | undefined) {
@@ -188,6 +316,8 @@ export function buildSurfaceFromToolMeta(
       summary: tool.surface.summary ?? (tool.description ?? '').split('\n')[0].slice(0, 160),
       ...(tool.surface.render ? { render: tool.surface.render } : {}),
       ...(tool.surface.trim ? { trim: tool.surface.trim } : {}),
+      ...(tool.surface.helpExample ? { helpExample: tool.surface.helpExample } : {}),
+      ...(tool.surface.helpNotes?.length ? { helpNotes: tool.surface.helpNotes } : {}),
     });
   }
   if (ops.length === 0) throw new Error(`${name}: no tool declares this surface`);
@@ -253,7 +383,7 @@ export function buildSurface(spec: SurfaceSpec, tools: ReadonlyMap<string, Legac
             required: paramRows(tools.get(entry.tool)?.parameters)
               .filter((row) => row.required)
               .map((row) => row.name),
-            example: exampleCall(spec.name, entry.op, tools.get(entry.tool)),
+            example: exampleCall(spec.name, entry.op, tools.get(entry.tool), entry.helpExample),
           })),
         } as never;
       }
@@ -277,7 +407,9 @@ export function buildSurface(spec: SurfaceSpec, tools: ReadonlyMap<string, Legac
           summary: callableProse(entry.summary),
           description: callableProse(tool.description ?? ''),
           parameters: paramRows(tool.parameters).map((row) => ({ ...row, description: callableProse(row.description) })),
-          example: exampleCall(spec.name, entry.op, tool),
+          schema: proseSchema(parameterSchema(tool.parameters)),
+          ...(entry.helpNotes?.length ? { notes: entry.helpNotes.map((note) => callableProse(note)) } : {}),
+          example: exampleCall(spec.name, entry.op, tool, entry.helpExample),
         } as never;
       }
 
@@ -309,5 +441,9 @@ export function buildSurface(spec: SurfaceSpec, tools: ReadonlyMap<string, Legac
   // (they are not callable), but the surface→legacy mapping still has to be
   // auditable. A symbol keeps it off the JSON the model receives.
   Object.defineProperty(definition, SURFACE_OPS, { value: spec.ops, enumerable: true });
+  Object.defineProperty(definition, SURFACE_HELP, {
+    value: { spec, ops: byOp, tools } satisfies SurfaceHelpEntry,
+    enumerable: true,
+  });
   return definition;
 }

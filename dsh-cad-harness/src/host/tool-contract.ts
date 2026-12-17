@@ -29,6 +29,7 @@
 
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools';
 import { classifyError, envelopeOf, envelopeText, withEnvelope, type ErrorEnvelope } from '../shared/error-envelope.ts';
+import { surfaceErrorHelp } from './surface.ts';
 
 /** Attached to a wrapped execute so `accept-tool-output.mjs` can see the guard is live. */
 export const OUTPUT_CHECKED = Symbol.for('dsh-cad-harness.outputChecked');
@@ -119,9 +120,14 @@ export function withOutputContract<T extends ContractDefinition>(definition: T):
       const envelope: ErrorEnvelope = inner
         ? { ...inner, stage, cause, message: cause }
         : classifyError(error, stage);
-      if (envelope.code === 'invalid-input' && !envelope.hint.includes('action: "help"')) {
-        const hint = helpHint(definition.name, action);
-        if (hint) envelope.hint = `${envelope.hint}\n  ${hint}`;
+      if (envelope.code === 'invalid-input') {
+        const detail = surfaceErrorHelp(definition, action);
+        if (detail) {
+          envelope.hint = `${envelope.hint}\n${detail}`;
+        } else if (!envelope.hint.includes('action: "help"')) {
+          const hint = helpHint(definition.name, action);
+          if (hint) envelope.hint = `${envelope.hint}\n  ${hint}`;
+        }
       }
       const wrapped = withEnvelope(new Error(envelopeText(envelope)), envelope);
       throw wrapped;

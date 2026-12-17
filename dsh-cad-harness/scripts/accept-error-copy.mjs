@@ -235,6 +235,69 @@ console.log('--- registered descriptions: no dead tool names ---');
   }
   check(helpChecked > 30, 'every op help was inspected, not a sample', `${helpChecked} ops`);
 
+  // Q3 regression (2026-12-16): help must expose the nested fields, and a
+  // rejected nested argument must carry the accepted shape + a runnable example
+  // in the error itself. Otherwise the caller reads source for a field name.
+  const asmHelp = await collected.get('cad_assembly').execute({ action: 'help', args: { op: 'validate' } }, {});
+  check(asmHelp?.schema?.properties?.parts?.items?.properties?.translate?.type === 'array',
+    'cad_assembly help validate exposes nested parts[].translate in schema',
+    JSON.stringify(asmHelp?.schema?.properties?.parts?.items?.properties ?? null).slice(0, 160));
+  check(asmHelp?.schema?.properties?.parts?.items?.properties?.pose?.type === 'object',
+    'cad_assembly help validate exposes nested parts[].pose in schema',
+    JSON.stringify(asmHelp?.schema?.properties?.parts?.items?.properties ?? null).slice(0, 160));
+  check(Array.isArray(asmHelp?.notes) && asmHelp.notes.some((n) => n.includes('NO top-level `transform`')),
+    'cad_assembly help validate names the common transform trap', JSON.stringify(asmHelp?.notes ?? []).slice(0, 200));
+
+  {
+    const asm = collected.get('cad_assembly');
+    const msg = await messageOf(() => asm.execute({
+      action: 'validate',
+      args: { parts: [{ name: 'a', transform: { translate: [0, 0, 0] } }] },
+    }, execOf({ id: 'bad-validate-shape', cwd: parent })));
+    check(msg.includes('parts[0].transform'), 'invalid validate input still names the rejected path', msg.slice(0, 180));
+    check(msg.includes('translate: array') && msg.includes('pose: object'),
+      'the invalid-input error appends the accepted nested fields', msg.slice(0, 500));
+    check(msg.includes('example: cad_assembly({ action: "validate",'),
+      'the invalid-input error appends a runnable example', msg.slice(0, 500));
+    check(!msg.includes('validate_assembly'), 'the enriched error names no hidden legacy tool', msg.slice(0, 300));
+  }
+
+  const agreementHelp = await collected.get('cad_session').execute({ action: 'help', args: { op: 'agreement' } }, {});
+  check(Array.isArray(agreementHelp?.notes) && agreementHelp.notes.some((n) => n.includes('space:')),
+    'cad_session help agreement explains the four tables', JSON.stringify(agreementHelp?.notes ?? []).slice(0, 240));
+  check(agreementHelp?.notes?.some((n) => n.includes('never both')) && agreementHelp?.notes?.some((n) => n.includes('decisions[]')),
+    'cad_session help agreement names checks/noChecks exclusivity and decision fields',
+    JSON.stringify(agreementHelp?.notes ?? []).slice(0, 300));
+
+  {
+    const helpProject = mkdtempSync(join(tmpdir(), 'cad-help-error-'));
+    await createProjectMarker(helpProject, 'help error');
+    const session = collected.get('cad_session');
+    const sessionId = 'help-error-agreement';
+    await bindSessionToProject(execOf({ id: sessionId, cwd: helpProject }), helpProject);
+    const msg = await messageOf(() => session.execute({
+      action: 'agreement',
+      args: {
+        op: 'write', expectedRevision: 0, reason: 'trigger shape error',
+        agreement: {
+          schemaVersion: 1, goal: 'x', acceptance: ['a'],
+          space: { noChecks: true },
+          assembly: { units: [{ key: 'u' }], sequence: [{ step: 1, action: 'assemble', target: 'u' }] },
+          scope: { inEvidence: [], notPromised: [] },
+          decisions: [],
+        },
+      },
+    }, execOf({ id: sessionId, cwd: helpProject })));
+    check(msg.includes('space.noChecks must be an object'), 'agreement shape error keeps the offending field', msg.slice(0, 200));
+    check(msg.includes('accepted fields for agreement') && msg.includes('space.noChecks'),
+      'agreement shape error appends the accepted field outline', msg.slice(0, 700));
+    check(msg.includes('example: cad_session({ action: "agreement",'),
+      'agreement shape error appends a runnable example', msg.slice(0, 700));
+    check(msg.includes('never both') && msg.includes('decisions[]'),
+      'agreement error carries the notes that answer the nested shape', msg.slice(0, 900));
+    clearSessionBindingCache();
+  }
+
   // The real delegation path, through the surface, still produces one envelope.
   const surface = collected.get('cad_check');
   const msg = await messageOf(() => surface.execute({ action: 'parts', args: { versionIds: ['v001'], checks: ['measure'] } }, execOf({ id: 'surface-unbound', cwd: sub })));

@@ -114,15 +114,24 @@ for (const [name, actions] of declared) {
     (catalog?.ops ?? []).map((row) => row.op).join(','));
 
   // "Every action has an example" (Q2): catalog/help used to give required NAMES
-  // only, so a caller still guessed the call shape.
+  // only, so a caller still guessed the call shape. Q3 (2026-12-16): help must
+  // also carry the full nested schema, not just the top-level parameter rows —
+  // otherwise a nested rejected field forced the model to read source.
   const missingExample = (catalog?.ops ?? []).filter((row) => typeof row.example !== 'string' || !row.example.includes(name));
   check(`${name}: every catalog action carries an example`, missingExample.length === 0,
     missingExample.map((row) => row.op).join(', '));
-  const first = (catalog?.ops ?? [])[0];
-  if (first) {
-    const help = await definition.execute({ action: 'help', args: { op: first.op } }, {});
-    check(`${name}: help repeats the example`, typeof help?.example === 'string' && help.example.includes(first.op));
+  let helpChecked = 0;
+  for (const row of catalog?.ops ?? []) {
+    const help = await definition.execute({ action: 'help', args: { op: row.op } }, {});
+    check(`${name}/${row.op}: help carries the full nested schema`,
+      Boolean(help?.schema && typeof help.schema === 'object' && help.schema.properties),
+      JSON.stringify(help?.schema ?? null).slice(0, 120));
+    check(`${name}/${row.op}: help repeats the example`,
+      typeof help?.example === 'string' && help.example.includes(row.op),
+      String(help?.example ?? '').slice(0, 120));
+    helpChecked++;
   }
+  check(`${name}: help checked for every op`, helpChecked === actions.length, `${helpChecked}/${actions.length}`);
 
   // Frozen pairs are a floor, never a ceiling: additions are allowed (and are
   // reported by --write), a removal is the thing 0.2.0 forbids.

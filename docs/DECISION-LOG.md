@@ -10318,3 +10318,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `node --experimental-strip-types scripts/accept-assembly-sequence.mjs` 17/17（manifest 结构 6、声明覆盖/逆序/回退 6、反推/补齐/空 3、报告 wiring/fail 2）；`scripts/accept-assembly-plan.mjs` 8/8（方向/行程/twist/unseat/retract 提取、声明顺序、不可播行、legacy 回退、issues 透传）；`scripts/accept-insert-path.mjs` ALL PASS；`tsc --noEmit`、`node esbuild.mjs`、sandbox build 通过；`accept-ui` 的 `machine` / `machine-contract` 2/2，`playback` / `layout-380` / `navmap` 9/9（合跑 11/11）；`accept-ui-i18n`、`accept-i18n` 全绿。沙箱实拍（planet 语料 863×957 与 380×900，含带 `assemblySequence` 的临时报告）：`v2-nav`（机器 · 5 项）、`v2-explode`（爆炸页签）、`v2-asm-seq-863`（第 3/21 步，来源「检查推导」）、`v2-asm-seq-380-p0` / `v2-asm-seq-380-p06`（第 1/21 步，时间轴由 0 推进到 0.6）。
 
 **影响：** `schemas/assembly-manifest.schema.json`、`src/host/{manifest,insertions,assembly-check,tools}.ts`、`src/client/{assembly,assembly-path,explode,playback,panel,i18n}.ts`、`sandbox/preview/{server,entry}.tsx`、`scripts/accept-assembly-{sequence,plan}.mjs`、`dsh-cad-harness/package.json`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、`DESIGN.md` §20.6、`README*.md`、本记录。无新依赖；旧 run 不可变，未回改历史证据；上一轮同日晚「机器栏 4 项 + 装配清单 BOM 表」的记录由本条取代。
+
+## 2026-12-17：help 与 invalid-input 错误自足——嵌套 schema、notes、可运行 example
+
+**触发条件：** 第 1 条（用户要求“这个必须要先改，而且要举一反三”）；第 4 条（影响所有 surface 的 help/catalog 与错误渲染）。
+
+**要解决的问题：** 一次圣诞树会话中，`cad_assembly help validate` 只返回顶层参数行，模型不知道 `parts[]` 的 `translate/rotate/pose`，只能读 `tools.ts` 源码；`agreement` 的 shape 错误只报 `space.noChecks must be an object`，没有期望字段；为弄清 datum / diameter-match 字段，T2S76–S108 连续 33 step、约 5 分钟读文档和 `lib/index.js`。错误信息把“修一格”变成“再往返一次”，违反了让正确路径成为最短路径的纪律。
+
+**决策内容：**
+
+1. `cad_* help` 统一返回完整嵌套 `schema`（内部 legacy 工具参数规范化成 JSON schema），同时保留顶层 `parameters`；完整 schema 里的描述统一经 `callableProse` 清洗，旧工具名不泄漏。
+2. `SurfaceMeta`/`SurfaceOp` 增加 `helpExample` 与 `helpNotes`；`agreement`、`write`、`validate`、`datums` 这 4 个开放对象/高风险 op 补手写最小示例与字段说明（含 `translate/rotate/pose`、`root.interfaces` 的 check 语义、`space.checks OR noChecks`、`decisions[]`）。
+3. `withOutputContract` 在 `invalid-input` 时自动追加：对应 help 调用、嵌套字段 outline、该 op 的 notes、runnable example。这个路径对所有 CAD surface 生效，不靠逐条错误文案堆砌。
+4. surface-only 工具（`present/defer/invite/evidence`）的扁平参数也交给同一个规范化函数，`help.schema` 只有一种形状。
+
+**理由：** 帮助是模型唯一能看到 legacy op 嵌套字段的位置；只补三条报错会让同类的下一次错误再发生。让错误本身携带完整形状和示例，既省来回，也避免模型去读实现。不改系统提示词、不增加常驻 token。
+
+**依据：** `accept-error-copy` 237/237（新增 validate 嵌套 schema、transform 错误追加字段/示例、agreement shape 错误追加 notes/示例、agreement help 四项表说明）；`accept-cad-all-surfaces` 全绿（每个 op 的 help 都断言完整 schema + example）；`accept-tool-contracts`、`accept-tool-boundary`、`accept-brief-gate`、`accept-error-envelope`、`accept-docs-consistency` 93/93、`accept-docs-parity`、`tsc --noEmit`、`npm run build` 通过；`accept-tool-contracts` 失败的旧 `docs/TOOL-CONTRACTS.md` 漂移已用 `audit-tool-contracts.mjs --write` 同步。
+
+**影响：** `src/host/surface.ts`、`src/host/tool-contract.ts`、`src/host/tools.ts`、`src/host/agreement.ts`、`scripts/accept-{error-copy,cad-all-surfaces}.mjs`、`docs/TOOL-CONTRACTS.md`。无模型/工具 schema 增量；help 只在显式调用时变长，错误信息只在失败时追加。
