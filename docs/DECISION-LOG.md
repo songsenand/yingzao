@@ -10357,3 +10357,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 新增 `scripts/accept-bash-python-env.mjs`，用真实 Cordis service proxy 验证 cad / standard / 无 preset / 未知 preset / 无 session id 五种解析、实时切换 preset、其他 session 不受影响、host `process.env.PATH` 字节不变；用 fake runtime 验证 wrapper 参数与环境传递、sitecustomize 路径、pip 与 `-m pip` 快拒（22/22 PASS）。手工用真实 runtime 跑生成 shim：`sys.executable` 为 pinned venv Python，`numpy 2.5.3`（锁定版，不是 overlay 的 2.5.4），`PIL 13.0.0`（overlay）可见；`python3 -mpip` 退出 2。`npm run typecheck`、`npm run build`、`accept-kernel-context`、`accept-tool-boundary`、`accept-error-copy`、`accept-cad-all-surfaces`、`accept-docs-consistency`、`accept-docs-parity` 通过。
 
 **影响：** `src/host/bash-python.ts`（新）、`src/host/index.ts`、`package.json`（新增 `accept:bash-python-env` 并加入 `accept` 链）、`scripts/accept-bash-python-env.mjs`、`README.md`、`README.en.md`、`DESIGN.md` §26.3c。不新增依赖，不改 `dsh-tool-bash`/`dsh-shell` 源码，不改标准模式的工具、提示词或请求头；shim 文件仅落在 `$DSH_HOME/cad/shims/`。
+
+## 2026-12-17：历史 run 的 stale 几何与 premise 不再要求交付例外；补齐 whyNext
+
+**触发条件：** 第 1 条（用户拍板：“历史轮次的 warning 需要创建 exception 才能交付……两个也要修复”）；第 4 条（影响 delivery-audit、verify findings、export gate 与交付文档）。
+
+**要解决的问题：** `exportGate` 把任何没有 `exceptionId` 的 warn 都判为 blocked。迭代设计后，引用已被替换/退役几何的 run 仍产生 `stale-evidence`，其 checker/profile/manifest 变化也产生 `premise-stale` / `profile-premise-stale`；圣诞树会话最终 10/15 个 run 是 stale，agent 为历史记录写了 stale/premise 例外。同时 `verify/findings.ts` 的 `whyNext` 没有 `premise-stale` / `profile-premise-stale` 分支，模型看到的是默认的“the finding evidence did not match a known rule”，容易被误导成 exception 匹配出错。
+
+**决策内容：**
+
+1. **历史 run 的几何 staleness 只留结构化记录。** `auditDelivery` 把 `runs.stale` 中所有引用 superseded/retired 几何的 run（包括同时引用未变的 stock/当前件的混合引用）视为历史；不再为它们生成 `stale-evidence` warning。`runs.stale` 仍完整保留，当前版本缺证据由 plan P 行、claims、current checks 等当前义务报告，不靠历史计数。
+2. **premise staleness 同样按历史过滤。** 只有 active citations（排除 stock/research 等豁免件、退役件）仍为当前版本的 run 才能产生 `premise-stale` / `profile-premise-stale` warning；引用过期几何的 run 即使 checker/profile 也变了，仍归历史。当前 run 的 premise 变化继续 warn，需要重跑或例外。
+3. **whyNext 补全：** 为 `premise-stale`、`profile-premise-stale`（以及 ledger 的 `make.premise-stale`、`make.profile-stale`）加明确 why/next，不再落未知规则默认文案；`stale-evidence` 分支保留给潜在外部/旧调用但 audit 不再产出它。
+
+**理由：** 证据新鲜度的“当前缺口”必须由当前版本/义务判定；一条引用了已被替换几何的旧 run 本身不构成当前交付缺口，让它每次都要求 exception 是纯历史噪声，也会训练模型随手写例外。whyNext 是错误信息的一部分，缺分支就是把工具内部词表暴露给模型。
+
+**依据：** 新增 `scripts/accept-stale-history.mjs` 11/11：whyNext 两分支非默认文案；只引用旧几何的历史 run 不产生 stale/premise warning、不进 export gate 的 findings/unexplained、仍留在 `runs.stale`；混合旧/新引用的 run 归历史；当前 checker-premise 与 profile-premise 仍 warn 且不回提历史 run。`accept-evidence-core`、`accept-delivery-audit`、`accept-export-gate`（36/36）、`accept-audit-gaps`、`accept-return-shape`、`accept-plugin-issues`、`accept-stale-evidence` 通过；`npm run typecheck`、`npm run build`、`accept-docs-consistency`（93/93）、`accept-docs-parity` 通过。真实圣诞树语料：`runs.stale` 仍列出 10/15，历史几何与历史 premise 不再产生 warning（当前源码变更导致的当前 checker 指纹变化仍按规则提示）。
+
+**影响：** `src/host/delivery-audit.ts`、`src/host/verify/findings.ts`、`scripts/accept-stale-history.mjs`、`package.json`、`docs/llm/delivery.md`、`docs/en/llm/delivery.md`、`DESIGN.md` §23.2。无数据模型/历史 run 回改；`runs.stale` 与证据闭包仍保留历史可见性。

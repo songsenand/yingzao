@@ -2865,7 +2865,9 @@ microscope5 的 69 次运行实测，抓到三个**互相独立**的原因：
 ### 23.2 新增 `delivery_audit` 工具
 
 一次读三个 store + 装配清单，输出 verdict（blocked/attention/ok）与 findings：
-最新同类运行是否红牌、最新版本是否有人验证、过期证据统计、从未被引用的版本、
+最新同类运行是否红牌、最新版本是否有人验证、过期证据统计（历史 run 只保留在
+`runs.stale`，不生成交付 warning；当前 run 的 checker/profile/manifest/contract/agreement
+premise 变化仍报 `premise-stale` / `profile-premise-stale`）、从未被引用的版本、
 契约是否缺 motion-clearance、manifest 节点是否指向旧版本、几何是否比契约检查
 更新、重复运行组，以及**磁盘上有、版本库里没有的网格**（`unregistered-geometry`：
 比最新版本新的判 blocked，更旧的判 warn，豁免用 `exempt: [{path, reason}]` 声明并回显）。

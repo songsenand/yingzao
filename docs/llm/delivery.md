@@ -134,7 +134,9 @@ is no N setting and no polling.
    still means rebuilding the mechanism by hand.
 7. **Run `cad_deliver` (`action: "audit"`) before any delivery claim, and answer its findings.**
    It reads the corpus (not your memory) and returns: failing runs that are
-   still newest of their kind, stale evidence (`stale-evidence`), versions nobody
+   still newest of their kind, **current-premise** staleness (`premise-stale`,
+   `profile-premise-stale`; runs citing replaced/retired geometry are history in
+   `runs.stale`, not a delivery warning), versions nobody
    checked (`versions-never-cited`, `newest-version-unvalidated`), contract gaps
    (`contract-without-motion`, `contract-stale-nodes`), **merged bodies built from
    versions a part has since replaced** (`merged-stale`), repeated runs

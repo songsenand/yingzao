@@ -293,6 +293,25 @@ export async function auditDelivery(
     .map((r) => ({ id: r.id, kind: r.kind, status: r.status, superseded: superseded(r.sourceVersionIds ?? []) }))
     .filter((r) => r.superseded.length > 0);
 
+  // Any run that cites replaced/retired geometry is history for the delivery
+  // gate. Its stale/premise state stays visible through `runs.stale` (and the
+  // current-evidence checks in plan/claims report any real gap left on a current
+  // version), but it must not become a warning that needs an exception on every
+  // iteration. A run that cites only exempt stock/research or retired versions
+  // is history too; a run whose active citations are current can still carry a
+  // current premise warning.
+  const historicalRunIds = new Set(staleRuns.map((r) => r.id));
+  for (const r of runs) {
+    const cited = r.sourceVersionIds ?? [];
+    const activeCited = cited.filter((id) => {
+      if (retiredVersionIds.has(id)) return false;
+      const v = versionById.get(id);
+      if (v?.partId && roleExemptIds.has(v.partId)) return false;
+      return true;
+    });
+    if (r.supersededBy || activeCited.length === 0) historicalRunIds.add(r.id);
+  }
+
   // A part-scope failure is only actionable with its subject. The run entry
   // carries the version ids; the version index carries the part id; the parts
   // index carries the human name. Join them once, here.
@@ -1103,21 +1122,22 @@ export async function auditDelivery(
       `the merged body describes an older design: ${staleMerged.slice(0, 5).map((x) => `${x.id} <- ${x.stale.join(',')}`).join('; ')}` +
       ' — merge again from the current versions, or cite the stale inputs explicitly');
   }
-  if (staleRuns.length > 0) {
-    const sample = staleRuns.slice(-5).map((r) => `${r.id}(${r.kind}, superseded ${r.superseded.join('/')})`);
-    push('warn', 'stale-evidence',
-      `${staleRuns.length}/${runs.length} runs cite geometry that has since been replaced — e.g. ${sample.join(', ')}`);
-  }
-  if (profileStale.size > 0) {
-    const sample = [...profileStale.entries()].slice(0, 5).map(([id, profiles]) => `${id}(${profiles.join('/')})`);
+  // Stale geometry is history (visible in `runs.stale`); no delivery warning
+  // and no explanation exception is required for it.
+  // Premise staleness on a historical run is history too: only current/mixed
+  // runs with live citations can ask for a re-run or an exception.
+  const activeProfileStale = new Map([...profileStale].filter(([id]) => !historicalRunIds.has(id)));
+  const activeNonProfilePremiseStale = nonProfilePremiseStale.filter(([id]) => !historicalRunIds.has(id));
+  if (activeProfileStale.size > 0) {
+    const sample = [...activeProfileStale.entries()].slice(0, 5).map(([id, profiles]) => `${id}(${profiles.join('/')})`);
     push('warn', 'profile-premise-stale',
-      `${profileStale.size}/${runs.length} run(s) used profile(s) whose recorded content hash no longer matches the current profile — ` +
+      `${activeProfileStale.size}/${runs.length} current/mixed run(s) used profile(s) whose recorded content hash no longer matches the current profile — ` +
       `e.g. ${sample.join(', ')}; re-run them before treating their verdicts as evidence`);
   }
-  if (nonProfilePremiseStale.length > 0) {
-    const sample = nonProfilePremiseStale.slice(0, 5).map(([id, ids]) => `${id}(${ids.filter((x) => !x.startsWith('profile:')).join('/')})`);
+  if (activeNonProfilePremiseStale.length > 0) {
+    const sample = activeNonProfilePremiseStale.slice(0, 5).map(([id, ids]) => `${id}(${ids.filter((x) => !x.startsWith('profile:')).join('/')})`);
     push('warn', 'premise-stale',
-      `${nonProfilePremiseStale.length}/${runs.length} run(s) rest on a checker/manifest/contract/agreement premise that is no longer current — ` +
+      `${activeNonProfilePremiseStale.length}/${runs.length} current/mixed run(s) rest on a checker/manifest/contract/agreement premise that is no longer current — ` +
       `e.g. ${sample.join(', ')}; re-run them before treating their verdicts as evidence`);
   }
   // A motion run without its input is result-only: you can read what happened,

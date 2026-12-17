@@ -40,6 +40,26 @@ export function whyNext(code: string): WhyNext {
         why: ['a run cites a version that has since been replaced', 'the check was not re-run after the edit'],
         next: ['re-run the affected check on the current version'],
       };
+    case 'premise-stale':
+      return {
+        why: ['a run rests on a checker, manifest, contract or agreement premise that changed after it ran'],
+        next: ['re-run the affected check under the current premise', 'or retire the historical run'],
+      };
+    case 'profile-premise-stale':
+      return {
+        why: ['the process profile recorded by this run no longer matches the current profile content'],
+        next: ['re-run the check with the current profile', 'or restore the profile the run used'],
+      };
+    case 'make.premise-stale':
+      return {
+        why: ['the only run for this part rests on a checker/manifest/contract premise that changed'],
+        next: ['re-run the check under the current premise', 'or record why this verdict still stands'],
+      };
+    case 'make.profile-stale':
+      return {
+        why: ['the only run for this part used a profile whose current content hash changed'],
+        next: ['re-run the check with the current profile', 'or restore the profile the run used'],
+      };
     case 'stale-contract':
       return {
         why: [
