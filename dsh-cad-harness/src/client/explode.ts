@@ -17,7 +17,7 @@
 // axis+direction and give each enough displacement to clear its neighbour by a
 // gap. Deterministic, so a screenshot at the same slider value is reproducible.
 import * as THREE from 'three';
-import { motionFromInsertion, type ReportInsertion } from './assembly-path';
+import { motionFromInsertion, type ReportInsertion } from './assembly-path.ts';
 
 export interface ExplodeStep {
   /** Unit direction away from the base. Zero means the part stays. */
@@ -185,8 +185,97 @@ export function planExplosion(
       if (dir.lengthSq() < 1e-12) return;
       steps[i] = { dir: dir.normalize(), span: Math.max(0, hint.span) };
     });
+    // A measured clearance can leave a coaxial stack visually piled; pack the
+    // declared boxes with padding so the exploded view is readable at 100%.
+    packDeclaredGaps(parts, steps, hints, Math.max(radius * 0.14, 2));
   }
   return steps;
+}
+
+/**
+ * Visual packing for declared paths: wrap each part in its authored AABB and
+ * keep a padded gap between neighbours that travel in the same direction.
+ *
+ * The check's declared `span` answers "does the part leave its own envelope",
+ * not "will two coaxial parts be readable on screen": parts that share a
+ * direction often move by similar distances and stay piled. This pass treats
+ * each part's box as a pack cell and pushes an overlapping neighbour further
+ * out along the same direction by the smallest amount that clears the padded
+ * box. It is a VISUAL rule only (the assembly check still owns the measured
+ * path); parts without a declared hint, and groups without any hint, keep the
+ * geometric planner (already packed with its own gap) untouched.
+ */
+function packDeclaredGaps(
+  parts: readonly ExplodePartInput[],
+  steps: ExplodeStep[],
+  hints: readonly (ExplodeHint | undefined)[] | undefined,
+  padding: number,
+): void {
+  if (!hints) return;
+  const hinted = new Set<number>();
+  hints.forEach((hint, i) => { if (hint && !hint.hold && steps[i]) hinted.add(i); });
+  if (hinted.size === 0) return;
+
+  const groups = new Map<string, number[]>();
+  steps.forEach((step, i) => {
+    if (step.dir.lengthSq() < 1e-12 || !parts[i]) return;
+    const key = step.dir.toArray().map((v) => Math.round(v * 1000) / 1000).join(',');
+    const list = groups.get(key) ?? [];
+    list.push(i);
+    groups.set(key, list);
+  });
+
+  type Interval = { min: number; max: number };
+  const extent = (centre: THREE.Vector3, size: THREE.Vector3, n: THREE.Vector3): Interval => {
+    const half = (Math.abs(n.x) * size.x + Math.abs(n.y) * size.y + Math.abs(n.z) * size.z) / 2;
+    const mid = centre.dot(n);
+    return { min: mid - half, max: mid + half };
+  };
+  const overlap = (a: Interval, b: Interval): boolean =>
+    a.min < b.max - 1e-9 && a.max > b.min + 1e-9;
+
+  for (const group of groups.values()) {
+    if (group.length < 2 || !group.some((i) => hinted.has(i))) continue;
+    // Sort along the travel direction by the AUTHORED position, nearest the
+    // base first. The slider interpolates every span linearly, so final order
+    // must equal assembled order: only then does a gap open monotonically
+    // instead of closing and reopening. Sorting by `centre + span` put an
+    // inner part with a large measured span (a pin at z 85..110, span 25) past
+    // the lid it starts inside at home (z 107..110, span 3.5) — so the pin was
+    // scheduled above the lid, and at 54% it was drawn piercing the plate.
+    // Lateral overlap is checked below: parts that are laterally clear (the
+    // planets around the sun, different levers, ...) are left alone — PADDING
+    // is a gap along the pack axis, not an inflated box that pushes sideways.
+    group.sort((a, b) => {
+      const pa = parts[a]!.centre.dot(steps[a]!.dir);
+      const pb = parts[b]!.centre.dot(steps[b]!.dir);
+      return (pa - pb) || (a - b);
+    });
+    for (let ii = 0; ii < group.length; ii++) {
+      const i = group[ii]!;
+      const dir = steps[i]!.dir;
+      const sizeI = parts[i]!.size ?? new THREE.Vector3();
+      // Orthonormal lateral basis for this direction.
+      const ref = Math.abs(dir.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+      const u = new THREE.Vector3().crossVectors(ref, dir).normalize();
+      const v = new THREE.Vector3().crossVectors(dir, u).normalize();
+      for (let jj = 0; jj < ii; jj++) {
+        const j = group[jj]!;
+        const sizeJ = parts[j]!.size ?? new THREE.Vector3();
+        // Lateral overlap does not change while a part slides along dir.
+        if (!overlap(extent(parts[i]!.centre, sizeI, u), extent(parts[j]!.centre, sizeJ, u))
+          || !overlap(extent(parts[i]!.centre, sizeI, v), extent(parts[j]!.centre, sizeJ, v))) continue;
+        // The moved box gets a padded interval along dir; push it just past the
+        // far side of the already-placed neighbour.
+        const iBase = extent(parts[i]!.centre, sizeI, dir);
+        const jBase = extent(parts[j]!.centre, sizeJ, dir);
+        const jFar = jBase.max + steps[j]!.span;
+        const iNear = iBase.min + steps[i]!.span;
+        const need = jFar + padding - iNear;
+        if (need > 0) steps[i]!.span += need + 1e-6;
+      }
+    }
+  }
 }
 
 /** Offset to add to the authored position. `factor` is 0..1. */

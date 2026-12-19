@@ -26,12 +26,19 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { createScene, partColor, type SceneHandle } from './playback';
 import { fitBoxDistance } from './fit';
 import { sharedMeshCache } from './mesh-cache';
-import { fitBench, type BenchBox, type BenchCell, type BenchPlan, type BenchTone } from './contract-bench';
+import {
+  fitBenchWithTable, type BenchBox, type BenchCell, type BenchGroundLayout,
+  type BenchPlan, type BenchTable, type BenchTone, groundPadding,
+} from './contract-bench';
+import { disposeAssemblyTable, makeAssemblyTable } from './assembly-table';
 import { ViewportOverlay } from './overlay';
 import { cameraUpFor, viewDirection, type AxisSnap, type StandardView } from './view-orientation';
 import { t as tr } from './i18n.ts';
 import { SCENE, T } from './tokens.ts';
 import { btn } from './controls.ts';
+import { ViewportRightRail } from './viewport-rail.tsx';
+import { ViewportToolRail } from './viewport-tool-rail.tsx';
+import { downloadCanvasPng } from './capture';
 
 /** One part as the bench receives it (the panel owns all wording). */
 export interface BenchPartView {
@@ -163,7 +170,16 @@ export function ContractBench(props: {
   onPick: (id: string | null) => void;
   background?: string;
   shotLabel: string;
+  /** Filename identity for 存图; the caller owns it (usually the check run id). */
+  fileBase?: string;
   onScreenshot?: (canvas: HTMLCanvasElement, label: string) => void;
+  /** Current ground preset, so the bench keeps the same 视图 / 背景 rail as the machine preview. */
+  backgroundId?: string | null;
+  onPickBackground?: (id: string | null) => void;
+  /** Enter the assembly demo for this check (parts fly up from the bench table). */
+  onAssembly?: () => void;
+  /** Report the table layout so the assembly intro can start from the same ground. */
+  onGroundLayout?: (layout: BenchGroundLayout) => void;
 }): React.ReactElement {
   const mountRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -171,8 +187,10 @@ export function ContractBench(props: {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(0);
-  const [scale, setScale] = useState(1);
   const [sideHot, setSideHot] = useState(false);
+  // The side list floats over the bench; collapsing it gives the model back and
+  // is the first thing a narrow stage needs (it used to cover the view buttons).
+  const [sideOpen, setSideOpen] = useState(false);
   const viewRef = useRef<{ top: () => void; iso: () => void; look: (v: StandardView | AxisSnap) => void } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -210,6 +228,7 @@ export function ContractBench(props: {
     const pickables: THREE.Object3D[] = [];
     const cleanupFns: (() => void)[] = [];
     let boxes: BenchBox[] = [];
+    let tableGroup: THREE.Group | null = null;
     let lastAspect = 0;
     let plateGeo: THREE.BufferGeometry | null = null;
     let plateW = 96;
@@ -259,7 +278,13 @@ export function ContractBench(props: {
     };
 
     /** Place meshes/placards for `plan` (already at `scale`) and (re)frame. */
-    const apply = (plan: BenchPlan, usedScale: number, refit: boolean): void => {
+    const apply = (
+      plan: BenchPlan,
+      usedScale: number,
+      table: BenchTable,
+      bounds: { minX: number; maxX: number; minY: number; maxY: number },
+      refit: boolean,
+    ): void => {
       cells.clear();
       let topZ = 0;
       for (const c of plan.cells) cells.set(c.id, c);
@@ -281,15 +306,27 @@ export function ContractBench(props: {
       }
       // The place the bench was scaled to fill: its own footprint cap.
       const { w, h } = size();
-      const capW = 1000;
-      const capD = capW / (w / h);
+      if (tableGroup) {
+        handle.scene.remove(tableGroup);
+        disposeAssemblyTable(tableGroup);
+        tableGroup = null;
+      }
+      tableGroup = makeAssemblyTable(table, tr('bench.assemblyTable'));
+      handle.scene.add(tableGroup);
       const extent = new THREE.Box3(
-        new THREE.Vector3(-capW / 2, -capD / 2, 0),
-        new THREE.Vector3(capW / 2, capD / 2, Math.max(topZ, plateH + 1, 1)),
+        new THREE.Vector3(bounds.minX, bounds.minY, 0),
+        new THREE.Vector3(bounds.maxX, bounds.maxY, Math.max(topZ, plateH + 1, 1)),
       );
       benchExtent = extent.clone();
       applyZoomLimits(extent);
-      handle.setBounds(extent, { tightGround: true });
+      const siteW = bounds.maxX - bounds.minX;
+      const siteD = bounds.maxY - bounds.minY;
+      const pad = groundPadding(siteW, siteD);
+      const ground = {
+        minX: bounds.minX - pad, maxX: bounds.maxX + pad,
+        minY: bounds.minY - pad, maxY: bounds.maxY + pad,
+      };
+      handle.setBounds(extent, { tightGround: true, ground: { ...bounds, padding: pad } });
       handle.camera.aspect = w / h;
       handle.camera.updateProjectionMatrix();
       if (refit && !userMoved) {
@@ -306,7 +343,12 @@ export function ContractBench(props: {
         handle.camera.position.copy(center).addScaledVector(dir, Math.max(distance, 1));
         handle.controls.update();
       }
-      setScale(usedScale);
+      propsRef.current.onGroundLayout?.({
+        scale: usedScale,
+        cells: plan.cells.map((c) => ({ id: c.id, x: c.partX, y: c.partY })),
+        table,
+        bounds,
+      });
       const cam = handle.camera;
       cam.updateMatrixWorld(true);
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
@@ -317,6 +359,14 @@ export function ContractBench(props: {
         camera: cam.position.toArray(),
         target: handle.controls.target.toArray(),
         aspect: cam.aspect,
+        table,
+        bounds,
+        ground: {
+          ...ground,
+          width: ground.maxX - ground.minX,
+          depth: ground.maxY - ground.minY,
+          padding: pad,
+        },
         cells: plan.cells.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.cellW, d: c.cellD })),
         // Placard-centre screen coordinates (canvas px) for the acceptance
         // scenario's synthetic pointer.
@@ -339,8 +389,8 @@ export function ContractBench(props: {
       if (Math.abs(aspect - lastAspect) < 0.02 && refit) return;
       lastAspect = aspect;
       const capW = 1000;
-      const fit = fitBench(boxes, { aspect, capW, capD: capW / aspect, plateW, plateDepth: plateH + 4 });
-      apply(fit.plan, fit.scale, refit);
+      const fit = fitBenchWithTable(boxes, { aspect, capW, capD: capW / aspect, plateW, plateDepth: plateH + 4 });
+      apply(fit.plan, fit.scale, fit.table, fit.bounds, refit);
     };
 
     void (async () => {
@@ -416,8 +466,8 @@ export function ContractBench(props: {
       const { w, h } = size();
       lastAspect = w / h;
       const capW = 1000;
-      const fit = fitBench(boxes, { aspect: lastAspect, capW, capD: capW / lastAspect, plateW, plateDepth: plateH + 4 });
-      apply(fit.plan, fit.scale, true);
+      const fit = fitBenchWithTable(boxes, { aspect: lastAspect, capW, capD: capW / lastAspect, plateW, plateDepth: plateH + 4 });
+      apply(fit.plan, fit.scale, fit.table, fit.bounds, true);
 
       const ro = new ResizeObserver(() => {
         if (dead) return;
@@ -581,6 +631,7 @@ export function ContractBench(props: {
       for (const fn of cleanupFns) fn();
       for (const t of textures) t.dispose();
       for (const g of madeGeometries) g.dispose();
+      if (tableGroup) { disposeAssemblyTable(tableGroup); tableGroup = null; }
       for (const m of meshes.values()) (m.material as THREE.Material).dispose();
       for (const p of plates.values()) (p.material as THREE.Material).dispose();
       const tip = tipRef.current;
@@ -612,6 +663,15 @@ export function ContractBench(props: {
     if (!st || !propsRef.current.onScreenshot) return;
     propsRef.current.onScreenshot(st.handle.renderer.domElement, propsRef.current.shotLabel);
   };
+  const saveShot = (): void => {
+    const st = liveRef.current;
+    if (!st) return;
+    downloadCanvasPng(st.handle.renderer.domElement, [propsRef.current.fileBase ?? 'contract-bench'], 'shot');
+  };
+  const sideShown = props.side.filter((it) => it.onBench).length;
+  const sideTitle = props.side.length > sideShown
+    ? tr('ui.parts.titleOf', { shown: sideShown, total: props.side.length })
+    : tr('ui.parts.title', { count: sideShown });
 
   return (
     <div style={{ position: 'absolute', inset: 0, background: 'transparent' }}>
@@ -630,48 +690,32 @@ export function ContractBench(props: {
           {err}
         </div>
       )}
-      {ready > 0 && scale > 0 && (
-        <div
-          data-bench-scale="1"
-          title={tr('bench.scaleTitle')}
-          style={{
-            position: 'absolute', left: 8, top: 132, zIndex: 4, pointerEvents: 'none',
-            fontSize: 10, color: SCENE.benchInk, background: SCENE.benchPlate,
-            border: `1px solid ${SCENE.benchEdge}`, borderRadius: 5, padding: '2px 6px',
-          }}
-        >
-          {tr('bench.scale', { s: scale < 1 ? scale.toFixed(2) : scale.toFixed(1) })}
-        </div>
-      )}
-      {/* Common viewport buttons: the bench has its own camera, so 俯视（平面图）,
-          立体（默认台面视角）and 复原 have to live here too. */}
-      {ready > 0 && (
-        <div
-          data-bench-tools="1"
-          style={{
-            // Same corner as the part/playback view controls; the left is
-            // reserved for the screenshot chip and the bench's contract head.
-            position: 'absolute', right: 8, top: 8, zIndex: 7,
-            display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end',
-          }}
-        >
+      {/* RIGHT RAIL: the same 视图 / 背景 chips, popovers and sizes as the part
+          and machine viewports, with the 零件 list as the third chip. The bench
+          used to have its own 顶 / 等轴 / 复原视图 column, so the same camera
+          controls read differently inside one machine. */}
+      {/* The right rail is part of the viewport from the first frame. Gating it
+          on `ready` made the side chip (and the shared 视图 / 背景 pair) appear
+          only after the meshes landed, unlike every other viewport. */}
+      <ViewportRightRail
+        backgroundId={props.backgroundId}
+        onPickBackground={props.onPickBackground}
+        onLook={(view) => viewRef.current?.look(view)}
+        onReset={() => viewRef.current?.iso()}
+        extra={!sideOpen && (
           <button
-            type="button" data-bench-view="top" title={tr('bench.viewTopTitle')}
-            onClick={() => viewRef.current?.top()}
-            {...btn({ variant: 'chip', size: 'sm', strip: true })}
-          >{tr('ui.view.top')}</button>
-          <button
-            type="button" data-bench-view="iso" title={tr('bench.viewIsoTitle')}
-            onClick={() => viewRef.current?.iso()}
-            {...btn({ variant: 'chip', size: 'sm', strip: true })}
-          >{tr('ui.view.iso')}</button>
-          <button
-            type="button" data-bench-view="reset" title={tr('bench.viewResetTitle')}
-            onClick={() => viewRef.current?.iso()}
-            {...btn({ variant: 'chip', size: 'sm', strip: true })}
-          >{`⤾ ${tr('ui.view.home')}`}</button>
-        </div>
-      )}
+            type="button"
+            data-bench-side="1"
+            data-bench-side-toggle="1"
+            aria-expanded={false}
+            title={tr('bench.sideExpandTitle')}
+            onClick={() => setSideOpen(true)}
+            {...btn({ variant: 'chip', size: 'xs' }, { pointerEvents: 'auto' })}
+          >
+            {tr('ui.parts.label')}
+          </button>
+        )}
+      />
       {/* Hover tooltip: DOM so it is crisp and assertable; the placard text is
           in the scene so a screenshot still carries names and states. */}
       <div
@@ -687,76 +731,96 @@ export function ContractBench(props: {
         <div ref={titleRef} style={{ fontWeight: 600, marginBottom: 3 }} />
         <div ref={bodyRef} style={{ color: SCENE.benchInkSoft, fontSize: 10.5 }} />
       </div>
-      {ready > 0 && props.onScreenshot && (
-        <button
-          type="button"
-          data-bench-shot="1"
-          title={tr('bench.shotTitle')}
-          onClick={shot}
-          // The same top-left screenshot chip as the part/playback viewports.
-          {...btn({ variant: 'chip', size: 'sm', strip: true }, {
-            position: 'absolute', top: 8, left: 8, zIndex: 6,
-          })}
+      {/* Left rail: the shared capture pair (截图 / 存图), then 装配. */}
+      {(props.onScreenshot || props.onAssembly || props.fileBase) && (
+        <ViewportToolRail
+          railData={{ 'data-bench-rail': '1' }}
+          onScreenshot={props.onScreenshot ? shot : undefined}
+          shotDisabled={ready === 0}
+          shotTitle={tr('bench.shotTitle')}
+          onSaveShot={saveShot}
+          saveDisabled={ready === 0}
+          shotData={{ 'data-bench-shot': '1' }}
+          saveData={{ 'data-bench-save': '1' }}
         >
-          {tr('ui.tool.screenshot')}
-        </button>
-      )}
-      {/* The side list FLOATS over the viewport: a 190px translucent panel that
-          gets more transparent while the pointer is on it, so the bench behind
-          can still be seen while you scan or point at a row. */}
-      <div
-        data-bench-side="1"
-        data-hot={sideHot ? '1' : '0'}
-        onMouseEnter={() => setSideHot(true)}
-        onMouseLeave={() => setSideHot(false)}
-        style={{
-          position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
-          width: 190, zIndex: 6,
-          // Never taller than 75% of the viewport: 40 rows were taller than the
-          // stage and the bottom of the list sat outside it. Vertically centred
-          // so 75% + the header can never overflow either edge.
-          maxHeight: '75%', overflowY: 'auto', padding: '6px 4px 8px',
-          fontSize: 11, borderRadius: 8, border: `1px solid ${T.line}`,
-          background: T.plate, boxShadow: T.shadowMd, backdropFilter: 'blur(3px)',
-          // Resting: translucent enough to see the bench through it. Hovering it
-          // is for READING, so it becomes opaque — the previous direction was
-          // backwards (0.84 resting, 0.42 while pointing at it = unreadable).
-          opacity: sideHot ? 0.98 : 0.4, transition: 'opacity .15s ease',
-        }}
-      >
-        <div style={{ fontSize: 10, color: T.muted, padding: '0 6px 4px' }}>
-          {tr('bench.sideTitle', { n: props.side.length })}
-        </div>
-        {props.side.map((it) => {
-          const on = it.id === props.selected;
-          return (
+          {props.onAssembly && (
             <button
-              key={it.id}
               type="button"
-              data-bench-row={it.id}
-              data-on-bench={it.onBench ? '1' : '0'}
-              onClick={() => props.onPick(it.id)}
-              title={it.onBench ? it.name : tr('bench.sideOffBench')}
+              data-bench-assembly="1"
+              title={tr('ui.machine.assemblyTitle')}
+              onClick={props.onAssembly}
+              {...btn({ variant: 'chip', size: 'sm', strip: true })}
+            >
+              {tr('ui.machine.assembly')}
+            </button>
+          )}
+        </ViewportToolRail>
+      )}
+      {/* The parts list, collapsed by default. Open = the same translucent
+          panel (rest 0.4 → hover 0.98) as the 整机 legend, starting in the same
+          60px slot under the right rail. */}
+      {ready > 0 && sideOpen && (
+        <div
+          data-bench-side="1"
+          data-hot={sideHot ? '1' : '0'}
+          onMouseEnter={() => setSideHot(true)}
+          onMouseLeave={() => setSideHot(false)}
+          style={{
+            position: 'absolute', right: 8, top: 69, zIndex: 4, width: 190,
+            maxHeight: '62%', overflowY: 'auto',
+            padding: '3px 4px 8px',
+            fontSize: 10, lineHeight: '15px', borderRadius: 6, border: `1px solid ${T.line}`,
+            background: T.plate, boxShadow: T.shadowSm, backdropFilter: 'blur(3px)',
+            opacity: sideHot ? 0.98 : 0.4, transition: 'opacity .15s ease',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px 3px', borderBottom: `1px solid ${T.divider}` }}>
+            <button
+              type="button"
+              data-bench-side-toggle="1"
+              aria-expanded={true}
+              title={tr('bench.sideCollapseTitle')}
+              onClick={() => setSideOpen(false)}
               style={{
-                display: 'flex', alignItems: 'center', gap: 5, width: '100%', textAlign: 'left',
-                background: on ? T.activeSoft : 'transparent', border: 'none', borderRadius: 5,
-                padding: '2px 6px', cursor: 'pointer', color: it.onBench ? T.ink : T.muted,
-                opacity: it.onBench ? 1 : 0.75, fontSize: 11, lineHeight: 1.5,
+                flex: 1, minWidth: 0, textAlign: 'left', cursor: 'pointer',
+                background: 'transparent', border: 'none', padding: 0,
+                font: 'inherit', fontSize: 10, color: T.muted, fontWeight: 600,
               }}
             >
-              <span style={{
-                flex: 'none', width: 6, height: 6, borderRadius: 3,
-                background: it.tone === 'ok' ? T.ok : it.tone === 'bad' ? T.danger
-                  : it.tone === 'warn' ? T.warn : T.muted,
-              }} />
-              <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {it.name}
-              </span>
-              {it.badge && <span style={{ flex: 'none', fontSize: 10, color: it.tone === 'bad' ? T.danger : T.muted }}>{it.badge}</span>}
+              {sideTitle} ▾
             </button>
-          );
-        })}
-      </div>
+          </div>
+          {props.side.map((it) => {
+            const on = it.id === props.selected;
+            return (
+              <button
+                key={it.id}
+                type="button"
+                data-bench-row={it.id}
+                data-on-bench={it.onBench ? '1' : '0'}
+                onClick={() => props.onPick(it.id)}
+                title={it.onBench ? it.name : tr('bench.sideOffBench')}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 5, width: '100%', textAlign: 'left',
+                  background: on ? T.activeSoft : 'transparent', border: 'none', borderRadius: 5,
+                  padding: '1px 4px', cursor: 'pointer', color: it.onBench ? T.ink : T.muted,
+                  opacity: it.onBench ? 1 : 0.75, fontSize: 11, lineHeight: 1.5,
+                }}
+              >
+                <span style={{
+                  flex: 'none', width: 6, height: 6, borderRadius: 3,
+                  background: it.tone === 'ok' ? T.ok : it.tone === 'bad' ? T.danger
+                    : it.tone === 'warn' ? T.warn : T.muted,
+                }} />
+                <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {it.name}
+                </span>
+                {it.badge && <span style={{ flex: 'none', fontSize: 10, color: it.tone === 'bad' ? T.danger : T.muted }}>{it.badge}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

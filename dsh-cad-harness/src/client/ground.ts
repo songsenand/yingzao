@@ -201,3 +201,38 @@ export function buildGroundGrid(radius: number, cells = 12): THREE.LineSegments 
   grid.position.z = radius * 0.0005;
   return grid;
 }
+
+/**
+ * A rectangular grid exactly covering `width × depth` (centered on the local
+ * origin). Used by the bench/assembly views, whose work site is a rectangle
+ * plus a padding margin rather than the old square `6r` frame.
+ */
+export function buildGroundGridRect(width: number, depth: number, cells = 12): THREE.LineSegments {
+  const w = Math.max(width, 1e-3);
+  const d = Math.max(depth, 1e-3);
+  const step = Math.max(w, d) / Math.max(1, cells);
+  const nx = Math.max(1, Math.round(w / step));
+  const ny = Math.max(1, Math.round(d / step));
+  const cw = w / nx;
+  const cd = d / ny;
+  const points: number[] = [];
+  for (let i = 0; i <= nx; i++) {
+    const x = -w / 2 + i * cw;
+    points.push(x, -d / 2, 0, x, d / 2, 0);
+  }
+  for (let j = 0; j <= ny; j++) {
+    const y = -d / 2 + j * cd;
+    points.push(-w / 2, y, 0, w / 2, y, 0);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const material = new THREE.LineBasicMaterial({
+    color: SCENE.gridInk,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
+  const grid = new THREE.LineSegments(geometry, material);
+  grid.name = 'ground-grid';
+  return grid;
+}

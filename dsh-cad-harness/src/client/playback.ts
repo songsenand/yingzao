@@ -21,7 +21,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { creaseLineGeometry } from './edges';
-import { buildGroundGrid } from './ground';
+import { buildGroundGrid, buildGroundGridRect } from './ground';
 import { defaultBackgroundId, VIEWPORT_BACKGROUNDS } from './lighting';
 import {
   applyBackground, attachStudioLights, aimShadowRig, backgroundFromHex, configureShadowRig, configureStudioRenderer,
@@ -29,7 +29,9 @@ import {
 import { withProject } from './project';
 import { placementEuler } from './placement';
 import { hintsFromCheck, planExplosion } from './explode';
-import { resolveAssemblyPlan, type AssemblyPlan, type AssemblyCheckReportLike, type MotionPath } from './assembly-path';
+import { resolveAssemblyPlan, type AssemblyPlan, type AssemblyCheckReportLike, type MotionPath } from './assembly-path.ts';
+import { groundPadding, type BenchGroundLayout, type BenchTable } from './contract-bench';
+import { disposeAssemblyTable, makeAssemblyTable } from './assembly-table';
 import { sharedMeshCache } from './mesh-cache';
 import type { ShotFrame } from './shot-caption';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
@@ -40,6 +42,78 @@ import { isDarkTheme, resolveCssColor } from './theme.ts';
 import { downloadAnimation, exportAnimation } from './anim-export';
 import { runFacts, type RunEvent, type RunFact, type RunFacts, type RunKeyframe, type RunTone } from './run-facts';
 import { buildRunChart, RunChart } from './run-chart';
+import { ViewportRightRail } from './viewport-rail.tsx';
+import { ViewportToolRail } from './viewport-tool-rail.tsx';
+import { VIEWPORT_ACTIONS } from './viewport-actions';
+import { downloadCanvasPng } from './capture';
+import { useEscapeDismiss, usePopoverDismiss } from './popover';
+
+// -------------------------------------------------------------- floor helpers
+
+const _floorCorner = new THREE.Vector3();
+
+/**
+ * Lowest world-space z of an object's local box under its current transform.
+ * Used by both the exploded and the assembly views so a move can never draw a
+ * part below the fixed ground/table plane.
+ */
+function lowestZOfBox(box: THREE.Box3, mesh: THREE.Object3D): number {
+  mesh.updateMatrix();
+  let min = Infinity;
+  for (let i = 0; i < 8; i++) {
+    _floorCorner.set(
+      i & 1 ? box.max.x : box.min.x,
+      i & 2 ? box.max.y : box.min.y,
+      i & 4 ? box.max.z : box.min.z,
+    ).applyMatrix4(mesh.matrix);
+    if (_floorCorner.z < min) min = _floorCorner.z;
+  }
+  return min;
+}
+
+/** Lowest world z a raw box reaches at a given (display-space) pose. */
+function lowestZOfPose(
+  box: THREE.Box3,
+  pos: THREE.Vector3,
+  quat: THREE.Quaternion,
+  scale: number,
+): number {
+  let min = Infinity;
+  for (let i = 0; i < 8; i++) {
+    _floorCorner.set(
+      i & 1 ? box.max.x : box.min.x,
+      i & 2 ? box.max.y : box.min.y,
+      i & 4 ? box.max.z : box.min.z,
+    ).applyQuaternion(quat).multiplyScalar(scale).add(pos);
+    if (_floorCorner.z < min) min = _floorCorner.z;
+  }
+  return min;
+}
+
+/**
+ * Take a validated motion (real mm) into the view's display space. A uniform
+ * display scale scales the whole trajectory, and only the twist axis point
+ * also needs the scene offset (its direction is translation-invariant).
+ */
+function decorateMotionPath(motion: MotionPath, scale: number, offset: THREE.Vector3): MotionPath {
+  return {
+    ...motion,
+    span: motion.span * scale,
+    ...(typeof motion.unseatMm === 'number' ? { unseatMm: motion.unseatMm * scale } : {}),
+    ...(motion.retract
+      ? { retract: { axis: motion.retract.axis.clone(), distanceMm: motion.retract.distanceMm * scale } }
+      : {}),
+    ...(motion.twist
+      ? {
+          twist: {
+            angleDeg: motion.twist.angleDeg,
+            axisDir: motion.twist.axisDir.clone(),
+            axisPoint: motion.twist.axisPoint.clone().multiplyScalar(scale).add(offset),
+          },
+        }
+      : {}),
+  };
+}
 
 // U21 follow-up: run artifacts are immutable; switching playback back and forth
 // must not re-download the same part STLs. Shared with the version cache so the
@@ -64,11 +138,14 @@ export interface SceneHandle {
   bounds: THREE.Box3 | null;
   /**
    * Record the scene bounds (floor height, grid). `tightGround` sizes the floor
-   * and its grid to the box's own footprint (the contract bench lays parts out
-   * across a wide, flat area; the 6×-radius floor it inherits from the part
-   * viewport made the bench look like a postage stamp on a plaza).
+   * and its grid to the box's own footprint; `ground` draws both on an explicit
+   * work-site rectangle (parts layout + table) expanded by its padding. The
+   * bench and assembly views use the same explicit rect so their sites match.
    */
-  setBounds: (box: THREE.Box3, opts?: { tightGround?: boolean }) => void;
+  setBounds: (box: THREE.Box3, opts?: {
+    tightGround?: boolean;
+    ground?: { minX: number; maxX: number; minY: number; maxY: number; padding?: number };
+  }) => void;
   /** Clip every part material with this plane (null restores full geometry). */
   setClip: (plane: THREE.Plane | null) => void;
   /** Snap the camera to a named view, same directions as the part viewport. */
@@ -274,7 +351,11 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
    * (a replay is not a turntable; the run has its own coordinates) and the key
    * light is aimed at the scene centre every frame in the render loop.
    */
-  const decorate = (box: THREE.Box3, tightGround = false) => {
+  const decorate = (
+    box: THREE.Box3,
+    tightGround = false,
+    groundSpec?: { minX: number; maxX: number; minY: number; maxY: number; padding?: number },
+  ) => {
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
@@ -292,8 +373,26 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     }
     const span = Math.max(box.getSize(new THREE.Vector3()).x, box.getSize(new THREE.Vector3()).y);
     const size = tightGround ? Math.max(span * 1.35, 10) : Math.max(radius * 6, 10);
-    ground.scale.set(size, size, 1);
-    ground.position.set(center.x, center.y, box.min.z - Math.max(radius * 0.001, 0.001));
+    const groundZ = box.min.z - Math.max(radius * 0.001, 0.001);
+    let groundCenterX = center.x;
+    let groundCenterY = center.y;
+    let groundWidth = size;
+    let groundDepth = size;
+    let rectangular = false;
+    if (groundSpec) {
+      const pad = Math.max(0, groundSpec.padding ?? 0);
+      const minX = groundSpec.minX - pad;
+      const maxX = groundSpec.maxX + pad;
+      const minY = groundSpec.minY - pad;
+      const maxY = groundSpec.maxY + pad;
+      groundWidth = Math.max(maxX - minX, 1e-3);
+      groundDepth = Math.max(maxY - minY, 1e-3);
+      groundCenterX = (minX + maxX) / 2;
+      groundCenterY = (minY + maxY) / 2;
+      rectangular = true;
+    }
+    ground.scale.set(groundWidth, groundDepth, 1);
+    ground.position.set(groundCenterX, groundCenterY, groundZ);
     // Test hooks: the sandbox asserts that the floor really is the assembly's
     // lowest point (a floor measured before the pose floated the model, 2026-12-09).
     (mount as unknown as { __groundZ?: number }).__groundZ = ground.position.z;
@@ -306,10 +405,14 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
       groundGrid.geometry.dispose();
       (groundGrid.material as THREE.Material).dispose();
     }
-    // buildGroundGrid(r) draws a 6r square; tightGround wants ~1.3 × the footprint.
-    groundGrid = buildGroundGrid(tightGround ? span * 0.22 : radius, 12);
+    // buildGroundGrid(r) draws a 6r square; tightGround wants ~1.3 × the
+    // footprint. Explicit work sites get a rectangular grid exactly covering
+    // the site + padding.
+    groundGrid = rectangular
+      ? buildGroundGridRect(groundWidth, groundDepth, 12)
+      : buildGroundGrid(tightGround ? span * 0.22 : radius, 12);
     groundGrid.name = 'playback-ground-grid';
-    groundGrid.position.set(center.x, center.y, ground.position.z + Math.max(radius * 0.0008, 0.0005));
+    groundGrid.position.set(groundCenterX, groundCenterY, ground.position.z + Math.max(radius * 0.0008, 0.0005));
     (groundGrid.material as THREE.LineBasicMaterial).opacity = 0.38;
     scene.add(groundGrid);
 
@@ -388,7 +491,10 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     frame,
     frameBox,
     get bounds() { return bounds; },
-    setBounds: (box: THREE.Box3, opts?: { tightGround?: boolean }) => { bounds = box.clone(); decorate(box, Boolean(opts?.tightGround)); },
+    setBounds: (box: THREE.Box3, opts?: {
+      tightGround?: boolean;
+      ground?: { minX: number; maxX: number; minY: number; maxY: number; padding?: number };
+    }) => { bounds = box.clone(); decorate(box, Boolean(opts?.tightGround), opts?.ground); },
     setClip,
     look,
     setEdgeInk,
@@ -434,22 +540,6 @@ function speedColor(t: number): [number, number, number] {
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 }
 
-/** Download a canvas as PNG. Same pixels the screenshot flow sends — one capture, two exits. */
-function downloadCanvasPng(canvas: HTMLCanvasElement, base: string): void {
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${base ? `${base}_` : ''}${stamp}.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }, 'image/png');
-}
-
 const btn = (active = false, color = T.active): React.CSSProperties => ({
   cursor: 'pointer', borderRadius: 6, padding: '2px 10px', fontSize: 12,
   // `color` is explicit: the host's dark mode inherits a light body colour, and a
@@ -463,14 +553,14 @@ const PlaybackFrame: React.FC<{
   mountRef: React.RefObject<HTMLDivElement>;
   /** Key numbers + what they mean, above the transport row. */
   data?: React.ReactNode;
-  /** Transport/settings/timeline; export/analysis/legend are moved behind 更多. */
+  /** Transport/settings/timeline and the always-visible export actions. */
   controls?: React.ReactNode[];
-  /** Keys of `controls` to move into the 更多 disclosure. */
-  moreKeys?: string[];
   /** Render this instead of the 3D viewport (e.g. no WebGL) but keep data/transport. */
   fallback?: React.ReactNode;
   /** Short dock: hide secondary rows so the 3D viewport keeps room. */
   compact?: boolean;
+  /** No function bar: every control already lives inside the viewport (static preview). */
+  hideBar?: boolean;
   /** Live scene for the corner overlays (view cube + scale bar + reset). */
   getScene?: () => OverlayScene | null;
   onReset?: () => void;
@@ -482,124 +572,25 @@ const PlaybackFrame: React.FC<{
   onPickBackground?: (id: string | null) => void;
   /** Drawn above the canvas, inside the viewport box (annotation boxes, hints). */
   overlay?: React.ReactNode;
-}> = ({ mountRef, data, controls, moreKeys, fallback, compact, getScene, onReset, onLook,
-  backgroundId, onPickBackground, overlay }) => {
-  const [viewOpen, setViewOpen] = React.useState(false);
-  const [bgOpen, setBgOpen] = React.useState(false);
-  const DIRS = [
-    ['front', 'ui.view.front'], ['back', 'ui.view.back'], ['left', 'ui.view.left'],
-    ['right', 'ui.view.right'], ['top', 'ui.view.top'], ['bottom', 'ui.view.bottom'],
-    ['iso', 'ui.view.iso'],
-  ] as const;
-  /**
-   * The RIGHT rail, same shape as the part viewport's: 视图 + 背景 as compact
-   * chips, with 复原 as the view menu's footer item. A lone 复原 pill on this
-   * side was the "why is it different from the part page?" report (2026-12-09).
-   */
-  const rightRail = !fallback ? React.createElement('div', {
-    'data-playback-rail': '1',
-    style: {
-      position: 'absolute', top: 8, right: 8, zIndex: 9,
-      display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4,
-      pointerEvents: 'none',
-    },
-  },
-    React.createElement('div', { style: { position: 'relative', pointerEvents: 'auto' } },
-      React.createElement('button', {
-        ...prim({ variant: 'chip', size: 'xs', on: viewOpen }),
-        type: 'button',
-        'data-playback-view-menu': viewOpen ? 'open' : 'closed',
-        title: tr('ui.view.title'),
-        onClick: () => { setViewOpen((v) => !v); setBgOpen(false); },
-      }, tr('ui.view.label')),
-      viewOpen && React.createElement('div', {
-        'data-playback-view-panel': '',
-        role: 'dialog',
-        'aria-label': tr('ui.view.title'),
-        style: {
-          position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 13,
-          background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
-          boxShadow: T.shadowLg, padding: 8, width: 208,
-          display: 'flex', flexDirection: 'column', gap: 6,
-        },
-      },
-        React.createElement('div', { style: { fontSize: 10, color: T.muted, fontWeight: 600 } }, tr('ui.view.directions')),
-        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 } },
-          ...DIRS.map(([key, label]) => React.createElement('button', {
-            key, type: 'button', 'data-playback-view': key,
-            onClick: () => { onLook?.(key as StandardView | AxisSnap); setViewOpen(false); },
-            ...prim({ size: 'xs' }, {
-              padding: '4px 6px', textAlign: 'center',
-              ...(key === 'iso' ? { gridColumn: 'span 2' } : {}),
-            }),
-          }, tr(label)))),
-        React.createElement('div', { style: { height: 1, background: T.border, margin: '2px 0 0' } }),
-        React.createElement('button', {
-          type: 'button', 'data-playback-view-home': '1',
-          onClick: () => { onReset?.(); setViewOpen(false); },
-          title: tr('ui.view.homeTitle'),
-          ...prim({ size: 'xs' }, {
-            padding: '4px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-          }),
-        },
-          React.createElement('span', null, `⤾ ${tr('ui.view.home')}`),
-          React.createElement('span', { style: { fontSize: 10, color: T.muted } }, 'Home'))),
-    ),
-    // 背景: the same five rows as the part viewport's picker, on the same
-    // VIEWPORT_BACKGROUNDS source, so the two can never diverge in content.
-    onPickBackground ? React.createElement('div', { style: { position: 'relative', pointerEvents: 'auto' } },
-      React.createElement('button', {
-        ...prim({ variant: 'chip', size: 'xs', on: bgOpen }),
-        type: 'button',
-        'data-playback-bg-menu': bgOpen ? 'open' : 'closed',
-        title: tr('ui.bg.title', { label: (VIEWPORT_BACKGROUNDS.find((b) => b.id === backgroundId)
-          ?? VIEWPORT_BACKGROUNDS.find((b) => b.id === defaultBackgroundId(isDarkTheme())))!.label }),
-        onClick: () => { setBgOpen((v) => !v); setViewOpen(false); },
-      }, tr('ui.bg.label')),
-      bgOpen && React.createElement('div', {
-        'data-playback-bg-panel': '',
-        style: {
-          position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 13,
-          background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
-          boxShadow: T.shadowLg, padding: 5,
-          display: 'flex', flexDirection: 'column', gap: 3,
-        },
-      },
-        ...[null, ...VIEWPORT_BACKGROUNDS.map((b) => b.id)].map((id) => {
-          const option = id === null ? null : VIEWPORT_BACKGROUNDS.find((b) => b.id === id)!;
-          const label = option ? option.label : tr('ui.bg.auto');
-          return React.createElement('button', {
-            key: id ?? 'auto', type: 'button', 'data-playback-bg': id ?? 'auto',
-            onClick: () => { onPickBackground(id); setBgOpen(false); },
-            ...prim({ variant: 'menu', size: 'xs', on: backgroundId === id, accent: T.accent }, {
-              width: 112, padding: '0 6px', fontSize: 11,
-            }),
-          },
-            React.createElement('span', {
-              style: {
-                width: 14, height: 14, borderRadius: 4, flex: 'none',
-                border: `1px solid ${T.line}`,
-                background: option ? option.hex
-                  : `linear-gradient(135deg, ${SCENE.groundPaper} 50%, ${SCENE.groundMidnight} 50%)`,
-              },
-            }),
-            label);
-        }))
-    ) : null,
-  ) : null;
-  // A FIXED function region below the canvas. Its height is bought once; the
-  // 3D canvas gets everything else and never re-fits when content changes.
-  // Export/settings that nobody needs on every frame live behind 更多 and
-  // scroll INSIDE this region instead of stealing viewport pixels.
-  const BAR_PX = 132;
+  /** Extra chip(s) in the right rail, after 视图/背景 (e.g. the 零件 chip). */
+  railExtra?: React.ReactNode;
+}> = ({ mountRef, data, controls, fallback, compact, hideBar, getScene, onReset, onLook,
+  backgroundId, onPickBackground, overlay, railExtra }) => {
+  // The right rail (视图 / 背景 + optional extra chips) is shared with the
+  // contract bench so the 零件 chip cannot drift in gap/size between views.
+  const rightRail = !fallback
+    ? React.createElement(ViewportRightRail, {
+        backgroundId, onPickBackground, onLook, onReset, extra: railExtra,
+      })
+    : null;
+  // The function region below the canvas takes exactly the height of its rows.
+  // It has no fold and no fixed-height reservation: the old 132px bar left a
+  // white block whenever 更多 was closed while taking the same viewport pixels
+  // either way. Content changes still have to be stable — the data slot keeps
+  // its height before the report lands, and controls always render.
   const keyOf = (el: React.ReactNode): string => String((el as any)?.key ?? '').replace(/^\.\$/, '');
-  const more = new Set(moreKeys ?? []);
   const items = React.Children.toArray(controls ?? []);
-  const barItems = items.filter((el) => {
-    const key = keyOf(el);
-    return !more.has(key) && !key.startsWith('sep-');
-  });
-  const moreItems = items.filter((el) => more.has(keyOf(el)));
+  const barItems = items.filter((el) => !keyOf(el).startsWith('sep-'));
   return React.createElement(
     'div',
     {
@@ -620,28 +611,27 @@ const PlaybackFrame: React.FC<{
       !fallback && getScene && React.createElement(ViewportOverlay, { getScene, onLook }),
       rightRail,
     ),
-    React.createElement(
+    !hideBar && React.createElement(
       'div',
       {
         'data-playback-bar': '1',
         style: {
-          flex: `0 0 ${BAR_PX}px`, height: BAR_PX, minHeight: 0, overflowY: 'auto', overflowX: 'hidden',
+          flex: '0 0 auto', minHeight: 0, overflow: 'visible',
           display: 'flex', flexDirection: 'column', gap: 2,
-          paddingTop: 4, borderTop: `1px solid ${T.border}`,
+          paddingTop: 4, paddingBottom: 6, borderTop: `1px solid ${T.border}`,
         },
       },
-      data ?? null,
+      // Reserve the data row so the first report arriving does not resize the
+      // viewport (which would re-fit the camera under the reader).
+      React.createElement('div', {
+        'data-playback-data-slot': '1',
+        style: { flex: 'none', minHeight: 20 },
+      }, data ?? null),
       // Row wrapper: `groupEl` uses `flex: 1 1 260px`, which is a WIDTH basis.
       // Left directly in the column it became a 260px-tall item and overflowed.
       React.createElement('div', {
         style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0, flex: 'none' },
       }, ...barItems),
-      moreItems.length > 0
-        ? React.createElement('details', { 'data-playback-more': '1', style: { fontSize: 11, flex: 'none' } },
-            React.createElement('summary', { style: { cursor: 'pointer', color: T.muted, padding: '1px 0' } },
-              tr('playback.more')),
-            React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4 } }, ...moreItems))
-        : null,
     ),
   );
 };
@@ -846,27 +836,6 @@ function RunDataStrip(props: {
         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
       },
     }, props.facts.summary),
-    !props.compact && props.facts.events.length > 0
-      ? React.createElement(
-        'details',
-        { style: { fontSize: 11 } },
-        React.createElement('summary', { style: { cursor: 'pointer', color: T.muted } },
-          tr('playback.events', { count: props.facts.events.length })),
-        React.createElement('div', { style: { maxHeight: 96, overflowY: 'auto', marginTop: 2 } },
-          ...props.facts.events.slice(0, 30).map((ev, i) => React.createElement(
-            'button',
-            {
-              key: i, type: 'button', onClick: () => props.onSeek(ev.timeSec), title: ev.label,
-              style: {
-                display: 'block', width: '100%', textAlign: 'left', border: 0, background: 'transparent',
-                padding: '1px 0', fontSize: 11, color: toneColor(ev.tone), cursor: 'pointer',
-              },
-            },
-            `t=${ev.timeSec.toFixed(3)}s · ${ev.label}`,
-          )),
-        ),
-      )
-      : null,
   );
 }
 
@@ -1024,6 +993,11 @@ export function MotionPlaybackView(props: {
   const [annotOn, setAnnotOn] = useState(false);
   const [boxes, setBoxes] = useState<AnnBox[]>([]);
   const [dragBox, setDragBox] = useState<AnnBox | null>(null);
+  // Parts visibility and the analysis curves are overlays: they must not sit
+  // in the fixed function bar or hold open a generic 更多 drawer.
+  const [partsOpen, setPartsOpen] = useState(false);
+  const [partsHot, setPartsHot] = useState(false);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   // The live drag lives in a ref as well: `onEnd` must COMMIT the box, and doing
   // that inside a setState updater is a side effect (React may drop or repeat it —
   // which is exactly how the first version lost every box).
@@ -1033,9 +1007,13 @@ export function MotionPlaybackView(props: {
   const measureGroupRef = useRef<THREE.Group | null>(null);
   const playStartRef = useRef(0);
   const mountRef = useRef<HTMLDivElement>(null);
+  const partsPanelRef = useRef<HTMLDivElement>(null);
+  const analysisPanelRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneHandle | null>(null);
   useGround(sceneRef, props.background);
   const meshesRef = useRef<{ name: string; mesh: THREE.Mesh }[]>([]);
+  usePopoverDismiss(partsOpen, () => setPartsOpen(false), partsPanelRef);
+  useEscapeDismiss(analysisOpen, () => setAnalysisOpen(false));
 
   // One run, one trajectory — no cross-kind fallback (that fallback was how the
   // old mode tabs silently showed a different subject than the selected version).
@@ -1046,6 +1024,8 @@ export function MotionPlaybackView(props: {
     setFrameIdx(0);
     setKfIdx(-1);
     setHiddenParts(new Set());
+    setPartsOpen(false);
+    setAnalysisOpen(false);
     setSection((cur) => ({ ...cur, on: false }));
     setMeasureOn(false);
     setMeasurePoints(0);
@@ -1431,11 +1411,8 @@ export function MotionPlaybackView(props: {
   // The tool row used to live under the data strip and cost a full line of
   // viewport height. It is now a translucent strip INSIDE the viewport (same
   // language as 复原/triad), so the 3D stage keeps the pixels.
-  // One visual group = one function. Groups are separated by an explicit vertical
-  // rule (not a border on the group): the border belonged to a box, so at a wrap
-  // it drew a line on the wrong edge, and it disappeared whenever a group was
-  // hidden (compact mode). A separator is a sibling, so it is only drawn where
-  // two groups really meet — and `data-playback-sep` makes it addressable.
+  // One visual group = one function. The bar no longer contains a fold, so the
+  // groups are always present and the row can wrap only with the dock width.
   const groupEl = (key: string, children: React.ReactNode[], grow = false) =>
     React.createElement('div', {
       key, 'data-playback-group': key,
@@ -1445,20 +1422,10 @@ export function MotionPlaybackView(props: {
       },
     }, ...children);
 
-  /** Vertical rule between two functional groups; height matches the control row. */
-  const sep = (key: string) =>
-    React.createElement('span', {
-      key, 'data-playback-sep': '1', 'aria-hidden': 'true',
-      style: {
-        flex: '0 0 1px', width: 1, height: 18, margin: '0 3px',
-        background: T.line, borderRadius: 1, alignSelf: 'center',
-      },
-    });
-
   // The viewport chips live in a LEFT COLUMN, the same column the part viewport
   // uses (`S.viewTools`): same 66px strip chips, same 3px gap, same "no plate
   // behind them" rule. A horizontal pill in the corner read as a different product.
-  /** One screenshot action, shared by the viewport chip and the 更多 row. */
+  /** One screenshot action, shared by the viewport chip and the save path. */
   const takeShot = () => {
     if (!props.onScreenshot || !traj) return;
     props.onScreenshot(
@@ -1470,23 +1437,22 @@ export function MotionPlaybackView(props: {
         stepSec: nFrames > 1 ? traj.trajectory.times[1]! - traj.trajectory.times[0]! : 0 },
     );
   };
+  const takeSave = () => {
+    if (!traj || !sceneRef.current) return;
+    downloadCanvasPng(captureFrame(), [props.runId, `f${frameIdx + 1}`], 'shot');
+  };
 
-  const playbackTools = !err && !compact && sceneRef.current
-    ? React.createElement('div', {
-        'data-playback-tools': '1',
-        style: {
-          position: 'absolute', top: 6, left: 6, zIndex: 7,
-          display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
-        },
+  const playbackTools = !err && sceneRef.current
+    ? React.createElement(ViewportToolRail, {
+        railData: { 'data-playback-tools': '1' },
+        onScreenshot: props.onScreenshot ? takeShot : undefined,
+        onSaveShot: takeSave,
+        shotData: { 'data-playback-shot': '1' },
+        saveData: { 'data-playback-save': '1' },
       },
-      // Same order and wording as the part viewport's tool column: screenshot,
-      // annotate, measure, section (thickness/heatmap do not exist here). One
-      // function has one label wherever it appears.
-      props.onScreenshot ? React.createElement('button', {
-        type: 'button', 'data-playback-shot': '1', title: tr('ui.tool.shotTitle'),
-        onClick: takeShot,
-        ...prim({ variant: 'chip', size: 'sm', strip: true }),
-      }, tr('ui.tool.screenshot')) : null,
+      // Same order and wording as the part viewport's tool column below the
+      // common capture pair: annotate, measure, section (thickness/heatmap do
+      // not exist here). One function has one label wherever it appears.
       // Screen-space box: works here because it does not need the picking stack.
       React.createElement('button', {
         type: 'button', 'data-annotate-toggle': '1',
@@ -1563,11 +1529,120 @@ export function MotionPlaybackView(props: {
     )
     : null;
 
+  // 零件 visibility used to be a bottom legend row while the machine views
+  // kept the same function in a right-rail panel. It is the same question
+  // ("which parts are in the picture?"), so it moves to the same panel and
+  // the bottom bar keeps only transport/settings/export.
+  const partsChip = traj.trajectory.parts.length > 0
+    ? React.createElement('button', {
+        type: 'button', 'data-playback-parts': '1', 'aria-expanded': false,
+        title: tr('ui.parts.expandTitle'),
+        onClick: () => { setAnalysisOpen(false); setPartsOpen(true); },
+        ...prim({ variant: 'chip', size: 'xs' }, { pointerEvents: 'auto' }),
+    }, tr('ui.parts.label'))
+    : null;
+  const analysisChip = chart || keyframes.length > 0
+    ? React.createElement('button', {
+        type: 'button', 'data-playback-analysis': '1', 'aria-expanded': analysisOpen,
+        title: tr(VIEWPORT_ACTIONS.analysis.titleKey),
+        onClick: () => { setPartsOpen(false); setAnalysisOpen((v) => !v); },
+        ...prim({ variant: 'chip', size: 'xs', on: analysisOpen }, { pointerEvents: 'auto' }),
+    }, tr(VIEWPORT_ACTIONS.analysis.labelKey))
+    : null;
+  const partsPanel = partsOpen
+    ? React.createElement('div', {
+        ref: partsPanelRef,
+        'data-playback-parts-panel': '1',
+        onMouseEnter: () => setPartsHot(true),
+        onMouseLeave: () => setPartsHot(false),
+        style: {
+          position: 'absolute', top: 69, right: 8, zIndex: 10, width: 190,
+          maxHeight: '62%', overflowY: 'auto', padding: '3px 4px 8px',
+          fontSize: 10, lineHeight: '15px', borderRadius: 6, border: `1px solid ${T.line}`,
+          background: T.plate, boxShadow: T.shadowSm, backdropFilter: 'blur(3px)',
+          opacity: partsHot ? 0.98 : 0.4, transition: 'opacity .15s ease',
+          pointerEvents: 'auto',
+        },
+      },
+      React.createElement('div', {
+        style: { display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px 3px', borderBottom: `1px solid ${T.divider}` },
+      },
+        React.createElement('button', {
+          type: 'button', 'data-playback-parts-toggle': '1', 'aria-expanded': true,
+          title: tr('ui.parts.collapseTitle'),
+          onClick: () => setPartsOpen(false),
+          style: {
+            flex: 1, minWidth: 0, textAlign: 'left', cursor: 'pointer',
+            background: 'transparent', border: 'none', padding: 0,
+            font: 'inherit', fontSize: 10, color: T.muted, fontWeight: 600,
+          },
+        }, `${tr('ui.parts.title', { count: traj.trajectory.parts.length })} ▾`)),
+      ...traj.trajectory.parts.map((p, i) => {
+        const hidden = hiddenParts.has(p.name);
+        return React.createElement('button', {
+          key: p.name, type: 'button', 'data-playback-part': p.name,
+          'data-part-hidden': hidden ? '1' : '0',
+          title: hidden ? tr('playback.showPart') : tr('playback.hidePart'),
+          onClick: () => togglePart(p.name),
+          style: {
+            display: 'flex', alignItems: 'center', gap: 5, width: '100%',
+            padding: '1px 4px', cursor: 'pointer', textAlign: 'left',
+            background: 'transparent', border: 0, font: 'inherit',
+            color: hidden ? T.muted : T.ink, opacity: hidden ? 0.45 : 1,
+          },
+        },
+        React.createElement('span', {
+          style: {
+            flex: 'none', width: 6, height: 6, borderRadius: 3,
+            background: partColor(p.name, i, p.bodyType === 'fixed', props.partColors),
+            opacity: p.bodyType === 'fixed' ? 0.6 : 1,
+          },
+        }),
+        React.createElement('span', {
+          style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        }, p.name));
+      }),
+    )
+    : null;
+  const analysisPanel = analysisOpen
+    ? React.createElement('div', {
+        ref: analysisPanelRef,
+        'data-playback-analysis-panel': '1',
+        role: 'dialog',
+        'aria-label': tr('playback.chart'),
+        style: {
+          position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+          zIndex: 11, width: 'min(520px, calc(100% - 16px))', maxHeight: 'calc(100% - 16px)',
+          overflow: 'auto', padding: 8, background: T.plate, border: `1px solid ${T.edge}`,
+          borderRadius: 10, boxShadow: T.shadowMd, display: 'flex', flexDirection: 'column', gap: 6,
+          pointerEvents: 'auto',
+        },
+      },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+        React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: T.ink } },
+          `${tr('playback.chart')}${chart ? '' : tr('playback.noFrameData')}`),
+        React.createElement('button', {
+          type: 'button', title: tr('ui.overlay.close'), 'data-playback-analysis-close': '1',
+          onClick: () => setAnalysisOpen(false),
+          ...prim({ size: 'xs' }, { marginLeft: 'auto', padding: '2px 6px' }),
+        }, '✕')),
+      keyframes.length > 0
+        ? React.createElement(RunKeyframeStrip, {
+            runId: props.runId, keyframes, activeIndex: selectedKf >= 0 ? selectedKf : undefined,
+            onPick: goKeyframe, compact: true,
+          })
+        : null,
+      chart ? React.createElement(RunChart, { data: chart, timeSec: t, onSeek: seekTime, height: 120 }) : null,
+    )
+    : null;
+
   return React.createElement(PlaybackFrame, {
     mountRef, compact,
     backgroundId: props.backgroundId,
     onPickBackground: props.onPickBackground,
-    moreKeys: ['export', 'analysis', 'legend'],
+    railExtra: partsOpen || analysisOpen
+      ? undefined
+      : React.createElement(React.Fragment, null, partsChip, analysisChip),
     overlay: React.createElement(React.Fragment, null,
       annotateLayer({
         on: annotOn,
@@ -1597,6 +1672,8 @@ export function MotionPlaybackView(props: {
       }),
       playbackTools,
       playbackSection,
+      partsPanel,
+      analysisPanel,
     ),
     data: facts ? React.createElement(RunDataStrip, { facts, onSeek: seekTime, compact, dense: true }) : null,
     fallback: err
@@ -1674,7 +1751,6 @@ export function MotionPlaybackView(props: {
         },
       }, shortTime),
       ], true),
-      sep('sep-transport'),
       groupEl('settings', [
       React.createElement('select', {
         key: 'kf-select', 'data-keyframe-select': '1', value: selectedKf, title: tr('playback.kfSelect'),
@@ -1705,59 +1781,19 @@ export function MotionPlaybackView(props: {
         onChange: (e: any) => setPauseAtKf(Boolean(e.target.checked)),
       }), tr('playback.stopAtKf')),
       ]),
-      sep('sep-settings'),
       groupEl('export', [
-      // Same image, saved instead of sent: annotations are baked in both cases, so
-      // what lands on disk is exactly what the agent would have seen.
-      props.onScreenshot && sceneRef.current
-        ? React.createElement('button', {
-            key: 'save-shot', title: tr('playback.saveShotTitle'),
-            onClick: () => downloadCanvasPng(captureFrame(), `${props.runId}_f${frameIdx + 1}_t${t.toFixed(2)}`),
-            style: btn(false),
-          }, tr('playback.saveShot'))
-        : null,
       // Whole-run exports: same camera, same trajectory, produced in the browser.
       React.createElement('button', {
-        key: 'export-gif', title: tr('playback.exportGif'), disabled: !!exporting || !traj,
+        key: 'export-gif', title: tr(VIEWPORT_ACTIONS['export.gif'].titleKey), disabled: !!exporting || !traj,
         onClick: () => { void onExport('gif'); },
-        style: { ...btn(false), opacity: exporting ? 0.5 : 1 },
-      }, exporting ? `${exporting.done}/${exporting.total}` : 'GIF'),
+        style: { ...btn(false), width: 84, justifyContent: 'center', opacity: exporting ? 0.5 : 1 },
+      }, exporting ? `${exporting.done}/${exporting.total}` : tr(VIEWPORT_ACTIONS['export.gif'].labelKey)),
       React.createElement('button', {
-        key: 'export-webm', title: tr('playback.exportVideo'), disabled: !!exporting || !traj,
+        key: 'export-webm', title: tr(VIEWPORT_ACTIONS['export.webm'].titleKey), disabled: !!exporting || !traj,
         onClick: () => { void onExport('webm'); },
-        style: { ...btn(false), opacity: exporting ? 0.5 : 1 },
-      }, exporting ? '…' : 'WebM'),
+        style: { ...btn(false), width: 84, justifyContent: 'center', opacity: exporting ? 0.5 : 1 },
+      }, exporting ? '…' : tr(VIEWPORT_ACTIONS['export.webm'].labelKey)),
       ]),
-      compact ? null : React.createElement('details', { key: 'analysis', style: { width: '100%', fontSize: 11 } },
-        React.createElement('summary', { style: { cursor: 'pointer', color: T.muted } },
-          `${tr('playback.chart')}${chart ? '' : tr('playback.noFrameData')}`),
-        React.createElement(RunKeyframeStrip, {
-          runId: props.runId, keyframes, activeIndex: selectedKf >= 0 ? selectedKf : undefined,
-          onPick: goKeyframe, compact: true,
-        }),
-        chart ? React.createElement(RunChart, { data: chart, timeSec: t, onSeek: seekTime, height: 96 }) : null),
-      // legend doubles as visibility toggles: hide a part to see the joint/clearance inside
-      compact ? null : React.createElement('div', { key: 'legend', style: { display: 'flex', gap: 8, flexWrap: 'wrap', width: '100%' } },
-        ...traj.trajectory.parts.map((p, i) => {
-          const hidden = hiddenParts.has(p.name);
-          return React.createElement('button', {
-            key: p.name, type: 'button', title: hidden ? tr('playback.showPart') : tr('playback.hidePart'),
-            onClick: () => togglePart(p.name),
-            style: {
-              fontSize: 11, color: T.soft, border: 0, background: 'transparent', cursor: 'pointer',
-              padding: 0, opacity: hidden ? 0.35 : 1,
-            },
-          },
-          React.createElement('span', {
-            style: {
-              display: 'inline-block', width: 8, height: 8, borderRadius: 4, marginRight: 3, verticalAlign: 'middle',
-              background: partColor(p.name, i, p.bodyType === 'fixed', props.partColors),
-              opacity: p.bodyType === 'fixed' ? 0.6 : 1,
-            },
-          }),
-          p.name);
-        }),
-      ),
     ],
   });
 }
@@ -2081,24 +2117,22 @@ export function FluidPlaybackView(props: {
       { index: frameIdx + 1, total: manifest.frames.length, timeSec: entry.timeSec,
         stepSec: manifest.frames.length > 1 ? manifest.frames[1]!.timeSec - manifest.frames[0]!.timeSec : 0 });
   };
-  const fluidTool = props.onScreenshot && sceneRef.current && React.createElement('div', {
-    'data-fluid-tools': '1',
-    style: {
-      position: 'absolute', top: 6, left: 6, zIndex: 7,
-      display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
-    },
-  },
-    React.createElement('button', {
-      type: 'button', title: tr('ui.tool.shotTitle'), onClick: takeFluidShot,
-      ...prim({ variant: 'chip', size: 'sm', strip: true }),
-    }, tr('ui.tool.screenshot')),
-  );
+  const takeFluidSave = (): void => {
+    if (!sceneRef.current) return;
+    downloadCanvasPng(sceneRef.current.renderer.domElement, [props.runId, 'fluid', `f${frameIdx + 1}`], 'shot');
+  };
+  const fluidTool = sceneRef.current && React.createElement(ViewportToolRail, {
+    railData: { 'data-fluid-tools': '1' },
+    onScreenshot: props.onScreenshot ? takeFluidShot : undefined,
+    onSaveShot: takeFluidSave,
+    shotData: { 'data-fluid-shot': '1' },
+    saveData: { 'data-fluid-save': '1' },
+  });
 
   return React.createElement(PlaybackFrame, {
     mountRef,
     backgroundId: props.backgroundId,
     onPickBackground: props.onPickBackground,
-    moreKeys: ['data', 'legend', 'save-shot'],
     overlay: React.createElement(React.Fragment, null, fluidTool, verdictCard, advancedPanel),
     data: fluidFacts ? React.createElement(RunDataStrip, {
       facts: fluidFacts,
@@ -2144,13 +2178,6 @@ export function FluidPlaybackView(props: {
         manifest.units === 'lattice'
           ? ` 0…${manifest.vmaxMmPerSec.toFixed(3)} lattice`
           : ` 0…${manifest.vmaxMmPerSec.toFixed(0)}mm/s`),
-      props.onScreenshot && sceneRef.current
-        ? React.createElement('button', {
-            key: 'save-shot', title: tr('playback.saveShotTitle'),
-            onClick: () => downloadCanvasPng(sceneRef.current!.renderer.domElement, `${props.runId}_fluid_f${frameIdx + 1}`),
-            style: btn(false),
-          }, tr('playback.saveShot'))
-        : null,
     ],
   });
 }
@@ -2205,7 +2232,11 @@ export function PartsPreview(props: {
   initialExplodePct?: number;
   /** Reports the user's explode choice so the panel can persist it across entries. */
   onExplodeChange?: (explode: boolean, pct: number) => void;
-  /** Extra transport buttons (e.g. a close button). */
+  /** Manifest nodes with no version pinned; shown as a note in the part legend. */
+  unpinned?: number;
+  /** Retired manifest nodes that the preview intentionally omits. */
+  retired?: number;
+  /** Extra viewport-rail controls (e.g. the back-to-part button). */
   extraControls?: React.ReactNode[];
   onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
 }): React.ReactElement {
@@ -2223,10 +2254,10 @@ export function PartsPreview(props: {
   const [hiddenParts, setHiddenParts] = useState<Set<number>>(() => new Set());
   const [isolated, setIsolated] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
-  // The part list is the machine view's legend; in a narrow dock (the panel is
-  // 380px wide, so the stage is ~355px) an open 168px list covers half the model.
-  // It starts collapsed there and is one click away otherwise.
-  const [legendOpen, setLegendOpen] = useState(true);
+  // The part list is the machine view's legend and starts collapsed like the
+  // contract bench / assembly view's list. A wide dock no longer opens it
+  // unasked; the chip is one click away.
+  const [legendOpen, setLegendOpen] = useState(false);
   // Same interaction as the contract bench's part list: resting translucent so
   // the machine behind stays visible, opaque while the pointer is on it (read).
   const [legendHot, setLegendHot] = useState(false);
@@ -2247,6 +2278,8 @@ export function PartsPreview(props: {
     dir: THREE.Vector3;
     span: number;
     box: THREE.Box3;
+    /** Local geometry bounds before the manifest placement (safe floor test). */
+    rawBox: THREE.Box3;
     /** Declared service pose (from the check's openedBy), applied as the slider opens. */
     pose?: { angleDeg: number; point: THREE.Vector3; dir: THREE.Vector3 };
     /** Bayonet: the part's own twist, applied before the pull. */
@@ -2255,13 +2288,9 @@ export function PartsPreview(props: {
     unseat?: { mm: number; axis: THREE.Vector3 };
   }[]>([]);
   const baseViewRef = useRef<{ center: THREE.Vector3; radius: number } | null>(null);
+  /** Fixed floor of the exploded view: the authored assembly's lowest point. */
+  const floorZRef = useRef(0);
   useGround(sceneRef, props.background);
-  // A part set that lands in a narrow viewport keeps the list collapsed; a wide
-  // one opens it. Read once per load pass (the mount has its size by then).
-  useEffect(() => {
-    const w = mountRef.current?.clientWidth ?? 0;
-    if (w && w < 430) setLegendOpen(false);
-  }, [props.parts.map((p) => p.url).join('|')]);
   // Geometry is shared by every instance of the same part@version (the winder
   // has 43 nodes over 20 versions); the cache lives for one load pass.
   const urlsKey = props.parts.map((p) => p.url).join('|');
@@ -2294,6 +2323,7 @@ export function PartsPreview(props: {
             const res = await fetch(part.url);
             if (!res.ok) continue;
             geo = new STLLoader().parse(await res.arrayBuffer());
+            geo.computeBoundingBox();
             geoCache.set(part.url, geo);
           }
           if (dead) return;
@@ -2395,10 +2425,14 @@ export function PartsPreview(props: {
           // authored radius. The guess left a small dock's machine in a third of
           // the viewport; a union fit fills it.
           box: partBoxes[i]!.clone(),
+          rawBox: loadedMeshes[i]!.mesh.geometry.boundingBox?.clone() ?? partBoxes[i]!.clone(),
         }));
         partsRef.current = records;
         baseViewRef.current = { center: center.clone(), radius };
         handle.setBounds(box);
+        // The floor is the authored assembly's lowest point, and stays there:
+        // explosion moves parts away from it, never the datum itself.
+        floorZRef.current = (mount as unknown as { __groundZ?: number }).__groundZ ?? box.min.z;
         handle.fit(center, radius);
       }
       setReady((v) => v + 1);
@@ -2441,6 +2475,14 @@ export function PartsPreview(props: {
       rec.mesh.position.copy(pos).addScaledVector(rec.dir, rec.span * f);
       rec.mesh.quaternion.copy(quat);
     }
+    // Floor guard: a declared path can point down (or a twist can swing a box
+    // below its seat). The ground is a datum, not part of the explosion — lift
+    // the part so nothing is ever drawn through it.
+    const floorZ = floorZRef.current;
+    for (const rec of partsRef.current) {
+      const low = lowestZOfBox(rec.rawBox, rec.mesh);
+      if (low < floorZ) rec.mesh.position.z += floorZ - low;
+    }
     if (!ready) return;
     if (!explode) {
       const view = baseViewRef.current;
@@ -2451,6 +2493,10 @@ export function PartsPreview(props: {
     for (const rec of partsRef.current) {
       box.union(rec.box.clone().translate(rec.dir.clone().multiplyScalar(rec.span * f)));
     }
+    // Packing margin: the exploded union is the wrapper; a little padding keeps
+    // the outermost moved box off the viewport edge at every slider value.
+    const view = baseViewRef.current;
+    box.expandByScalar(Math.max((view?.radius ?? 20) * 0.10, 1.5));
     sceneRef.current?.frameBox(box, true);
   }, [explode, explodePct, ready]);
 
@@ -2487,6 +2533,12 @@ export function PartsPreview(props: {
       hidden: () => [...hiddenParts],
       isolated,
       highlight,
+      lowestZ: () => {
+        let min = Infinity;
+        for (const rec of partsRef.current) min = Math.min(min, lowestZOfBox(rec.rawBox, rec.mesh));
+        return min;
+      },
+      groundZ: () => floorZRef.current,
     };
   }, [ready, hiddenParts, isolated, highlight]);
 
@@ -2494,14 +2546,20 @@ export function PartsPreview(props: {
   // A list, not a dropdown per part: the point is to SEE which parts exist while
   // you take them out, and 42 rows scroll. Names come from the manifest, so the
   // row says what the machine calls the part.
-  const legend = ready > 0 && React.createElement('div', {
+  const legendShown = partsRef.current.length;
+  const legendTotal = legendShown + (props.unpinned ?? 0) + (props.retired ?? 0);
+  const legendTitle = legendTotal > legendShown
+    ? tr('ui.parts.titleOf', { shown: legendShown, total: legendTotal })
+    : tr('ui.parts.title', { count: legendShown });
+  const legend = ready > 0 && legendOpen
+    ? React.createElement('div', {
     'data-parts-legend': '1',
     onMouseEnter: () => setLegendHot(true),
     onMouseLeave: () => setLegendHot(false),
     style: {
-      // Below the right rail (视图/背景), not under it: both are floating
-      // viewport chrome and used to occupy the same corner.
-      position: 'absolute', top: 60, right: 8, zIndex: 4,
+      // Below the right rail (视图/背景): the panel gets one extra 4px of
+      // breathing room (8px total) instead of sitting flush on the 背景 chip.
+      position: 'absolute', top: 69, right: 8, zIndex: 4,
       maxHeight: legendOpen ? '62%' : undefined,
       width: legendOpen ? 190 : 116,
       overflowY: legendOpen ? 'auto' : 'visible',
@@ -2522,19 +2580,31 @@ export function PartsPreview(props: {
         type: 'button', 'data-parts-toggle': legendOpen ? 'open' : 'closed',
         'aria-expanded': legendOpen,
         onClick: () => setLegendOpen((v) => !v),
-        title: tr(legendOpen ? 'ui.parts.collapseTitle' : 'ui.parts.expandTitle'),
+        title: `${tr(legendOpen ? 'ui.parts.collapseTitle' : 'ui.parts.expandTitle')}`
+          + (props.unpinned ? ` · ${tr('ui.parts.unpinnedNote', { count: props.unpinned })}` : '')
+          + (props.retired ? ` · ${tr('ui.machine.retiredNodes', { count: props.retired })}` : ''),
         style: {
           flex: 1, minWidth: 0, textAlign: 'left', cursor: 'pointer',
           background: 'transparent', border: 'none', padding: 0,
           font: 'inherit', color: T.muted, fontWeight: 600,
         },
-      }, `${tr('ui.parts.title', { count: partsRef.current.length })} ${legendOpen ? '▾' : '▸'}`),
+      }, `${legendTitle} ${legendOpen ? '▾' : '▸'}`),
       isolated !== null && React.createElement('button', {
         type: 'button', 'data-parts-clear': '1',
         onClick: () => setIsolated(null),
         style: { ...btn(true), padding: '0 4px', fontSize: 10 },
       }, tr('ui.parts.clearIsolate')),
     ),
+    legendOpen && props.unpinned ? React.createElement('div', {
+      'data-parts-unpinned': '1',
+      title: tr('ui.parts.unpinnedNote', { count: props.unpinned }),
+      style: { fontSize: 9.5, color: T.warnInk, padding: '0 6px 4px', lineHeight: '13px' },
+    }, tr('ui.parts.unpinnedShort', { count: props.unpinned })) : null,
+    legendOpen && props.retired ? React.createElement('div', {
+      'data-parts-retired': '1',
+      title: tr('ui.machine.retiredNodes', { count: props.retired }),
+      style: { fontSize: 9.5, color: T.muted, padding: '0 6px 4px', lineHeight: '13px' },
+    }, tr('ui.parts.retiredShort', { count: props.retired })) : null,
     legendOpen && props.parts.map((part, index) => {
       const isHidden = hiddenParts.has(index);
       const isIsolated = isolated === index;
@@ -2583,34 +2653,92 @@ export function PartsPreview(props: {
         }, '◎'),
       );
     }),
-  );
+  ) : null;
+  // Collapsed: the chip belongs IN the right rail (after 视图/背景), so its gap
+  // and height are the same as the two chips above it instead of a hand-set top.
+  const legendChip = ready > 0 && !legendOpen ? React.createElement('button', {
+      type: 'button', 'data-parts-legend': '1', 'data-parts-toggle': 'closed',
+      'aria-expanded': false,
+      title: `${tr('ui.parts.expandTitle')}`
+        + (props.unpinned ? ` · ${tr('ui.parts.unpinnedNote', { count: props.unpinned })}` : '')
+        + (props.retired ? ` · ${tr('ui.machine.retiredNodes', { count: props.retired })}` : ''),
+      onClick: () => setLegendOpen(true),
+      ...prim({ variant: 'chip', size: 'xs' }, { pointerEvents: 'auto' }),
+    }, tr('ui.parts.label')) : null;
 
   const takeStaticShot = (): void => {
     if (!props.onScreenshot || !sceneRef.current) return;
     props.onScreenshot(sceneRef.current.renderer.domElement,
       explode ? tr('playback.explodeShot', { pct: explodePct }) : (props.shotLabel ?? tr('playback.staticShot')));
   };
-  const shotTool = props.onScreenshot && sceneRef.current && React.createElement('div', {
-    'data-static-tools': '1',
+  const takeStaticSave = (): void => {
+    if (!sceneRef.current) return;
+    downloadCanvasPng(sceneRef.current.renderer.domElement, [props.fileBase ?? 'assembly'], 'shot');
+  };
+  // The static/explode preview has no function bar: all of its controls live in
+  // the same left viewport rail as the part tool strip (截图 / ← 零件 / 爆炸 /
+  // 存图), and the explode slider is an anchored panel beside the rail.
+  const sliderPanel = React.createElement('div', {
+    'data-explode-panel': '1',
     style: {
-      position: 'absolute', top: 6, left: 6, zIndex: 7,
-      display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
+      display: 'flex', alignItems: 'center', gap: 4,
+      background: T.plate, border: `1px solid ${T.line}`, borderRadius: 6,
+      boxShadow: T.shadowSm, padding: '2px 5px', pointerEvents: 'auto',
     },
   },
+    React.createElement('input', {
+      type: 'range', min: 0, max: 100, value: explodePct,
+      'aria-label': tr('playback.explodeTitle'),
+      'data-explode-range': '1',
+      onChange: (e: any) => setExplodePct(Number(e.target.value)),
+      style: { width: 90 },
+    }),
+    React.createElement('span', {
+      'data-explode-pct': '1',
+      style: { fontSize: 10.5, color: T.soft, minWidth: 30 },
+    }, `${explodePct}%`));
+  const toolsRail = React.createElement(ViewportToolRail, {
+    railData: { 'data-static-tools': '1' },
+    onScreenshot: props.onScreenshot ? takeStaticShot : undefined,
+    shotDisabled: !sceneRef.current,
+    onSaveShot: takeStaticSave,
+    saveDisabled: !sceneRef.current,
+    saveData: { 'data-static-save': '1' },
+  },
+    ...(props.extraControls ?? []),
     React.createElement('button', {
-      type: 'button', title: tr('ui.tool.shotTitle'), onClick: takeStaticShot,
-      ...prim({ variant: 'chip', size: 'sm', strip: true }),
-    }, tr('ui.tool.screenshot')),
+      type: 'button', title: tr('playback.explodeTitle'),
+      'data-explode-toggle': explode ? 'on' : 'off',
+      onClick: () => setExplode((v) => !v),
+      ...prim({ variant: 'chip', size: 'sm', strip: true, on: explode }),
+    }, tr('playback.explode')),
+    explode && sliderPanel,
+    err && React.createElement('span', {
+      style: { fontSize: 10, color: T.danger, maxWidth: 160, lineHeight: '14px' },
+    }, err),
   );
+  const captionText = load
+    ? tr('playback.loadingParts', { done: load.done, total: load.total })
+    : props.label;
+  const caption = props.label || load
+    ? React.createElement('div', {
+        'data-parts-caption': '1',
+        style: {
+          position: 'absolute', left: 8, bottom: 96, zIndex: 4, pointerEvents: 'none',
+          fontSize: 10, color: T.soft, background: T.plate, border: `1px solid ${T.line}`,
+          borderRadius: 5, padding: '2px 6px', maxWidth: '60%', whiteSpace: 'nowrap',
+          overflow: 'hidden', textOverflow: 'ellipsis', opacity: 0.9,
+        },
+      }, captionText)
+    : null;
 
   return React.createElement(PlaybackFrame, {
     mountRef,
+    hideBar: true,
     backgroundId: props.backgroundId,
     onPickBackground: props.onPickBackground,
-    // The static assembly preview has no export/analysis/settings to hide: its
-    // only extra action is 存图, and burying that behind a 更多 disclosure whose
-    // label promises 导出/显示/分析 made an otherwise simple bar look broken.
-    overlay: React.createElement(React.Fragment, null, shotTool, legend),
+    overlay: React.createElement(React.Fragment, null, toolsRail, caption, legend),
+    railExtra: legendChip,
     getScene: () => (sceneRef.current
       ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }
       : null),
@@ -2625,44 +2753,180 @@ export function PartsPreview(props: {
       else sceneRef.current?.refit();
     },
     onLook: (view) => sceneRef.current?.look(view),
-    controls: [
-      props.label && React.createElement('span', { key: 'label', style: { fontSize: 11, color: T.soft } }, props.label),
-      ...(props.extraControls ?? []),
-      load && React.createElement('span', { key: 'load', style: { fontSize: 11, color: T.muted } },
-        tr('playback.loadingParts', { done: load.done, total: load.total })),
-      React.createElement('button', {
-        key: 'explode', type: 'button', title: tr('playback.explodeTitle'),
-        'data-explode-toggle': explode ? 'on' : 'off',
-        onClick: () => setExplode((v) => !v),
-        style: btn(explode),
-      }, tr('playback.explode')),
-      explode && React.createElement('input', {
-        key: 'explode-pct', type: 'range', min: 0, max: 100, value: explodePct,
-        'aria-label': tr('playback.explodeTitle'),
-        'data-explode-range': '1',
-        onChange: (e: any) => setExplodePct(Number(e.target.value)),
-        style: { width: 90 },
-      }),
-      explode && React.createElement('span', {
-        key: 'explode-val', 'data-explode-pct': '1',
-        style: { fontSize: 11, color: T.soft, minWidth: 32 },
-      }, `${explodePct}%`),
-      err && React.createElement('span', { key: 'err', style: { fontSize: 11, color: T.danger } }, err),
-      props.onScreenshot && sceneRef.current
-        ? React.createElement('button', {
-            key: 'save-shot', title: tr('playback.saveShotTitle'),
-            onClick: () => downloadCanvasPng(sceneRef.current!.renderer.domElement, props.fileBase ?? 'assembly'),
-            style: btn(false),
-          }, tr('playback.saveShot'))
-        : null,
-    ],
   });
 }
 
 // -------------------------------------------- assembly-step animation view
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
-const easeInOut = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+/** Base travel speed at 1×: timeline units are display millimetres. */
+const ASSEMBLY_SPEED_MM_PER_SEC = 500;
+
+type AssemblyRecord = {
+  nodeId: string; name: string; mesh: THREE.Mesh;
+  basePos: THREE.Vector3; baseQuat: THREE.Quaternion; box: THREE.Box3;
+  /** Raw STL box before the manifest translate/rotate (for the ground intro). */
+  rawBox: THREE.Box3;
+  /** Geometry-centre in the raw STL frame; interpolate this, not the mesh origin. */
+  localCenter: THREE.Vector3;
+};
+
+interface InsertLens {
+  travelLen: number;
+  twistLen: number;
+  unseatLen: number;
+  retractLen: number;
+  insertLen: number;
+  twistRadius: number;
+}
+
+interface AssemblyStepTiming {
+  nodeId: string;
+  start: number;
+  end: number;
+  flyLen: number;
+  leadLen: number;
+  insertLen: number;
+  lens: InsertLens;
+  motion: MotionPath;
+  /** Scale at the far start F: real 1:1 when t<1, otherwise target scale t. */
+  flightScale: number;
+  targetScale: number;
+  fCenter: THREE.Vector3;
+  fQuat: THREE.Quaternion;
+  pCenter: THREE.Vector3;
+  groundPose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } | null;
+  groundCenter: THREE.Vector3 | null;
+}
+
+interface AssemblyTimeline {
+  steps: (AssemblyStepTiming | null)[];
+  total: number;
+  benchScale: number;
+  targetScale: number;
+}
+
+function assemblyPoseCenter(localCenter: THREE.Vector3, pose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number }): THREE.Vector3 {
+  return localCenter.clone().applyQuaternion(pose.quat).multiplyScalar(pose.scale).add(pose.pos);
+}
+
+function assemblyPoseFromCenter(
+  localCenter: THREE.Vector3,
+  center: THREE.Vector3,
+  quat: THREE.Quaternion,
+  scale: number,
+): { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } {
+  const pos = center.clone().sub(localCenter.clone().applyQuaternion(quat).multiplyScalar(scale));
+  return { pos, quat: quat.clone(), scale };
+}
+
+function assemblyBoxAtPose(
+  rawBox: THREE.Box3,
+  pose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number },
+): THREE.Box3 {
+  const m = new THREE.Matrix4().compose(pose.pos, pose.quat, new THREE.Vector3(pose.scale, pose.scale, pose.scale));
+  return rawBox.clone().applyMatrix4(m);
+}
+
+function insertLensFor(rec: AssemblyRecord, m: MotionPath, targetScale: number): InsertLens {
+  const travelLen = Math.abs(m.span);
+  const twistRadius = rec.rawBox.getSize(new THREE.Vector3()).length() / 2 * targetScale;
+  const twistLen = m.twist ? Math.abs(THREE.MathUtils.degToRad(m.twist.angleDeg)) * twistRadius : 0;
+  const unseatLen = m.axis && typeof m.unseatMm === 'number' ? Math.abs(m.unseatMm) : 0;
+  const retractLen = m.retract ? Math.abs(m.retract.distanceMm) : 0;
+  const insertLen = Math.max(travelLen + twistLen + unseatLen + retractLen, 1e-6);
+  return { travelLen, twistLen, unseatLen, retractLen, insertLen, twistRadius };
+}
+
+/**
+ * The validated insertion path at the target display scale. Timed by its own
+ * phase lengths (display mm-equivalent): the translation phases are linear (so
+ * the same timeline speed means the same visual speed), and twist uses its
+ * bounding-sphere arc length so a rotation is not instantaneous.
+ */
+function insertPoseAt(
+  rec: AssemblyRecord,
+  m: MotionPath,
+  lens: InsertLens,
+  q: number,
+  targetScale: number,
+): { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } {
+  const retractOff = m.retract ? m.retract.axis.clone().multiplyScalar(m.retract.distanceMm) : new THREE.Vector3();
+  const unseatOff = m.axis && typeof m.unseatMm === 'number' ? m.axis.clone().multiplyScalar(m.unseatMm) : new THREE.Vector3();
+  let pos = rec.basePos.clone().add(retractOff).add(unseatOff);
+  let quat = rec.baseQuat.clone();
+  if (m.twist) {
+    const rot = new THREE.Quaternion().setFromAxisAngle(m.twist.axisDir, THREE.MathUtils.degToRad(m.twist.angleDeg));
+    pos = m.twist.axisPoint.clone().add(pos.clone().sub(m.twist.axisPoint).applyQuaternion(rot));
+    quat = rot.multiply(quat);
+  }
+  pos.addScaledVector(m.dir, m.span);
+  let remaining = clamp01(q) * lens.insertLen;
+  const phases: { kind: 'travel' | 'twist' | 'unseat' | 'retract'; len: number }[] = [
+    { kind: 'travel', len: lens.travelLen },
+  ];
+  if (m.twist) phases.push({ kind: 'twist', len: lens.twistLen });
+  if (m.axis && typeof m.unseatMm === 'number') phases.push({ kind: 'unseat', len: lens.unseatLen });
+  if (m.retract) phases.push({ kind: 'retract', len: lens.retractLen });
+  for (const ph of phases) {
+    if (remaining <= 0) break;
+    const local = ph.len > 1e-12 ? Math.min(1, remaining / ph.len) : 1;
+    if (local > 0) {
+      if (ph.kind === 'travel') pos.addScaledVector(m.dir, -m.span * local);
+      else if (ph.kind === 'twist' && m.twist) {
+        const qq = new THREE.Quaternion().setFromAxisAngle(
+          m.twist.axisDir, THREE.MathUtils.degToRad(-m.twist.angleDeg * local),
+        );
+        pos = m.twist.axisPoint.clone().add(pos.clone().sub(m.twist.axisPoint).applyQuaternion(qq));
+        quat = qq.multiply(quat);
+      } else if (ph.kind === 'unseat' && m.axis && typeof m.unseatMm === 'number') {
+        pos.addScaledVector(m.axis, -m.unseatMm * local);
+      } else if (ph.kind === 'retract' && m.retract) {
+        pos.addScaledVector(m.retract.axis, -m.retract.distanceMm * local);
+      }
+    }
+    remaining -= ph.len;
+  }
+  return { pos, quat, scale: targetScale };
+}
+
+function poseAtStepLocal(
+  rec: AssemblyRecord,
+  timing: AssemblyStepTiming,
+  local: number,
+): { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } {
+  const total = timing.flyLen + timing.leadLen + timing.insertLen;
+  let rem = Math.max(0, Math.min(local, total));
+  if (timing.groundPose && timing.groundCenter && timing.flyLen > 1e-9 && rem <= timing.flyLen) {
+    const u = rem / timing.flyLen;
+    const center = timing.groundCenter.clone().lerp(timing.fCenter, u);
+    const quat = timing.groundPose.quat.clone().slerp(timing.fQuat, u);
+    const scale = timing.groundPose.scale + (timing.flightScale - timing.groundPose.scale) * u;
+    return assemblyPoseFromCenter(rec.localCenter, center, quat, scale);
+  }
+  rem -= timing.flyLen;
+  if (timing.leadLen > 1e-9 && rem <= timing.leadLen) {
+    const u = rem / timing.leadLen;
+    const center = timing.fCenter.clone().lerp(timing.pCenter, u);
+    const scale = timing.flightScale + (timing.targetScale - timing.flightScale) * u;
+    return assemblyPoseFromCenter(rec.localCenter, center, timing.fQuat, scale);
+  }
+  rem -= timing.leadLen;
+  const q = timing.insertLen > 1e-9 ? clamp01(rem / timing.insertLen) : 1;
+  return insertPoseAt(rec, timing.motion, timing.lens, q, timing.targetScale);
+}
+
+function assemblyFollowerPose(
+  rec: AssemblyRecord,
+  host: AssemblyRecord,
+  hostPose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number },
+): { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } {
+  const deltaQ = hostPose.quat.clone().multiply(host.baseQuat.clone().invert());
+  const quat = deltaQ.clone().multiply(rec.baseQuat);
+  const pos = hostPose.pos.clone().add(rec.basePos.clone().sub(host.basePos).applyQuaternion(deltaQ));
+  return { pos, quat, scale: hostPose.scale };
+}
 
 /**
  * 装配视图: the declared/validated assembly paths played as a step animation.
@@ -2679,6 +2943,15 @@ export function AssemblyPlaybackView(props: {
   background?: string;
   backgroundId?: string | null;
   onPickBackground?: (id: string | null) => void;
+  /** Start the assembly automatically after the parts fly up from the table. */
+  autoPlay?: boolean;
+  /** The contract bench's table layout: the parts' ground start positions. */
+  ground?: BenchGroundLayout | null;
+  /** Caption/filename for the screenshot chip. */
+  shotLabel?: string;
+  onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
+  /** Toggle back to the 契约和装配 bench (the same 装配 chip is the exit). */
+  onToggleAssembly?: () => void;
 }): React.ReactElement {
   const [report, setReport] = useState<AssemblyCheckReportLike | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -2689,14 +2962,31 @@ export function AssemblyPlaybackView(props: {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [load, setLoad] = useState<{ done: number; total: number } | null>(null);
+  const [partsOpen, setPartsOpen] = useState(false);
+  const [partsHot, setPartsHot] = useState(false);
+  const [timelineTotal, setTimelineTotal] = useState(0);
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneHandle | null>(null);
-  const recordsRef = useRef<{
-    nodeId: string; name: string; mesh: THREE.Mesh;
-    basePos: THREE.Vector3; baseQuat: THREE.Quaternion; box: THREE.Box3;
-  }[]>([]);
+  const recordsRef = useRef<AssemblyRecord[]>([]);
   const planRef = useRef<AssemblyPlan | null>(null);
   const attachedRef = useRef<Map<string, string>>(new Map());
+  /** Per-step timing (display-mm timeline), built with the scene. */
+  const timelineRef = useRef<AssemblyTimeline | null>(null);
+  /** Fixed tabletop plane (z=0); nothing may render below it. */
+  const floorZRef = useRef(0);
+  const tableSpecRef = useRef<BenchTable | null>(null);
+  const groundInfoRef = useRef<{
+    bounds: { minX: number; maxX: number; minY: number; maxY: number };
+    padding: number;
+    minX: number; maxX: number; minY: number; maxY: number;
+  } | null>(null);
+  const clipStepsRef = useRef<number[]>([]);
+  const [clipSteps, setClipSteps] = useState<{ [step: number]: number }>({});
+  // Every part starts on the bench table; its own step flies it up, inserts it
+  // and seats it. `startedRef` makes the automatic playback fire once per mount.
+  const startedRef = useRef(false);
+  const posRef = useRef(0);
+  posRef.current = pos;
   useGround(sceneRef, props.background);
 
   const partsKey = props.parts.map((p) => `${p.nodeId ?? p.name}:${p.url}`).join('|');
@@ -2707,6 +2997,10 @@ export function AssemblyPlaybackView(props: {
     let dead = false;
     setReport(null); setLoadErr(null); setErr(null); setPlan(null);
     setPos(0); setPlaying(false); setReady(0);
+    setClipSteps({}); clipStepsRef.current = [];
+    setTimelineTotal(0); timelineRef.current = null;
+    groundInfoRef.current = null;
+    startedRef.current = false;
     if (!props.runId) { setLoadErr(tr('ui.assembly.noRun')); return; }
     void (async () => {
       try {
@@ -2732,6 +3026,7 @@ export function AssemblyPlaybackView(props: {
     for (const p of props.parts) if (p.attachedTo) attached.set(p.nodeId ?? p.name, p.attachedTo);
     attachedRef.current = attached;
     let dead = false;
+    let tableGroup: THREE.Group | null = null;
     setLoad({ done: 0, total: props.parts.length });
     setErr(null);
 
@@ -2750,6 +3045,8 @@ export function AssemblyPlaybackView(props: {
           }
           if (dead) return;
           const geo = new STLLoader().parse(buf);
+          geo.computeBoundingBox();
+          const rawBox = (geo.boundingBox ?? new THREE.Box3()).clone();
           const material = new THREE.MeshStandardMaterial({
             color: part.color ?? partColor(part.name, i, false),
             metalness: 0.1, roughness: 0.6,
@@ -2762,9 +3059,10 @@ export function AssemblyPlaybackView(props: {
           handle.scene.add(mesh);
           const partBox = new THREE.Box3().setFromObject(mesh);
           box.union(partBox);
+          const localCenter = rawBox.getCenter(new THREE.Vector3());
           records.push({
             nodeId: part.nodeId ?? part.name, name: part.name, mesh,
-            basePos: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), box: partBox,
+            basePos: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), box: partBox, rawBox, localCenter,
           });
         } catch { /* skip a part that failed to load */ }
         if (dead) return;
@@ -2774,84 +3072,217 @@ export function AssemblyPlaybackView(props: {
       setLoad(null);
       if (records.length === 0) { setErr(tr('playback.fluidLoadFailed')); return; }
       recordsRef.current = records;
-      const boxes = new Map(records.map((r) => [r.nodeId, r.box]));
-      const nextPlan = resolveAssemblyPlan(report, records.map((r) => r.nodeId), boxes);
+      // Resolve the plan on REAL boxes first: the check's spans and part extents
+      // are measured in mm. Display scaling comes afterwards.
+      const realBoxes = new Map(records.map((r) => [r.nodeId, r.box]));
+      const nextPlan = resolveAssemblyPlan(report, records.map((r) => r.nodeId), realBoxes);
       planRef.current = nextPlan;
       setPlan(nextPlan);
 
-      // Frame the union of seated + every step's outside start so playback never
-      // re-fits (the camera must not jump while an animation is running).
-      const frame = box.clone();
-      const stepById = new Map(nextPlan.steps.map((s) => [s.nodeId, s.motion]));
+      // Scale story: the bench shows parts at its display scale `s`. The
+      // assembled product is fitted to the square table, so its footprint
+      // fills ~88% of the table side (bbox area ~77%) whether that means
+      // shrinking or enlarging. t is no longer capped at 1: a small machine is
+      // scaled UP to occupy the table. When t<1 the far start still passes
+      // through real 1:1 (s → 1 → t); when t≥1 the far start is already t
+      // (s → t), avoiding a pointless shrink-then-grow.
+      const s = props.ground?.scale && props.ground.scale > 0 ? props.ground.scale : 1;
+      const table = props.ground?.table ?? null;
+      tableSpecRef.current = table;
+      const realSize = box.getSize(new THREE.Vector3());
+      const realFoot = Math.max(realSize.x, realSize.y);
+      const targetScale = table && realFoot > 1e-9
+        ? Math.max(0.05, table.side / (1.14 * realFoot))
+        : 1;
+      const flightScale = Math.max(1, targetScale);
+      const offset = new THREE.Vector3();
+      if (table) {
+        const c = box.getCenter(new THREE.Vector3());
+        offset.set(table.x - c.x * targetScale, table.y - c.y * targetScale, -box.min.z * targetScale);
+      }
+      for (const rec of records) {
+        rec.basePos.multiplyScalar(targetScale).add(offset);
+        rec.box = new THREE.Box3(
+          rec.box.min.clone().multiplyScalar(targetScale).add(offset),
+          rec.box.max.clone().multiplyScalar(targetScale).add(offset),
+        );
+        rec.mesh.scale.setScalar(targetScale);
+        rec.mesh.position.copy(rec.basePos);
+        rec.mesh.quaternion.copy(rec.baseQuat);
+      }
+      const dispMotions = new Map<string, MotionPath>();
+      for (const st of nextPlan.steps) dispMotions.set(st.nodeId, decorateMotionPath(st.motion, targetScale, offset));
+
+      // Table start poses: each part's cell from the bench, at the SAME display
+      // scale. Parts the bench did not cite go to a staging column to the right
+      // instead of under their seat.
+      const groundStarts = new Map<string, { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number }>();
+      if (props.ground) {
+        const cells = new Map(props.ground.cells.map((c) => [c.id, c]));
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const c of props.ground.cells) { maxX = Math.max(maxX, c.x); maxY = Math.max(maxY, c.y); }
+        const haveBounds = Number.isFinite(maxX) && Number.isFinite(maxY);
+        let stagingX = haveBounds ? maxX + 90 : 0;
+        let stagingY = haveBounds ? maxY : 0;
+        for (const rec of records) {
+          const rawCenter = rec.rawBox.getCenter(new THREE.Vector3());
+          const cell = cells.get(rec.nodeId);
+          if (cell) {
+            groundStarts.set(rec.nodeId, {
+              pos: new THREE.Vector3(
+                cell.x - rawCenter.x * s,
+                cell.y - rawCenter.y * s,
+                -rec.rawBox.min.z * s,
+              ),
+              quat: new THREE.Quaternion(),
+              scale: s,
+            });
+          } else {
+            // Keep the staging column clear of the table and of its neighbours.
+            const sz = rec.rawBox.getSize(new THREE.Vector3());
+            stagingY -= (sz.y * s) / 2;
+            groundStarts.set(rec.nodeId, {
+              pos: new THREE.Vector3(
+                stagingX - rawCenter.x * s,
+                stagingY - rawCenter.y * s,
+                -rec.rawBox.min.z * s,
+              ),
+              quat: new THREE.Quaternion(),
+              scale: s,
+            });
+            stagingY -= (sz.y * s) / 2 + 20 * s;
+          }
+        }
+      }
+      // Per-step timeline in display millimetres: all translational travel is
+      // played at one constant speed, so a longer flight takes longer.
+      const assemblyDiag = box.getSize(new THREE.Vector3()).length() * targetScale;
+      const byNode = new Map(records.map((r) => [r.nodeId, r]));
+      let cursor = 0;
+      const timings: (AssemblyStepTiming | null)[] = nextPlan.steps.map((step) => {
+        const host = byNode.get(step.nodeId);
+        const m = dispMotions.get(step.nodeId);
+        if (!host || !m) return null;
+        const lens = insertLensFor(host, m, targetScale);
+        const pPose = insertPoseAt(host, m, lens, 0, targetScale);
+        const pCenter = assemblyPoseCenter(host.localCenter, pPose);
+        const seatCenter = assemblyPoseCenter(host.localCenter, {
+          pos: host.basePos, quat: host.baseQuat, scale: targetScale,
+        });
+        const rotatedSize = host.rawBox.clone()
+          .applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(host.baseQuat))
+          .getSize(new THREE.Vector3());
+        const extentAlongDir = Math.abs(m.dir.x) * rotatedSize.x
+          + Math.abs(m.dir.y) * rotatedSize.y + Math.abs(m.dir.z) * rotatedSize.z;
+        const minStart = Math.max(
+          targetScale * m.span,
+          1.5 * flightScale * extentAlongDir,
+          0.25 * assemblyDiag,
+        );
+        const pAlong = pCenter.clone().sub(seatCenter).dot(m.dir);
+        let leadLen = Math.max(0, minStart - pAlong);
+        if (targetScale < 1) leadLen = Math.max(leadLen, minStart * 0.25);
+        const fCenter = pCenter.clone().addScaledVector(m.dir, leadLen);
+        const fQuat = pPose.quat.clone();
+        const g = groundStarts.get(host.nodeId) ?? null;
+        const groundPose = g ? { pos: g.pos, quat: g.quat, scale: g.scale } : null;
+        const groundCenter = g ? assemblyPoseCenter(host.localCenter, g) : null;
+        const flyLen = groundCenter ? groundCenter.distanceTo(fCenter) : 0;
+        const totalLen = Math.max(flyLen + leadLen + lens.insertLen, 1e-6);
+        const timing: AssemblyStepTiming = {
+          nodeId: host.nodeId, start: cursor, end: cursor + totalLen, flyLen, leadLen, insertLen: lens.insertLen,
+          lens, motion: m, flightScale, targetScale, fCenter, fQuat, pCenter, groundPose, groundCenter,
+        };
+        cursor += totalLen;
+        return timing;
+      });
+      timelineRef.current = { steps: timings, total: cursor, benchScale: s, targetScale };
+      setTimelineTotal(cursor);
+
+      if (table) {
+        if (tableGroup) {
+          handle.scene.remove(tableGroup);
+          disposeAssemblyTable(tableGroup);
+        }
+        tableGroup = makeAssemblyTable(table, tr('bench.assemblyTable'));
+        handle.scene.add(tableGroup);
+      }
+
+      // Frame the union of seated poses + every step's sampled flight/lead/insert
+      // poses so the camera never re-fits while the animation is running.
+      const frame = new THREE.Box3();
+      for (const rec of records) frame.union(rec.box);
+      const followers = new Map<string, AssemblyRecord[]>();
       for (const rec of records) {
         let driver = rec.nodeId;
         for (let guard = 0; guard < 16 && attached.get(driver); guard++) driver = attached.get(driver)!;
-        const m = stepById.get(driver);
-        if (!m) continue;
-        const off = new THREE.Vector3().addScaledVector(m.dir, m.span);
-        if (m.retract) off.addScaledVector(m.retract.axis, m.retract.distanceMm);
-        if (m.axis && typeof m.unseatMm === 'number') off.addScaledVector(m.axis, m.unseatMm);
-        frame.union(rec.box.clone().translate(off));
+        const list = followers.get(driver) ?? [];
+        list.push(rec);
+        followers.set(driver, list);
       }
-      handle.setBounds(frame);
+      for (const timing of timings) {
+        if (!timing) continue;
+        const host = byNode.get(timing.nodeId);
+        if (!host) continue;
+        const len = timing.end - timing.start;
+        for (let k = 0; k <= 8; k++) {
+          const hp = poseAtStepLocal(host, timing, (len * k) / 8);
+          frame.union(assemblyBoxAtPose(host.rawBox, hp));
+          for (const member of followers.get(host.nodeId) ?? []) {
+            if (member === host) continue;
+            frame.union(assemblyBoxAtPose(member.rawBox, assemblyFollowerPose(member, host, hp)));
+          }
+        }
+      }
+      if (table) {
+        frame.union(new THREE.Box3(
+          new THREE.Vector3(table.x - table.side / 2, table.y - table.side / 2, 0),
+          new THREE.Vector3(table.x + table.side / 2, table.y + table.side / 2, 0),
+        ));
+      }
+      // The floor is a fixed datum: the tabletop (0) with a table, else the
+      // assembled machine's own lowest point. Under-table pre-poses are shown
+      // clamped to it, so the frame must not move the ground down.
+      const floorZ = table ? 0 : box.min.z * targetScale + offset.z;
+      floorZRef.current = floorZ;
+      frame.min.z = floorZ;
+      const site = props.ground?.bounds ?? null;
+      if (site) {
+        const siteW = site.maxX - site.minX;
+        const siteD = site.maxY - site.minY;
+        const pad = groundPadding(siteW, siteD);
+        groundInfoRef.current = {
+          bounds: site, padding: pad,
+          minX: site.minX - pad, maxX: site.maxX + pad,
+          minY: site.minY - pad, maxY: site.maxY + pad,
+        };
+        handle.setBounds(frame, { ground: { ...site, padding: pad } });
+      } else {
+        handle.setBounds(frame);
+      }
       handle.frameBox(frame, true);
       setReady((v) => v + 1);
     })();
 
     return () => {
       dead = true;
+      if (tableGroup) { disposeAssemblyTable(tableGroup); tableGroup = null; }
       handle.dispose();
       sceneRef.current = null;
       recordsRef.current = [];
     };
   }, [report, partsKey]);
 
-  // The seated/world pose of one record at progress 0..1 through its step.
-  const poseFor = (rec: (typeof recordsRef.current)[number], m: MotionPath, p: number) => {
-    const retractOff = m.retract ? m.retract.axis.clone().multiplyScalar(m.retract.distanceMm) : new THREE.Vector3();
-    const unseatOff = m.axis && typeof m.unseatMm === 'number' ? m.axis.clone().multiplyScalar(m.unseatMm) : new THREE.Vector3();
-    let posV = rec.basePos.clone().add(retractOff).add(unseatOff);
-    let quat = rec.baseQuat.clone();
-    if (m.twist) {
-      const q = new THREE.Quaternion().setFromAxisAngle(m.twist.axisDir, THREE.MathUtils.degToRad(m.twist.angleDeg));
-      posV = m.twist.axisPoint.clone().add(posV.clone().sub(m.twist.axisPoint).applyQuaternion(q));
-      quat = q.multiply(quat);
-    }
-    posV.addScaledVector(m.dir, m.span);
-    const extra = Boolean(m.twist) || (Boolean(m.axis) && typeof m.unseatMm === 'number') || Boolean(m.retract);
-    const phases: { kind: 'travel' | 'twist' | 'unseat' | 'retract'; w: number }[] = [{ kind: 'travel', w: 1 }];
-    if (m.twist) phases.push({ kind: 'twist', w: extra ? 0.3 : 0 });
-    if (m.axis && typeof m.unseatMm === 'number') phases.push({ kind: 'unseat', w: 0.22 });
-    if (m.retract) phases.push({ kind: 'retract', w: 0.22 });
-    const totalW = phases.reduce((sum, ph) => sum + ph.w, 0) || 1;
-    let remaining = clamp01(p) * totalW;
-    for (const ph of phases) {
-      const local = clamp01(remaining / ph.w);
-      remaining = Math.max(0, remaining - ph.w);
-      const t = easeInOut(local);
-      if (t <= 0) break;
-      if (ph.kind === 'travel') posV.addScaledVector(m.dir, -m.span * t);
-      else if (ph.kind === 'twist' && m.twist) {
-        const q = new THREE.Quaternion().setFromAxisAngle(m.twist.axisDir, THREE.MathUtils.degToRad(-m.twist.angleDeg * t));
-        posV = m.twist.axisPoint.clone().add(posV.clone().sub(m.twist.axisPoint).applyQuaternion(q));
-        quat = q.multiply(quat);
-      } else if (ph.kind === 'unseat' && m.axis && typeof m.unseatMm === 'number') {
-        posV.addScaledVector(m.axis, -m.unseatMm * t);
-      } else if (ph.kind === 'retract' && m.retract) {
-        posV.addScaledVector(m.retract.axis, -m.retract.distanceMm * t);
-      }
-      if (local < 1) break;
-    }
-    return { pos: posV, quat };
-  };
-
   const applyPose = (position: number) => {
     const cur = planRef.current;
+    const timeline = timelineRef.current;
     const records = recordsRef.current;
-    if (!cur || records.length === 0) return;
+    if (!cur || !timeline || records.length === 0) return;
     const byId = new Map(records.map((r) => [r.nodeId, r]));
     const stepIdx = new Map(cur.steps.map((s, i) => [s.nodeId, i]));
     const attached = attachedRef.current;
+    const scale = timeline.targetScale;
     for (const rec of records) {
       let driver = rec.nodeId;
       for (let guard = 0; guard < 16 && attached.get(driver); guard++) driver = attached.get(driver)!;
@@ -2859,23 +3290,45 @@ export function AssemblyPlaybackView(props: {
       if (idx === undefined) {
         rec.mesh.position.copy(rec.basePos);
         rec.mesh.quaternion.copy(rec.baseQuat);
+        rec.mesh.scale.setScalar(scale);
         continue;
       }
       const host = byId.get(driver);
       if (!host) continue;
-      const m = cur.steps[idx]!.motion;
-      const frac = clamp01(position - idx);
-      const hostPose = poseFor(host, m, frac);
+      const timing = timeline.steps[idx];
+      if (!timing) continue;
+      const local = Math.max(0, Math.min(position - timing.start, timing.end - timing.start));
+      const hostPose = poseAtStepLocal(host, timing, local);
       if (driver === rec.nodeId) {
         rec.mesh.position.copy(hostPose.pos);
         rec.mesh.quaternion.copy(hostPose.quat);
+        rec.mesh.scale.setScalar(hostPose.scale);
       } else {
-        // attached member: rigidly follows the host (seated→moving delta)
-        const deltaQ = hostPose.quat.clone().multiply(host.baseQuat.clone().invert());
-        rec.mesh.quaternion.copy(deltaQ).multiply(rec.baseQuat);
-        rec.mesh.position.copy(hostPose.pos).add(
-          rec.basePos.clone().sub(host.basePos).applyQuaternion(deltaQ),
-        );
+        const follower = assemblyFollowerPose(rec, host, hostPose);
+        rec.mesh.position.copy(follower.pos);
+        rec.mesh.quaternion.copy(follower.quat);
+        rec.mesh.scale.setScalar(follower.scale);
+      }
+    }
+    // Floor guard, applied per rigid group (driver + its attached members). A
+    // validated path can enter from below the tabletop; the display shows the
+    // part sliding along the tabletop instead of piercing it, and the data row
+    // says how much was cut. The guard runs every frame so no interpolation
+    // (including the fly phase's rotation) can dip below the tabletop.
+    const floorZ = floorZRef.current;
+    const groups = new Map<string, { min: number; recs: typeof records }>();
+    for (const rec of records) {
+      let driver = rec.nodeId;
+      for (let guard = 0; guard < 16 && attached.get(driver); guard++) driver = attached.get(driver)!;
+      const g = groups.get(driver) ?? { min: Infinity, recs: [] };
+      g.min = Math.min(g.min, lowestZOfBox(rec.rawBox, rec.mesh));
+      g.recs.push(rec);
+      groups.set(driver, g);
+    }
+    for (const g of groups.values()) {
+      if (g.min < floorZ) {
+        const dz = floorZ - g.min;
+        for (const rec of g.recs) rec.mesh.position.z += dz;
       }
     }
   };
@@ -2885,28 +3338,123 @@ export function AssemblyPlaybackView(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos, ready, plan]);
 
+  // Which steps would go below the tabletop before the floor guard? Sample the
+  // same pose function the player uses and record the deepest cut (real mm) so
+  // the data row can say what was omitted instead of silently changing the path.
+  useEffect(() => {
+    if (!ready || !plan) return;
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const byId = new Map(recordsRef.current.map((r) => [r.nodeId, r]));
+    const fz = floorZRef.current;
+    const clipped: { [step: number]: number } = {};
+    plan.steps.forEach((step, i) => {
+      const host = byId.get(step.nodeId);
+      const timing = timeline.steps[i];
+      if (!host || !timing) return;
+      let depth = 0;
+      const len = timing.end - timing.start;
+      for (let k = 0; k <= 24; k++) {
+        const pose = poseAtStepLocal(host, timing, (len * k) / 24);
+        const low = lowestZOfPose(host.rawBox, pose.pos, pose.quat, pose.scale);
+        if (low < fz - 0.05) depth = Math.max(depth, (fz - low) / Math.max(pose.scale, 0.05));
+      }
+      if (depth > 0.001) clipped[i] = depth;
+    });
+    clipStepsRef.current = Object.keys(clipped).map(Number);
+    setClipSteps(clipped);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, plan, timelineTotal]);
+
+  // When the user clicks 装配, play the sequence: each part flies up and is
+  // inserted in its own step, while the remaining parts wait on the bench.
+  useEffect(() => {
+    if (!ready || !plan || startedRef.current) return;
+    startedRef.current = true;
+    if (total > 0 && props.autoPlay) setPlaying(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, plan, total]);
+
+  // Sandbox/test hook: the step order and the live mesh poses, so an assertion
+  // can prove the parts move ONE AT A TIME (only the current step's part leaves
+  // its table start pose).
+  useEffect(() => {
+    if (!ready) return;
+    const mount = mountRef.current as (HTMLDivElement & { __assembly?: unknown }) | null;
+    if (!mount) return;
+    mount.__assembly = {
+      steps: () => (planRef.current?.steps ?? []).map((s) => s.nodeId),
+      positions: () => recordsRef.current.map((r) => ({
+        id: r.nodeId, pos: r.mesh.position.toArray(), scale: r.mesh.scale.x,
+      })),
+      position: () => posRef.current,
+      scale: () => timelineRef.current?.targetScale ?? 1,
+      benchScale: () => timelineRef.current?.benchScale ?? 1,
+      targetScale: () => timelineRef.current?.targetScale ?? 1,
+      ground: () => groundInfoRef.current,
+      timeline: () => {
+        const tl = timelineRef.current;
+        if (!tl) return null;
+        return {
+          total: tl.total,
+          steps: tl.steps.map((tm) => (tm ? {
+            start: tm.start, end: tm.end, flyLen: tm.flyLen, leadLen: tm.leadLen, insertLen: tm.insertLen,
+          } : null)),
+        };
+      },
+      floorZ: () => floorZRef.current,
+      table: () => tableSpecRef.current,
+      clipped: () => clipStepsRef.current,
+      lowestZ: () => {
+        let min = Infinity;
+        for (const rec of recordsRef.current) min = Math.min(min, lowestZOfBox(rec.rawBox, rec.mesh));
+        return min;
+      },
+      seatedBounds: () => {
+        if (recordsRef.current.length === 0) return null;
+        const b = new THREE.Box3();
+        for (const rec of recordsRef.current) b.union(rec.box);
+        return {
+          minX: b.min.x, maxX: b.max.x, minY: b.min.y, maxY: b.max.y,
+          minZ: b.min.z, maxZ: b.max.z,
+        };
+      },
+    };
+  }, [ready, plan]);
+
   // 3) transport: play / pause / step / scrub / speed
   useEffect(() => {
-    if (!playing || total <= 0) return;
+    if (!playing || total <= 0 || timelineTotal <= 0) return;
     let raf = 0;
     let last = performance.now();
-    const STEP_SEC = 0.8;
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      setPos((cur) => Math.min(total, cur + (dt * speed) / STEP_SEC));
+      setPos((cur) => Math.min(timelineTotal, cur + dt * speed * ASSEMBLY_SPEED_MM_PER_SEC));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed, total]);
+  }, [playing, speed, total, timelineTotal]);
   useEffect(() => {
-    if (playing && total > 0 && pos >= total) setPlaying(false);
-  }, [playing, pos, total]);
+    if (playing && total > 0 && timelineTotal > 0 && pos >= timelineTotal - 1e-6) setPlaying(false);
+  }, [playing, pos, total, timelineTotal]);
 
   const goStep = (delta: number) => {
     setPlaying(false);
-    setPos((p) => (delta > 0 ? Math.min(total, Math.floor(p + 1e-6) + 1) : Math.max(0, Math.ceil(p - 1e-6) - 1)));
+    const tl = timelineRef.current;
+    if (!tl) return;
+    setPos((p) => {
+      if (delta > 0) {
+        const next = tl.steps.find((tm) => tm && tm.start > p + 1e-6);
+        return next ? next.start : tl.total;
+      }
+      let prev = 0;
+      for (const tm of tl.steps) {
+        if (tm && tm.start < p - 1e-6) prev = tm.start;
+      }
+      return prev;
+    });
   };
 
   const nameOf = (nodeId: string): string => props.parts.find((p) => (p.nodeId ?? p.name) === nodeId)?.name ?? nodeId;
@@ -2919,22 +3467,62 @@ export function AssemblyPlaybackView(props: {
     return bits.join(' · ');
   };
 
-  const hintBox = (text: string) => React.createElement('div', {
-    'data-assembly-hint': '1',
-    style: {
-      position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center', gap: 6, padding: 16,
-      textAlign: 'center', color: T.soft, fontSize: 12, lineHeight: 1.5,
+  // The same left rail as every 3D viewport: 截图 / 存图 first, then 装配.
+  // While the demo is open the 装配 chip is on and clicking it returns to the
+  // table; it stays present in loading / no-path / error hints so the view is
+  // never a dead end. Both capture actions keep their slot while loading.
+  const takeAssemblyShot = (): void => {
+    const h = sceneRef.current;
+    if (h) props.onScreenshot?.(h.renderer.domElement, props.shotLabel ?? tr('playback.staticShot'));
+  };
+  const takeAssemblySave = (): void => {
+    const h = sceneRef.current;
+    if (h) downloadCanvasPng(h.renderer.domElement, [props.runId ?? 'assembly'], 'shot');
+  };
+  const rail = (props.onToggleAssembly || props.onScreenshot || sceneRef.current)
+    && React.createElement(ViewportToolRail, {
+      railData: { 'data-assembly-rail': '1' },
+      onScreenshot: props.onScreenshot ? takeAssemblyShot : undefined,
+      shotDisabled: !sceneRef.current,
+      onSaveShot: takeAssemblySave,
+      saveDisabled: !sceneRef.current,
+      shotData: { 'data-assembly-shot': '1' },
+      saveData: { 'data-assembly-save': '1' },
     },
-  }, text);
+    props.onToggleAssembly && React.createElement('button', {
+      type: 'button', 'data-assembly-toggle': '1', 'data-assembly-leave': '1',
+      title: tr('ui.machine.assemblyTitle'),
+      onClick: props.onToggleAssembly,
+      ...prim({ variant: 'chip', size: 'sm', strip: true, on: true }),
+    }, tr('ui.machine.assembly')));
+  const hintBox = (text: string) => React.createElement(React.Fragment, null,
+    rail,
+    React.createElement('div', {
+      'data-assembly-hint': '1',
+      style: {
+        position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center', gap: 6, padding: 16,
+        textAlign: 'center', color: T.soft, fontSize: 12, lineHeight: 1.5,
+      },
+    }, text));
 
   if (loadErr) return hintBox(loadErr);
   if (err) return hintBox(err);
   if (!report) return hintBox(tr('ui.assembly.loading'));
   if (ready > 0 && plan && plan.steps.length === 0) return hintBox(tr('ui.assembly.noPath'));
 
-  const done = total > 0 && pos >= total;
-  const activeIdx = total > 0 ? Math.min(total - 1, Math.floor(Math.min(pos, total - 1e-6))) : -1;
+  const tl = timelineRef.current;
+  const done = total > 0 && timelineTotal > 0 && pos >= timelineTotal - 1e-6;
+  let activeIdx = -1;
+  if (total > 0 && tl) {
+    if (done) activeIdx = total - 1;
+    else {
+      for (let i = total - 1; i >= 0; i--) {
+        const tm = tl.steps[i];
+        if (tm && pos >= tm.start - 1e-9) { activeIdx = i; break; }
+      }
+    }
+  }
   const active = activeIdx >= 0 && plan ? plan.steps[activeIdx] : null;
   const stepText = done
     ? tr('ui.assembly.done', { total })
@@ -2947,62 +3535,90 @@ export function AssemblyPlaybackView(props: {
     : '';
   const issues = plan?.issues ?? [];
   const unavailable = plan?.unavailable.length ?? 0;
+  const clipDepth = activeIdx >= 0 ? clipSteps[activeIdx] : undefined;
+  const clipCount = Object.keys(clipSteps).length;
+  const targetScale = tl?.targetScale ?? 1;
 
   const facts = React.createElement('div', {
     'data-assembly-data': '1',
-    style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 11, color: T.soft, lineHeight: '16px' },
+    style: {
+      display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 11,
+      color: T.soft, lineHeight: '16px', minHeight: 16,
+    },
   },
     stepText && React.createElement('span', { style: { fontWeight: 600, color: T.ink, flex: 'none' } }, stepText),
     active && React.createElement('span', { style: { flex: 'none' } }, motionText(active.motion)),
+    tl && React.createElement('span', { 'data-assembly-target-scale': '1', style: { color: T.muted, flex: 'none' } },
+      tr('ui.assembly.targetScale', { scale: targetScale.toFixed(2) })),
     plan && React.createElement('span', { 'data-assembly-source': plan.source, style: { color: T.muted, flex: 'none' } }, sourceText),
     unavailable > 0 && React.createElement('span', { style: { color: T.muted, flex: 'none' } },
       tr('ui.assembly.unavailable', { count: unavailable })),
+    clipDepth !== undefined
+      ? React.createElement('span', { 'data-assembly-floor-clip': '1', style: { color: T.warnInk, flex: 'none' } },
+          tr('ui.assembly.floorClip', { mm: clipDepth.toFixed(1) }))
+      : clipCount > 0
+        ? React.createElement('span', { 'data-assembly-floor-clip': '1', style: { color: T.warnInk, flex: 'none' } },
+            tr('ui.assembly.floorClipCount', { count: clipCount }))
+        : null,
     issues.length > 0 && React.createElement('span', { style: { color: T.warnInk, flex: '1 1 100%' } },
       tr('ui.assembly.issues', { issues: issues.join('；') })),
     load && React.createElement('span', { style: { color: T.muted, flex: 'none' } },
       tr('playback.loadingParts', { done: load.done, total: load.total })),
   );
 
+  const locked = total === 0 || timelineTotal <= 0;
   const controls: React.ReactNode[] = [
     React.createElement('button', {
-      key: 'prev', type: 'button', title: tr('ui.assembly.prev'), disabled: total === 0,
+      key: 'prev', type: 'button', title: tr('ui.assembly.prev'), disabled: locked,
       onClick: () => goStep(-1),
-      style: { ...btn(false), opacity: total === 0 ? 0.35 : 1 },
-    }, '⏮'),
+      style: { ...btn(false), opacity: locked ? 0.35 : 1 },
+    }, `⏮ ${tr('ui.assembly.prev')}`),
     React.createElement('button', {
-      key: 'play', type: 'button', title: playing ? tr('playback.pause') : tr('playback.play'), disabled: total === 0,
+      key: 'play', type: 'button', title: playing ? tr('playback.pause') : tr('ui.assembly.play'), disabled: locked,
       onClick: () => {
-        if (total === 0) return;
-        if (!playing && pos >= total) setPos(0);
+        if (locked) return;
+        if (!playing && pos >= timelineTotal - 1e-6) setPos(0);
         setPlaying((v) => !v);
       },
-      style: { ...btn(playing), opacity: total === 0 ? 0.35 : 1 },
-    }, playing ? '⏸' : '▶'),
+      style: { ...btn(playing), opacity: locked ? 0.35 : 1 },
+    }, playing ? `⏸ ${tr('playback.pause')}` : `▶ ${tr('ui.assembly.play')}`),
     React.createElement('button', {
-      key: 'next', type: 'button', title: tr('ui.assembly.next'), disabled: total === 0,
+      key: 'next', type: 'button', title: tr('ui.assembly.next'), disabled: locked,
       onClick: () => goStep(1),
-      style: { ...btn(false), opacity: total === 0 ? 0.35 : 1 },
-    }, '⏭'),
+      style: { ...btn(false), opacity: locked ? 0.35 : 1 },
+    }, `⏭ ${tr('ui.assembly.next')}`),
     React.createElement('div', { key: 'seek', style: { flex: '1 1 150px', minWidth: 80 } },
       React.createElement('input', {
-        type: 'range', min: 0, max: Math.max(1, total), step: 0.01, value: Math.min(pos, Math.max(1, total)),
+        type: 'range', min: 0, max: Math.max(1e-6, timelineTotal), step: 0.01,
+        value: Math.min(pos, Math.max(1e-6, timelineTotal)),
         'data-assembly-timeline': '1',
         'aria-label': tr('ui.assembly.timeline'),
-        disabled: total === 0,
+        disabled: locked,
         onChange: (e: any) => { setPlaying(false); setPos(Number(e.target.value)); },
         style: { width: '100%' },
       })),
     React.createElement('span', {
       key: 'count', 'data-assembly-count': `${activeIdx + 1}/${total}`,
       style: { flex: 'none', fontSize: 10, color: T.soft, fontVariantNumeric: 'tabular-nums' },
-    }, `${done ? total : Math.max(0, Math.floor(pos) + (pos > 0 ? 1 : 0))}/${total}`),
-    total > 0 && React.createElement('select', {
-      key: 'step', 'data-assembly-step-select': '1', value: activeIdx,
+    }, `${done ? total : Math.max(0, activeIdx + 1)}/${total}`),
+    // Always rendered (disabled before the plan arrives): the bar keeps its
+    // height while the report loads, so the viewport is never resized under a
+    // running animation and the data row cannot slip under a stale canvas.
+    React.createElement('select', {
+      key: 'step', 'data-assembly-step-select': '1',
+      value: total > 0 && activeIdx >= 0 ? activeIdx : 0,
+      disabled: locked,
       title: tr('ui.assembly.stepSelect'),
-      onChange: (e: any) => { setPlaying(false); setPos(Number(e.target.value)); },
+      onChange: (e: any) => {
+        setPlaying(false);
+        const tm = timelineRef.current?.steps[Number(e.target.value)];
+        setPos(tm ? tm.start : 0);
+      },
       style: { fontSize: 11, padding: '2px 4px', flex: '0 0 150px', width: 150, minWidth: 0 },
-    }, ...[...Array(total).keys()].map((i) => React.createElement('option', { key: i, value: i },
-      `${i + 1}. ${nameOf(plan!.steps[i]!.nodeId)}`))),
+    }, ...(total > 0
+      ? [...Array(total).keys()].map((i) => React.createElement('option', { key: i, value: i },
+          `${i + 1}. ${nameOf(plan!.steps[i]!.nodeId)}`))
+      : [React.createElement('option', { key: 'empty', value: 0 }, '—')])),
     React.createElement('select', {
       key: 'speed', value: speed, title: tr('playback.speed'),
       'aria-label': tr('playback.speed'),
@@ -3010,6 +3626,56 @@ export function AssemblyPlaybackView(props: {
       style: { fontSize: 11, padding: '2px 4px', flex: '0 0 52px', width: 52 },
     }, ...[0.5, 1, 2, 4].map((v) => React.createElement('option', { key: v, value: v }, `${v}×`))),
   ];
+
+  // The assembly view keeps the same 零件 chip/list as 整机 and the bench: it
+  // must not disappear just because the playback mode changed.
+  const partsChip = !partsOpen && React.createElement('button', {
+    type: 'button', 'data-assembly-parts': '1', 'data-assembly-parts-toggle': '1',
+    'aria-expanded': false,
+    title: tr('ui.parts.expandTitle'),
+    onClick: () => setPartsOpen(true),
+    ...prim({ variant: 'chip', size: 'xs' }, { pointerEvents: 'auto' }),
+  }, tr('ui.parts.label'));
+  const partsPanel = partsOpen && React.createElement('div', {
+    'data-assembly-parts': '1',
+    'data-hot': partsHot ? '1' : '0',
+    onMouseEnter: () => setPartsHot(true),
+    onMouseLeave: () => setPartsHot(false),
+    style: {
+      position: 'absolute', top: 69, right: 8, zIndex: 4, width: 190,
+      maxHeight: '62%', overflowY: 'auto', padding: '3px 4px 8px',
+      fontSize: 10, lineHeight: '15px', borderRadius: 6, border: `1px solid ${T.line}`,
+      background: T.plate, boxShadow: T.shadowSm, backdropFilter: 'blur(3px)',
+      opacity: partsHot ? 0.98 : 0.4, transition: 'opacity .15s ease',
+    },
+  },
+    React.createElement('div', {
+      style: { display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px 3px', borderBottom: `1px solid ${T.divider}` },
+    },
+      React.createElement('button', {
+        type: 'button', 'data-assembly-parts-toggle': '1', 'aria-expanded': true,
+        title: tr('ui.parts.collapseTitle'),
+        onClick: () => setPartsOpen(false),
+        style: {
+          flex: 1, minWidth: 0, textAlign: 'left', cursor: 'pointer',
+          background: 'transparent', border: 'none', padding: 0,
+          font: 'inherit', fontSize: 10, color: T.muted, fontWeight: 600,
+        },
+      }, `${tr('ui.parts.title', { count: props.parts.length })} ▾`)),
+    ...props.parts.map((part) => React.createElement('div', {
+      key: part.nodeId ?? part.name,
+      'data-assembly-part': part.nodeId ?? part.name,
+      title: part.name,
+      style: {
+        display: 'flex', alignItems: 'center', gap: 5, padding: '1px 4px', color: T.ink,
+      },
+    },
+      React.createElement('span', {
+        style: { flex: 'none', width: 6, height: 6, borderRadius: 3, background: T.muted, opacity: 0.6 },
+      }),
+      React.createElement('span', {
+        style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      }, part.name))));
 
   return React.createElement(PlaybackFrame, {
     mountRef,
@@ -3022,13 +3688,17 @@ export function AssemblyPlaybackView(props: {
       : null),
     onReset: () => sceneRef.current?.refit(),
     onLook: (view) => sceneRef.current?.look(view),
-    overlay: load && React.createElement('div', {
-      style: {
-        position: 'absolute', left: 8, bottom: 8, zIndex: 5,
-        fontSize: 11, color: T.soft, background: T.plate, padding: '3px 8px',
-        borderRadius: 999, border: `1px solid ${T.line}`,
-      },
-    }, tr('playback.loadingParts', { done: load.done, total: load.total })),
+    railExtra: partsChip,
+    overlay: React.createElement(React.Fragment, null,
+      rail,
+      partsPanel,
+      load && React.createElement('div', {
+        style: {
+          position: 'absolute', left: 8, bottom: 8, zIndex: 5,
+          fontSize: 11, color: T.soft, background: T.plate, padding: '3px 8px',
+          borderRadius: 999, border: `1px solid ${T.line}`,
+        },
+      }, tr('playback.loadingParts', { done: load.done, total: load.total }))),
   });
 }
 

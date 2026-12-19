@@ -552,19 +552,20 @@ if (q.get('view')) {
   };
   setTimeout(tick, 2200);
 }
-// ?playbackmore=1 — open the replay's 更多 disclosure. It records the viewport
-// height BEFORE the click so the assertion proves the fixed function bar scrolls
-// its own content instead of resizing the canvas.
-if (q.get('playbackmore') === '1') {
-  const openMore = () => {
-    const details = document.querySelector('[data-playback-more]') as HTMLDetailsElement | null;
-    if (!details) return false;
+// ?analysis=1 — open the replay's analysis overlay. It records the viewport
+// height BEFORE the click so the assertion proves the overlay opens above the
+// canvas instead of resizing it (the old fixed 更多 drawer did neither).
+if (q.get('analysis') === '1') {
+  const openAnalysis = () => {
+    const chip = document.querySelector('[data-playback-analysis]') as HTMLElement | null;
+    if (!chip) return false;
+    (window as any).__analysisTriggerSeen = true;
     (window as any).__playbackViewportBefore = document
       .querySelector('[data-playback-viewport]')?.getBoundingClientRect().height ?? 0;
-    details.open = true;
+    chip.click();
     return true;
   };
-  const timer = setInterval(() => { if (openMore()) clearInterval(timer); }, 150);
+  const timer = setInterval(() => { if (openAnalysis()) clearInterval(timer); }, 150);
   setTimeout(() => clearInterval(timer), 15000);
 }
 
@@ -625,9 +626,21 @@ if (q.get('machine') === '1') {
 const explodePctParam = q.get('explodepct');
 if (explodePctParam) {
   const started = performance.now();
+  let lastClick = 0;
   const tick = () => {
-    const range = document.querySelector('[data-explode-range]') as HTMLInputElement | null;
+    let range = document.querySelector('[data-explode-range]') as HTMLInputElement | null;
     const label = document.querySelector('[data-explode-pct]')?.textContent?.trim();
+    if (!range) {
+      // One view: the slider appears when the rail's 爆炸 toggle is on. Debounce
+      // the click until React has repainted the toggle's data-explode-toggle.
+      const toggle = document.querySelector('[data-explode-toggle]') as HTMLElement | null;
+      const now = performance.now();
+      if (toggle && toggle.getAttribute('data-explode-toggle') === 'off' && now - lastClick > 600) {
+        toggle.click();
+        lastClick = now;
+      }
+    }
+    range = document.querySelector('[data-explode-range]') as HTMLInputElement | null;
     // Keep re-applying: the machine view may remount (a scripted subject switch
     // closes it) and a replaced slider must be set again.
     if (range && label !== `${explodePctParam}%`) {
@@ -1673,6 +1686,179 @@ if (q.get('assert') === 'contract') {
 // ?assert=playback — the simulation stage must expose the run's key numbers and
 // a keyframe transport, not only a slider. This is checked on the DOM (the
 // sandbox has no WebGL, and the data strip deliberately survives that).
+if (q.get('assert') === 'replay-selector') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  const show = (lines: string[]) => {
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  };
+  void (async () => {
+    await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 15000);
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="sim"]')), 12000);
+    (document.querySelector('[data-nav-id="sim"]') as HTMLElement | null)?.click();
+    const select = await waitFor(() => Boolean(document.querySelector('[data-machine-sim-run]')), 12000)
+      ? document.querySelector('[data-machine-sim-run]') as HTMLSelectElement : null;
+    await waitFor(() => document.querySelectorAll('[data-replay-run]').length > 0, 12000);
+    const autoPlay = await waitFor(() => Boolean(document.querySelector('[data-playback-bar]')), 15000);
+    const rows = Array.from(document.querySelectorAll('[data-replay-run]')) as HTMLElement[];
+    const before = select?.value ?? '';
+    const barBefore = Boolean(document.querySelector('[data-playback-bar]'));
+    rows[0]?.click();
+    await new Promise((r) => setTimeout(r, 300));
+    const afterClick = select?.value ?? '';
+    const barAfterClick = Boolean(document.querySelector('[data-playback-bar]'));
+    const option = select
+      ? Array.from(select.options).find((o) => o.value && o.value !== before)
+        ?? Array.from(select.options).find((o) => o.value)
+      : undefined;
+    if (select && option) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(select, option.value);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const opened = await waitFor(() => Boolean(document.querySelector('[data-playback-bar]')), 15000);
+    const picked = select?.value ?? '';
+    show([
+      `replay selector (dock ${w}×${h})`,
+      `${select ? 'PASS' : 'FAIL'}  the 功能仿真 page has a top-bar simulation-run selector`,
+      `${before !== '' ? 'PASS' : 'FAIL'}  the top navigator's 功能仿真 chooses a run (${before || 'empty'})`,
+      `${autoPlay && barBefore ? 'PASS' : 'FAIL'}  choosing it immediately opens playback`,
+      `${rows.length > 0 ? 'PASS' : 'FAIL'}  the list below still describes the runs (${rows.length} row(s))`,
+      `${!document.querySelector('button[data-replay-run]') ? 'PASS' : 'FAIL'}  list rows are not buttons`,
+      `${afterClick === before && barAfterClick === barBefore ? 'PASS' : 'FAIL'}  clicking a row does not select a run`,
+      `${option && opened && picked === option.value ? 'PASS' : 'FAIL'}  the selector opens that run's playback (${picked || 'none'})`,
+    ]);
+  })();
+}
+
+// ?assert=machine-tabs — the buttons under the machine viewport are a
+// reading surface, not a second viewport selector. Clicking any of them must
+// keep the same stage, scene, canvas and camera; only the details pane changes.
+if (q.get('assert') === 'machine-tabs') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  const show = (lines: string[]) => {
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  };
+  const findHost = (stage: HTMLElement) => {
+    const hosts = Array.from(stage.querySelectorAll('*'))
+      .filter((el) => Boolean((el as any).__scene)) as (HTMLElement & {
+      __scene?: unknown; __camera?: any; __controls?: any; __parts?: any;
+    })[];
+    // A disposed/empty old viewport can keep its debug property after its canvas
+    // is gone. The live viewport is the scene host that actually owns a canvas.
+    return hosts.find((el) => Boolean(el.querySelector('canvas'))) ?? hosts[hosts.length - 1];
+  };
+  const snap = () => {
+    const stage = document.querySelector('[data-stage]') as HTMLElement | null;
+    if (!stage) return null;
+    const host = findHost(stage);
+    const r = stage.getBoundingClientRect();
+    return {
+      // The WebGL canvas is the one under the scene host. A stage may also hold
+      // transient 2D canvases (labels/annotations); those are not the viewport.
+      stage, host, canvas: host?.querySelector('canvas') ?? null,
+      scene: host?.__scene ?? null,
+      camera: host?.__camera ? [...host.__camera.position.toArray(), ...host.__camera.quaternion.toArray()] : null,
+      target: host?.__controls?.target ? host.__controls.target.toArray() : null,
+      h: Math.round(r.height * 10) / 10,
+    };
+  };
+  const same = (a: NonNullable<ReturnType<typeof snap>>, b: NonNullable<ReturnType<typeof snap>>) => {
+    const fmt = (v: number[] | null) => v ? v.map((n) => n.toFixed(3)).join(',') : 'none';
+    return a.stage === b.stage && a.host === b.host && a.canvas === b.canvas
+      && a.scene === b.scene && fmt(a.camera) === fmt(b.camera) && fmt(a.target) === fmt(b.target)
+      && Math.abs(a.h - b.h) < 0.6;
+  };
+  const tableBelowStage = async () => {
+    await waitFor(() => document.querySelectorAll('[data-evidence-row]').length > 0, 4000);
+    const stage = document.querySelector('[data-stage]') as HTMLElement | null;
+    const rows = Array.from(document.querySelectorAll('[data-evidence-row]')) as HTMLElement[];
+    const row = rows[0];
+    if (!stage || !row) return { ok: false, detail: 'no rows / no stage' };
+    const below = row.getBoundingClientRect().top >= stage.getBoundingClientRect().bottom - 2;
+    return { ok: below && !stage.contains(row), detail: `${rows.length} row(s), below=${below}` };
+  };
+  void (async () => {
+    const lines: string[] = [`machine tabs (dock ${w}×${h})`];
+    const ids = ['evidence', 'export', 'help', 'contract'];
+    await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="contract"]')), 12000);
+    (document.querySelector('[data-nav-id="contract"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean((document.querySelector('[data-bench-mount]') as any)?.__bench?.plan), 15000);
+    await new Promise((r) => setTimeout(r, 500));
+    let base = snap();
+    lines.push(`${base ? 'PASS' : 'FAIL'}  the machine contract view has a live 3D stage`);
+    const readingTabs = Array.from(document.querySelectorAll('[data-tab]'))
+      .map((b) => b.getAttribute('data-tab'));
+    lines.push(`${readingTabs.length === 4 && !readingTabs.includes('replay') ? 'PASS' : 'FAIL'}  the reading-tab strip has no duplicate 功能仿真 button: ${readingTabs.join(' / ') || '(none)'}`);
+    for (const id of ids) {
+      (document.querySelector(`[data-tab="${id}"]`) as HTMLElement | null)?.click();
+      await new Promise((r) => setTimeout(r, 250));
+      const cur = snap();
+      const ok = Boolean(base && cur && same(base, cur));
+      lines.push(`${ok ? 'PASS' : 'FAIL'}  tab ${id} keeps the contract stage, scene, canvas and camera (${cur?.h ?? 'missing'}px)`);
+      if (id === 'evidence') {
+        const table = await tableBelowStage();
+        lines.push(`${table.ok ? 'PASS' : 'FAIL'}  the evidence table is below the stage, not over it (${table.detail})`);
+      }
+      base = base ?? cur;
+    }
+    // Now change the VIEWPORT through the top-level selector, then prove the
+    // same four tabs are inert in the machine-preview view as well.
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
+    (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
+    await waitFor(() => {
+      const stage = document.querySelector('[data-stage]');
+      return Boolean(stage && Array.from(stage.querySelectorAll('div')).some((d) => (d as any).__parts?.count?.() > 0));
+    }, 15000);
+    await new Promise((r) => setTimeout(r, 500));
+    base = snap();
+    lines.push(`${base ? 'PASS' : 'FAIL'}  navigating to 整机演示 mounts the machine preview`);
+    for (const id of ids) {
+      (document.querySelector(`[data-tab="${id}"]`) as HTMLElement | null)?.click();
+      await new Promise((r) => setTimeout(r, 250));
+      const cur = snap();
+      const ok = Boolean(base && cur && same(base, cur));
+      lines.push(`${ok ? 'PASS' : 'FAIL'}  tab ${id} keeps the machine-preview stage, scene and camera (${cur?.h ?? 'missing'}px)`);
+      if (id === 'evidence') {
+        const table = await tableBelowStage();
+        lines.push(`${table.ok ? 'PASS' : 'FAIL'}  the evidence table is below the machine preview (${table.detail})`);
+      }
+      base = base ?? cur;
+    }
+    show(lines);
+  })();
+}
+
+// ?assert=playback — the simulation stage must expose the run's key numbers and
+// a keyframe transport, not only a slider. This is checked on the DOM (the
+// sandbox has no WebGL, and the data strip deliberately survives that).
 if (q.get('assert') === 'playback') {
   const started = performance.now();
   const finish = (lines: string[]) => {
@@ -1688,11 +1874,14 @@ if (q.get('assert') === 'playback') {
     const kf = document.querySelector('[data-keyframe-select]') as HTMLSelectElement | null;
     const timeline = document.querySelector('[data-run-timeline]');
     const pause = document.querySelector('[data-pause-keyframes]');
-    const chart = document.querySelector('[data-run-chart]');
-    const strip = document.querySelector('[data-keyframe-strip]');
+    const analysisChip = document.querySelector('[data-playback-analysis]');
+    const playbackSave = document.querySelector('[data-playback-save]');
     const viewport = document.querySelector('[data-playback-viewport]') as HTMLElement | null;
-    const compact = Boolean(document.querySelector('[data-playback-compact]'));
     if (!data && performance.now() - started < 8000) return setTimeout(tick, 120);
+    if (q.get('analysis') === '1') {
+      const opened = Boolean(document.querySelector('[data-playback-analysis-panel]'));
+      if (!opened && performance.now() - started < 12000) return setTimeout(tick, 150);
+    }
     const text = (data?.textContent ?? '').replace(/\s+/g, ' ');
     const lines = [
       `playback data/transport (dock ${w}×${h})`,
@@ -1703,8 +1892,8 @@ if (q.get('assert') === 'playback') {
       `${kf && Math.abs(kf.getBoundingClientRect().width - 150) < 1 ? 'PASS' : 'FAIL'}  the keyframe selector reserves 150px (no text-driven resize) (${Math.round(kf?.getBoundingClientRect().width ?? 0)}px)`,
       `${timeline ? 'PASS' : 'FAIL'}  the event/keyframe timeline is present`,
       `${pause ? 'PASS' : 'FAIL'}  the 'pause at keyframe' control is present`,
-      `${chart || compact ? 'PASS' : 'FAIL'}  the time-series chart is rendered${compact ? ' (compact → report tab)' : ''}`,
-      `${strip || compact ? 'PASS' : 'FAIL'}  the keyframe thumbnail strip is rendered${compact ? ' (compact → report tab)' : ''}`,
+      `${analysisChip || (window as any).__analysisTriggerSeen ? 'PASS' : 'FAIL'}  the analysis overlay has a trigger in the viewport rail`,
+      `${playbackSave ? 'PASS' : 'FAIL'}  the playback has the shared 存图 button in the viewport rail`,
       `${viewport && viewport.getBoundingClientRect().height >= 160 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥160; target ~416)`,
     ];
     // ONE progress bar. A range input beside a timeline meant two playheads on
@@ -1746,13 +1935,16 @@ if (q.get('assert') === 'playback') {
     {
       const bar = document.querySelector('[data-playback-bar]') as HTMLElement | null;
       const barH = bar?.getBoundingClientRect().height ?? 0;
-      lines.push(`${bar && barH <= 140 ? 'PASS' : 'FAIL'}  the function bar is a fixed region (${Math.round(barH)}px)`);
+      lines.push(`${bar && barH <= 140 ? 'PASS' : 'FAIL'}  the function bar is content-sized (${Math.round(barH)}px)`);
+      lines.push(`${!document.querySelector('[data-playback-more]') ? 'PASS' : 'FAIL'}  the generic 更多 disclosure is gone`);
     }
-    if (q.get('playbackmore') === '1') {
-      const details = document.querySelector('[data-playback-more]') as HTMLDetailsElement | null;
+    if (q.get('analysis') === '1') {
+      const panel = document.querySelector('[data-playback-analysis-panel]') as HTMLElement | null;
       const before = Number((window as any).__playbackViewportBefore ?? 0);
       const after = viewport?.getBoundingClientRect().height ?? 0;
-      lines.push(`${details?.open ? 'PASS' : 'FAIL'}  the 更多 disclosure opens`);
+      lines.push(`${panel ? 'PASS' : 'FAIL'}  the analysis overlay opens`);
+      lines.push(`${panel?.querySelector('[data-run-chart]') ? 'PASS' : 'FAIL'}  the overlay keeps the time-series chart`);
+      lines.push(`${panel?.querySelector('[data-keyframe-strip]') ? 'PASS' : 'FAIL'}  the overlay keeps the keyframe thumbnail strip`);
       lines.push(`${before > 0 && Math.abs(after - before) < 1 ? 'PASS' : 'FAIL'}  opening it does not resize the 3D viewport (${before.toFixed(1)} → ${after.toFixed(1)}px)`);
     }
     finish(lines);
@@ -2325,22 +2517,338 @@ if (q.get('assert') === 'machine-contract') {
   void (async () => {
     await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
     (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
-    await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
-    (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
-    await waitFor(() => Array.from(document.querySelectorAll('#root button')).some((b) => (b.textContent ?? '').trim() === '契约'), 12000);
-    (Array.from(document.querySelectorAll('#root button')).find((b) => (b.textContent ?? '').trim() === '契约') as HTMLElement | undefined)?.click();
+    // The machine's 契约和装配 entry is the subject selector; the page tabs
+    // below the viewport are not. Open it from the navigator, which is where the
+    // user selects this view.
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="contract"]')), 12000);
+    (document.querySelector('[data-nav-id="contract"]') as HTMLElement | null)?.click();
     const declaration = await waitFor(() => document.querySelectorAll('[data-contract-declaration]').length > 0, 8000);
     const rows = document.querySelectorAll('[data-contract-declaration]').length;
     const latest = Boolean(document.querySelector('[data-contract-latest]'));
     const history = Boolean(document.querySelector('[data-contract-declaration]')) &&
       Array.from(document.querySelectorAll('#root button')).some((b) => /全部 \d+ 次检查/.test((b.textContent ?? '').trim()));
-    const bench = await waitFor(() => Boolean(document.querySelector('[data-bench-head]')), 15000);
+    const bench = await waitFor(() => Boolean(document.querySelector('[data-bench-mount]')), 15000);
+    await waitFor(() => Boolean((document.querySelector('[data-bench-mount]') as any)?.__bench?.table), 10000);
+    const benchHook = (document.querySelector('[data-bench-mount]') as any)?.__bench;
+    const benchScale = Number(benchHook?.scale);
+    const benchTable = benchHook?.table;
+    const gridInfo = (mountEl: HTMLElement | null) => {
+      const scene = (mountEl as any)?.__scene;
+      const grid = scene?.getObjectByName?.('playback-ground-grid');
+      const plane = scene?.getObjectByName?.('playback-ground');
+      if (!grid || !plane) return null;
+      grid.geometry.computeBoundingBox?.();
+      const gb = grid.geometry.boundingBox;
+      if (!gb) return null;
+      return {
+        w: gb.max.x - gb.min.x, d: gb.max.y - gb.min.y,
+        cx: grid.position.x, cy: grid.position.y,
+        planeW: plane.scale.x, planeD: plane.scale.y,
+        planeX: plane.position.x, planeY: plane.position.y,
+      };
+    };
+    const checkGround = (bounds: any, ground: any, mountEl: HTMLElement | null): { ok: boolean; detail: string } => {
+      if (!bounds || !ground) return { ok: false, detail: 'no bounds/ground hook' };
+      const siteW = bounds.maxX - bounds.minX;
+      const siteD = bounds.maxY - bounds.minY;
+      const pad = Math.max(24, 0.04 * Math.max(siteW, siteD));
+      const minX = bounds.minX - pad, maxX = bounds.maxX + pad;
+      const minY = bounds.minY - pad, maxY = bounds.maxY + pad;
+      const w = maxX - minX, d = maxY - minY;
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+      const gi = gridInfo(mountEl);
+      const near = (a: unknown, b: number, eps = 0.2) => typeof a === 'number' && Math.abs(a - b) <= eps;
+      const ok = near(ground.padding, pad, 1e-6)
+        && near(ground.minX, minX) && near(ground.maxX, maxX)
+        && near(ground.minY, minY) && near(ground.maxY, maxY)
+        && Boolean(gi) && near(gi!.w, w) && near(gi!.d, d)
+        && near(gi!.cx, cx) && near(gi!.cy, cy)
+        && near(gi!.planeW, w) && near(gi!.planeD, d)
+        && near(gi!.planeX, cx) && near(gi!.planeY, cy);
+      const detail = `site=${siteW.toFixed(0)}×${siteD.toFixed(0)} pad=${pad.toFixed(1)} grid=${gi ? `${gi.w.toFixed(0)}×${gi.d.toFixed(0)}` : 'missing'} plane=${gi ? `${gi.planeW.toFixed(0)}×${gi.planeD.toFixed(0)}` : 'missing'}`;
+      return { ok, detail };
+    };
+    const benchGround = checkGround(
+      benchHook?.bounds, benchHook?.ground,
+      document.querySelector('[data-bench-mount]') as HTMLElement | null,
+    );
+    await waitFor(() => Boolean(document.querySelector('[data-bench-shot]')), 15000);
+    const headGone = !document.querySelector('[data-bench-head]');
+    const shotEl = document.querySelector('[data-bench-shot]') as HTMLElement | null;
+    const assemblyEl = document.querySelector('[data-bench-assembly]') as HTMLElement | null;
+    const viewEl = document.querySelector('[data-playback-view-menu]') as HTMLElement | null;
+    const bgEl = document.querySelector('[data-playback-bg-menu]') as HTMLElement | null;
+    const sideChip = document.querySelector('[data-bench-side]') as HTMLElement | null;
+    const benchSave = document.querySelector('[data-bench-save]') as HTMLElement | null;
+    const rowsBefore = document.querySelectorAll('[data-bench-row]').length;
+    const shotRect = shotEl?.getBoundingClientRect();
+    const assemblyRect = assemblyEl?.getBoundingClientRect();
+    const assemblyBelowShot = Boolean(shotRect && assemblyRect && assemblyRect.top >= shotRect.bottom - 1);
+    const chipStartsClosed = Boolean(sideChip && rowsBefore === 0
+      && sideChip.getAttribute('data-bench-side-toggle') === '1'
+      && sideChip.getAttribute('aria-expanded') === 'false');
+    const chipMatchesBg = Boolean(sideChip && bgEl && sideChip.className === bgEl.className);
+    const chipGap = sideChip && bgEl
+      ? Math.round(sideChip.getBoundingClientRect().top - bgEl.getBoundingClientRect().bottom) : NaN;
+    const sameRail = Boolean(viewEl && bgEl && /视图/.test(viewEl.textContent ?? '') && /背景/.test(bgEl.textContent ?? ''));
+    (sideChip as HTMLElement | null)?.click();
+    const sideOpened = await waitFor(() => document.querySelectorAll('[data-bench-row]').length > 0, 4000);
+    const sideRows = document.querySelectorAll('[data-bench-row]').length;
+    const sidePanel = document.querySelector('[data-bench-side]') as HTMLElement | null;
+    const openGap = sidePanel && bgEl
+      ? Math.round(sidePanel.getBoundingClientRect().top - bgEl.getBoundingClientRect().bottom) : NaN;
+    const offBench = document.querySelectorAll('[data-bench-row][data-on-bench="0"]').length;
+    (assemblyEl as HTMLElement | null)?.click();
+    const assemblyOpen = await waitFor(() => {
+      const sel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+      return Boolean(sel && !sel.disabled) || Boolean(document.querySelector('[data-assembly-hint]'));
+    }, 20000);
+    const hasPlan = Boolean((document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null)?.options.length);
+    const asmHint = (document.querySelector('[data-assembly-hint]')?.textContent ?? '').trim();
+    const benchGone = !document.querySelector('[data-bench-mount]');
+    const assemblyToggle = document.querySelector('[data-assembly-toggle]') as HTMLElement | null;
+    const asmPartsChip = document.querySelector('[data-assembly-parts]') as HTMLElement | null;
+    const assemblySave = document.querySelector('[data-assembly-save]') as HTMLElement | null;
+    const stepSel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+    const ctrlText = Array.from(document.querySelectorAll('[data-playback-bar] button'))
+      .map((b) => (b.textContent ?? '').trim());
+    const controlsOk = ['上一步', '下一步'].every((x) => ctrlText.some((t) => t.includes(x)));
+    const playLabel = ctrlText.find((t) => t.includes('自动播放') || t.includes('暂停')) ?? '';
+    const stepOptions = stepSel ? stepSel.options.length : 0;
+    // One-at-a-time check: pause, rewind to step 0, then select step 1. Only the
+    // first step's part may leave its table pose; every later step's part must
+    // still be exactly where it was.
+    let oneAtATime = false;
+    let oneDetail = '';
+    let assemblyScaleOk = false;
+    let assemblyFloorOk = false;
+    let assemblyFloorDetail = 'not probed';
+    let assemblyTableKept = false;
+    let assemblyFlightOk = false;
+    let assemblyFlightDetail = 'not probed';
+    let assemblyTimelineOk = false;
+    let assemblyTimelineDetail = 'not probed';
+    let assemblyTargetScale = 1;
+    let assemblyGroundOk = false;
+    let assemblyGroundDetail = 'not probed';
+    let assemblyFillOk = false;
+    let assemblyFillDetail = 'not probed';
+    if (hasPlan && stepSel && stepSel.options.length > 1) {
+      const playBtn = Array.from(document.querySelectorAll('[data-playback-bar] button'))
+        .find((b) => /暂停/.test((b.textContent ?? '').trim())) as HTMLElement | undefined;
+      playBtn?.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const setSel = async (v: string): Promise<void> => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+        setter.call(stepSel, v);
+        stepSel.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 200));
+      };
+      const asmMount = Array.from(document.querySelectorAll('[data-playback-viewport] div'))
+        .find((d) => Boolean((d as any).__assembly)) as HTMLElement | undefined;
+      const hook = (asmMount as any)?.__assembly as
+        | {
+            steps: () => string[];
+            positions: () => { id: string; pos: number[]; scale: number }[];
+            scale?: () => number;
+            benchScale?: () => number;
+            targetScale?: () => number;
+            ground?: () => {
+              bounds: { minX: number; maxX: number; minY: number; maxY: number };
+              padding: number; minX: number; maxX: number; minY: number; maxY: number;
+            } | null;
+            timeline?: () => {
+              total: number;
+              steps: { start: number; end: number; flyLen: number; leadLen: number; insertLen: number }[];
+            };
+            floorZ?: () => number;
+            table?: () => { x: number; y: number; side: number } | null;
+            clipped?: () => number[];
+            lowestZ?: () => number;
+            seatedBounds?: () => {
+              minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number;
+            } | null;
+          }
+        | undefined;
+      if (hook) {
+        assemblyTargetScale = hook.targetScale?.() ?? 1;
+        const asmGround = checkGround(benchHook?.bounds, hook.ground?.(), asmMount as HTMLElement);
+        assemblyGroundOk = asmGround.ok;
+        assemblyGroundDetail = asmGround.detail;
+        const setTimeline = async (value: number): Promise<void> => {
+          const el = document.querySelector('[data-assembly-timeline]') as HTMLInputElement | null;
+          if (!el) return;
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+          setter.call(el, String(value));
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 220));
+        };
+        await setSel('0');
+        const p0 = hook.positions();
+        const before = new Map(p0.map((x) => [x.id, x.pos.join(',')]));
+        const steps = hook.steps();
+        const stepScaleOk = p0.filter((x) => steps.includes(x.id))
+          .every((x) => Math.abs(x.scale - benchScale) < 1e-4);
+        const asmScale = hook.scale?.();
+        const liveBenchScale = hook.benchScale?.();
+        assemblyScaleOk = Number.isFinite(benchScale) && typeof asmScale === 'number'
+          && typeof liveBenchScale === 'number' && Math.abs(liveBenchScale - benchScale) < 1e-4
+          && Math.abs(asmScale - (hook.targetScale?.() ?? 1)) < 1e-9;
+        const asmTable = hook.table?.();
+        const seated = hook.seatedBounds?.();
+        const seatedInTable = Boolean(benchTable && asmTable && seated)
+          && seated!.minX >= (asmTable as any).x - (asmTable as any).side / 2 - 1e-2
+          && seated!.maxX <= (asmTable as any).x + (asmTable as any).side / 2 + 1e-2
+          && seated!.minY >= (asmTable as any).y - (asmTable as any).side / 2 - 1e-2
+          && seated!.maxY <= (asmTable as any).y + (asmTable as any).side / 2 + 1e-2;
+        assemblyTableKept = Boolean(benchTable && asmTable)
+          && ['x', 'y', 'side'].every((k) =>
+            Math.abs(Number((benchTable as any)[k]) - Number((asmTable as any)[k])) < 1e-3)
+          && seatedInTable;
+        const seatedW = seated ? seated.maxX - seated.minX : NaN;
+        const seatedD = seated ? seated.maxY - seated.minY : NaN;
+        const fill = asmTable && Number.isFinite(seatedW) && Number.isFinite(seatedD)
+          ? Math.max(seatedW, seatedD) / asmTable.side : NaN;
+        assemblyFillOk = Boolean(seated && asmTable && seatedInTable)
+          && Number.isFinite(fill) && fill >= 0.75 && fill <= 0.95;
+        assemblyFillDetail = `seated ${Number.isFinite(seatedW) ? seatedW.toFixed(0) : '?'}×${Number.isFinite(seatedD) ? seatedD.toFixed(0) : '?'} on table ${asmTable ? asmTable.side.toFixed(0) : '?'}, max side ${Number.isFinite(fill) ? (fill * 100).toFixed(1) : '?'}%`;
+        const groundKeys = steps.map((id) => before.get(id) ?? '—');
+        const distinctGround = new Set(groundKeys).size === steps.length;
+        await setSel('1');
+        const after = new Map(hook.positions().map((x) => [x.id, x.pos.join(',')]));
+        const moved = steps.filter((id) => before.get(id) !== after.get(id));
+        oneAtATime = moved.length === 1 && moved[0] === steps[0];
+        const tlm = hook.timeline?.();
+        if (tlm && tlm.steps.length > 1) {
+          const durs = tlm.steps.map((s) => s.end - s.start);
+          const varied = Math.max(...durs) - Math.min(...durs) > 1;
+          const totalOk = Math.abs(tlm.total - tlm.steps[tlm.steps.length - 1].end) < 1e-3;
+          assemblyTimelineOk = varied && totalOk;
+          assemblyTimelineDetail = `${tlm.steps.length} steps, min=${Math.min(...durs).toFixed(1)}, max=${Math.max(...durs).toFixed(1)}, total=${tlm.total.toFixed(1)}`;
+          const first = tlm.steps[0];
+          await setTimeline(first.start + first.flyLen);
+          const firstPart = hook.positions().find((x) => x.id === steps[0]);
+          const scaleAtF = firstPart?.scale;
+          await setTimeline(first.start + first.flyLen + first.leadLen);
+          const scaleAtP = hook.positions().find((x) => x.id === steps[0])?.scale;
+          const t2 = hook.targetScale?.() ?? 1;
+          const expectF = Math.max(1, t2);
+          assemblyFlightOk = typeof scaleAtF === 'number' && Math.abs(scaleAtF - expectF) < 1e-3
+            && typeof scaleAtP === 'number' && Math.abs(scaleAtP - t2) < 1e-3;
+          assemblyFlightDetail = `scale at F=${typeof scaleAtF === 'number' ? scaleAtF.toFixed(3) : '?'}, at P=${typeof scaleAtP === 'number' ? scaleAtP.toFixed(3) : '?'}, target=${t2.toFixed(3)}, fly=${first.flyLen.toFixed(1)}mm, lead=${first.leadLen.toFixed(1)}mm`;
+        }
+        // Probe a step whose validated path goes below the tabletop: the floor
+        // guard must keep every part's lowest vertex on/above the table while
+        // the data row says how much below-table travel was clipped.
+        const floorZ = hook.floorZ?.();
+        const clipped = hook.clipped?.() ?? [];
+        if (typeof floorZ === 'number') {
+          const probeStep = clipped.length ? clipped[clipped.length - 1]! : 1;
+          const pt = hook.timeline?.()?.steps?.[probeStep];
+          if (pt) await setTimeline(pt.start + pt.flyLen + pt.leadLen);
+          else if (probeStep < steps.length) await setSel(String(probeStep));
+          const low = hook.lowestZ?.();
+          const clipShown = document.querySelector('[data-assembly-floor-clip]');
+          assemblyFloorOk = typeof low === 'number' && low >= floorZ - 0.1
+            && (clipped.length === 0 || Boolean(clipShown));
+          assemblyFloorDetail = `step=${probeStep}, lowest=${typeof low === 'number' ? low.toFixed(2) : '?'}, floor=${floorZ.toFixed(2)}, clipped=${clipped.join(',') || 'none'}`;
+        }
+        oneDetail = `${moved.length} moved of ${steps.length}, first=${moved[0] ?? '—'}; scaleOk=${stepScaleOk}; distinctGround=${distinctGround}`;
+        oneAtATime = oneAtATime && stepScaleOk && distinctGround;
+      } else {
+        oneDetail = 'no __assembly hook';
+      }
+    }
+    (assemblyToggle as HTMLElement | null)?.click();
+    const backToBench = await waitFor(() => Boolean(document.querySelector('[data-bench-mount]'))
+      && !document.querySelector('[data-assembly-toggle]'), 8000);
     const lines = [
-      `machine contract page (dock ${w}×${h})`,
+      `契约和装配 page (dock ${w}×${h})`,
       `${declaration ? 'PASS' : 'FAIL'}  current declaration lists interfaces (${rows} rows)`,
       `${latest ? 'PASS' : 'FAIL'}  latest check is on the same page`,
       `${history ? 'PASS' : 'FAIL'}  check history entry is on the same page`,
       `${bench ? 'PASS' : 'FAIL'}  the 3D placard bench is the contract stage`,
+      `${benchGround.ok ? 'PASS' : 'FAIL'}  the bench ground/grid = site bounds + padding (${benchGround.detail})`,
+      `${headGone ? 'PASS' : 'FAIL'}  the floating contract head line is gone (other viewports have none)`,
+      `${sameRail ? 'PASS' : 'FAIL'}  the bench uses the shared 视图 / 背景 rail`,
+      `${assemblyEl && /装配/.test(assemblyEl.textContent ?? '') && assemblyBelowShot ? 'PASS' : 'FAIL'}  the 装配 chip sits under 截图`,
+      `${benchSave ? 'PASS' : 'FAIL'}  the contract bench has the shared 存图 button`,
+      `${chipStartsClosed ? 'PASS' : 'FAIL'}  the parts list starts collapsed (${rowsBefore} rows before)`,
+      `${chipMatchesBg ? 'PASS' : 'FAIL'}  the collapsed 零件 chip uses the 背景 chip class/size`,
+      `${Number.isFinite(chipGap) && Math.abs(chipGap - 4) <= 1 ? 'PASS' : 'FAIL'}  the 零件 chip sits 4px under 背景 (${chipGap}px)`,
+      `${sideOpened ? 'PASS' : 'FAIL'}  opening the chip reveals the side list (${sideRows} rows)`,
+      `INFO  bench rows without a cell: ${offBench}`,
+      `${Number.isFinite(openGap) && openGap >= 6 ? 'PASS' : 'FAIL'}  the open parts panel clears the right rail (${openGap}px gap)`,
+      `${assemblyOpen && benchGone ? 'PASS' : 'FAIL'}  clicking 装配 replaces the bench with the assembly player`,
+      `${assemblyToggle ? 'PASS' : 'FAIL'}  the assembly player keeps a left-rail 装配 toggle`,
+      `${assemblySave ? 'PASS' : 'FAIL'}  the assembly player has the shared 存图 button`,
+      ...(hasPlan
+        ? [
+            `${asmPartsChip && /零件/.test(asmPartsChip.textContent ?? '') ? 'PASS' : 'FAIL'}  the assembly player keeps the 零件 chip`,
+            `${controlsOk && playLabel ? 'PASS' : 'FAIL'}  bottom bar has 上一步 / 自动播放 / 下一步: ${ctrlText.join(' | ') || '(none)'}`,
+            `${stepOptions > 0 ? 'PASS' : 'FAIL'}  the step selector lists the assembly steps (${stepOptions} options)`,
+            `${oneAtATime ? 'PASS' : 'FAIL'}  only the selected step's part leaves the table (${oneDetail})`,
+            `${assemblyScaleOk ? 'PASS' : 'FAIL'}  assembly target scale is the table fit (bench ×${benchScale}, target ×${assemblyTargetScale})`,
+            `${assemblyFillOk ? 'PASS' : 'FAIL'}  the finished product fills ≥75% of the assembly table (${assemblyFillDetail})`,
+            `${assemblyTimelineOk ? 'PASS' : 'FAIL'}  step durations follow path length, not a fixed per-step time (${assemblyTimelineDetail})`,
+            `${assemblyFlightOk ? 'PASS' : 'FAIL'}  the flight reaches the far-start scale at F (${assemblyFlightDetail})`,
+            `${assemblyGroundOk ? 'PASS' : 'FAIL'}  the assembly ground/grid matches the bench site + padding (${assemblyGroundDetail})`,
+            `${assemblyFloorOk ? 'PASS' : 'FAIL'}  no part is below the tabletop during the assembled step (${assemblyFloorDetail})`,
+            `${assemblyTableKept ? 'PASS' : 'FAIL'}  the assembly uses the same square table cut from the bench`,
+          ]
+        : [`INFO  this corpus's check report has no insertions; the player shows its hint: ${asmHint || '(none)'}`]),
+      `${backToBench ? 'PASS' : 'FAIL'}  the 装配 toggle returns to the bench`,
+    ];
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  })();
+}
+
+// ?assert=machine-explode — the machine's 3D views are ONE page: no
+// 概览 / 爆炸 / 装配 page tabs; the left rail's 爆炸 toggle shows the slider,
+// 装配 sits under it and opens the assembly view, whose left rail returns.
+if (q.get('assert') === 'machine-explode') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  void (async () => {
+    await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
+    (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
+    const toggleReady = await waitFor(() => Boolean(document.querySelector('[data-explode-toggle]')), 15000);
+    const toggle = document.querySelector('[data-explode-toggle]') as HTMLElement | null;
+    const tabButtons = Array.from(document.querySelectorAll('button.cad-btn--tab'))
+      .map((b) => (b.textContent ?? '').trim());
+    const no3dTabs = !tabButtons.some((t) => /^(概览|爆炸|装配)$/.test(t));
+    const adjustGone = !document.querySelector('[data-explode-adjust]');
+    const rangeBefore = document.querySelector('[data-explode-range]');
+    const railAssembly = document.querySelector('[data-machine-assembly]') as HTMLElement | null;
+    const back = document.querySelector('[data-machine-stage-close]');
+    (toggle as HTMLElement | null)?.click();
+    const rangeAfter = await waitFor(() => Boolean(document.querySelector('[data-explode-range]')), 5000);
+    const pct = (document.querySelector('[data-explode-pct]')?.textContent ?? '').trim();
+    const lines = [
+      `machine 3D view with left-rail modes (dock ${w}×${h})`,
+      `${toggleReady && toggle ? 'PASS' : 'FAIL'}  the left rail exposes a 爆炸 toggle`,
+      `${toggle && /爆炸/.test(toggle.textContent ?? '') && /💥/.test(toggle.textContent ?? '') ? 'PASS' : 'FAIL'}  the chip is labelled 爆炸 with an icon: ${(toggle?.textContent ?? '(none)').trim()}`,
+      `${no3dTabs ? 'PASS' : 'FAIL'}  page tabs no longer include 概览 / 爆炸 / 装配: ${tabButtons.join(' | ') || '(none)'}`,
+      `${adjustGone ? 'PASS' : 'FAIL'}  no separate 调节 chip remains`,
+      `${rangeBefore === null ? 'PASS' : 'FAIL'}  the slider starts hidden`,
+      `${rangeAfter ? 'PASS' : 'FAIL'}  clicking 爆炸 reveals the slider`,
+      `${/^\d+%$/.test(pct) ? 'PASS' : 'FAIL'}  the slider readout shows the percentage (${pct})`,
+      `${!railAssembly ? 'PASS' : 'FAIL'}  the 整机演示 left rail no longer has a 装配 chip`,
+      `${!back ? 'PASS' : 'FAIL'}  the machine page has no back-to-part chip`,
     ];
     const pre = document.createElement('pre');
     pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
@@ -2376,31 +2884,45 @@ if (q.get('assert') === 'machine') {
     const stage = document.getElementById('stage');
     if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
     const crumb = (document.querySelector('[aria-label="打开产物导航"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const tabTexts = Array.from(document.querySelectorAll('#root button'))
+    const tabTexts = Array.from(document.querySelectorAll('button.cad-btn--tab'))
       .map((b) => (b.textContent ?? '').trim())
-      .filter((t) => t.length > 0 && t.length < 12 && /(概览|爆炸|装配|证据|回放|契约|用法)/.test(t));
+      .filter((t) => t.length > 0 && t.length < 12 && /(概览|爆炸|装配|证据|回放|仿真|契约|用法)/.test(t));
+    const no3dTabs = !tabTexts.some((t) => /^(概览|爆炸|装配)$/.test(t));
     const evidenceTab = tabTexts.find((t) => t.startsWith('证据')) ?? '';
-    const explodeTab = tabTexts.find((t) => t.startsWith('爆炸')) ?? '';
-    const assemblyTab = tabTexts.find((t) => t.startsWith('装配')) ?? '';
     const contractTab = tabTexts.find((t) => t.startsWith('契约')) ?? '';
+    const contractTabOk = contractTab === '契约和装配';
+    const viewChip = document.querySelector('[data-playback-view-menu]') as HTMLElement | null;
+    const staticBar = document.querySelector('[data-machine-stage] [data-playback-bar]');
+    const staticRail = document.querySelector('[data-static-tools]') as HTMLElement | null;
+    const railExplode = staticRail?.querySelector('[data-explode-toggle]') as HTMLElement | null;
+    const staticSave = staticRail?.querySelector('[data-static-save]') as HTMLElement | null;
+    const railAssembly = staticRail?.querySelector('[data-machine-assembly]') as HTMLElement | null;
+    const backChip = document.querySelector('[data-machine-stage-close]');
+    const splitNav = Boolean(document.querySelector('[data-nav-id="machine:explode"]'))
+      || Boolean(document.querySelector('[data-nav-id="machine:assembly"]'));
     const evN = Number((evidenceTab.match(/\d+/) ?? ['0'])[0]);
     const lines = [
       `machine object (dock ${w}×${h})`,
       `${rowSeen ? 'PASS' : 'FAIL'}  navigator has a 机器 row`,
       `${expect && crumb.includes(expect) ? 'PASS' : 'FAIL'}  breadcrumb names the machine${expect ? ` ("${expect}")` : ''}: ${crumb}`,
       `${evN > 0 ? 'PASS' : 'FAIL'}  machine evidence tab carries a count: ${evidenceTab || '(none)'}`,
-      `${explodeTab ? 'PASS' : 'FAIL'}  machine explode tab is present: ${explodeTab || '(none)'}`,
-      `${assemblyTab ? 'PASS' : 'FAIL'}  machine assembly tab is present: ${assemblyTab || '(none)'}`,
-      `${contractTab ? 'PASS' : 'FAIL'}  machine contract tab is present: ${contractTab || '(none)'}`,
-      `${['整机预览', '爆炸视图', '装配视图', '契约', '功能仿真'].every((x) => machineNavText.includes(x)) && !machineNavText.includes('装配清单') && !machineNavText.includes('装配体') ? 'PASS' : 'FAIL'}  machine section lists 5 fixed entries (装配清单/装配体 not entries): ${machineNavText || '(none)'}`,
+      `${no3dTabs ? 'PASS' : 'FAIL'}  machine page tabs no longer include 概览 / 爆炸 / 装配: ${tabTexts.join(' | ') || '(none)'}`,
+      `${contractTabOk ? 'PASS' : 'FAIL'}  machine tab is named 契约和装配: ${contractTab || '(none)'}`,
+      `${viewChip && /🧊/.test(viewChip.textContent ?? '') ? 'PASS' : 'FAIL'}  the view chip carries an icon: ${(viewChip?.textContent ?? '(none)').trim()}`,
+      `${staticBar ? 'FAIL' : 'PASS'}  the static preview has no bottom function bar`,
+      `${staticRail && railExplode ? 'PASS' : 'FAIL'}  static controls live in the left viewport rail (explode toggle present)`,
+      `${staticSave ? 'PASS' : 'FAIL'}  the machine preview has the shared 存图 button`,
+      `${!railAssembly ? 'PASS' : 'FAIL'}  the 整机演示 left rail has no 装配 chip (it moved to 契约和装配)`,
+      `${!backChip ? 'PASS' : 'FAIL'}  the machine page has no back-to-part chip`,
+      `${['整机演示', '契约和装配', '功能仿真'].every((x) => machineNavText.includes(x)) && !splitNav && !machineNavText.includes('整机预览') && !machineNavText.includes('爆炸视图') && !machineNavText.includes('装配视图') && !machineNavText.includes('装配清单') && !machineNavText.includes('装配体') ? 'PASS' : 'FAIL'}  machine section lists 整机演示 / 契约和装配 / 功能仿真: ${machineNavText || '(none)'}`,
       `INFO  tab texts: ${tabTexts.join(' | ')}`,
     ];
     pre.textContent = lines.join('\n');
   }, 3000);
   // The whole-machine 3D view is a MODE of the stage, not a separate surface:
-  // click 整机预览, assert it fills THIS viewport (inside [data-stage], not a fixed
-  // dialog) and its 「← 零件」 button hands the stage back.
-  // (Headless may have no WebGL; the stage view still has to exist and be closable.)
+  // click 整机演示, assert it fills THIS viewport (inside [data-stage], not a fixed
+  // dialog) and the machine page keeps it open without a back chip.
+  // (Headless may have no WebGL; the stage view still has to exist.)
   setTimeout(() => {
     (document.querySelector('[data-machine-preview]') as HTMLElement | null)?.click();
   }, 3400);
@@ -2411,7 +2933,6 @@ if (q.get('assert') === 'machine') {
     const inStage = Boolean(view && view.closest('[data-stage]'));
     const fixed = view ? getComputedStyle(view).position === 'fixed' : false;
     const header = (view?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    close?.click();
     setTimeout(() => {
       const gone = !document.querySelector('[data-machine-stage]');
       const pre = document.querySelector('#stage pre');
@@ -2420,9 +2941,26 @@ if (q.get('assert') === 'machine') {
           `${before ? 'PASS' : 'FAIL'}  the machine view opens`,
           `${inStage ? 'PASS' : 'FAIL'}  it renders inside the viewport box (not beside it)`,
           `${!fixed ? 'PASS' : 'FAIL'}  it is not a fixed dialog`,
-          `${gone ? 'PASS' : 'FAIL'}  「← 零件」 hands the stage back`,
+          `${!close && !gone ? 'PASS' : 'FAIL'}  the machine page keeps the preview open (no back-to-part chip)`,
           `INFO  machine view text: ${header || '(none)'}`,
         ].join('\n');
+      }
+      // The 整机 parts chip is in the same right rail as 背景. Wait for the part
+      // list to load (the first 3 s beat can be before the STLs arrive).
+      const checkGap = (): boolean => {
+        const bg = document.querySelector('[data-playback-bg-menu]') as HTMLElement | null;
+        const legend = document.querySelector('[data-parts-legend]') as HTMLElement | null;
+        const target = document.querySelector('#stage pre');
+        if (!bg || !legend || !target || target.textContent.includes('the 零件 control sits')) return false;
+        const gap = Math.round(legend.getBoundingClientRect().top - bg.getBoundingClientRect().bottom);
+        target.textContent += '\n' + `${Math.abs(gap - 4) <= 1 ? 'PASS' : 'FAIL'}  the 零件 control sits 4px under 背景 (${gap}px)`;
+        return true;
+      };
+      if (!checkGap()) {
+        const t0 = performance.now();
+        const timer = setInterval(() => {
+          if (checkGap() || performance.now() - t0 > 8000) clearInterval(timer);
+        }, 300);
       }
     }, 600);
   }, 3900);
@@ -2618,8 +3156,8 @@ if (q.get('assert') === 'contract-bench') {
     const mount = document.querySelector('[data-bench-mount]') as HTMLElement | null;
     const h = (document.querySelector('[data-bench-mount]') as any)?.__bench as typeof hook;
     lines.push(`${ok ? 'PASS' : 'FAIL'}  the bench exposes its plan (${h?.plan?.width?.toFixed(0)}×${h?.plan?.depth?.toFixed(0)} mm, ${h?.plan?.rows} rows)`);
-    const nodes = document.querySelectorAll('[data-bench-head]').length;
-    lines.push(`${nodes === 1 ? 'PASS' : 'FAIL'}  the bench header states the contract (${nodes})`);
+    const headGone = !document.querySelector('[data-bench-head]');
+    lines.push(`${headGone ? 'PASS' : 'FAIL'}  the floating contract head line is gone`);
     const cardsBefore = document.querySelectorAll('[data-contract-card]').length;
     lines.push(`${cardsBefore === 0 ? 'PASS' : 'FAIL'}  the table is NOT the default on a wide stage (${cardsBefore} card(s))`);
     lines.push(`${(h?.cells?.length ?? 0) > 0 ? 'PASS' : 'FAIL'}  one cell per part this check cites, none for the rest (${h?.cells?.length ?? 0})`);
@@ -2656,29 +3194,43 @@ if (q.get('assert') === 'contract-bench') {
       await new Promise((r) => setTimeout(r, 300));
       const detail = document.querySelector('[data-bench-detail]') as HTMLElement | null;
       lines.push(`${detail ? 'PASS' : 'FAIL'}  click pins the detail strip for ${detail?.getAttribute('data-bench-detail') ?? '—'}`);
+      const detailRect = detail?.getBoundingClientRect();
+      const benchRect = detail?.parentElement?.getBoundingClientRect();
+      const centred = Boolean(detailRect && benchRect
+        && Math.abs((detailRect.left + detailRect.right) / 2 - (benchRect.left + benchRect.right) / 2) <= 2);
+      lines.push(`${centred ? 'PASS' : 'FAIL'}  the pinned detail strip is centred (not over the view cube)`);
     } else {
       lines.push('FAIL  no canvas / no projected placard to point at');
     }
-    const topBtn = document.querySelector('[data-bench-view="top"]') as HTMLElement | null;
-    topBtn?.click();
-    await new Promise((r) => setTimeout(r, 400));
+    const openView = async (name: string): Promise<void> => {
+      (document.querySelector('[data-playback-view-menu]') as HTMLElement | null)?.click();
+      await new Promise((r) => setTimeout(r, 250));
+      (document.querySelector(`[data-playback-view="${name}"]`) as HTMLElement | null)?.click();
+      await new Promise((r) => setTimeout(r, 400));
+    };
+    await openView('top');
     const tb = (document.querySelector('[data-bench-mount]') as any)?.__bench;
     const dx = tb ? Math.abs(tb.camera[0] - tb.target[0]) + Math.abs(tb.camera[1] - tb.target[1]) : 9;
-    lines.push(`${topBtn && dx < 1 ? 'PASS' : 'FAIL'}  俯视 button looks straight down (xy offset ${dx.toFixed(2)})`);
-    (document.querySelector('[data-bench-view="iso"]') as HTMLElement | null)?.click();
+    lines.push(`${dx < 1 ? 'PASS' : 'FAIL'}  the shared 视图 menu's 顶 looks straight down (xy offset ${dx.toFixed(2)})`);
+    await openView('iso');
+    const sideChip = document.querySelector('[data-bench-side]') as HTMLElement | null;
+    const sideClosed = Boolean(sideChip && sideChip.getAttribute('aria-expanded') === 'false'
+      && document.querySelectorAll('[data-bench-row]').length === 0);
+    (sideChip as HTMLElement | null)?.click();
     await new Promise((r) => setTimeout(r, 400));
     const side = document.querySelector('[data-bench-side]') as HTMLElement | null;
     const op0 = side ? Number(getComputedStyle(side).opacity) : 9;
     side?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     await new Promise((r) => setTimeout(r, 300));
     const op1 = side ? Number(getComputedStyle(side).opacity) : 9;
+    lines.push(`${sideClosed ? 'PASS' : 'FAIL'}  the parts list starts collapsed`);
     lines.push(`${op0 > 0 && op0 < 1 ? 'PASS' : 'FAIL'}  the side list rests translucent over the viewport (opacity ${op0})`);
     lines.push(`${op1 > op0 && op1 > 0.9 ? 'PASS' : 'FAIL'}  hovering the side list makes it OPAQUE for reading (${op0} → ${op1})`);
     side?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
-    const mh = side ? parseFloat(getComputedStyle(side).maxHeight) : 9;
-    const sh = side ? side.getBoundingClientRect().height : 9;
-    const stageH = side?.parentElement?.clientHeight ?? 0;
-    lines.push(`${side && mh <= stageH * 0.7501 && sh <= stageH * 0.7501 + 1 ? 'PASS' : 'FAIL'}  the side list stays within 75% of the viewport height (${sh.toFixed(0)}/${stageH}px)`);
+    const sideRect = side?.getBoundingClientRect();
+    const stageRect = side?.parentElement?.getBoundingClientRect();
+    const sideTools = document.querySelector('[data-playback-rail]')?.getBoundingClientRect();
+    lines.push(`${side && sideRect && stageRect && sideTools && sideRect.top >= sideTools.bottom - 1 && sideRect.bottom <= stageRect.bottom + 1 ? 'PASS' : 'FAIL'}  the side list sits below the view buttons and stays inside the stage (${sideRect ? Math.round(sideRect.top) : '?'}..${sideRect ? Math.round(sideRect.bottom) : '?'} of ${stageRect ? Math.round(stageRect.bottom) : '?'})`);
     const sideRows = document.querySelectorAll('[data-bench-side] [data-bench-row]').length;
     lines.push(`${sideRows >= (h?.cells?.length ?? 0) && sideRows > 0 ? 'PASS' : 'FAIL'}  the side list lists every node, bench or not (${sideRows})`);
     const off = document.querySelectorAll('[data-bench-side] [data-bench-row][data-on-bench="0"]').length;
@@ -3423,7 +3975,7 @@ if (q.get('assert') === 'explode-entry') {
     };
     const view = () => document.querySelector('[data-machine-stage]') as HTMLElement | null;
     // The viewport 整机爆炸 chip was removed (it did not work). The entry is now
-    // the machine page: navigator → 机器 → 整机预览, then the same in-viewport stage.
+    // the machine page: navigator → 机器 → 整机演示, then the same in-viewport stage.
     // Wait for the navigator control itself: this assertion starts at module eval,
     // before React has necessarily painted the first panel frame (the old
     // immediate click could miss it and then wait for a row that never opens).
@@ -3434,7 +3986,7 @@ if (q.get('assert') === 'explode-entry') {
     (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
     const preview = await waitFor(() => Boolean(document.querySelector('[data-machine-preview]')), 8000);
     lines.push(`${row ? 'PASS' : 'FAIL'}  the navigator offers the 机器 row`);
-    lines.push(`${preview ? 'PASS' : 'FAIL'}  the machine page offers 整机预览`);
+    lines.push(`${preview ? 'PASS' : 'FAIL'}  the machine page offers 整机演示`);
     lines.push(`${!document.querySelector('[data-machine-explode]') ? 'PASS' : 'FAIL'}  the broken 整机爆炸 viewport chip is gone`);
     (document.querySelector('[data-machine-preview]') as HTMLElement | null)?.click();
     const opened = await waitFor(() => Boolean(view()), 8000);
@@ -3446,7 +3998,7 @@ if (q.get('assert') === 'explode-entry') {
     const dialog = Boolean(document.querySelector('[data-machine-preview-overlay]'));
     lines.push(`${inStage ? 'PASS' : 'FAIL'}  it renders inside the viewport box`);
     lines.push(`${!fixed && !dialog ? 'PASS' : 'FAIL'}  no dialog appears (fixed=${fixed}, modal=${dialog})`);
-    // The 整机预览 opens at the authored pose; the toggle inside the stage is
+    // The 整机演示 opens at the authored pose; the toggle inside the stage is
     // what produces the exploded state and its slider.
     const toggle = await waitFor(() => Boolean(document.querySelector('[data-explode-toggle]')), 8000);
     (document.querySelector('[data-explode-toggle]') as HTMLElement | null)?.click();
@@ -3462,15 +4014,33 @@ if (q.get('assert') === 'explode-entry') {
     };
     const ready = await waitFor(() => Boolean(handle()?.count?.() > 0), 25000);
     if (!ready) { lines.push('FAIL  the part scene never became ready'); show(); return; }
+    // Push the slider to the full explode and check the fixed floor: a declared
+    // downward path must never draw a part through the ground.
+    let floorLine = 'SKIP  no explode slider / floor hook';
+    {
+      const range = document.querySelector('[data-explode-range]') as HTMLInputElement | null;
+      if (range) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(range, '100');
+        range.dispatchEvent(new Event('input', { bubbles: true }));
+        range.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      const low = handle().lowestZ?.();
+      const gz = handle().groundZ?.();
+      if (typeof low === 'number' && typeof gz === 'number') {
+        floorLine = `${low >= gz - 0.05 ? 'PASS' : 'FAIL'}  no part is below the floor at 100% explode (deepest ${low.toFixed(2)} vs floor ${gz.toFixed(2)})`;
+      }
+    }
+    lines.push(floorLine);
     const posExploded = JSON.stringify(handle().positions());
     (document.querySelector('[data-explode-toggle]') as HTMLElement | null)?.click();
     const back = await waitFor(() => JSON.stringify(handle().positions()) !== posExploded, 6000);
     const sliderGone = await waitFor(() => !document.querySelector('[data-explode-range]'), 4000);
     lines.push(`${back ? 'PASS' : 'FAIL'}  the view's own toggle moves the parts back (the preset did not latch)`);
     lines.push(`${sliderGone ? 'PASS' : 'FAIL'}  turning explode off hides the slider`);
-    (document.querySelector('[data-machine-stage-close]') as HTMLElement | null)?.click();
-    const partBack = await waitFor(() => !document.querySelector('[data-machine-stage]'), 5000);
-    lines.push(`${partBack ? 'PASS' : 'FAIL'}  「← 零件」 hands the viewport back to the part`);
+    const noBack = !document.querySelector('[data-machine-stage-close]');
+    lines.push(`${noBack ? 'PASS' : 'FAIL'}  the machine page has no back-to-part chip`);
     show();
   })();
 }
@@ -3566,6 +4136,7 @@ if (q.get('assert') === 'views') {
     const ready = await waitFor(() => Boolean(host()?.__camera && host()?.__controls && document.querySelector('[data-view-menu]')), 15000);
     if (!ready) { lines.push('FAIL  no live camera or no view menu — load a version first'); show(); return; }
     lines.push('PASS  the view menu exists next to a live camera');
+    lines.push(`${document.querySelector('[data-part-save]') ? 'PASS' : 'FAIL'}  the part viewport has the shared 存图 button`);
     const home = JSON.stringify(host().__camera.position.toArray());
 
     const openMenu = async () => {

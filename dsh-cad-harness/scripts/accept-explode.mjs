@@ -91,6 +91,77 @@ check('the plan is deterministic',
     hinted[3].span === steps[3].span && hinted[4].span === steps[4].span);
 }
 
+// Exploded-view packing (2026-12-17): declared paths answer "does the part
+// leave its envelope", but parts sharing a direction can still stay piled at
+// 100%. The pack pass gives their padded boxes a gap without touching parts
+// that are already laterally clear (those are handled by the box packer).
+{
+  const packParts = [
+    { centre: new THREE.Vector3(0, 0, 0), size: new THREE.Vector3(100, 100, 20) },
+    { centre: new THREE.Vector3(0, 0, 60), size: new THREE.Vector3(20, 20, 4) },
+    { centre: new THREE.Vector3(0, 0, 64), size: new THREE.Vector3(20, 20, 4) },
+  ];
+  const packed = planExplosion(new THREE.Vector3(0, 0, 0), 100, packParts, [
+    undefined,
+    { dir: new THREE.Vector3(0, 0, 1), span: 2 },
+    { dir: new THREE.Vector3(0, 0, 1), span: 3 },
+  ]);
+  const gap = 14; // max(radius*0.14, 2)
+  const faceA = 60 + packed[1].span + 2;
+  const faceB = 64 + packed[2].span - 2;
+  check('coaxial declared parts are packed with a padded gap',
+    faceB - faceA >= gap - 1e-6, `${(faceB - faceA).toFixed(1)} ≥ ${gap}`);
+  const clearParts = [
+    { centre: new THREE.Vector3(0, 0, 0), size: new THREE.Vector3(100, 100, 20) },
+    { centre: new THREE.Vector3(0, 0, 60), size: new THREE.Vector3(20, 20, 4) },
+    { centre: new THREE.Vector3(100, 0, 64), size: new THREE.Vector3(20, 20, 4) },
+  ];
+  const clear = planExplosion(new THREE.Vector3(0, 0, 0), 100, clearParts, [
+    undefined,
+    { dir: new THREE.Vector3(0, 0, 1), span: 2 },
+    { dir: new THREE.Vector3(0, 0, 1), span: 3 },
+  ]);
+  check('laterally separate declared parts keep their measured spans',
+    Math.abs(clear[2].span - 3) < 1e-9, String(clear[2].span));
+}
+
+// Regression (2026-12-17): the pack pass must sort by the AUTHORED position, not
+// by `authored + declared span`. On the hand-crank generator the lid (z 107..110,
+// span 3.5) starts ABOVE the stator bracket / post / pins, but the post's measured
+// span (102.5) scheduled it above the lid. At 54% the post and pins were drawn
+// piercing the plate. The lid is the cover: it must move beyond everything that
+// starts below it, and the gap must open as the slider grows — never close.
+{
+  const parts = [
+    { centre: new THREE.Vector3(0, 0, 0), size: new THREE.Vector3(100, 100, 20) },    // 0 base
+    { centre: new THREE.Vector3(0, 0, 10), size: new THREE.Vector3(10, 10, 10) },     // 1 post under the lid
+    { centre: new THREE.Vector3(0, 0, 21.5), size: new THREE.Vector3(100, 100, 3) },  // 2 lid (cover)
+    { centre: new THREE.Vector3(0, 0, 20), size: new THREE.Vector3(2, 2, 6) },        // 3 pin inside the lid
+  ];
+  const lidSteps = planExplosion(new THREE.Vector3(0, 0, 0), 72.6, parts, [
+    undefined,
+    { dir: new THREE.Vector3(0, 0, 1), span: 20 },
+    { dir: new THREE.Vector3(0, 0, 1), span: 0.5 },
+    { dir: new THREE.Vector3(0, 0, 1), span: 4 },
+  ]);
+  const lid = lidSteps[2];
+  const post = lidSteps[1];
+  const pin = lidSteps[3];
+  check('the cover is packed beyond the parts it starts above',
+    lid.span > pin.span && lid.span > post.span,
+    `lid ${lid.span.toFixed(1)} > pin ${pin.span.toFixed(1)}, post ${post.span.toFixed(1)}`);
+  const lidNear = 20 + lid.span;
+  const pinFar = 23 + pin.span;
+  const postFar = 15 + post.span;
+  check('the pinned parts sit below the lid at 100%',
+    lidNear > pinFar && lidNear > postFar,
+    `lid near ${lidNear.toFixed(1)} > pin far ${pinFar.toFixed(1)} / post far ${postFar.toFixed(1)}`);
+  const crossing = [0.25, 0.4, 0.54, 0.75, 1].filter((f) =>
+    !(20 + lid.span * f > 23 + pin.span * f && 20 + lid.span * f > 15 + post.span * f));
+  check('the lid never crosses a pin/post while the slider moves (0.25..1)',
+    crossing.length === 0, crossing.length ? `fails at ${crossing.join(',')}` : 'clear at every step');
+}
+
 // Slider semantics: 0 = authored, 1 = full span, monotone in between.
 const zero = explodeOffset(steps[1], 0);
 const half = explodeOffset(steps[1], 0.5);

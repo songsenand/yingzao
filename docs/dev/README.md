@@ -12,6 +12,8 @@
 | [DECISION-LOG.md](../DECISION-LOG.md) | 历史取舍（append-only，不回改） | 想知道“当初为什么这么选” |
 | [UI-PLAN.md](../UI-PLAN.md) | 面板/交互的计划与已完成项 | 改 UI 前 |
 | [UI-EXECUTION.md](../UI-EXECUTION.md) | UI 的执行记录 | 查 UI 改动历史 |
+| [VIEWPORT-CHROME.md](VIEWPORT-CHROME.md) | **视口区域契约**：谁可以改视口、下方区域的边界、相机/灯光、展开形态与基础动作 | 改视口 chrome / 视口下方 UI 前 |
+| [TERMINOLOGY.md](TERMINOLOGY.md) | **术语与动作表**：页面名、动作 id、文件名规则、已退役 key | 改按钮 / 页面名 / i18n 前 |
 | [AUDIT-2026-10-23.md](../AUDIT-2026-10-23.md) | 一次全量审计的发现与修复 | 查已知缺陷/修复依据 |
 | [DEBT-AUDIT-2026-12-01.md](DEBT-AUDIT-2026-12-01.md) | 半拉子工程横查：未接线、停在半路、门禁失效、状态漂移与处置顺序 | 判断「这块是不是烂尾」/ 排清理前 |
 | [ACCEPT-ENTRY-AUDIT-2026-12-02.md](ACCEPT-ENTRY-AUDIT-2026-12-02.md) | 没有入口的 accept 脚本：逐个跑通/失败/需环境的分类与接线建议 | 决定哪些接线、哪些归档前 |

@@ -359,8 +359,9 @@ validateAssembly(parts, thresholdMm = 0.75): Promise<AssemblyReport>
   由清单的 `tolerance` / `nominal` 回写。只列实测不列判据的表**不是**契约检查——此前面板渲染一个
   没人填充的字段，25 行「要求」全是 "—"。同一算子分支（`verdictFor`）与跳过分支都要带，漏一处
   就等于没做（`accept-icd` 1i 会抓到）。
-- **清单检查的两种读法（2026-12-15）**：`assembly-check` 且无几何的运行，舞台默认是「零件台」——按清单节点顺序在地面排一格一件，每件前方一块牌子（名字 + 状态点，可带一个计数；色=该件全部接口的聚合）。悬停给计数与至多 3 条接口，点击钉住明细条（接口/零件对/要求/实测/判定 + 未声明邻接）。**清单表不删**：一键切换；舞台宽 ≥640px 默认台面、窄侧栏（380）默认表格；用户手动切过以手动为准。几何取运行引用的版本（`sourceVersionIds`），缺版本/退役件以「无几何」牌子显示、不省略；内联 SCAD 的检查无版本 → 整块回退表格。纯函数在 `src/client/contract-bench.ts`，场景在 `bench-view.tsx`（三类表达共用 `playback.ts` 的 `createScene` 与 Z-up 约定）。牌子颜色属场景色（`SCENE.bench*`），不随主题。
-2026-12-16 收紧：牌子统一 96×40mm、同一字号，平放地面（不随相机转，固定朝向默认视角）；无几何的节点不进 3D、只在右侧常驻表里（表列全部清单节点）；占地按每件自己的 AABB 计算并断言不相交；整台按「占地上限（1000mm 宽，随舞台长宽比）」等比放大铺满，显示比例写在角落（零件相对尺寸不变）。
+- **清单检查的两种读法（2026-12-15）**：`assembly-check` 且无几何的运行，舞台默认是「零件台」——按清单节点顺序在地面排一格一件，每件前方一块牌子（名字 + 状态点，可带一个计数；色=该件全部接口的聚合）。悬停给计数与至多 3 条接口，点击钉住明细条（接口/零件对/要求/实测/判定 + 未声明邻接）。**清单表不删**：一键切换；舞台宽 ≥640px 默认台面、窄侧栏（380）默认表格；用户手动切过以手动为准。几何取运行引用的版本（`sourceVersionIds`）；节点自身钉住的版本若在引用列表里就直接用它（不先按名字反查零件，避免 `壳体（含内齿圈）` / `壳体(含内齿圈)` 这类改名把已引用节点误判成无几何），缺版本/退役件以「无几何」牌子显示、不省略；内联 SCAD 的检查无版本 → 整块回退表格。纯函数在 `src/client/contract-bench.ts`，场景在 `bench-view.tsx`（三类表达共用 `playback.ts` 的 `createScene` 与 Z-up 约定）。牌子颜色属场景色（`SCENE.bench*`），不随主题。
+2026-12-16 收紧：牌子统一 96×40mm、同一字号，平放地面（不随相机转，固定朝向默认视角）；无几何的节点不进 3D、只在右侧常驻表里（表列全部清单节点）；占地按每件自己的 AABB 计算并断言不相交；整台按「占地上限（1000mm 宽，随舞台长宽比）」等比放大铺满（零件相对尺寸不变）；显示比例不再画在视口角落，舞台去掉浮动机器名/汇总行。
+2026-12-18：零件台保留原名、不另设入口，零件排布区仍是 1000×capD 占地；正方形**装配台**改为按“占整个场地面积的 1/7（可调 1/6–1/8）”倒推加入：`A_site = A_parts/(1-f)`、`A_table = A_parts×f/(1-f)`，场地等比例放大约 `1/√(1-f)`（1000×640 → ≈1080×691，方台 ≈327mm）。零件用 MaxRects 重新排进方台外的 L 形区；固定牌子放不下时场地与方台按同一比例逐级扩大（`fitBenchWithTable`），不再有“占地外方台”回退。地面/网格统一按 `bounds` 外加 `groundPadding = max(24mm, 4%×max(siteW,siteD))` 的矩形绘制（`buildGroundGridRect`），不再用 6r / 1.35×span。装配目标按 `t = 方台边长 / (1.14 × 装配体真实占地)` 定显示比例（不再截到 ≤1；成品最长边约占方台 87.7%，方形包围盒面积约 77%），装配视图不再沿用零件台显示比例。
 - **运行必须钉住清单内容哈希**（2026-10-25）：`report.manifestHash` 与指针文件都记
   `manifest@<hash8>`（sha256 前 8 位，取**解析时所读的那份字节**，不重读）。只有路径无法区分两版
   契约：改完清单重跑会按 `subject: manifest:<path>` 静默取代旧判定，无法回答"这条结论验的是哪一版
@@ -670,11 +671,11 @@ profile 层（不属于任何项目）：
 
 **回放三视图共用同一套观看条件（2026-12-08，P1）**。`createScene()`（`src/client/playback.ts`）原先只挂三点光，运动/流体/装配回放因此没有遮蔽、没有地面、没有折边——「凹槽像凸起」会在回放页回来。现在四条与零件视口对齐：①`EffectComposer` + `SSAOPass`（4× MSAA target）；②世界水平 `ShadowMaterial` 地面 + `buildGroundGrid` 基准网格（地面在场景包围盒最低点，不随动画跳动）；③主光 `castShadow`，`configureShadowRig` 按场景半径建阴影相机，`aimShadowRig` 每帧瞄准场景中心；④每个零件网格挂 `creaseLineGeometry` 折边子节点（随件移动；16% 透明墙不画折边，45% 固定件仍画）。地面/边线颜色随底色换（`setEdgeInk`），不重建场景。验收：`accept-ui section` 新增四条（SSAO composer、地面+网格、折边数、key casts shadows）全 PASS。
 
-**回放版式的底线：独立功能区，不再和视口抢高度（2026-12-08，用户三轮指出）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。中间试过 `minHeight` + 滚动、浮层抽屉，用户仍认为"不顺手 / 功能区还是粗放"，最终定为**固定功能区 + 加高 stage**：
-- `PlaybackFrame` 变成两段：3D canvas `flex:1`，下面一条固定 **132px** 的 `data-playback-bar`（`flex:0 0 132px` + 内部滚动）。它不是浮层，不遮模型，也不随内容长高；
-- 播放 run 把 stage 的 `minHeight` 提到 `clamp(360px, 70vh, 550px)`（面板 `stageStyle`），多出的高度从下方详情区借（详情区本来就滚动）。所以 380/320 宽下视口实测 **416px**，而不是 109/85px；
-- 功能区自身压缩：`RunDataStrip` 增加 `dense` 单行（判定 + 3 个关键数 + 摘要省略号）；导出/分析/部件图例进入「更多」disclosure，展开只在 132px 内滚动；关键帧选择器/速度/停在关键帧/事件时间轴留在主行；
-- 验收：`accept-ui playback` 视口断言 80 → 160（380/320 实测 416px）、新增「功能区固定 132px」断言；`playback`/`playback-380`/`playback-320`/`playback-open`/`playback-ann` 全 PASS；`playback-open`（`?playbackmore=1`）断言「展开更多前后视口 416.0 → 416.0px」。
+**回放版式的底线：视口稳定，功能区按最终内容定高（2026-12-08 起，2026-12-18 更新）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。中间试过 `minHeight` + 滚动、浮层抽屉，用户仍认为"不顺手 / 功能区还是粗放"，后来固定成两段；2026-12-18 又去掉固定 132px 与通用「更多」：
+- `PlaybackFrame` 仍是两段：3D canvas `flex:1`，下面是 `data-playback-bar`（`flex:0 0 auto`，按最终行数定高；不再预留 132px）。数据槽固定 20px 占位，导出按钮常驻；分析（曲线 / 关键帧）以视口内专用浮层打开，零件列表回到右侧 `零件` 面板；`<details>` 折叠条已删除；
+- 播放 run 仍把 stage 的 `minHeight` 提到 `clamp(360px, 70vh, 550px)`（面板 `stageStyle`），多出的高度从下方详情区借（详情区本来就滚动）。所以 380/320 宽下视口实测仍 ≥160px（当前约 416px）；
+- 功能区自身压缩：`RunDataStrip` 保留 `dense` 单行（判定 + 3 个关键数 + 摘要省略号）；关键帧选择器 / 速度 / 停在关键帧 / 事件时间轴留在主行；`data-playback-more` 不再存在；
+- 验收：`accept-ui playback` 视口断言保持 ≥160、`data-playback-bar` 高度按内容（≤140px）且无 `更多`；`playback`/`playback-380`/`playback-320`/`playback-analysis`/`playback-ann` 全 PASS；`playback-analysis`（`?analysis=1`）断言「分析浮层打开前后视口不变（当前 454.0 → 454.0px）」。
 
 ### 6.9 面板：产物优先，不选模式（Client 右栏 Tab，v2.13）
 
@@ -2673,14 +2674,16 @@ host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错
 
 **机器栏**不再是一个“机器”条目跟着最新 run 换内容。它是一组固定入口（2026-12-16 二审：
 用户明确「装配清单不是没人读的 BOM 表格；要爆炸视图和装配视图，基于现有装配路径做装配步骤动画，
-装配路径要有两个消费者；装配顺序要显式补上」），顺序固定、有数据才出现、缺项不显示、不互换：
+装配路径要有两个消费者；装配顺序要显式补上」），顺序固定、有数据才出现、缺项不显示、不互换
+（2026-12-17 下午多轮合并后，2026-12-17 晚最终态：机器栏 = 整机演示 / 契约和装配 / 功能仿真；整机只做预览 + 爆炸，装配演示归契约和装配页）：
 
-- **整机预览**（空间：manifest 的 part@version 拼装整机，3D 舞台按装配位显示）
-- **爆炸视图**（同一份装配路径驱动的静态爆炸：`PartsPreview` 以爆炸态进入，滑块调幅度）
-- **装配视图**（装配步骤动画；见下）
-- **契约**（要求与符合性：当前声明的接口 / 公差 + 最新装配检查 / 历史；宽视图舞台是 3D 零件台）
+- **整机演示**（3D 机器：manifest 整机演示 + 爆炸；左侧工具列 截图 / 存图 / 爆炸，无装配按钮）
+- **契约和装配**（当前声明 + 最新装配检查；宽视图舞台是 3D 零件台，左侧 截图 / 存图 / 装配；零件排布区
+  仍为原占地，按整个场地面积 1/7 倒推加入正方形装配台（1000×640 → 约 1080×691，方台约 327mm），
+  其余零件绕 L 形区域排布；地面/网格 = 场地 bounds + 约4% padding；装配演示把零件从零件台逐件飞到装配台上，
+  再按检查确认的路径与顺序装回完整位）
 - **功能仿真**（时域行为：选中的 motion / physics / fluid run 在舞台播放，含时间轴、播放 / 暂停、
-  关键帧、速度；下方列表点一行就地切换）
+  关键帧、速度；顶部选择器切换运行，下方列表只说明记录、不改视口）
 
 **装配清单不做主导航**：不再渲染 BOM 表格视图，只保留整机概览里的「导出 BOM」动作（CSV 七列：
 零件名 / 版本 / 数量 / 材料 / 工艺 / 来源 / 库存编号）。**装配体不单列机器栏**：`validate_assembly`
@@ -2690,16 +2693,27 @@ host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错
 零件；运行 = 四类 run（装配体 / 契约 / 仿真 / 检查）；已注销 = 注销件；未登记 = 扫描到的未登记
 文件；版本 = 当前零件的版本。
 
-机器页页签 = 概览 / 爆炸 / 装配 / 契约 / 功能仿真（回放）/ 证据 / 导出 / 用法：
-- **概览** = 整机预览（初始组装态）；**爆炸** = 同一个 `PartsPreview` 初始爆炸（key 随页签重挂载）；
-- **装配** = `AssemblyPlaybackView`（占满舞台，沿用 `PlaybackFrame` 的视口 / 传输条 / 视图背景 rail）；
-- **契约** = 宽视图（舞台 ≥640px）最新装配检查的 3D 零件台，窄视图退回声明 / 检查页；
-- **功能仿真** = 仿真播放器（列表默认选中最新 sim run，点行就地切换，不跳运行页；run 报告 / 几何
-  仍可从「证据」或导航「运行」进入）；**证据**是全高列表、不渲染舞台；导出 / 用法沿用。
-机器级 run 不再自动成为机器页的选中记录（只有回放页签默认选中最新 sim run 用于播放）。
-`machineStage` 布尔量只对从零件页打开的整机预览 / 整机爆炸生效（`kind === 'part'`）或机器页自身，
-导航到 run / 零件时清掉，避免整机舞台盖住回放。静态整机预览的传输条把「存图」直接放在可见行，
-不再套只含存图的「更多（导出 / 显示 / 分析）」；回放播放器的「更多」保留导出 / 分析 / 图例。
+机器页页签 = 契约和装配 / 证据 / 导出 / 用法（整机演示、装配演示、功能仿真都不占页签）。
+**这四个是阅读页签，不是视口选择器**：点击任何页签只换详情区，视口容器、场景、canvas、相机
+必须保持同一实例（不得重挂载 / 重载 / 重新取景，也不得让表格覆盖视口）。机器页的视口模式由
+独立的 `machineView`（overview / contract / replay）控制：顶部导航的整机演示 / 契约和装配 /
+功能仿真设置它，视口内的装配等命令也只在明确操作时改它；页签 `tab` 不参与任何视口条件。
+- **整机演示**（`machineView==='overview'`，或从零件页打开）= `PartsPreview`（manifest 整机演示；`💥 爆炸`
+  开关就地展开/收回爆炸并带滑块）；左侧工具列 截图 / 存图 / 爆炸，不再有装配按钮；
+- **契约和装配**（`machineView==='contract'`）= 宽视图（舞台 ≥640px）最新装配检查的 3D 零件台，窄视图退回声明 /
+  检查页；同一舞台可在零件台（默认）与 `AssemblyPlaybackView`（装配演示）之间切换；
+- **功能仿真**（`machineView==='replay'`）= 仿真播放器：视口上方的 `data-machine-sim-run` 选择器选中的 motion / physics / fluid
+  run 在舞台播放；下方列表只说明同一个 `simRuns`，不响应点击、不自动选最新，也不切换视口。run 报告 /
+  几何仍可从「证据」或导航「运行」进入；**证据**表在视口下方滚动显示，不覆盖舞台；导出 / 用法沿用。
+顶部导航的 **功能仿真** 是明确的选择动作：进入时保留用户已选中的 sim run，否则自动选最新的可播放
+sim run，播放器立即出现；视口上方的 `data-machine-sim-run` 仍可切换 run。机器页下方不再有
+同名的功能仿真页签按钮（从顶部导航进入时下方仍显示运行列表）。进入整机演示 / 契约和装配时
+不会自动选任何 run。
+`machineStage` 布尔量只对从零件页打开的整机演示 / 爆炸生效（`kind === 'part'`）或机器页自身，
+导航到 run / 零件时清掉，避免整机舞台盖住回放。整机 3D 视图（`PartsPreview`）不显示底部传输条，
+操作在左侧工具列（截图 / 存图 / 爆炸）；回放播放器不再有「更多（导出 / 显示 / 分析）」折叠条：
+导出按钮直出，分析（曲线与关键帧）以视口内专用浮层打开，零件列表回到右侧 rail；功能区按最终行数定高，
+不再预留 132px 空块。
 
 **装配路径的两个消费者**：`src/client/assembly-path.ts` 的 `motionFromInsertion`（方向 / 行程 /
 `twist` / `unseatMm` / `retract`）与 `resolveAssemblyPlan`（顺序 + 每步运动）被两处共用：
@@ -2725,11 +2739,48 @@ host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错
   「旧报告回退」；新检查一律使用报告字段。
 
 **装配视图**：`AssemblyPlaybackView` 取最新 assembly-check 报告（`/api/cad/run/report?id=<runId>`），
-载入零件 STL，固定取景为「装配位 + 各步外侧起点」的并集；时间轴 `pos ∈ [0, N]`，每步约 0.8s，
-速度 0.5/1/2/4×，支持播放 / 暂停 / 上一步 / 下一步 / 拖时间轴 / 跳步下拉。单步姿态是拆卸路径的
-逆序：起点在座装位沿出向外移 `span`（另加 `retract` / `unseat` 偏移，若有 `twist` 先带转角）→
-主行程沿 `-dir` 回到预落位 → 逆 `twist` → 逆 `unseat` → 逆 `retract`。`blocked` / `skipped` 不进
-动画并在数据条标数量，`snap` / 压装不编造形变；步骤说明与 `source` 标注在播放器数据条。
+载入零件 STL，固定取景为「装配位 + 各步起飞/接近/验证起点的采样盒 + 台面地面起点」的并集；
+时间轴 `pos` 的单位是显示 mm，等于所有步骤飞行/接近/验证行程与旋转换算弧长之和（不再按每步固定 0.8s）：
+所有零件以同一基准速度 500 mm/s 推进（速度 0.5/1/2/4× 只乘倍率），路径越长用时越长，底部有 `上一步` /
+`自动播放`（播放中变 `暂停`）/ `下一步`、时间轴、装配步下拉、速度。单步先飞、再缩、再插入：
+1. 零件台显示比例 `s` → 远端起点 F，同时经中心插值渐变到 `flightScale = max(1, t)`；`t < 1` 时仍经过真实 1:1，`t ≥ 1` 时直接到目标尺度，避免先缩到 1 再放大；
+2. F → 验证预装位 P：缩放 `flightScale → t`（`t = 方台边长 / (1.14 × 装配体真实占地)`，不再截到 ≤1；小装配放大到最长边约占方台 87.7%、方形包围盒面积约 77%，大装配缩到能放进方台）；若 flightScale = t 则只有接近位移；
+3. P → 座装位：按比例 t 播放检查验证过的路径逆序（主行程沿 `-dir` 回 `span`，再逆 `twist`、逆 `unseat`、逆 `retract`）。F 到 P 的接近段和简单几何插值只影响显示，验证段仍按报告数据；旋转换算弧长用于等速时间轴。
+`blocked` / `skipped` 不进动画并在数据条标数量，`snap` / 压装不编造形变；步骤说明与 `source` 标注在
+播放器数据条。**进入方式**：契约和装配页零件台左侧的 `🔧 装配` chip（截图之下）触发；零件台通过
+`onGroundLayout` 报出每个 cell 的 `partX/partY`、显示比例、场地 `bounds` 和正方形装配台（`benchTableRect`；
+`fitBenchWithTable` 先按 1000×capD 的零件排布区求场地与方台，方台面积为整个场地的 f（默认 1/7），再把零件用
+MaxRects 排进方台外 L 形区域并取最大显示比例；固定牌子连最小尺寸都放不下时场地按同比例逐级扩大）。
+装配视图取这些零件台起点，远端起点 F 在验证方向外侧按 `max(t×span, 1.5×flightScale×零件出向尺寸, 0.25×装配体对角线×t)`
+至少放那么远（F 处为 `flightScale` 尺寸；避免成品贴着座位）；证明 `attachedTo` 成员跟随宿主一起经过三段。
+未轮到的零件停在零件台、已完成的停在装配位；时间轴到 `done` 时所有步骤结束（`autoPlay` 只是开始推进）。
+地面/网格由 `props.ground.bounds` 加上 `max(24mm, 4%×max(siteW,siteD))` 的 padding 画成矩形
+（`buildGroundGridRect`；`setBounds` 的 `ground` 选项，不用 6r / 1.35×span）。
+地面/台面是固定基准（装配台面 z=0）；路径需要
+从台面下方进入的步骤由地面守卫把零件显示在台面上（不穿板），数据条注明“下方行程已裁切 X mm”；数据只保留
+校验过的路径，守卫只影响显示。
+再点同一个 `🔧 装配` chip（`on` 态）回到零件台；加载 / 无路径 / 错误提示态也保留该 rail。
+
+**2026-12-17 晚最终态（用户逐项反馈）**：机器栏导航 = `整机演示` / `契约和装配` / `功能仿真`（`ui.nav.machineEntry` = 整机演示），
+页签 = `契约和装配` / `功能仿真` / `证据` / `导出` / `用法`。整机演示左侧工具列是共享的 `📸 截图` / `💾 存图`，
+随后是 `💥 爆炸` 开关（`data-explode-toggle`；开启时下方出现滑块 `data-explode-range` / `data-explode-pct`，0% 回到
+装配位），**装配 chip 移除**；右侧与所有视口共用 `🧊 视图` / `🎨 背景` / `🧩 零件` 一列
+（`ViewportRightRail`），收起 `零件` chip 与背景同规格、同 4px 间距。契约和装配页舞台的零件台左侧是
+`📸 截图` / `💾 存图` → `🔧 装配`（`data-bench-assembly`），右侧同样 `视图` / `背景` / `零件`；零件列表默认收起为
+`🧩 零件` chip，展开后标题用 `🧩 零件（shown/total）`（与整机一致）。旧的 `tab==='assembly'`、
+`afterViewControls`、`↩ 整机` 返回栏和零件台上的浮动机器名/汇总行（含显示比例）均已移除；该信息回到
+声明/检查正文与比例尺。`AssemblyPlaybackView` 的进入/退出用同一个 `🔧 装配` chip 切换，底部条保留
+时间轴 / 跳步 / 速度并按内容定高；装配视图和零件台的 `截图` 用左上 rail（`sm strip` 同规格），
+视口 chip 统一带图标（截图 📸、爆炸 💥、装配 🔧、存图 💾、零件 🧩、视图 🧊、背景 🎨）。
+爆炸视图在声明路径的 span 之上做**只影响视觉**的包围盒 padding：同向（含 `-Z`）且横向投影重叠的
+零件按 AABB 沿出向排开，**排序键是装配位沿出向的投影（不是装配位 + span）**——爆炸顺序必须与装配一致，
+滑块扫过时同向件的间隙只张开不闭合（否则盖板 span 小、穿过盖板的销 span 大时，销会被排到盖板外侧，
+中途从盖板里穿出）；间隙取 `max(radius*0.14, 2)`；取景盒是全部移动后盒子的并集，再外扩
+`max(radius*0.10, 1.5)`。没有声明的组仍用几何规划的 gap/cap；地面是固定基准，爆炸/旋转后最低点低于
+地面的零件按地面守卫抬回地面，不把地面跟着零件压低。契约零件台与整机演示共用同一套
+右侧 `视图` / `背景` / `零件` rail（`ViewportRightRail`）；零件列表默认收起，chip 与背景同规格，
+展开后在 rail 下方 8px 开始；零件台不再有浮动标题行，视图方向经共享 `视图` popover 选择。装配演示也保留同一 `零件` chip/列表，并把选中零件的明细条从右下/左下改到**底部居中**（不遮视图立方体和比例尺）。整机演示、
+契约零件台和装配演示的同一功能（视图 / 背景 / 零件 / 截图 / 爆炸或装配）使用相同名称、图标与尺寸。
 
 **契约**把 `assembly.json` 的接口声明和最新装配检查合并在一个“契约”页：声明区列接口、类型、
 严重级、公差；检查区列最新 run、判定、时间、来源并链接报告；历史检查从该页进入，不再另设
@@ -2737,17 +2788,28 @@ host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错
 不把 3D 标识牌藏进“看报告”；该舞台由契约页自己取最新检查的 report 计算，不是把机器页换回
 最新 run。数据模型仍分开（声明是工件，检查是 run），`parseMachine` 保留接口明细。
 
-**视口 chrome**以零件视口为唯一标准：工具顺序 = 截图 → 标注 → 测量 → 壁厚 → 剖切 → 热力图（各
-视口按能力取子集，顺序不变）；视图/背景 rail 共用同一组文案与位置；视图、背景、复原走同一
-popover；悬浮零件列表统一“静止半透明（0.4）/ hover 不透明（0.98）+ blur”；合同零件台的视图按钮
-移到右上并与视口 rail 同 label（顶 / 等轴 / 复原视图），截图移到左上。签名与语言由 `ui.tool.*` /
-`ui.view.*` 一处提供。
+**视口 chrome**（2026-12-18）：`docs/dev/VIEWPORT-CHROME.md` 是区域契约，
+`docs/dev/TERMINOLOGY.md` 是术语/动作表。所有 3D 视口至少有共享的 `截图` / `存图`（`ViewportToolRail`，
+动作元数据在 `viewport-actions.ts`，label/title 在 `action.shot.*`），随后才是标注 / 测量 / 壁厚 / 剖切 /
+热力图、爆炸 / 装配等能力工具。右侧 `视图` / `背景` / 可选 `零件` 共用 `ViewportRightRail`；零件视口的
+投影 / 地面 / 网格 / 折边线也收进同一菜单，不再第二套实现。菜单用统一的 `usePopoverDismiss`
+（点外部或 Esc）关闭，大浮层（分析）用 `useEscapeDismiss`（只 Esc / 关闭按钮），不再用原生 `<details>`。
+零件列表在整机、契约台、装配演示、运动仿真里统一为右侧 rail 的 chip + 面板，默认收起；流体仿真按冻结例外
+保留其速度色标，不参与零件列表面板统一。签名与语言只从动作表 / i18n 取，视图不再自造 `存图` / `Save` 等重复 key。
 
 **验证**：`accept-assembly-sequence`（17 项：manifest 结构、声明覆盖/逆序约束、未声明反推、
-报告 wiring / fail）、`accept-assembly-plan`（8 项：共享路径提取与 legacy 回退）；`accept-insert-path`
-全绿；`accept-machine`（含接口明细）；`accept-project-scope`；`accept-ui` 的 `machine`（5 项机器栏、
-不含装配清单/装配体、页签含爆炸/装配）/ `machine-contract` / `navmap` / `playback*` / `layout-380`;
-`accept-ui-i18n` / `accept-i18n`；沙箱实拍见 2026-12-16 的 machine / explode / assembly / contract 截图。
+报告 wiring / fail）、`accept-assembly-plan`（8 项：共享路径提取与 legacy 回退）；`accept-explode`（35 项：含声明的同轴 padding、按装配位排序与滑块全过程不穿越
+与横向分开不挤开）；`accept-insert-path` 全绿；`accept-machine`（含接口明细）；`accept-project-scope`；
+`accept-ui` 的 `machine`（机器栏 整机演示 / 契约和装配 / 功能仿真，整机左侧无装配，零件与背景 4px 间距）、
+`machine-contract`（从导航进入契约和装配视图、无浮动标题行、共用 视图 / 背景 / 零件 rail、零件列表默认收起、
+装配在截图之下、装配演示进入/退出与底部上一步/自动播放/下一步/步下拉、无插入路径时的提示）、
+`machine-explode`（左侧 爆炸 开关 + 滑块，无装配 chip）/ `contract-bench` / `explode-entry` / `navmap`
+6/6 全绿；`machine-tabs` 验证四个阅读页签逐个点击后 stage / scene / canvas / camera 仍是同一实例、
+页签栏已无同名功能仿真按钮、证据表留在视口下方；`replay-selector` 验证顶部导航的
+功能仿真自动选可播放 run 并播放、上方选择器可切换 run、下方列表点击不改选；
+另以 `CAD_UI_DATA=examples-next/planetary-reducer/cad-data node scripts/accept-ui.mjs machine-contract`
+验证有可播放插入路径的语料（21 步下拉、自动播放、切换回零件台）；`accept-ui-i18n` / `accept-i18n` 全绿；
+`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过。
 
 ---
 
@@ -2922,7 +2984,7 @@ microscope5 复盘时，"cad 图片窗口到底有没有跑"这个问题**无法
 
 **提醒阶梯（agent 先，用户只在提醒无效后）**：
 
-- **触发**：每个完成的**用户回合**，只要调过设计/验证工具（`cad_part` / `cad_assembly` / `cad_check` / `cad_simulate` / `cad_see` / `cad_deliver`），且项目有制造件或 claims，且当前 revision 无凭证、无 defer。用户没说"交付"也照样评估（四连杆案例：画完 + 仿真 + 完成声明 → 门在回合结束时就跑）。
+- **触发**：每个完成的**用户回合**，只要调过设计/验证工具（`cad_part` / `cad_assembly` / `cad_check` / `cad_simulate` / `cad_see` / `cad_deliver`），且项目有制造件或 claims，且当前 revision 无凭证、无 defer。用户没说"交付"也照样评估（四连杆案例：画完 + 仿真 + 完成声明 → 门在回合结束时就跑）。绑定到子项目的**子代理**回合也要评估：它的输入是父会话的 `agent-message` relay（session header `delegationDepth > 0` 或 `origin:"subagent"`），否则被拆成子项目的设计工作永远不会进提醒阶梯；非子代理的 agent-message、goal 续跑、注入上下文仍按合成回合跳过。
 - **静默**：普通迭代 → `inject` 一次缺口，不开新回合。
 - **主动**：回合结束时门没完成、且本回合**没有查过门**（`cad_deliver` `audit`/`plan`/`preflight`）→ `followup` 一次缺口。**不读回合文本**（2026-12-04）：完成声明不算证据，安静结束的设计回合也仍是未完成的工作。正文是**核查指令**，不是派活：先重读 `audit`/`plan`（消息里的报告只是快照），并**明说设计是否完成**；没完成就 `defer`；完成且未交付就走交付门（`preflight` → 只修它点名的缺口 → `present`），不重跑已通过的检查；已交付就**停**。
 - **升级**：follow-up 回合仍无凭证、无 defer → `delivery-reminder.json` 记 `escalatedAt`，面板显示"已提醒一次"；不再 follow-up。
@@ -4490,7 +4552,7 @@ npm run build
 
 **V1（已实现）**：CLI `verify <project>`，六行覆盖率
 （`requirements/model/fit/make/review/delivery`），状态词
-`pass|warn|fail|blocked|unobserved`；claims + freshness；advisory/blocking；无 owner，
+`pass|warn|fail|blocked|unobserved|not-applicable`；claims + freshness；advisory/blocking；无 owner，
 policy 是用户声明；报告是派生快照，工具不回读。实现 `src/host/verify/`、
 `scripts/verify.mjs`，验收 `scripts/accept-verify.mjs`。
 
@@ -4523,6 +4585,8 @@ blocked；`--unregister` 后注册，旧 hash 进 `history`；同一 hash 重注
 补齐 `stale-contract`/`failing-printability`/`latest-printability-failing`/
 `duplicate-runs`/`overlay-backed-runs`/`role-exempt-parts`；motion 子系统 claim 用显式
 `versionIds`。回归验收 `scripts/accept-row-regressions.mjs`。
+
+**单件交付范围（2026-12-17 实现）**：`singlePartFitScope()` 在清单根节点恰好只有一个直接子件（且该子件是 part、无子装配）、全清单无接口、且 `brief.verify` 和 claims 至少有一处显式范围声明并都不包含 `assembly`/`motion`/`retention` 时，`verify` 的 `fit` 行取 `not-applicable`，不要求 `validate_assembly` 或接口证据；其他适用行仍独立决定 verdict。`check_assembly` 仍必需且必须覆盖当前零件版本，作为插入路径的评估器：没有当前检查跑 `insertion-check-missing`，缺路径/失败仍是 `insertion-missing` / 最新检查失败。打印性、视觉审图和插入路径（或合法人签豁免）不放宽；多件、子装配、任何接口或 assembly/motion/retention 声明会立即恢复常规 fit 检查。`deliver-plan` 的 `A:assembly` 在该范围下改为 check_assembly 插入行；新增验收 `scripts/accept-single-part-scope.mjs`。
 
 **Evidence Core v1（2026-12-16 收口）**：交付证据的派生读模型落在 `src/host/evidence/`。claims 与 manifest interfaces 派生 obligations，run 归一化为 witnesses，单一 resolver 产出 `covered / inconclusive / failed / stale / missing / handoff / waived`；覆盖按义务主体判断（`all` 允许额外当前版本、`exact` 用于显式版本范围、`any` 用于机构演练子集），witness 只因引用 superseded/retired 版本而 stale，不因引用当前 stock 版本而 stale。context 与回执 closure 显式区分 `fabricatedVersionIds` / `stockVersionIds` / `bomOnlyPartIds` / `partVersionIds`；BOM-only 节点没有版本，不产生几何义务；stock/purchased/reference 版本可作装配端点，不计入制件集合。witness 记录 `dependsOn`（versions、checker version/hash、profile hash、manifest/contract hash、agreement revision、request/options），旧 run 由归一化与 report 补全；当前 profile 内容哈希、checker 实现指纹、manifest/contract/agreement revision 与记录不一致时，witness 标 `staleProfileIds` / `stalePremiseIds` 并退出候选。共享 `premiseStaleRunIds` 把同一判据接到 plan P 行、audit `profile-premise-stale` / `premise-stale`、verify `checkClaim` 与 make observer。`agreement.scope` 的 labels 现在映射到 obligations：domain（geometry / assembly / motion / strength / flow / retention / manufacturability / appearance / review）按义务 domain 过滤，part id 按该 part 的版本过滤，`notPromised` 优先；范围外的义务仍可见但 `required:false` 且带 `scopeNote`，未知 label 只保留为声明上下文。按场地原则，内置只保留常用工艺检查（printability/sheet2d/turning/machinability/edm），不新增专用检查器；`manufacturingRoute`（`src/host/manufacturing-route.ts`）返回工艺声明的全部内置 evaluator kind（主 + built additional），audit `make:<pid>`、Evidence Core 的 manufacturing claim obligation、plan P 行与 make observer 接受其中任一 run，不要求全部运行；未运行附加项在 plan 为 `exempt`，未实现/未知工艺是显式 `handoff`（`preflight` 也不再 fallback 到 printability）。确需目录外判据时，由 agent 现场生成 `checker/v1` 项目检查并用 claim 的 `checkId` 作证。manufacturing claim 的显式 `versionIds` 会在 audit、plan 与 core 中作为范围；不写时沿用全部 fabricated part。`deliver-plan` 的 claims/interfaces、`verify` 的 `checkClaim`/interface ledger、`delivery-audit` 的 claim loop / verify-scope / `make:<pid>` manufacturability floor 共用同一 resolver；audit 的 claim 保留 any-newest existence 语义，scope 与 motion claim 要求 PASS，motion coverage 由调用端预过滤。`DeliveryReceipt.closure` 记录 required obligation→witness、去重 witness 的 dependsOn、contextHash/snapshotHash（generatedAt 不进 hash，只在 receipt revision 仍是当前声明 revision 时附带，`replayEvidenceClosure` 可重算）。`evidence-exceptions.json` 中匹配 obligation id 或 resolution code 的有效条目把 obligation 标为 `waived`（closure 带 `waiverId`），过期条目不生效；`present` 在导出前要求 closure 不是 `open`，`covered` / `waived` / `empty` 放行。只读检查入口为 `cad_deliver({action:"evidence"})`；`preflight` 复用 manifest/contract/版本都匹配的新鲜 assembly-check witness；多个同样新鲜的 assembly witness 按 timestamp + runId 确定性唯一解析。它不是状态文件或第二套 claim 系统，不替代 claims/manifest/runs/agreement；义务与状态始终可重算。验收 `scripts/accept-evidence-core.mjs`（69 项）与 `scripts/accept-three-examples.mjs`（examples-next 三例存在时；不存在自动 skip）；决策见 `docs/DECISION-LOG.md` 2026-12-16。
 

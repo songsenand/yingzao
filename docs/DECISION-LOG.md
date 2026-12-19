@@ -10358,6 +10358,20 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 
 **影响：** `src/host/bash-python.ts`（新）、`src/host/index.ts`、`package.json`（新增 `accept:bash-python-env` 并加入 `accept` 链）、`scripts/accept-bash-python-env.mjs`、`README.md`、`README.en.md`、`DESIGN.md` §26.3c。不新增依赖，不改 `dsh-tool-bash`/`dsh-shell` 源码，不改标准模式的工具、提示词或请求头；shim 文件仅落在 `$DSH_HOME/cad/shims/`。
 
+## 2026-12-17：机器栏留白、爆炸间距与契约台 chrome 的收口
+
+**触发条件：** 第 1 条（用户逐项指出 4 个可见问题并给出方向）+ 第 4 条（共享 `PlaybackFrame` / `PartsPreview` / 契约零件台的视口 chrome）。
+
+**要解决的问题：** 整机预览 / 爆炸 / 装配的固定 132px 功能条在只有一两行控件时留下大块空白；爆炸视图中声明路径只保证“件离开自己的包络”，同向且横向相邻的件仍挤在一起；视图 chip 无图标；契约台侧表不可折叠、会与视图按钮争抢位置，标题/截图/显示比例三者的层级也混乱。
+
+**决策内容：** (1) `PlaybackFrame` 支持自动高度；整机/爆炸 wide 自动、窄视口固定 68px 预留爆炸行；装配视口的数据行与跳步下拉始终占位，条高不随报告载入变化。(2) 爆炸列表在 `planExplosion` 末尾加“声明组 AABB padding”pass（只对同向且横向投影重叠的零件沿出向增加 span；`max(radius*0.14,2)`；几何回退组不动）；爆炸取景使用并集盒 + `max(radius*0.10,1.5)` 外扩。(3) `ui.view.label` 带 `🧊`。(4) 契约台标题行移到左上（含显示比例），截图钮移到其下；侧表从视图按钮下方开始、限高可折叠；删除独立“显示比例”chip。
+
+**理由：** 这些问题都来自“控件体积”和“视口 chrome”没有按实际内容分配空间；收口包含两件事：一是不再把固定留白和状态放进共用体，二是把包围盒 padding 作为只影响视觉的爆炸规则，不改变检查器的物理结论。契约台的层级以同一套视口 chrome 为准：标题在左上、视图在右上、侧表与按钮分区。
+
+**依据：** `accept-explode` 32/32（新增同轴 declared padding 与横向分开保持原 span 的负样本/正样本）；`accept-assembly-sequence` 17/17、`accept-assembly-plan` 8/8；`accept-ui` 合跑 machine / machine-contract / contract-bench / playback* / layout-380 / navmap 12/12（新增 icon、标题-截图顺序、侧表不压按钮、显示比例在标题行、无浮动 chip 的断言）；`accept-ui-i18n`、`accept-i18n` 全绿；`tsc`、`esbuild`、sandbox build 通过；实拍 `fix-machine`（无下方空白）、`fix-assembly`（宽视口数据行完整）、`fix-explode-700`（100% 爆炸间距）、`fix-contract`（契约台 chrome）。
+
+**影响：** `src/client/{playback,explode,bench-view,panel,i18n,index}.ts(x)`、`sandbox/preview/{entry.tsx,README.md}`、`scripts/accept-explode.mjs`、`README*.md`、`DESIGN.md`、本记录。无新依赖；检查器/报告的数据与判定不变。
+
 ## 2026-12-17：历史 run 的 stale 几何与 premise 不再要求交付例外；补齐 whyNext
 
 **触发条件：** 第 1 条（用户拍板：“历史轮次的 warning 需要创建 exception 才能交付……两个也要修复”）；第 4 条（影响 delivery-audit、verify findings、export gate 与交付文档）。
@@ -10375,3 +10389,335 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 新增 `scripts/accept-stale-history.mjs` 11/11：whyNext 两分支非默认文案；只引用旧几何的历史 run 不产生 stale/premise warning、不进 export gate 的 findings/unexplained、仍留在 `runs.stale`；混合旧/新引用的 run 归历史；当前 checker-premise 与 profile-premise 仍 warn 且不回提历史 run。`accept-evidence-core`、`accept-delivery-audit`、`accept-export-gate`（36/36）、`accept-audit-gaps`、`accept-return-shape`、`accept-plugin-issues`、`accept-stale-evidence` 通过；`npm run typecheck`、`npm run build`、`accept-docs-consistency`（93/93）、`accept-docs-parity` 通过。真实圣诞树语料：`runs.stale` 仍列出 10/15，历史几何与历史 premise 不再产生 warning（当前源码变更导致的当前 checker 指纹变化仍按规则提示）。
 
 **影响：** `src/host/delivery-audit.ts`、`src/host/verify/findings.ts`、`scripts/accept-stale-history.mjs`、`package.json`、`docs/llm/delivery.md`、`docs/en/llm/delivery.md`、`DESIGN.md` §23.2。无数据模型/历史 run 回改；`runs.stale` 与证据闭包仍保留历史可见性。
+
+## 2026-12-17（续）：整机 / 爆炸的操作收进视口左侧工具列
+
+**触发条件：** 第 1 条（用户看到整机预览底部按钮后提出「是不是也可以合并到视口的左侧边去？这样视觉上更加统一」）。
+
+**要解决的问题：** 上一轮把整机/爆炸的底部条改成按内容定高，但底部条仍然是与左侧工具列并列的第二套 chrome；窄视口还要靠固定 68px 预留滑块行，机器名和按钮混在一条栏里。
+
+**决策内容：** `PartsPreview` 不再渲染底部功能条（`PlaybackFrame hideBar`）。截图、`extraControls`（← 零件）、爆炸切换与存图都进入 `data-static-tools` 左侧竖排工具列；爆炸滑块展开在「爆炸」按钮下方的小面板；机器名/载入进度作为 `data-parts-caption` 留在左下角（视图盒上方）。装配视图仍是播放器：时间轴、跳步与速度保留在底部 `autoBar`；仿真播放器继续用固定 132px。上一轮为整机/爆炸加的 `barPx` / 窄视口 68px 预留与 `PartsPreview` 的 `autoBar` 用法由本条取代。
+
+**理由：** 视口 chrome 的规矩是工具在视口左侧、视图/背景在右侧、模型在中间；整机/爆炸的按钮本来就属于同一套工具，不应另有底栏。播放器的 transport 是时间轴的一部分，留在底部更符合播放语义；两者分开而不是继续在静态视图上做高度特判。
+
+**依据：** `accept-ui` 的 `machine` 断言新增「整机预览没有底部功能条、左侧工具列含爆炸切换、名称/加载量以视口标签保留」；`machine`、`machine-contract`、`explode-entry`、`contract-bench`、`playback*`、`layout-380` 合计 12/12 全绿；`accept-explode` 32/32、`accept-assembly-plan` 8/8；`accept-ui-i18n`、`accept-i18n` 全绿；`tsc`、`esbuild`、sandbox build 通过。实拍 `rail-machine-380`（左侧 截图/←零件/爆炸/存图 + 左下标签）与 `rail-explode2`（爆炸滑块在按钮下展开）。
+
+**影响：** `src/client/playback.ts`（`PlaybackFrame hideBar`、`PartsPreview` 左侧 rail、移除 `barPx`）、`src/client/panel.ts`（返回与其它 extraControls 的 chip 样式、去掉 barPx 传参）、`sandbox/preview/entry.tsx`（左侧 rail 断言）、`README*.md`、`DESIGN.md`、本记录。无新依赖；装配/仿真播放器不动。
+
+## 2026-12-17（续二）：去掉整机/爆炸控件套娃与视口浮标，零件计数并入列表
+
+**触发条件：** 第 1 条（用户看到爆炸视图里的「爆炸」按钮 + 滑块，指出套娃，提出「一个调节 + 折叠滑块」）+ 第 1 条（左侧「← 零件」、机器名 label、顶角「钉版本」提示的位置与含义）。
+
+**要解决的问题：** 爆炸视图本身已经是在展示爆炸，里面再放一个「爆炸」开关语义重复；右上的 26/40 机器名 label 与「未钉版本」警告都从视口角落浮起来，位置不稳且术语不清；机器页上的「← 零件」是多余的退路（导航/明细已有）；右侧零件列表与背景按钮间距偏紧。
+
+**决策内容：** 整机预览保留「爆炸」开关；爆炸视图不放同名开关，只放「调节 NN%」按钮，点击展开/收起滑块（`explodeAdjust`；0% 回到装配位，滑块 onChange 同步 `explode`）。机器页移除「← 零件」（从零件页打开的整机预览保留它作为退出）。移除机器名视口 label 和两个顶角浮标（未指定版本 / 已注销）；右侧零件列表标题改为 `shown/total`，并在列表内说明未指定版本、已注销节点数（`unpinned` / `retired` props）；未指定版本的 BOM-only 节点仍在清单与 BOM 导出。列表 `top` 由 60 调到 64，留出与视图/背景按钮一致的 8px 间距。删除 `ui.machine.previewUnpinned` 的浮层用法（文案改为「未指定版本（没有 version）」并作为列表说明的 tooltip）。
+
+**理由：** 一个视图只应有一个主动作：整机预览的主动作是「是否爆炸」；爆炸视图的主动作是「调爆炸幅度」，所以用可折叠滑块而不是第二个开关。视口角落留给操作，计数/说明归到语义上属于它的零件列表；合规的缺失（BOM-only）应解释而不是黄条警告。
+
+**依据：** 新增 `accept=machine-explode` 场景（爆炸视图有「调节」、无「爆炸」开关、滑块初始折叠、点击展开、无返回 chip）；`accept-ui` 的 machine / machine-contract / machine-explode / explode-entry / contract-bench / playback* / layout-380 / navmap 14/14 全绿；`accept-ui-i18n`、`accept-i18n` 全绿；`tsc`、`esbuild`、sandbox build 通过；实拍 `v5-gen-overview`、`v5-gen-explode-folded`、`v5-gen-explode-open`（手摇发电机 26/40，列表注明另有 14 个未指定版本，调节按钮折叠/展开）。
+
+**影响：** `src/client/playback.ts`（`explodeAdjust`、`unpinned`/`retired` 列表标题与说明、工具栏调整）、`src/client/panel.ts`（移除机器页返回 chip 与视口浮标、传计数）、`src/client/i18n.ts`（调节/零件计数/说明文案、爆炸提示）、`sandbox/preview/entry.tsx`（`machine-explode` 场景、helper 自动展开调节）、`scripts/accept-ui.mjs`、`README*.md`、`DESIGN.md`、本记录。无新依赖；检查器/报告中的数据不变。
+
+## 2026-12-17（续三）：机器栏合并为 整机 / 契约 / 功能仿真；零件列表收起为实心 chip；调节不带百分比
+
+**触发条件：** 第 1 条（用户要求：调节按钮上的 44% 去掉；按统一规则给左侧按钮补 icon；零件列表收起时变成和背景一样的按钮、没有透明度、收起不显示数量；整机预览 / 爆炸视图 / 装配视图整合成一条导航）+ 第 4 条（导航与视口 chrome 跨 machine 页与零件页）。
+
+**要解决的问题：** 零件列表收起时仍是一块带数量、带透明度的面板，与 `背景` 的实心 chip 不一致；机器栏把同一个 3D 机器的三种视图挂成三条导航行，和页内 概览 / 爆炸 / 装配 页签重复；`调节 44%` 把数值塞进按钮标签，既长又和滑块面板里的读数重复；新建的工具列按钮没有按视口 chip 的统一规则配图标。
+
+**决策内容：**
+1. **机器栏 3 入口**：导航机器段只留 `整机 / 契约 / 功能仿真`（`ui.nav.machineEntry` = 整机）。`整机` 点开概览，处于 概览 / 爆炸 / 装配 三个页签时该行高亮；删除 `machine:explode`、`machine:assembly` 两条导航行（页内三个视图仍是 `概览 / 爆炸 / 装配` 页签，功能不变）。
+2. **零件列表收起态 = 背景式实心 chip**：收起时渲染 `🧩 零件` 的 `prim({variant:'chip', size:'xs', strip:true})`，无数量、opacity 恒为 1，位置 `top:64,right:8`；点击展开后才变成半透明面板（静止 0.4 / hover 0.98，与背景/视图同一规则），标题显示 `🧩 零件（26/40）`，并保留未指定版本 / 已注销节点说明。收起 chip 与展开标题共用 `data-parts-toggle`（`closed`/`open`）。
+3. **调节 chip 与图标**：爆炸视图的 `data-explode-adjust` chip 只显示 `🎚 调节 ▾/▴`，百分比仅在展开后的滑块面板里（`data-explode-pct`）；整机预览的 toggle 显示 `💥 爆炸`，存图按钮显示 `💾 存图`，零件 chip 显示 `🧩 零件`。视口 chip 统一为「emoji + 文案」。
+
+**理由：** 同一个 3D 机器只需要一条导航入口，三种表现是页内视图而不是三份对象；视口 chrome 的规则是「静止在视口上的控件实心、打开的浮层才带透明度」，零件列表收起态自然也应是实心按钮；数值属于滑块面板，不属于按钮标签。
+
+**依据：** `accept-ui` 14/14 全绿（`machine` 断言机器栏 3 项、无 `machine:explode`/`machine:assembly` 拆分导航行、页签仍有爆炸/装配；`machine-explode` 断言 `🎚 调节` 带 icon、无百分比、无嵌套爆炸 toggle、滑块默认折叠、点开后 slider 读数带百分比）；`accept-ui-i18n`、`accept-i18n` 全绿；`accept-explode` 32/32；`tsc`、`esbuild`、sandbox build 通过。实拍 `v7-gen-overview-380`（收起态右侧 `🧩 零件` 透明/无数量、左侧 rail 图标）、`v7-gen-nav`（导航机器段只列 整机 / 契约 / 功能仿真）。
+
+**影响：** `src/client/panel.ts`（导航合并）、`src/client/playback.ts`（零件列表收起/展开两态、adjust chip 去百分比）、`src/client/i18n.ts`（图标、`ui.parts.label`、`ui.nav.machineEntry`）、`sandbox/preview/entry.tsx` 与 `scripts/accept-ui.mjs`（断言）、`README*.md`、`DESIGN.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、`sandbox/preview/README.md`、本记录。无新依赖；装配/检查数据不变。
+
+## 2026-12-17（续四）：装配入口落到左侧工具列；零件收起 chip 与背景同规格
+
+**触发条件：** 第 1 条：用户澄清「整机」意图——不是把导航并成「整机」页签，而是在左侧「爆炸」按钮下面加一个「装配」按钮；第 1 条：零件按钮收起时和背景按钮长得不一样。
+
+**要解决的问题：** 上一轮合并到「整机」入口后，右侧/页签能到装配视图，但左侧工具列没有装配入口；收起的「零件」chip 误用了固定宽 `strip` 规格（`.cad-btn--strip{width:66px;padding:0 4px}`），与背景 chip 的 `prim({variant:'chip', size:'xs'})` 不同宽/内边距。
+
+**决策内容：**
+- `PartsPreview` 新增 `afterViewControls` 插入槽，紧跟在 爆炸 / 调节（含滑块）之后、存图之前；panel 在机器页且有装配检查 run（即存在装配页签）时传入「🔧 装配」chip（`data-machine-assembly`，`ui.machine.assembly`），点击 `setTab('assembly')` 进装配视图。整机预览与爆炸视图都能用；零件视口预览不传。
+- 收起的「零件」按钮去掉 `strip: true`，使用与背景完全相同的 `prim({variant:'chip', size:'xs'})`；保持不透明、无数字。已确认两枚 chip 的 `className` 与尺寸一致。
+- 保留上一轮的机器栏 3 入口合并（整机 / 契约 / 功能仿真）与页内 概览 / 爆炸 / 装配 页签；本轮只按明确要求补左侧装配入口，没有恢复旧的 5 条导航行。若用户希望恢复旧导航，另议。
+
+**理由：** 左侧工具列是同一舞台的视图操作位（截图 / 爆炸或调节 / 存图），装配是同一 3D 机器的第三种视图，放在模式控制下方最直接；同形 chip 必须共用一条规格，不能用工具列专用 strip 宽。
+
+**依据：** `accept-ui` 14/14（`machine` 新增断言 装配 chip 在 爆炸 下方带 🔧；`machine-explode` 新增断言 装配 在 调节 下方、点击后装配页签激活且工具列卸载/装配视图出现；其余场景回归）；`accept-ui-i18n`、`accept-i18n` 通过；`tsc`、`esbuild`、sandbox build 通过。实拍 `v8-gen-overview-380`（左侧 截图/爆炸/装配/存图，右侧 零件 chip 与 背景 同形）、`v8-gen-overview-wide`（展开态仍半透明、标题带 🧩 和 26/40）。
+
+**影响：** `src/client/playback.ts`（`afterViewControls`、chip prim 规格）、`src/client/panel.ts`（传入装配 chip）、`src/client/i18n.ts`（装配按钮文案）、`sandbox/preview/entry.tsx`（两处断言）、`README*.md`、`DESIGN.md`、`sandbox/preview/README.md`、本记录。无数据结构/契约变化。
+
+## 2026-12-17（续五）：机器页收掉 概览 / 爆炸 / 装配 页签，3D 视图只走左侧工具列
+
+**触发条件：** 第 1 条：用户确认「机器栏合并为 整机 / 契约 / 功能仿真」正确，并明确「页内的 概览 / 爆炸 / 装配 页签也收掉只留左侧按钮」。
+
+**要解决的问题：** 页签 概览 / 爆炸 / 装配 与刚加的左侧 爆炸 / 装配 按钮重复；装配视图此前只能靠页签或导航离开，页签收掉后必须有左侧返回入口。
+
+**决策内容：**
+- 机器页 `tabs` 移除 `overview` / `explode` / `assembly`，只保留 契约 / 回放（功能仿真）/ 证据 / 导出 / 用法；导航仍是 `整机 / 契约 / 功能仿真`，`整机` 在内部模式 `overview` 或 `assembly` 时高亮。
+- 整机 3D 视图默认 `overview`；左侧工具列是唯一视图切换：`📸 截图` → `💥 爆炸` 开关（开启时下方出现滑块 `data-explode-range` / 读数，0% 回到装配位）→ `🔧 装配`（存在装配检查 run 时显示，点 `setTab('assembly')` 进装配步骤播放）→ `💾 存图`。移除只有独立爆炸页签才需要的 `调节` chip / `explodeAdjust`；进入 3D 视图的初始爆炸状态沿用 panel 持久化的 `machineStageExplode` / `machineStageExplodePct`。
+- `AssemblyPlaybackView` 新增 `onLeave` 与左上 `↩ 整机` chip（`data-assembly-leave`）；返回 rail 在加载 / 无路径 / 错误提示态也渲染，点击 `setTab('overview')` 回到整机。
+
+**理由：** 用户确认单条导航 + 左侧按钮作为 3D 视图的唯一入口；去掉重复页签后，装配视图需要不依赖页签的返回；左侧的 爆炸 开关替代原来的 概览/爆炸 两页签后，滑块内联展开即可，不再需要折叠的 调节 套娃。
+
+**依据：** `accept-ui` 14/14 全绿（`machine` 断言页签不再含 概览/爆炸/装配、契约等仍在、左侧 装配 在 爆炸 下方；`machine-explode` 断言左侧 爆炸 开关显示滑块与百分比、无 调节 chip、装配按钮进入装配视图、`↩ 整机` 返回、提示态也有返回；`explode-entry` 等回归）；`accept-ui-i18n`、`accept-i18n` 全绿；`tsc`、`esbuild`、sandbox build 通过。实拍 `v9-machine-overview-380`（页签只剩 契约 / 回放 / 证据 / 导出 / 用法；左侧 截图/爆炸/装配/存图；右侧 零件 与 背景 同形）、`v9-assembly-380`（装配无路径提示态左上 `↩ 整机`）。
+
+**影响：** `src/client/panel.ts`（移除页签、装配视图 onLeave、初始爆炸状态）、`src/client/playback.ts`（去掉 explodeAdjust 调节分支、AssemblyPlaybackView 返回 rail）、`src/client/i18n.ts`（去掉 调节/爆炸提示，新增 `backToPreview`）；`sandbox/preview/entry.tsx`（重写 machine-explode 与 machine 断言、explodepct helper）；`README*.md`、`DESIGN.md`、`sandbox/preview/README.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、本记录。无契约/数据变化。
+
+## 2026-12-17（续六）：整机演示 / 契约和装配；装配演示进契约页、从台面飞起
+
+**触发条件：** 第 1 条（用户逐项拍板：导航「整机」改名「整机演示」、去掉整机的装配按钮只保留爆炸；「契约」改名「契约和装配」，装配按钮放这一栏截图之下；点装配后零件从地面飞到装配前位再动画到完整位，底部加自动播放/下一步/上一步/步下拉；整机右侧零件与背景按钮位置不对；契约页零件列表按钮未按统一规则、应默认关闭；契约舞台顶部的「单级行星减速器 5:1 …」标签是否必要）+ 第 4 条（同一批改动跨机器栏、页签、零件台与装配视图）。
+
+**要解决的问题：** 机器栏/页签里「整机 / 契约」的名字和内容不直观；装配视图藏在一级 3D 入口的装配 chip 后面，和「契约」页面里的装配检查证据分居两处；契约零件台自带一套 顶 / 等轴 / 复原视图 按钮与「全部零件 · N」常开侧表，和整机演示的 视图 / 背景 / 零件 右列不是一套；零件台顶部浮动的机器名/汇总行在其它视口没有，还挤走了截图按钮；零件列表收起态和背景 chip 的位置/规格不一致。
+
+**决策内容：**
+1. **命名**：导航与页签 `整机` → `整机演示`、`契约` → `契约和装配`；总览里打开整机的按钮也用 `整机演示`。
+2. **整机演示只做预览 + 爆炸**：整机左侧工具列为 截图 / 爆炸 / 存图；移除装配 chip（`afterViewControls`、`tab==='assembly'` 一并删除）。
+3. **装配演示归契约和装配页**：同一 tab 里，宽视图舞台默认显示 3D 零件台，左侧 截图 / 装配；点 `🔧 装配` 就地切换到 `AssemblyPlaybackView`，点同一 chip 回到零件台。进入时读取零件台 `onGroundLayout`（cell 位置 + 显示比例），零件先从台面地面飞到 `pos=0` 的装配前位（1.4s ease），再按检查确认的路径与顺序自动播放到完整位；底部条是 上一步 / 自动播放（播放中变暂停）/ 下一步 / 装配步下拉 / 时间轴 / 速度。
+4. **右侧同一列**：新增共享 `ViewportRightRail`（视图 / 背景 + 可选零件 chip），整机演示、契约零件台、装配演示都用它；零件收起 chip 与背景同规格同 4px 间距。契约零件台不再有独立的 顶 / 等轴 / 复原视图 按钮列。
+5. **零件列表默认关闭**：契约零件台侧表默认收起为 `🧩 零件` chip（同 `prim({variant:'chip',size:'xs'})`、无数字）；展开后标题用 `🧩 零件（shown/total）`，与整机一致。
+6. **去掉契约舞台浮动标题**：机器名 / 接口数 / 通过数 / 显示比例 / 钉住提示那一行从 3D 舞台移除；这些信息留在正文的声明与检查区，视图方向统一走 `视图` popover，比例由比例尺承担。
+
+**理由：** 用户的心智是「整机演示 = 看整机和爆炸」「契约和装配 = 看契约证据 + 怎样装起来」；装配是装配检查这条证据的时间轴表达，放在同一页最顺，不再需要先回整机再找装配。整机只保留爆炸一个模式开关，避免同一舞台出现两个同级按钮。三个视口共用右 rail 和零件 chip，位置、尺寸、名称才能一致；侧表默认关闭，把模型还给舞台。
+
+**依据：** `accept-ui` 的 machine / machine-contract / machine-explode / contract-bench / explode-entry / navmap 6/6 全绿（新断言：机器栏名称、整机左侧无装配、零件与背景 4px、契约页无浮动标题、共享视图/背景 rail、零件列表默认收起、装配在截图之下、进入装配后底部三按钮与步下拉、切换回零件台；无插入路径的语料显示提示）；`CAD_UI_DATA=examples-next/planetary-reducer/cad-data node scripts/accept-ui.mjs machine-contract` 通过（21 步下拉、自动播放、切换）；`accept-i18n` 18/18、`accept-ui-i18n` 1/1、`accept-assembly-plan` 全绿；`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过。实拍 `examples-next/planetary-reducer` 的契约台：右列 `🧩 视图 / 🎨 背景 / 🧩 零件`，左列 `📸 截图 / 🔧 装配`，无顶部浮动行，零件收起。
+
+**影响：** `src/client/viewport-rail.tsx`（新共享 rail）、`src/client/bench-view.tsx`（零件台右列/侧表/左 rail/ground 回调、移除标题与独立视图按钮）、`src/client/playback.ts`（PlaybackFrame 的 railExtra、PartsPreview 零件 chip 入 rail、AssemblyPlaybackView 的台面起飞/自动播放/底部文案/rail、移除 afterViewControls/onLeave）、`src/client/panel.ts`（导航与页签、装配模式状态、去掉 tab assembly、台面布局 ref）、`src/client/i18n.ts`（名称与装配文案）、`scripts/accept-ui.mjs` 与 `sandbox/preview/entry.tsx`（断言与 `CAD_UI_DATA` 覆盖）、`README*.md`、`DESIGN.md`、本记录。无数据模型/协议变更。
+
+## 2026-12-17（续七）：装配改为「一件一件飞」，取消全体同时就位
+
+**触发条件：** 第 1 条（用户纠正：「我是想让零件一件一件的飞，而不是全部一次性飞到位」）。
+
+**要解决的问题：** 上一版点击装配后先让全部零件同时从台面飞到各自的装配前位（全局 1.4s intro），再开始逐步装配；用户要的是每个零件在自己的装配步里从台面飞起并装到位，其余零件留在台面等待。
+
+**决策内容：** 删除全局 intro 与 `introPlaying`。每个零件缓存自己在台面的起点（cell 位置 + 显示比例）；`poseFor(rec, motion, p)` 在自己的步内先完成 `fly` 阶段（台面 → 装配前位，权重与主行程相同），再走原有倒放路径（travel / twist / unseat / retract）。`applyPose(pos)` 用 `frac = clamp(pos - stepIndex, 0, 1)`：`frac=0` 在台面，`frac=1` 在装配位；因此未轮到的件停在台面，当前步的件在飞，已完成的件停在装配位。默认 `autoPlay` 仅启动播放，不再有全局起飞阶段；底部 `上一步 / 自动播放 / 下一步 / 装配步下拉` 语义不变。
+
+**理由：** 用户描述的是「一件一件」的装配过程；把起飞并入各步也让时间轴/步选择器真正控制每件的完整运动，而不是对所有件做一次共同的装饰性前奏。
+
+**依据：** 新增 `machine-contract` 断言「只移动当前 step 的零件」：暂停、选步骤 0、再选步骤 1，比较 `__assembly.positions()`，要求只有第一步的件离开台面起点；`accept-ui` machine / machine-contract / machine-explode / contract-bench / explode-entry / navmap 6/6；`CAD_UI_DATA=examples-next/planetary-reducer/cad-data node scripts/accept-ui.mjs machine-contract` 通过（21 步，逐件断言）；`accept-i18n`、`accept-ui-i18n`、`tsc`、esbuild、sandbox build 通过。
+
+**影响：** `src/client/playback.ts`（`poseFor` 增加 fly 相位、`groundStartsRef`、`applyPose` 的 `frac` 语义、删除 intro effect、`__assembly` 测试 hook）、`sandbox/preview/entry.tsx`（逐件断言）、`README*.md`、`DESIGN.md`、本记录。无数据模型变更。
+
+## 2026-12-17（续七）：单件试打项目成为正式交付范围，fit 标 `not-applicable`
+
+**触发条件：** 第 1 条（用户明确选择方案 C：单零件设计场景会长期存在，不能每次都让用户绕过）、第 3 条（交付语义与报告状态词，回退代价高）、第 4 条（verify / audit / deliver-plan / schema / docs / 验收）。
+
+**要解决的问题：** 旧门禁把每个 fit 义务都当成必检：`validate_assembly` 要求至少两个零件，`check_assembly` 又把 0 接口当成硬阻断。结果一个只做打印试打、清单确实只有一个零件的项目，永远拿不到 verified 交付，只能要么伪造第二件/自接口，要么按 `_UNVERIFIED` 导出。用户确认这类单件场景很多，要求从规则上支持，而不是继续绕过。
+
+**决策内容：**
+
+1. **显式单件范围**：`singlePartFitScope()` 只在清单根节点恰好一个直接子件（且是 part、无子装配）、全清单无接口、且 `brief.verify` / claims 至少有一处显式范围声明并都不含 `assembly`/`motion`/`retention` 时生效。多件、子装配、任何接口、任一 fit 声明都会关闭这个范围；没有显式范围也不生效。
+2. **fit 行新增 `not-applicable`**：该范围下 verify 的 fit 行取 `not-applicable`，不要求 `validate_assembly` 或接口证据；`not-applicable` 既不是 pass 也不是缺失，不参与 verdict 的优先级，其他适用行仍独立决定 verdict。
+3. **插入路径不放宽**：`check_assembly` 仍是必需且必须覆盖当前零件版本，它是插入路径的评估器；没有当前检查 → audit 新增 blocked `insertion-check-missing`（`categoryOf` 归 evidence-missing），缺路径/失败仍走 `insertion-missing` / `latest-assembly-check-failing`。打印性、视觉审图和合法的人签豁免规则不变。
+4. **计划对齐**：单件范围下 `deliver-plan` 的 `A:assembly` 改成 `check_assembly` 插入行（目标/检查名随范围说明），不再挂着一个永远无法满足的 `validate_assembly` unobserved 行；多件 0 接口仍按旧规则 blocked。
+5. **文档边界**：verify 状态词新增 `not-applicable`；`brief.verify` schema 补上既有的 `manufacturability`；verify/delivery/README/DESIGN 同步。
+
+**理由：** fit 的语义对象是「对之间」的干涉和接口；只有一个零件时它没有对象，把它标成 `unobserved`（用户无法交付）或让用户伪造第二件/自接口都不诚实。`not-applicable` 让「这条义务不适用」和「这条义务没证据」分开；同时由 audit 对 check_assembly 的当前性、插入路径和覆盖继续把关，避免把单件范围变成无证据的绿。范围条件用现有 `brief.verify`/claims 声明，不新增清单字段，也不放宽任何多件项目。
+
+**依据：** 新增 `scripts/accept-single-part-scope.mjs` 24/24：单件 manufacturing-only 项目 verify=pass、fit=`not-applicable`、audit=`not-excluded`、plan=`not-excluded`、export gate=`pass`；无当前 check → `insertion-check-missing` blocked；缺路径/失败仍 blocked；claims 含 assembly、brief 含 motion、子装配、多件、声明接口、无显式范围均不适用。回归：`accept-verify`、`accept-row-regressions`、`accept-plan-verdict`、`accept-fit-observer`、`accept-delivery-audit`、`accept-delivery-gate` 44/44、`accept-evidence-core`、`accept-docs-consistency` 93/93、`accept-tool-contracts`、`tsc --noEmit` 全部通过。
+
+**影响：** `src/host/single-part-scope.ts`（新）、`src/host/verify/{types,policy,rows,findings}.ts`、`src/host/delivery-audit.ts`（`insertion-check-missing` + 当前版本检查）、`src/host/deliver-plan.ts`（A 行）、`schemas/assembly-manifest.schema.json`、`package.json`（新的 `accept:single-part-scope` 并纳入主 `accept`）、`README*.md`、`DESIGN.md`、`docs/llm/{verify,delivery}.md` 与英文镜像、本记录。报告状态词增加一个值，外部只认识五状态词的消费者需同步；旧项目不会自动进入范围（无显式 scope 即保持旧门禁）。回滚 revert 本组改动即可，不涉及数据迁移。
+
+## 2026-12-17（续八）：拆出的子项目由子代理设计时，也要跑交付提醒阶梯
+
+**触发条件：** 第 1 条（用户指出：既然已经拆成父项目和子项目，子项目的工作就应进交付门，不能因为走子代理而漏掉）、第 3 条（交付控制与子代理生命周期，回退代价高）、第 4 条（delivery gate、子代理会话、文档与验收）。
+
+**要解决的问题：** 透明 PETG 方盒从圣诞树项目拆成独立子项目后，实际设计工作由绑定到子项目的 `box-subproject` 子代理完成。子代理的回合输入来源是父会话的 `agent-message` relay，而不是 `user`；交付门只处理 `view.source === 'user'` 和它自己的 `cad-delivery-gate` follow-up，因此这个子项目的设计回合被完全跳过。父会话虽然有自己的直接用户回合，但它绑定父项目，而且父项目已有匹配 revision 的 delivery receipt，也在 receipt 处提前返回。结果是拆出去的子项目既不被父项目的门覆盖，也不被子代理自己的门覆盖。
+
+**决策内容：**
+
+1. **子代理的 agent-message 回合进入提醒阶梯**：`turnView` 现在识别 `source.kind === 'agent-message'`；`applyDeliveryGate` 仅在会话是 delegated（session header `delegationDepth > 0` 或 `origin === 'subagent'`）时接受这种来源。其余条件不变：回合完成、有设计/验证工具调用、任务有制造/claim 主题、当前 revision 无 receipt/defer、状态未 ready。
+2. **不扩大合成回合**：非 delegated 的 agent-message relay、goal continuation、注入上下文批次仍然跳过。门评估的是子代理自己绑定的项目，因此子项目用自己的 receipt/defer/reminder 记录，不会借用父项目的。
+3. **不做项目的自动继承**：父项目 receipt 仍只覆盖父项目；子项目要由自己的会话/子代理被门检查。本次不改 receipt/revision 语义，也不把拆分为子项目的工作搬回父项目。
+
+**理由：** `agent-message` 是子代理唯一的设计输入通道；只按 `user` 判来源会把“子代理负责的子项目”变成交付盲区。把放行条件收紧到 delegated session，可以覆盖这个盲区，同时不把父子之间的任意转述或 goal 续跑当成人工设计回合。项目范围仍然由每个会话的绑定决定，符合“项目就是交付主体”的既有语义。
+
+**依据：** 该次子项目 session `d3c7010a-...` 的 header 为 `origin:"subagent"`、`delegationDepth:1`、`parentSession: session-b367...`，其 turn 输入事件是 `user/message` + `source.kind:"agent-message"`，此前 gate 在来源过滤处跳过。新增 `accept-delivery-gate` 断言：delegated 子代理的 agent-message 设计回合得到 followup 并写 reminder；非 delegated agent-message 忽略；只读子代理回合忽略；子代理 goal 回合仍忽略。该验收 50/50 通过；既有 `accept-delivery-gate` 其余用例全绿。
+
+**影响：** `src/host/delivery-gate.ts`（turn source 与 `isDelegatedSession`）、`scripts/accept-delivery-gate.mjs`、`docs/llm/delivery.md` 与英文镜像、`DESIGN.md`、本记录。无 schema、无数据迁移；已经结束的历史回合不会补发提醒，下一次合格的 delegated 设计回合生效。
+
+## 2026-12-17（续八）：零件台补全、装配真实比例、装配保留零件列表、明细居中
+
+**触发条件：** 第 1 条（用户截图：装配时零件重叠、比例对不上；装配时右侧零件按钮消失；零件列表打开位置不对；选中零件明细条在左下遮住视图立方体）+ 第 4 条（同一组 chrome 在整机演示/契约台/装配演示之间的一致性）。
+
+**要解决的问题：**
+1. 契约零件台用「零件名 → sourceVersionIds」反查运行引用的版本，节点名与零件库名不一致（`壳体（含内齿圈）` vs `壳体(含内齿圈)`、`上输入轴承 6000` vs `6000 轴承`、卡簧同理）时得到 null，台面上少了 5 件；装配视图却按清单钉住的版本加载 21 件，这 5 件没有台面 cell，被落回各自装配位正下方的地面而互相重叠。装配视图还把台面的**视觉放大比例**带进落地姿态，导致未装/已装零件大小混用。
+2. 装配视图的 `PlaybackFrame` 只带 视图/背景，`railExtra` 没传入，`零件` chip/列表在切到装配后消失。
+3. 零件列表展开面板从 `top:60` 起，实际紧贴背景 chip，视觉上像叠在右列按钮下面。
+4. 选中零件明细条固定在左下，遮挡视图立方体与比例尺。
+
+**决策内容：**
+- 零件台 `versionFor` 先检查**节点自身钉住的 version** 是否在 `sourceVersionIds` 中；命中直接使用，否则再走零件名反查。台面与装配使用同一组节点/版本，planet_reducer 的台面 cell 由 16 变 21，`off-bench` 为 0。
+- 装配的台面起点只取 cell 的 x/y，**scale 统一为 1，不再继承台面显示比例**；未上台面的节点放到台面右侧的 staging 列，逐件按自身 y 尺寸排开（不再落到同一地面点）。取景按真实比例的台面盒子并集。
+- 装配视图通过 `PlaybackFrame.railExtra` 加回 `🧩 零件` chip（`data-assembly-parts`）；展开仍是右侧半透明面板，列出装配零件。
+- 零件列表展开面板的 top 改为 69（实测右列 `背景` 底边在 61，留 8px）；整机演示、契约台、装配视图三处一致。收起态 chip 继续留在右 rail 里（4px）。
+- 契约台选中零件明细条改为底部居中（`left:50%` + `translateX(-50%)`），给视图立方体/比例尺让位。
+
+**理由：** 台面应覆盖本次检查引用的全部节点，且节点自己的 version 就是检查引用的版本，按名字反查既多余又脆弱；装配比例必须全程一致，台面的放大只是看台面时的显示方便；零件列表是跨 3D 视图的同一功能，不应在装配模式消失；展开面板与右 rail 同列，需要明确的间隙才不会像压在按钮上；选中明细不能挡住导航和比例尺。
+
+**依据：** `machine-contract`（行星语料）新增断言：`bench rows without a cell: 0`；`scaleOk=true` 且 `distinctGround=true`（21 个 step 零件在台面起点不重合、比例都是 1）；`open parts panel clears the right rail (8px gap)`；`assembly player keeps the 零件 chip`；`contract-bench` 新增明细条居中检查。`accept-ui` machine / machine-contract / machine-explode / contract-bench / explode-entry / navmap 6/6；`CAD_UI_DATA=examples-next/planetary-reducer/cad-data node scripts/accept-ui.mjs machine-contract` 通过；`accept-i18n`、`accept-ui-i18n`、`accept-docs-consistency`、`tsc --noEmit`、esbuild、sandbox build 通过。
+
+**影响：** `src/client/panel.ts`（零件台 versionFor、明细条居中）、`src/client/playback.ts`（台面起点真实比例/staging、装配零件 chip 与列表、面板间距）、`src/client/bench-view.tsx`（面板间距）、`sandbox/preview/entry.tsx`（断言）、`README*.md`、`DESIGN.md`、本记录。无数据模型/契约变更。
+
+## 2026-12-18：视口区域契约、统一按钮体系与术语收口
+
+**触发条件：** 第 1 条（用户逐项确认：下方列表不是选择器；下方不可改内容，但允许讨论相机/光源引导；术语漂移严重；同类展开形态要统一；零件/图例形式要统一；视图菜单能力要统一）+ 第 4 条（影响机器页、契约台、装配演示、仿真播放、零件页与所有 3D 视口 chrome）。
+
+**要解决的问题：**
+1. 通用按钮不成体系：整机演示有存图，装配演示/零件台/零件页没有；运动/流体仿真把存图藏进 `更多`；按钮出现依赖 `sceneRef` / 视口高度；动作名分散在 `playback.*`、`ui.tool.*`、`bench.*`。
+2. 视口下方区域会改视口内容：功能仿真页进入即自动选最新 run、下方列表点行就换 run；证据页整页吞掉舞台；`autoBar` / stage 尺寸变化触发相机重新取景。
+3. `更多（导出 / 显示 / 分析）` 在固定 132px 功能条里折叠不省空间，反而留下空块。
+4. 同类展开有 `<details>`、右侧浮层、⤢ sheet、页签列四种；视图/背景菜单关闭行为不一致；零件/图例在整机、装配、零件台、运动仿真里四套形态；零件视口与共享右栏的视图菜单能力不一致。
+5. 页面/动作术语漂移：`整机演示`/`整机预览`、`功能仿真`/`回放`、`装配`/`装配视图`/`装配演示`，截图/存图/导出 key 各用一套 namespace；截图/动画文件名规则不一致。
+
+**决策内容：**
+- **区域契约**（`docs/dev/VIEWPORT-CHROME.md`）：主体 / 内容 / 呈现 / 页面分开；下方列表与按钮不是选择器；功能仿真页由视口上方的 `data-machine-sim-run` 选择器选 run，下方列表只说明记录、不响应点击、不自动选最新；相机与照明只能由显式视口命令改变，读/滚动/切页签不得自动移动，聚焦需可逆；视口下方内容在固定 dock 尺寸下不得改变视口高度。
+- **基础动作全视口默认**：新增共享 `ViewportToolRail`，所有 3D 视口的左栏以 `截图` / `存图` 开头，再放各自能力工具；动作元数据集中在 `viewport-actions.ts` 与 `action.*` i18n key，删除重复的 `playback.saveShot*` / `ui.tool.screenshot` / `bench.shot` 等 key。视图菜单的投影/地面/网格/折边线收进共享 `ViewportRightRail`；菜单统一 `usePopoverDismiss`（点外部/Esc），大浮层用 `useEscapeDismiss`（只 Esc/关闭）。
+- **去掉通用更多**：删除 `PlaybackFrame` 的 `<details>` 与固定 132px 条；导出按钮常驻；分析（曲线/关键帧）改为视口内专用浮层；运动仿真的图例/可见性移到右侧 `零件` 面板；零件列表统一默认收起；数据槽保留高度，功能区按最终行数定高。
+- **术语收口**（`docs/dev/TERMINOLOGY.md`）：页面名统一为整机演示 / 契约和装配 / 功能仿真（页签也从“回放”改为“功能仿真”）；用户可见的“整机预览”副本清除；回放只作为动作描述；按钮/动作 id 与文件名 action slug 统一。
+- **流体冻结例外**：流体不纳入零件列表/颜色图例的统一，速度色标保留。
+
+**理由：** 按钮和菜单的可用性应由能力表决定，而不是由某个视图是否恰好写了按钮；下方说明区的职责是说明与导出，不能成为第二套选择器，否则用户无法建立稳定预期；折叠在固定高度里不接受控件集合变化，只会留下空白；术语不统一会让同一动作在不同页面被认成两件事，也让测试和文档持续漂移。
+
+**依据：** `node scripts/accept-terminology.mjs` 30/30；`accept-i18n` 18/18；`accept-ui-i18n` 1/1；`accept-docs-consistency` 93/93（`ship-docs` 后）；`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui` 目标子集 17/17：`layout-380`、`layout-320`、`machine`、`machine-contract`、`machine-explode`、`contract-bench`、`playback`、`replay-selector`、`playback-380`、`playback-320`、`playback-analysis`、`playback-ann`、`theme-light`、`theme-dark-playback`、`bgpicker`、`views`、`playback-no-gl`；行星语料 `machine-contract` 通过。`playback-analysis` 断言分析浮层打开前后视口高度 454.0 → 454.0px。
+
+**影响：** `src/client/viewport-actions.ts`（新动作表）、`src/client/viewport-tool-rail.tsx`（新左栏）、`src/client/capture.ts`（捕捉文件名）、`src/client/popover.ts`（关闭规则）、`src/client/playback.ts`（功能区/分析浮层/零件面板）、`src/client/panel.ts`（功能仿真选择器、共享右栏/工具列、存图）、`src/client/bench-view.tsx`（共享工具列/存图/右栏）、`src/client/viewport-rail.tsx`（动作别名、完整视图菜单）、`src/client/i18n.ts`（action.*、退役 key/旧称）、`src/client/anim-export.ts`（动画文件名）、`sandbox/preview/entry.tsx`、`scripts/accept-ui.mjs`、`scripts/accept-terminology.mjs`、`package.json`、`README*.md`、`DESIGN.md`、`docs/dev/README.md`、`docs/dev/VIEWPORT-CHROME.md`、`docs/dev/TERMINOLOGY.md`、`docs/llm/*` 对应镜像、本记录。无数据模型/协议变更。
+
+## 2026-12-18（续）：机器页五个阅读页签不得改变视口
+
+**触发条件：** 第 1 条（用户逐条纠正：点五个按钮时视口必须保持内容不动；证据页签出现表格覆盖视口不行；切换后重新加载也不行；“切换视口内容不许动”重复三遍）+ 第 4 条（波及机器页 stage、页签、React 重建、测试矩阵）。
+
+**要解决的问题：** 上一轮仍把“页签是页面导航”当作例外：点五个页签会改 stage（证据隐藏 stage、契约/功能仿真改视口），`PartsPreview` 的 key 还带 `tab`，切页会重建场景和相机。用户要求这些页签绝不改视口，证据表只能留在视口下方。
+
+**决策内容：**
+- 机器页新增独立的 `machineView`（overview / contract / replay）。所有视口可见性、run 选择、装配可见性都只读它；`tab` 只驱动下方详情 `sectionBody`，不参与任何视口条件。
+- 删除 `machineListMode`，`data-stage` 始终渲染；证据表在详情区滚动。移除页签点击时的 `setContractAssembly(false)`，装配只由视口控件开关。
+- 去掉 `PartsPreview` key 里的 `tab`；机器预览与 bench fragment 使用稳定 key，避免页签变化触发 DOM 重用或重挂载。
+- 顶部导航的整机演示 / 契约和装配 / 功能仿真设置 `machineView`；五个阅读页签不设置。顶部仿真运行选择器仍是合法的 run 选择入口。
+- 验收新增 `machine-tabs`：在 contract 和 overview 两种视口模式下逐个点击五个页签，断言 stage / host / scene / canvas / camera 仍是同一实例、视口高度不变，证据行位于 stage 下方且不在 stage 内。
+- 同步修改 `docs/dev/VIEWPORT-CHROME.md`（删除页面导航例外，页签只换详情）、`DESIGN.md`、`README*.md`；`machine-contract` 改从导航进入契约视图。
+
+**理由：** 用户把“视口内容不许动”的边界从下方列表扩大到全部阅读页签。页签是阅读证据 / 导出 / 帮助的区域，不应承担选择视口的职责；视图状态与页签状态分离，才能保证一次点击不重建场景、不重置相机、不吞掉 3D 舞台。顶部导航和视口控件才是合法的内容选择入口。
+
+**依据：** `node scripts/accept-ui.mjs machine-tabs` 通过（5 个页签 × 两种视口模式，stage / scene / canvas / camera 不变，证据行在 stage 下方）；`machine-contract`（改为导航进入）通过；`machine` / `machine-explode` / `contract-bench` / `playback` / `replay-selector` 等目标场景通过；`accept-i18n`、`accept-ui-i18n`、`accept-terminology`、`accept-docs-consistency`、`tsc --noEmit` 通过。测试期间 `machine-tabs` 使用 `freeze=0`，因为 sandbox 会在 2.9s 把 canvas 替换成截图 `<img>`（真实 UI 不执行这一测试冻结）。
+
+**影响：** `src/client/panel.ts`（machineView、tab/视口解耦、稳定 stage keys、`data-tab`、移除机器列表模式）、`sandbox/preview/entry.tsx`（machine-contract 导航、machine-tabs）、`scripts/accept-ui.mjs`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README*.md`、本记录。无数据模型/协议变更；旧文档中的“页签按页面导航处理”例外由本记录作废。
+
+## 2026-12-18：零件台划出正方形装配台、装配沿用零件台比例、地面固定不穿板
+
+**触发条件：** 第 1 条（用户提出在零件台划出正方形装配台并逐件装配，并随后拍板：入口仍在契约和装配、保留零件台名称、从零件台切割一块出来、装配沿用零件台显示比例）+ 第 1 条（用户报告装配和爆炸都有零件突破地板）+ 第 4 条（波及零件台布局、装配视图、爆炸视图、i18n、文档与 UI 验收）。
+
+**要解决的问题：**
+1. 装配视图没有稳定的装配台：它借用零件台的整片地面 cell 作为起飞点，散落的零件和目标装配位容易重叠；而“真实比例 1”又让装配零件与零件台显示比例不一致。
+2. 地面是内容包围盒反推出来的，不是固定基准：爆炸只按路径方向移动、没有地面约束，声明路径向下（例如行星减速器 r060 的 `housing` / `output_flange`，`axisWorld +Z`、`entrySides ["-"]`）或旋转时就会画到地板下；装配视图把地板下预位纳入取景，地面被一起压低，固定台面后同样会穿台。
+3. 零件台与装配视图的台面、比例、位置若不共享一份数据，切换时会跳动。
+
+**决策内容：**
+- **从零件台划出正方形装配台**：`placeAssemblyTable()` 在默认视角右上角（-x/+y 方向）放置方形装配台，边长按装配体在**零件台显示比例**下的占地 × `1.14`（下限 80mm）；零件台仍叫「零件台」，不新增入口，台面在零件台和装配视图用同一个 helper 绘制、标注「装配台」。
+- **装配沿用零件台显示比例**：装配视图读取 `onGroundLayout` 的 `scale`，零件网格、座装位（basePos）、地面 cell 起点、`span`、`retract`/`unseat` 行程与 `twist` 轴点全部按同一 `scale` 缩放；装配体按真实装配包围盒缩放到装配台上并居中，取景并集包含零件台、方台和机器。2026-12-17 “装配真实比例 1”的口径由本条取代。
+- **地面固定为基准**：爆炸视图的地面固定在原始装配最低点，爆炸后每件按几何最低点抬回地面以上；装配视图地面/台面固定（有方台时 z=0），每帧对刚体组做最低点守卫，路径需要从台面下方进入的步骤只显示在台面上、不穿板；数据条记录真实裁切行程（`下方行程已裁切 X mm` / `N 步路径低于台面`）。检查报告、已验证路径与顺序不变，守卫只影响显示。
+- **验收**：`accept-contract-bench` 新增方台放置/边长/无 cell 重叠断言；`accept-ui` 的 `machine-contract` 比较 `__bench.scale` 与 `__assembly.scale`、方台坐标一致、装配体落在方台内、探针步骤最低点不低于台面；新增 `explode-floor` 场景把爆炸滑到 100% 检查 `lowestZ >= groundZ`。
+
+**理由：** 用户要的是“零件台里切出一块装配台”而不是把零件台改名为装配台；装配与零件台同比例才能让同一批零件在切换视图时保持大小，且不需要为真实比例单独放大方台。穿地问题的根因是地面被当作内容而不是基准：把台面/地面固定、把低于地面的显示行程裁切并明确标注，既不改动检查证据，也不让零件穿过用户看到的工作台；对确实需要从下方装入的工序，先以可见的方式提示，再另议是否给装配台留工艺孔/支座。
+
+**依据：** `node scripts/accept-contract-bench.mjs` 43/43；`CAD_UI_DATA=examples-next/planetary-reducer/cad-data node scripts/accept-ui.mjs machine-contract explode-floor` 2/2（行星语料）；默认语料 `accept-ui` 的 machine / machine-contract / machine-tabs / machine-explode / contract-bench / explode-entry 6/6；`accept-i18n` 18/18、`accept-ui-i18n` 1/1；`accept-explode` 35/35、`accept-assembly-plan`、`accept-assembly-sequence` 通过；`accept-docs-consistency` 93/93、`accept-terminology` 34/34；`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过。
+
+**影响：** `src/client/contract-bench.ts`（`BenchTable` / `BenchGroundLayout.table` / `placeAssemblyTable`）、`src/client/assembly-table.ts`（方台绘制/标注）、`src/client/bench-view.tsx`（使用装配体占地与方台、布局回调）、`src/client/playback.ts`（装配同比例/方台/地面守卫/裁切标注、爆炸地面守卫）、`src/client/panel.ts`（ bench 零件的 translate/rotate）、`src/client/i18n.ts`（装配台与裁切文案）、`scripts/accept-contract-bench.mjs`、`scripts/accept-ui.mjs`、`sandbox/preview/entry.tsx`、`README*.md`、`DESIGN.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、本记录。无数据模型/契约变更；旧报告/路径数据不变，恢复旧显示比例只需回退本组客户端改动。
+
+## 2026-12-18（续二）：装配台在零件台占地内切 1/7、目标比例自适配、按距离等速播放
+
+**触发条件：** 第 1 条（用户发现装配台太小，要求改成零件台六分之一到八分之一的区域；装配体能否用原始尺寸；零件飞行过程中比例渐变为原始尺寸；1:1 的装配路径起点要离装配终点远一点；速度是固定速度而不是每步固定时间）+ 第 4 条（影响零件台布局、装配视图、时间轴、测试与文档）。上一轮“方台放在占地外、装配沿用零件台显示比例、每步 0.8s”的口径由本条取代。
+
+**要解决的问题：** 方台边长按“装配体占地×零件台显示比例×1.14”算，比例随语料从 ×0.5 到 ×6.7 漂移，用户看到偏小；放在占地外还会把整体画面拉远。装配与零件台同倍缩放让验证过的毫米行程在视觉上不等同 1:1，且各项目方台占零件台的比例不统一。每步固定 0.8s 让长距离飞行过快、短距离浪费。实际 L 形货架打包在行星语料上把零件台比例从 2.66 压到 1.55，浪费超过一半可用面积。
+
+**决策内容：**
+- **占地内切方台**：`benchTableRect(capW, capD, fraction)` 在零件台**原有 1000×capD 占地**的右上角（世界 -x/+y）切出正方形，默认面积占比 `ASSEMBLY_TABLE_FRACTION = 1/7`（可调 1/6–1/8）；台面不再按装配体占地或显示比例决定。`fitBenchWithTable` 用 MaxRects 式自由矩形打包把零件 cell 绕 L 形区域排布（两矩形临时区仅用于初始化空闲矩形），常规语料不扩地面；全量语料冒烟中 22 个装配全部 `fits=true`，行星比例 2.73（旧 2.66）、显微镜 2.18（旧 1.62）。55 件且固定牌子已铺满的语料（如 `turbofan-cutaway`）在占地内放不下方台，自动回退为旧 `fitBench` 排布 + 同面积方台放占地外右上角（`fallback: true`、`bounds` 外扩），避免把零件缩成不可见。
+- **装配目标比例自适配**：装配目标 `t = min(1, 方台边长 / (1.14 × 装配体真实占地))`；放得下用 1:1 真实尺寸，放不下（如 DN100 球阀）等比缩到 t 以放进方台。零件台仍按显示比例 s。
+- **三段飞行与远端 1:1 起点**：每个零件先由台面（s）飞到远端起点 F（1:1），再经接近段 F→P 渐变到 t（放得下时 t=1 只有接近平移），最后按 t 播放验证过的插入路径 P→座位（路径数据不变）。F 与座位的沿出向距离至少 `max(t·span, 1.5×零件沿出向尺寸, 0.25×装配体对角线×t)`，且 t<1 时接近段额外保证 `0.25×上述下限` 的缩放距离；验证路径的额外接近段只影响显示、不冒充检查 span。插值使用 STL 的几何中心，不是 mesh 原点，避免缩放时漂移；`attachedTo` 成员随宿主。
+- **按距离等速时间轴**：`pos` 单位改为显示 mm；每步时长 = 飞行中心距离 + 接近段距离 + 验证平移量（`span`/`unseat`/`retract`）与 `twist` 按包围球半径换算的弧长；所有步骤共用基准 500 显示 mm/s，速度选择器只乘 0.5/1/2/4×。不再使用固定 0.8s/步。时间轴的 step 下拉/上一步/下一步按步骤边界跳转。
+- **防穿地守卫不变**：装配视图地面固定在台面 z=0，每帧按刚体组把最低点抬回地面；数据条的“下方行程已裁切 X mm”改为按所在姿态缩放折算真实 mm。
+
+**理由：** 用户要的是“方台占零件台固定比例、零件台布局围绕它”，所以用占地内 1/7 和 L 形重排，不再让方台随语料大小漂移；目标比例自适配让 1:1 放得下时保留真实尺寸，放不下时兜底，不再让方台迁就装配体。远端 F 到座位留足距离，解决 1:1 零件在极短验证 span（如仅 3.5mm 的盖）上“贴着座位”的观感；把额外距离明确为接近段，验证段仍可追溯。固定速度按几何行程计时，长飞行动作有足够时间，短行程不拖沓，且各零件飞行速度一致。
+
+**依据：** `accept-contract-bench` 49/49（MaxRects 后含 L 形无重叠/不切方台/脚在占地内/1/6–1/8 可调/拥挤回退）；行星语料 `accept-ui machine-contract explode-floor` 2/2；球阀语料 `accept-ui machine-contract` 1/1（目标比例 t<1 的缩小路径走通）；默认语料 machine / machine-contract / machine-tabs / machine-explode / contract-bench / explode-entry 回归通过；`accept-explode` 35/35、`accept-assembly-plan`、`accept-assembly-sequence` 通过；`accept-i18n` 18/18、`accept-ui-i18n` 1/1；`accept-docs-consistency` 93/93、`accept-terminology` 34/34；`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过。
+
+**影响：** `src/client/contract-bench.ts`（`ASSEMBLY_TABLE_FRACTION` / `benchTableRect` / `fitBenchWithTable` / MaxRects 打包）、`src/client/bench-view.tsx`（占地内方台、L 形布局、移除装配体占地/placement 传参）、`src/client/panel.ts`（移除 bench placement 透传）、`src/client/playback.ts`（目标比例 t、远端 F、三段姿态、几何中心插值、等速时间轴、防穿地折算）、`src/client/i18n.ts`（`ui.assembly.targetScale`）、`scripts/accept-contract-bench.mjs`、`scripts/accept-ui.mjs`、`sandbox/preview/entry.tsx`、`README*.md`、`DESIGN.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、`docs/dev/TERMINOLOGY.md`、本记录。无后端/数据模型变更；旧报告和检查路径不被改写。运行期可调：方台比例（`tableFraction` 默认 1/7）、显示基准速度 `ASSEMBLY_SPEED_MM_PER_SEC = 500`。
+
+## 2026-12-18（补）：顶部导航的功能仿真仍必须直接回放
+
+**触发条件：** 第 1 条（用户澄清：视口下方、视口外的那个“功能仿真”不允许修改视口内容，但没说“选择器里面的功能仿真”可以失效；现在选它看到整机视图，也不能回放仿真）+ 第 4 条（同一条规则的两个入口需要分开处理并写进契约/断言）。
+
+**要解决的问题：** 上一刀把机器页五个阅读页签与视口解耦后，顶部导航的 功能仿真 走 `openMachine('replay')`，只设置 `machineView = 'replay'` 和 `recordId = null`。`machineReplayRun` 为空，视口回退到整机预览，于是用户看到“功能仿真和整机视图一致”，也点不出播放。把“下方页签不能选择主体”错误扩大成了“顶部导航也不能选择主体”。
+
+**决策内容：**
+- 顶部导航的 **功能仿真** 是明确的视口选择动作：`openMachine('replay')` 在当前 `recordId` 已是本机 sim run 时保留它，否则自动选最新的可播放 sim run（优先 `hasGeometry` 的 run，再退回最新 sim run）；播放器立即出现。视口上方的 `data-machine-sim-run` 选择器继续可换 run。
+- 只有视口下方那个同名的 **功能仿真页签** 保持惰性：不选 run、不启动播放、不改 stage 场景/canvas/相机。
+- 两个入口的差异写进 [VIEWPORT-CHROME.md](dev/VIEWPORT-CHROME.md)：顶部导航 = 主体/视口选择器，下方页签 = 只读详情。
+- 断言：`replay-selector` 验证顶部导航自动选可播放 run、播放条出现、上方 select 可切换、下方列表不改选；`machine-tabs` 验证下方功能仿真页签不选 run / 不启动播放且视口不动。
+
+**理由：** 用户的要求是“视口下方那个功能仿真不能改视口”，不是“顶部的功能仿真失效”。顶部导航和上方仿真选择器再不可用，用户就失去了改变视图主体的合法入口；同名入口必须一个能选（顶部）一个只读（下方），而不是一起停用。
+
+**依据：** `node scripts/accept-ui.mjs replay-selector`、`machine-tabs`、`machine-contract`、`machine`、`machine-explode`、`contract-bench` 通过；`planetary-reducer` 的 `machine-contract` 通过；`accept-i18n` / `accept-ui-i18n` / `accept-terminology` / `accept-docs-consistency`、`tsc --noEmit`、`npm run build` 通过。测试期间 `machine-tabs` 关闭 sandbox 的 2.9s 截图冻结（`freeze=0`），否则截图替换 canvas 会被误判为视口重载。
+
+**影响：** `src/client/panel.ts`（`openMachine` 选 run；保留已选 sim run；更新注释）、`sandbox/preview/entry.tsx`（`replay-selector`、`machine-tabs` 断言）、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README*.md`、本记录。无后端/数据模型变更。
+
+## 2026-12-18（补二）：删掉机器页下方重复的功能仿真页签
+
+**触发条件：** 第 1 条（用户问“没有实际用途的功能仿真按钮就可以删除了哈，是不是？”）+ 第 4 条（影响机器页页签、选择器可见条件、测试和文档）。
+
+**要解决的问题：** 上一刀后，下方同名的功能仿真页签只剩“展示运行列表和顶部选择器”的职责；视口选择已经由顶部导航和视口上方选择器承担。保留它会让人误以为还有第二套视口入口，也让用户反复看到“点它没反应 / 和整机视图一样”。
+
+**决策内容：**
+- 机器页下方阅读页签固定为 **4 个**：契约和装配 / 证据 / 导出 / 用法。下方功能仿真按钮删除。
+- 顶部导航的 **功能仿真** 保留：仍自动选一个可播放的 sim run（保留用户已选中的 sim run）并播放；从它进入时，下方仍显示只读的 `simRuns` 列表和上方的 `data-machine-sim-run` 选择器，选择器仍可切换 run。
+- `data-machine-sim-run` 的显示条件从 `tab === 'replay' || machineView === 'replay'` 收敛为 `machineView === 'replay'`：它是视口选择器，由视口模式决定，而不是由下方页签决定。
+- `tabLabel` 仍认识隐藏的 replay / overview 区段名称，避免展开该区段时标题退化成 id。
+- 测试：`machine-tabs` 改为检查 4 个阅读页签、断言页签栏里没有 `replay` 按钮，并继续验证点击页签不改变 stage / 场景 / canvas / 相机；`replay-selector` 继续验证顶部导航自动播放和上方选择器切换。
+
+**理由：** 功能的真正入口是顶部导航和视口选择器；下方页签只负责阅读区。删掉重复按钮减少歧义。保留运行列表和运行选择器是为了还能选择具体 run，而不是让下方页签变成第二套视口入口。
+
+**依据：** `node scripts/accept-ui.mjs machine-tabs replay-selector machine machine-contract` 通过（含 machine-explode 共 5 个场景）；`machine-tabs` 断言页签栏只有 `contract / evidence / export / help` 四个、证据表在视口下方；`replay-selector` 断言顶部导航的功能仿真自动选运行、上方选择器可切换、下方列表点击不改选；`accept-i18n` / `accept-ui-i18n` / `accept-terminology` / `accept-docs-consistency`、`tsc --noEmit`、`npm run build` 通过。
+
+**影响：** `src/client/panel.ts`（机器页 tabs 去掉 replay、选择器显示条件改用 `machineView`、隐藏区段标签）、`sandbox/preview/entry.tsx`（`machine-tabs` 四页签断言）、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README*.md`、`docs/dev/TERMINOLOGY.md`、本记录。无后端/数据模型变更；顶部导航的功能仿真与视口上方运行选择器保留。
+
+## 2026-12-18（续三）：场地 = 零件排布区 + 装配台反向倒推，网格按场地 + padding
+
+**触发条件：** 第 1 条（用户指出 r060 的方台仍显小、提出“场地面积由零件排布区加装配台面积决定，反过来倒推是否可行？网格就加一个 padding”，并确认“就这么干，试试看行不行”）+ 第 4 条（影响布局、两处视图地面/网格、验收与文档）。本条取代 2026-12-18（续二）中“方台从固定 1000×capD 占地内切出、拥挤时回退到占地外方台、地面按 6r/1.35span 绘制”的口径。
+
+**要解决的问题：** 续二把 1/7 定义成固定布局占地的 1/7，r060 的方台边长从旧约 300mm 变为 302mm，物理尺寸几乎没变；同时零件台/装配视图实际画出的地面/网格按取景半径 `6r` 或 `1.35×span` 生成，方台只占网格面积不到 1%，用户无法从画面看到 1/7。用户给出的修正是：场地面积由零件排布区 + 装配台面积决定，反推场地/方台；网格只围绕场地加一小圈 padding。
+
+**决策内容：**
+- **场地倒推**：零件排布区按原 `1000×capD` 占地计为 `P`（基准 1000×640）；方台占整个场地（零件区 + 方台）面积 `f`（默认 1/7，可调 1/6–1/8）：
+  `A_site = P/(1-f)`，`A_table = P×f/(1-f)`，场地宽高同比例放大 `1/√(1-f)`。基准下从 1000×640 扩成约 1080×691，方台约 327mm（`fitBenchWithTable`）。不再从固定占地里切方台，也没有“占地外方台”回退；固定牌子连最小尺寸都放不进 L 时，按 1.08 步进同步扩大零件区、场地与方台，保持方台/场地 = f。
+- **布局**：方台在场地右上角，零件用 MaxRects 排进 L 形区，显示比例取能放进 L 的最大比例（r060 由 2.73 变为 3.11；55 件 `turbofan-cutaway` 由旧回退 0.515 变为 1.14）。`BenchGroundLayout`、`__bench`、`__assembly` 暴露场地 `bounds` 与 grid/padding 供断言。
+- **地面/网格**：零件台与装配视图共用 `bounds`，外扩 `groundPadding(width, depth) = max(24mm, 4%×max(width,depth))`（基准约 43mm）；`createScene.setBounds` 增加显式 `ground` 选项，用 `buildGroundGridRect` 画矩形网格，地面平面按同一 padded 矩形缩放；不再用 `6r` / `1.35×span`。1/7 按不含 padding 的场地算，padding 仅是视觉留边；r060 含 padding 网格约 1167×865，方台约占其 11–12%。
+- **取景/装配**：装配继续使用 `t = min(1, 方台边长/(1.14×装配体真实占地))`、远端 F、`s→1→t` 与等速时间轴，均不变；装配视图仅把地面/网格改为同一场地 + padding。
+
+**理由：** 上一版把“场地”与“可见地面/网格”混成了两个不同的量，导致 r060 方台物理尺寸没变、画面占比也远不到 1/7。用户方案让场地的面积分解有了闭合关系 `A_site = A_parts + A_table`，台面尺寸随场地反推，零件不再为方台让出面积；网格紧贴场地加 padding 后，画面里 1/7 才真实可见，也不会出现大片空旷网格。极端拥挤时继续扩大场地而不是缩小零件或把方台挪出占地，保证所有零件保留。
+
+**依据：** `accept-contract-bench` 52/52（含新增：`site = parts + table`、`table = 1/7 of whole site`、场地 1/√(1−f) 放大、1/6–1/8 各自按 own site 校验、60 件拥挤场地增长且保持比例、padding 4%/24mm 下限）；行星语料 `accept-ui machine-contract contract-bench explode-floor` 3/3（`machine-contract` 新增 bench/assembly 实际 `playback-ground-grid` 与 `playback-ground-plane` 尺寸 = 场地+padding 的断言）；球阀语料 `machine-contract` 1/1；`turbofan-cutaway` `machine-contract` 1/1（55 件拥挤回退消失）；默认语料 6 场景通过；纯套件 `accept-explode` 35/35、`accept-assembly-plan`、`accept-assembly-sequence`、`accept-i18n` 18/18、`accept-ui-i18n` 1/1、`accept-docs-consistency` 93/93、`accept-terminology` 34/34；`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过。
+
+**影响：** `src/client/contract-bench.ts`（`fitBenchWithTable` 倒推场地/方台、`groundPadding`、`BenchGroundLayout.bounds`、删除 fallback）、`src/client/ground.ts`（`buildGroundGridRect`）、`src/client/playback.ts`（矩形网格地面选项、装配视图 ground/padding、hook）、`src/client/bench-view.tsx`（场地/padding 地面与 hook）、`scripts/accept-contract-bench.mjs`、`sandbox/preview/entry.tsx`（实际网格/地面断言）、`README.md`、`README.en.md`、`DESIGN.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、`docs/dev/TERMINOLOGY.md`、本记录。无后端/数据模型变更；运行期可调 `tableFraction`（默认 1/7）、`GROUND_PADDING_FRACTION=0.04`、`GROUND_PADDING_MIN=24`。
+
+## 2026-12-18（续四）：装配成品必须占满方台（目标比例不再截到 1，至少约 87.7% 边长 / 77% 包围盒面积）
+
+**触发条件：** 第 1 条（用户看 r060 截图指出“装配完成的成品，能不能占据装配台的至少 75% 以上？你看这个实在是太别扭了”）+ 第 4 条（影响装配目标比例、飞行缩放、验收与文档）。本条取代 2026-12-18（续三）里“目标比例仍按 `t = min(1, ...)`、小机器按 1:1 显示”的口径。
+
+**要解决的问题：** 续三把方台做到场地的 1/7 后，r060 的成品仍是真实 1:1（约 99mm 占地）放在约 353mm 方台上，最长边只占方台约 28%，视觉上仍是台面中央一个小件；用户要求成品至少占据方台 75% 以上。原有 `min(1, 方台边长/(1.14×真实占地))` 在小装配上主动放弃放大，是直接原因。
+
+**决策内容：**
+- 装配目标比例改为始终按方台适配：`t = 方台边长 / (1.14 × 装配体真实占地)`，**不再 `min(1, …)`**。小装配放大到铺满方台，大装配仍缩到能放进；包围盒最长边约 87.7% 方台边长，方形包围盒面积约 76.9%。r060 实测 seated 309×281 on 353mm 方台，最长边 87.7%，仍在台面内。
+- 飞行缩放：新增 `flightScale = max(1, t)`。`t < 1` 时保留原 `s → 1`（F 处真实 1:1）→ `t`；`t ≥ 1` 时 F 处直接是 `t`（`s → t`），避免小装配先缩到 1 再放大。`minStart` 的零件尺寸项随之乘 `flightScale`；`AssemblyStepTiming` 增加 `flightScale`，`poseAtStepLocal` 的起飞/接近段按它插值。
+- 验收：`machine-contract` 增加 `assemblyFillOk`（成品最大边 / 方台边长在 0.75–0.95 且成品在台面内），并增加“flight 在 F 达到 flightScale”的断言；目标倍数不再要求 ≤1。
+- 文档：README / README.en / DESIGN.md / ASSEMBLY-VIEW-SPEC 中的目标公式、步骤说明与 `s→1→t` 规则同步更新。
+
+**理由：** 方台放大后，原来“放得下就保 1:1”的规则会让小装配永远只占台面一小角，和用户要的“成品占满装配台”直接冲突。方台是展示台，不是比例尺；装配视图以方台适配为目标，不再把 1:1 当优先项。`t ≥ 1` 时跳过 1:1 中间尺度是为了不让飞行过程出现无意义的先缩后放；`t < 1` 时保留经过 1:1 的原有“真实尺寸参考点”。
+
+**依据：** 行星 r060 `accept-ui machine-contract` 输出 `bench ×3.404295..., target ×3.125168...`，`seated 309×281 on table 353, max side 87.7%`，成品包围盒完全在方台内；球阀 `machine-contract` 1/1；`accept-contract-bench` 52/52、`accept-explode` 35/35、`accept-assembly-plan`、`accept-assembly-sequence`、`accept-i18n` 18/18、`accept-ui-i18n` 1/1、`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-lighting` 通过；`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过。
+
+**影响：** `src/client/playback.ts`（`targetScale` 去掉 `min(1)`、新增 `flightScale` 与姿态插值/远起点尺寸）、`sandbox/preview/entry.tsx`（填充率 ≥75% 断言、flightScale 断言、目标描述）、`README.md`、`README.en.md`、`DESIGN.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、本记录。无后端/数据模型变更；调整展示占满程度只需改 `1.14` 边距常量（1.14 对应最长边 87.7%、方形包围盒面积 76.9%）。

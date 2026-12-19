@@ -11,7 +11,7 @@
 //
 // Needs Firefox headless (the same binary shot.mjs uses).
 import { spawn, spawnSync } from 'node:child_process';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,7 +21,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // That is a "green on the wrong server" trap, so the port is checked below.
 const PORT = Number(process.env.CAD_UI_PORT ?? 4183);
 const BASE = `http://127.0.0.1:${PORT}/`;
-const DATA = join(ROOT, '..', 'examples', 'microscope5', 'cad-data');
+// The default corpus is the small microscope5 example; CAD_UI_DATA points the
+// whole matrix at another project (e.g. a corpus whose check report has playable
+// insertions, to exercise the contract bench's assembly demo).
+const DATA = process.env.CAD_UI_DATA
+  ? resolve(process.env.CAD_UI_DATA)
+  : join(ROOT, '..', 'examples', 'microscope5', 'cad-data');
 
 // The page loads `sandbox/preview/dist/bundle.js`, NOT the source. A stale
 // bundle makes every scenario below pass against OLD code — measured
@@ -44,8 +49,12 @@ const SCENARIOS = [
   { name: 'history', query: 'w=380&h=900&recent=p005&assert=history&debug=0' },
   { name: 'compare', query: 'w=380&h=900&recent=p005&navpick=v030&assert=ghost&debug=0' },
   { name: 'project-follow', query: 'w=380&h=900&assert=project-follow&debug=0', conversation: true },
-  { name: 'machine', query: 'w=380&h=900&assert=machine&expect=显微镜&debug=0' },
+  { name: 'machine', query: 'w=380&h=900&assert=machine&expect=显微镜&debug=0&slow=14000' },
   { name: 'machine-contract', query: 'w=863&h=1000&assert=machine-contract&debug=0&slow=12000' },
+  // The five tabs below the machine viewport are reading tabs. Clicking any of
+  // them must keep the stage, scene, canvas and camera exactly as they were.
+  { name: 'machine-tabs', query: 'w=863&h=1000&assert=machine-tabs&debug=0&slow=20000&freeze=0&t=v030' },
+  { name: 'machine-explode', query: 'w=380&h=900&assert=machine-explode&debug=0&slow=12000' },
   { name: 'deeplink', query: 'w=380&h=900&t=v030&assert=deeplink&expect=v030&debug=0' },
   // The agent-attention strip. Needs a live pin, which the sandbox has no host
   // for: run this one with CAD_SANDBOX_ATTENTION=1 (the server then serves one
@@ -72,15 +81,18 @@ const SCENARIOS = [
   // The playback's data strip + keyframe controls are the comprehension surface;
   // the corpus decides which motion run, never a hard-coded id.
   { name: 'playback', query: 'w=520&h=1200&assert=playback&debug=0', resolve: 'motion' },
+  // The 功能仿真 page has one subject selector above the viewport; the list
+  // below describes runs and must not become a second selector.
+  { name: 'replay-selector', query: 'w=520&h=900&assert=replay-selector&debug=0&slow=20000&t=v030' },
   // The same comprehension surface at the narrow dock width: the data strip,
   // transport and timeline must not squeeze the 3D viewport out.
   { name: 'playback-380', query: 'w=380&h=900&assert=playback&debug=0', resolve: 'motion' },
   // The phone-width dock: the 3D viewport must keep its floor while the fixed
   // function bar scrolls its own content instead of taking the model's pixels.
   { name: 'playback-320', query: 'w=320&h=900&assert=playback&debug=0', resolve: 'motion' },
-  // Opening 更多 must scroll inside the fixed function bar, not resize the
-  // canvas (the camera would re-fit and the model would jump).
-  { name: 'playback-open', query: 'w=520&h=900&playbackmore=1&assert=playback&debug=0', resolve: 'motion' },
+  // Opening the analysis overlay must not resize the canvas (the camera would
+  // re-fit and the model would jump); the old fixed 更多 drawer did neither.
+  { name: 'playback-analysis', query: 'w=520&h=900&analysis=1&assert=playback&debug=0', resolve: 'motion' },
   // The playback toolbar's 「▭ 标注」: a screen-space box that must survive a drag
   // (and must not steal the orbit controls while disarmed).
   { name: 'playback-ann', query: 'w=520&h=900&assert=playback-annotate&debug=0', resolve: 'motion' },
@@ -137,6 +149,10 @@ const SCENARIOS = [
   // 2026-11-28: the exploded view is one click from the part viewport, not a
   // trip through 整机 → 整机预览, and the overlay opens already exploded.
   { name: 'explode-entry', query: 'w=520&h=900&t=p005&assert=explode-entry&debug=0&slow=22000', timeoutMs: 120000 },
+  // Same assert on the corpus default subject, so a corpus with a downward
+  // declared path (e.g. CAD_UI_DATA=examples-next/planetary-reducer/cad-data)
+  // exercises the fixed-floor guard at 100% explode.
+  { name: 'explode-floor', query: 'w=520&h=900&assert=explode-entry&debug=0&slow=22000', timeoutMs: 120000 },
   // U21: the WebGL context is REALLY lost and restored (WEBGL_lose_context), and
   // the frame must come back — the failure this guards is a silent blank canvas.
   { name: 'webgl-recover', query: 'w=520&h=900&t=p005&assert=webgl-recover&debug=0&slow=25000' },

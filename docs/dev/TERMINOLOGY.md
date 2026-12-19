@@ -1,0 +1,70 @@
+# 术语与动作表（2026-12-18）
+
+本文件是当前用户可见命名与动作 key 的唯一说明。旧决策记录、已发布版本的 release notes
+保留历史原文，不按本表回改。
+
+## 1. 页面 / 功能名
+
+| 概念 | 中文 | English | 不再使用 / 限制 |
+|---|---|---|---|
+| 整机 3D 页 | 整机演示 | Machine demo | 整机预览（作为页面名 / 截图标题） |
+| 契约与装配页 | 契约和装配 | Contract & assembly | 契约（单独作为页面名）、装配视图（作为页面名） |
+| 时域仿真页 | 功能仿真 | Functional simulation | 回放（作为页面 / 页签名；保留为动作说明时可写“仿真回放”） |
+| 运行证据页 | 证据 | Evidence | — |
+| 导出页 | 导出 | Export | — |
+| 帮助页 | 用法 | How to use | — |
+| 装配检查对象 | 装配契约；检查报告叫装配清单检查 | assembly contract; manifest check | — |
+| 零件台里的装配区域 | 装配台 | Assembly table | 不改名「零件台」；装配台是场地右上角的正方形，面积占整个场地（零件排布区+装配台）的 1/7（可调 1/6–1/8） |
+
+`回放` 只描述播放这件事（如“仿真回放”“回放”按钮语义），不再作为页面 / 页签的名字。
+
+机器页下方的阅读页签为 `契约和装配` / `证据` / `导出` / `用法`。`功能仿真` 只通过顶部导航
+进入（进入后下方仍显示运行列表与上方运行选择器），不再有同名下方按钮。
+
+## 2. 视图模式与动作
+
+- 视图模式：`整机演示`（3D 整机）、`爆炸`（整机内的开关）、`装配演示`（契约和装配页内的
+  动画；工具栏按钮仍叫 `装配`，在有装配检查的舞台里作为进入 / 返回开关）。
+- 视口通用动作：`截图`（发给会话）、`存图`（下载 PNG）、`视图`、`背景`、`零件`。
+- 能力工具：`标注`、`测量`、`壁厚`、`剖切`、`热力图`、`爆炸`、`装配`。
+- 仿真动作：`分析`（曲线 / 关键帧）、`导出 GIF`、`导出 WebM`。
+
+动作 id 是唯一的：“截图” = `shot.send`，“存图” = `shot.save`，“分析” = `analysis`。
+对应关系在 `src/client/viewport-actions.ts`，label / title 在 `src/client/i18n.ts`
+的 `action.*`。`playback.saveShot`、`playback.more`、`ui.tool.screenshot`、
+`ui.tool.shotTitle`、`bench.shot` 等重复文案 key 已删除；不要再为同一个动作新造 namespace。
+
+## 3. 文件 / 截图说明
+
+- 文件名的动作段使用英文 slug：`shot`（图片）、`playback`（动画）。
+- 截图保存由 `src/client/capture.ts` 的 `downloadCanvasPng` 生成：
+  `subject_action_timestamp.png`；动画由 `downloadAnimation` 复用 `captureStamp()` 和
+  `downloadName`。subject 可以包含零件显示名，动作段不跟 UI 语言变化。
+- 会话里的截图说明仍由 `shot-caption.ts` 生成，使用同一套对象名（版本 / 运行 / 帧），
+  不再由各个视图自己拼一套文案。
+
+## 4. 已退役的 key / 占位词
+
+下列旧 key 已不存在，出现即视为回归：
+
+- `playback.more`、`playback.saveShot`、`playback.saveShotTitle`
+- `playback.exportGif`、`playback.exportVideo`、`playback.exporting`、`playback.shot`
+- `ui.tool.screenshot`、`ui.tool.shotTitle`
+- `bench.shot`
+- `ui.machine.backToPreview`、`ui.machine.backToPreviewTitle`
+- `ui.machine.assemblyHint`、`ui.nav.machineAssembly`
+
+下列旧文案也不应再出现在当前用户可见页面 / 提示里：
+
+- `整机预览`（页面 / 截图标题；历史文档例外）
+- `回放` 作为页面 / 页签的名字
+- `data-playback-more`（旧的通用“更多”折叠）
+
+## 5. 检查与维护
+
+- `scripts/accept-terminology.mjs` 校验页面名、action key、退役 key 和 action 注册表。
+- `scripts/accept-i18n.mjs` 校验中英 key 集合一致；`scripts/accept-ui-i18n.mjs` 禁止
+  UI 代码里出现裸中文（zh 字典是唯一来源）。
+- 新增动作时先登记 id 和 label / title，再在视图里引用；不要先写死一个按钮文案。
+- 改页名时同步检查：导航、页签、空状态、tooltip、截图 caption、README / DESIGN /
+  docs 用户文档；历史 DECISION-LOG 不回改。

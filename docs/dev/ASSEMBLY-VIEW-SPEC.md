@@ -2,6 +2,10 @@
 
 状态：已落地（2026-12-16 晚）。本文件是落地依据；实现后的当前设计见 `DESIGN.md` §20.6，证据见 `DECISION-LOG.md` 同日晚条。
 
+> 2026-12-17 下午修订：机器栏入口后合并为 `整机 / 契约 / 功能仿真`；页内的 概览 / 爆炸 / 装配 页签随后收掉，三个 3D 视图只由视口左侧工具列（爆炸 / 装配）切换，装配视图左上 `↩ 整机` 返回；零件列表收起为实心 chip、展开才半透明。下面第 1、5 节里旧的 5 入口/展开态描述以 `DESIGN.md` §20.6 为准。
+
+> 2026-12-18 修订：装配仍从「契约和装配」页进入；零件台保留名称，零件排布区为原 1000×capD 占地，正方形装配台按“占整个场地面积的 1/7（可调 1/6–1/8）”倒推加入：场地 = 零件排布区 + 方台（`A_site=A_parts/(1-f)`、`A_table=A_parts×f/(1-f)`，等比例放大；1000×640 → ≈1080×691，方台 ≈327mm），零件用 MaxRects 排进方台外 L 形区域，极端拥挤时场地与方台按同比例逐级扩大，没有“占地外方台”回退。地面/网格按场地 bounds 外加 `max(24mm, 4%×max(siteW,siteD))` 的 padding 画成矩形，不再用 6r / 1.35×span。装配目标按 `t = 方台边长 / (1.14 × 装配体真实占地)` 显示（不再截到 ≤1；成品最长边约占方台 87.7%，方形包围盒面积约 77%，小装配放大、大装配缩小）；零件先飞到远端起点 F 并渐变到 `flightScale = max(1, t)`，再在接近段渐变到 t（`t < 1` 时经过 1:1，`t ≥ 1` 时 F 起即 t），最后按 t 播放验证过的插入路径。地面/台面固定为基准，低于台面的路径在显示上贴台面并标注裁切。
+
 ## 1. 已对齐的决定
 
 1. **机器栏固定 5 项**：`整机预览` / `爆炸视图` / `装配视图` / `契约` / `功能仿真`。
@@ -81,15 +85,14 @@ assemblySequence: {
 
 - 输入：`parts`（含 `nodeId` / 世界位姿 / 颜色 / `attachedTo`）、`runId`（最新 assembly-check 运行 id）、背景选择。
   - 组件通过 `/api/cad/run/report?id=<runId>` 取报告（host + sandbox 都有的路由）。
-- 载入各件 STL，记录 base position / base quaternion / world box；场景包围盒取“座装位 + 各件外移起点”的并集，固定取景不随播放跳动。
-- 时间轴：`pos ∈ [0, N]` 连续，第 i 步（0 起）占 `[i, i+1]`；播放 = 每步约 0.8s，受速度倍率影响；支持暂停、上一步、下一步、拖动时间轴、跳步下拉、速度 0.5/1/2/4×。
-- 单步姿态（进度 p∈[0,1]，按逆序装配）：
-  1. 起点：`座位 + retractOffset + axis*unseatMm + dir*span`，若有 `twist` 则初始姿态绕转轴转 `+angleDeg`；
-  2. 主行程（约前 60–100% 时间，带缓动）：沿 `-dir` 平移 `span` 到预落位；
-  3. 逆 `twist`：绕 `axisPoint/axisDir` 转回 `angleDeg`；
-  4. 逆 `unseat`：沿 `-axis` 平移 `unseatMm`；
-  5. 逆 `retract`：沿 `-retract.axis` 平移 `distanceMm`。
-  无对应字段则跳过该阶段；无预行程时整步就是主行程。
+- 载入各件 STL，记录 base position / base quaternion / world box；场景包围盒取“座装位 + 每步 8 个采样姿态（含起飞、F、P、验证路径与携行成员）”的并集，固定取景不随播放跳动。
+- 地面/网格：与零件台共用 `props.ground.bounds`（场地），外扩 `groundPadding`（4% 长边，最小 24mm），用 `buildGroundGridRect` 画矩形网格；地面平面与网格尺寸一致，`createScene.setBounds` 的 `ground` 选项显式指定，不再按取景半径 `6r` 或 `1.35×span`。
+- 时间轴：`pos` 以显示 mm 为单位连续推进；每步长度 = 飞行中心距离 + 接近段距离 + 验证插入的平移距离与旋转换算弧长。基准播放速度固定（500 显示 mm/s），速度倍率 0.5/1/2/4× 只乘倍率；支持暂停、上一步、下一步、拖动时间轴、跳步下拉、速度。
+- 单步姿态（按逆序装配）：
+  0. 基准缩放：零件台显示比例 `s`；目标显示比例 `t = 方台边长 / (1.14 × 装配体真实占地)`（不再截到 ≤1；无方台时 `t = 1`）；`flightScale = max(1, t)`；
+  1. 起飞+放大：从零件台 cell（比例 `s`）到远端起点 F（比例 `flightScale`），几何中心线性插值、姿态 slerp 到验证前姿态；F 距座装位至少 `max(t×span, 1.5×flightScale×零件出向尺寸, 0.25×装配体对角线×t)` 沿 `dir` 方向（多出的距离是显示接近段）；
+  2. 接近+适配：F（`flightScale`）到验证预落位 P（`座位 + retractOffset + axis*unseatMm + dir*t*span` 并带 twist 初始姿态），比例 `flightScale → t`，`flightScale=t` 时只有平移；
+  3. 验证插入（比例 t）：`P` 沿 `-dir` 平移 `t*span` → 逆 `twist` → 逆 `unseat` → 逆 `retract`；各阶段按平移长度与旋转换算弧长等速推进，无对应字段则跳过。
 - 每步的 `attachedTo` 成员：跟随宿主刚体变换（`T_host_cur ∘ T_host_base^-1 ∘ memberBase`），不单独成步。
 - 不在步骤里的件（无路径、waived、printInPlace、blocked/skipped）停在座装位；`blocked/skipped` 在状态条标数量/原因。
 - 顶栏 `data`：当前步骤/总步数、零件显示名、动作说明（沿轴插入/旋入/缩回等）、顺序来源（声明 / 检查推导 / 旧报告回退）、issues。

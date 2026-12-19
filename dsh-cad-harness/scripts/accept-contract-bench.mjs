@@ -8,7 +8,10 @@
 // No browser, no three, no DOM.
 //
 //   node scripts/accept-contract-bench.mjs
-const { benchParts, endpointOwner, planBench, PLATE_ASPECT, fitBench, overlappingParts } =
+const {
+  benchParts, endpointOwner, planBench, PLATE_ASPECT, fitBench, overlappingParts,
+  fitBenchWithTable, ASSEMBLY_TABLE_FRACTION, groundPadding,
+} =
   await import('../src/client/contract-bench.ts');
 
 let failures = 0;
@@ -160,6 +163,68 @@ const check = (ok, label, detail = '') => {
   const one = planBench([{ id: 'x', w: 10, d: 10, h: 10 }]);
   check(one.cells.length === 1 && one.width > 0 && one.depth > 0, 'one part → one cell, positive extent');
   check(planBench([]).cells.length === 0, 'no parts → no cells (and no throw)');
+
+  // The parts layout region stays the familiar 1000×640; the square table is
+  // ADDED and the site is solved backwards so table/site = 1/7. The table sits
+  // flush in the upper-right corner of the expanded site and the parts pack in
+  // the remaining L. No cell may fall inside the square.
+  const benchOpts = { aspect: 1000 / 640, capW: 1000, capD: 640, plateW: 96, plateDepth: 96 * 0.42 + 4 };
+  const fitTable = fitBenchWithTable(boxes, benchOpts);
+  const tt = fitTable.table;
+  const k = 1 / Math.sqrt(1 - ASSEMBLY_TABLE_FRACTION);
+  const siteW = 1000 * k;
+  const siteD = 640 * k;
+  const siteArea = siteW * siteD;
+  const partsArea = 1000 * 640;
+  const tableArea = siteArea * ASSEMBLY_TABLE_FRACTION;
+  check(fitTable.fits && fitTable.plan.cells.length === boxes.length,
+    'all parts are packed around the reserved table', `${fitTable.plan.cells.length}/${boxes.length}`);
+  check(Math.abs(tt.side * tt.side - tableArea) < 1e-2
+    && Math.abs(siteArea - tableArea - partsArea) < 1e-2,
+  'site = parts layout + table and table = 1/7 of the whole site',
+  `site=${Math.round(siteArea)} parts=${partsArea} table=${Math.round(tableArea)} side=${tt.side.toFixed(1)}`);
+  check(Math.abs(fitTable.plan.width - siteW) < 1e-6 && Math.abs(fitTable.plan.depth - siteD) < 1e-6
+    && Math.abs((fitTable.bounds.maxX - fitTable.bounds.minX) - siteW) < 1e-6,
+  'the site is the 1000×640 layout region linearly scaled by 1/√(1−f)', `${siteW.toFixed(1)}×${siteD.toFixed(1)}`);
+  check(Math.abs((tt.x - tt.side / 2) - (-siteW / 2)) < 1e-6
+    && Math.abs((tt.y + tt.side / 2) - siteD / 2) < 1e-6,
+  'the square is flush to the upper-right corner of the expanded site');
+  const cellsInTable = fitTable.plan.cells.filter((c) =>
+    c.x + c.cellW / 2 > tt.x - tt.side / 2 - 1e-6 && c.x - c.cellW / 2 < tt.x + tt.side / 2 + 1e-6
+    && c.y + c.cellD / 2 > tt.y - tt.side / 2 - 1e-6 && c.y - c.cellD / 2 < tt.y + tt.side / 2 + 1e-6).length;
+  check(cellsInTable === 0, 'no parts cell is cut by the assembly-table square', `${cellsInTable} cells overlap`);
+  const cellOverlaps = fitTable.plan.cells.some((a, i) => fitTable.plan.cells.slice(i + 1).some((b) =>
+    a.x - a.cellW / 2 < b.x + b.cellW / 2 - 1e-6 && b.x - b.cellW / 2 < a.x + a.cellW / 2 - 1e-6
+    && a.y - a.cellD / 2 < b.y + b.cellD / 2 - 1e-6 && b.y - b.cellD / 2 < a.y + a.cellD / 2 - 1e-6));
+  check(!cellOverlaps, 'cells in the L-shaped pack do not overlap each other');
+  check(fitTable.plan.cells.every((c) =>
+    c.x - c.cellW / 2 >= -siteW / 2 - 1e-6 && c.x + c.cellW / 2 <= siteW / 2 + 1e-6
+    && c.y - c.cellD / 2 >= -siteD / 2 - 1e-6 && c.y + c.cellD / 2 <= siteD / 2 + 1e-6),
+  'all cells stay inside the expanded site');
+  check(overlappingParts(fitTable.plan, boxes, fitTable.scale).length === 0,
+    'part footprints stay disjoint after the table cut');
+  const t16 = fitBenchWithTable(boxes, { ...benchOpts, tableFraction: 1 / 6 });
+  const t18 = fitBenchWithTable(boxes, { ...benchOpts, tableFraction: 1 / 8 });
+  check(t16.table.side > tt.side && tt.side > t18.table.side,
+    'the fraction can be tuned between 1/6 and 1/8', `${t16.table.side.toFixed(0)} > ${tt.side.toFixed(0)} > ${t18.table.side.toFixed(0)}`);
+  check([1 / 6, 1 / 7, 1 / 8].every((f, i) => {
+    const fit = [t16, fitTable, t18][i];
+    return Math.abs(fit.table.side * fit.table.side / (fit.plan.width * fit.plan.depth) - f) < 1e-6;
+  }), 'each tuned fraction is measured against its own whole site');
+  const emptyTable = fitBenchWithTable([], { aspect: 1000 / 640, capW: 1000, capD: 640 });
+  check(emptyTable.plan.cells.length === 0 && emptyTable.table.side > 0,
+    'an empty bench still produces a valid table rectangle');
+  // 55+ parts need more than the nominal site area for their fixed placard
+  // cells; the site grows until the L can hold them, keeping the table ratio.
+  const crowded = Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, w: 70, d: 70, h: 10 }));
+  const crowdedFit = fitBenchWithTable(crowded, benchOpts);
+  check(crowdedFit.fits && crowdedFit.plan.cells.length === 60,
+    'a crowded bench grows the site until every part fits');
+  check(Math.abs(crowdedFit.table.side * crowdedFit.table.side / (crowdedFit.plan.width * crowdedFit.plan.depth) - 1 / 7) < 1e-6
+    && crowdedFit.plan.width * crowdedFit.plan.depth > siteArea + 1,
+  'the grown crowded site keeps table = 1/7 of the whole site');
+  check(Math.abs(groundPadding(1000, 640) - 40) < 1e-9, 'ground padding is 4% of the longer side');
+  check(groundPadding(200, 100) === 24, 'ground padding keeps a 24mm floor');
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);

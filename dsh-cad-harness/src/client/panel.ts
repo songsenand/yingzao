@@ -37,7 +37,7 @@ import { ViewportOverlay, type OverlayScene, type ViewportLabel } from './overla
 import { LocalFileDialog } from './local-file';
 import { buildImportStlRequest, IMPORT_UNITS, partNameFromPath, type ImportUnit } from './local-file-request';
 import { fitDistance } from './fit';
-import { cameraUpFor, orthoBounds, viewDirection, type StandardView } from './view-orientation';
+import { cameraUpFor, orthoBounds, viewDirection } from './view-orientation';
 import {
   addMeasurement, angleDeg, describeLoops, equivalentDiameterMm, loopAt, measurementSummary, removeMeasurement, renameMeasurement,
   type MeasureKind, type Measurement,
@@ -57,7 +57,7 @@ import {
 import {
   attachStudioLights, configureStudioRenderer, configureShadowRig, aimShadowRig, applyBackground, backgroundById,
   clearBackgroundId, defaultBackgroundId, loadBackgroundId, saveBackgroundId,
-  overlayInk, VIEWPORT_BACKGROUNDS,
+  overlayInk,
 } from './lighting';
 import type {
   PartProduct, PartRecord, ProductsResponse, RunJudgement, RunKind, RunProduct, RunStatus, VersionProduct, WorkspaceEntry,
@@ -67,8 +67,11 @@ import { refreshProducts, subscribeProducts } from './products-store';
 import { loadRecent, pushRecent, RECENT_MAX } from './recent';
 import { approveReviewItem, refreshReviewQueue, setReviewItemStatus, subscribeReviewQueue, type ReviewItem } from './review-store';
 import { parseMachine, type Machine } from './assembly';
-import { benchParts, endpointOwner } from './contract-bench';
+import { benchParts, endpointOwner, type BenchGroundLayout } from './contract-bench';
 import { ContractBench, type BenchPartView } from './bench-view';
+import { ViewportToolRail } from './viewport-tool-rail.tsx';
+import { ViewportRightRail } from './viewport-rail.tsx';
+import { captureStamp, downloadCanvasPng } from './capture';
 // The kind labels are ONE source (`shared/labels.ts`): the host authors titles
 // from them, the panel renders rows from them. A second copy here is how the
 // two drift.
@@ -662,16 +665,6 @@ const S: Record<string, React.CSSProperties> = {
   // the only flexible one, so a mode toggle, a hint or an opened disclosure must
   // never resize it: resizing re-fits the camera (aspect changes) and the model
   // visibly jumps — which is what "点击测量之后图像位置变了" was.
-  // Tool strip INSIDE the viewport, top-left (复原 owns top-right, the triad
-  // bottom-left, the scale bar bottom-right). Absolute, so it costs no layout
-  // height: the 34px the old toolbar row occupied now belongs to the section
-  // body. Same visual language as the 复原 chip.
-  // Vertical and LABELLED: icon-only was ambiguous (□ read as "drag a box" for
-  // 壁厚 too). The column is ~117px tall, which a 4:3 viewport still affords.
-  viewTools: {
-    position: 'absolute', top: 6, left: 6, zIndex: 6,
-    display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none',
-  },
   // The viewport takes the dock's leftover height. The square is now the *floor*
   // (aspect-ratio gives the flex base size), not the ceiling: with slack it grows
   // into a portrait panel, and it only shrinks below square when the dock is too
@@ -911,7 +904,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * move with light/dark instead of freezing on the palette it was born in.
    */
   const [bgChoice, setBgChoice] = useState<string | null>(() => loadBackgroundId());
-  const [bgPickerOpen, setBgPickerOpen] = useState(false);
   // Repaint when the host flips `data-ds-dark-theme`; without this an "auto"
   // ground would keep the old default until the next poll re-render.
   const [, bumpTheme] = useState(0);
@@ -991,6 +983,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    */
   const [benchChoice, setBenchChoice] = useState<Record<string, boolean>>({});
   const [benchSel, setBenchSel] = useState<string | null>(null);
+  /** The bench's table layout, so the assembly intro can fly up from it. */
+  const benchGroundRef = useRef<BenchGroundLayout | null>(null);
+  /** The 契约和装配 view's 装配 mode (the parts-on-ground bench is the other mode). */
+  const [contractAssembly, setContractAssembly] = useState(false);
   const [fluidBusy, setFluidBusy] = useState(false);
   /**
    * N15: the fluid job being watched — `{id, done, total}` while it runs. A 161 s
@@ -1067,6 +1063,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [sectionKeepNegative, setSectionKeepNegative] = useState(false);
   /** Inline section (the strip's selection) and the one expanded into the sheet. */
   const [tab, setTab] = useState<string>('overview');
+  /**
+   * What the machine page's viewport shows. This is deliberately NOT `tab`:
+   * the five tabs below the viewport are a reading surface, so clicking one may
+   * change the details but must never remount, hide, refit or switch the stage.
+   * Top-level navigation (整机演示 / 契约和装配 / 功能仿真) and explicit viewport
+   * controls are the only things that move this pointer.
+   */
+  const [machineView, setMachineView] = useState<'overview' | 'contract' | 'replay'>('overview');
   const [sheet, setSheet] = useState<string | null>(null);
   // The navigator overlay: one searchable list instead of a 类别 dropdown you had
   // to answer before you could see anything.
@@ -1113,9 +1117,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const dragRef = useRef<{ y: number; h: number } | null>(null);
   /** U11: perspective or orthographic projection (a toggle, not a rebuild). */
   const [projection, setProjection] = useState<'persp' | 'ortho'>('persp');
-  const [viewMenuOpen, setViewMenuOpen] = useState(false);
-  /** The popover's anchor: a click outside it (or Escape) closes the menu. */
-  const viewMenuRef = useRef<HTMLSpanElement>(null);
   /** Scene-side commands the UI calls: projection switch and standard views. */
   const viewToolsRef = useRef<{
     setProjection: (mode: 'persp' | 'ortho') => void;
@@ -1399,31 +1400,25 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const version: VersionProduct | null = record?.type === 'version' ? record : null;
   const run: RunProduct | null = record?.type === 'run' ? record : null;
   /**
-   * The latest contract check while the machine's 契约 tab is open. Its bench
-   * is the 3D reading of the contract — the same placard view the check run
-   * page shows — so it must not disappear when declaration and check share one
-   * navigation entry.
+   * The latest contract check while the machine's contract view is active. Its
+   * bench is the 3D reading of the contract — the same placard view the check
+   * run page shows — so it must not disappear when declaration and check share
+   * one navigation entry. It deliberately ignores the reading tab below the
+   * viewport.
    */
-  const contractRun: RunProduct | null = kind === 'machine' && tab === 'contract'
+  const contractRun: RunProduct | null = kind === 'machine' && machineView === 'contract'
     ? (contractRuns[0] ?? null) : null;
   /**
-   * 功能仿真 is the machine's TIME-DOMAIN information: the selected sim run
-   * (newest by default) plays in the viewport with its transport/timeline,
-   * while the list below switches runs. It is not the machine preview with a
-   * list under it.
+   * 功能仿真 is the machine's TIME-DOMAIN information: the simulation run
+   * chosen by the top-bar selector plays in the viewport with its
+   * transport/timeline. The list below describes the same runs and never
+   * selects one (no row click, no auto-selection from the page tab).
    */
-  const machineReplayRun: RunProduct | null = kind === 'machine' && tab === 'replay' && recordId
+  const machineReplayRun: RunProduct | null = kind === 'machine' && machineView === 'replay' && recordId
     ? (simRuns.find((r) => r.id === recordId) ?? null)
     : null;
   /** What the viewport actually shows: the picked run, the replay run, or nothing. */
   const stageRun = machineReplayRun ?? run;
-  /**
-   * 证据 is the machine run list: a table, not another copy of the machine
-   * preview, so it takes the stage height instead of repeating the 3D picture.
-   */
-  const machineListMode = kind === 'machine' && tab === 'evidence';
-  /** 装配视图 owns the stage (the assembly-step player). */
-  const machineAssemblyView = kind === 'machine' && tab === 'assembly';
   /**
    * A contract check has no geometry, so there is no 4:3 frame for the viewport to
    * protect: the document takes the stage and the function area keeps only its
@@ -1613,7 +1608,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // (picking a part switched it on, picking a version switched it off) — it was
     // a mode pretending to be a preference. The stale banner asks for attention
     // instead: "v067 已有更新" — and the user decides when to look.
-    setRecordId((cur) => (cur && ids.includes(cur) ? cur : land));
+    setRecordId((cur) => {
+      // The machine page has no flat record list, but its viewport can hold a
+      // selected simulation run. Entering that page must not wipe the run that
+      // the top navigator's 功能仿真 (or the viewport selector) just chose.
+      if (kind === 'machine' && cur && simRuns.some((r) => r.id === cur)) return cur;
+      return cur && ids.includes(cur) ? cur : land;
+    });
     // `subjectId` is a dependency too: the head of a part can be picked without
     // the id LIST changing. Re-picking the part already on screen (and the MRU
     // restore, which stores part ids) used to null the record while this effect
@@ -1697,7 +1698,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   }, []);
 
   // A run's report is fetched on selection, and for the latest contract check
-  // while the machine's 契约 tab is open (its bench needs the per-part rows).
+  // while the machine's contract view is active (its bench needs the per-part rows).
   const reportRun = stageRun ?? contractRun;
   useEffect(() => {
     setRunReport(null);
@@ -3356,7 +3357,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         : run ? `${run.id}_${run.title}`
           : (fileSubject || recordId || 'view')
     ).slice(0, 70);
-    const shotName = downloadName([shotStem, label, time], 'png', 'cad-shot');
+    const shotName = downloadName([shotStem, 'shot', captureStamp()], 'png', 'cad-shot');
     setTray((t) => [...t, {
       id,
       thumb: thumb.toDataURL('image/png'),
@@ -3489,6 +3490,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const canvas = captureCanvas();
     if (!canvas) { setError(tr('ui.shot.viewportError')); return; }
     openShotDraft(canvas, measure?.b ? tr('ui.shot.measureLabel', { value: (measure.dist ?? 0).toFixed(2) }) : tr('ui.shot.shotLabel'), measureNote || undefined);
+  };
+  const onSaveShot = () => {
+    const canvas = captureCanvas();
+    if (!canvas) { setError(tr('ui.shot.viewportError')); return; }
+    downloadCanvasPng(canvas, version
+      ? [currentPart?.name, version.id]
+      : [fileSubject || recordId || 'view'], 'shot');
   };
 
   /** 发送 = 自动说明（只读，机器生成的事实）+ 用户写的话，合成一条消息。 */
@@ -4105,12 +4113,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // content is exclusive, so the section's inputs are never mounted twice.
   const tabs: { id: string; label: string }[] = kind === 'machine'
     ? [
-      { id: 'overview', label: t('ui.tab.overview') },
-      { id: 'explode', label: t('ui.tab.explode') },
-      ...(contractRuns.length > 0 ? [{ id: 'assembly', label: t('ui.tab.assembly') }] : []),
+      // The 3D machine views (整机预览 / 爆炸 / 装配) are switched from the
+      // viewport's left rail; they are not page tabs.
       { id: 'contract', label: t('ui.tab.contract') },
-      // 功能仿真: one page that answers "where do I watch it" (all playback kinds).
-      ...(simRuns.length ? [{ id: 'replay', label: `${t('ui.tab.replay')} ${simRuns.length}` }] : []),
+      // 功能仿真 is now a viewport mode reached from the top navigator; it still
+      // shows the run list below, but there is no duplicate reading-tab button.
       { id: 'evidence', label: `${t('ui.tab.evidence')}${machineRuns.length ? ` ${machineRuns.length}` : ''}` },
       { id: 'export', label: t('ui.tab.export') },
       { id: 'help', label: t('ui.tab.help') },
@@ -4132,7 +4139,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ];
   const tabLabel = (id: string): string => (id === 'tray'
     ? t('ui.tab.tray', { count: tray.length })
-    : tabs.find((t) => t.id === id)?.label ?? id);
+    // 功能仿真 and the machine overview are viewport modes reached from the top
+    // navigator, not buttons in the reading-tab strip. Their expanded-sheet title
+    // still needs the human name.
+    : id === 'replay' ? `${t('ui.tab.replay')}${simRuns.length ? ` ${simRuns.length}` : ''}`
+      : id === 'overview' && kind === 'machine' ? t('ui.tab.overview')
+        : tabs.find((t) => t.id === id)?.label ?? id);
 
   /** What each tool does and how to drive it; the answer to "这些按钮怎么用". */
   const helpBody = () => React.createElement(
@@ -4143,7 +4155,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       [t('ui.tool.thickness'), t('ui.help.thickness')],
       [t('ui.tool.annotate'), t('ui.help.annotate')],
       [t('ui.tool.section'), t('ui.help.section')],
-      [t('ui.tool.screenshot'), t('ui.help.shot')],
+      [t('action.shot.send.label'), t('ui.help.shot')],
       [t('ui.tool.expand'), t('ui.help.expand')],
     ] as [string, string][]).map(([k, v]) => React.createElement('div', { key: k, style: { display: 'flex', gap: 6 } },
       React.createElement('span', { style: { flex: 'none', width: 58, fontWeight: 600, color: T.ink } }, k),
@@ -4401,6 +4413,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // node's part, never the part's head. Evidence must show what it audited.
     const versionFor = (nodeId: string): string | null => {
       const node = nodeOf(nodeId);
+      // The node's own pinned version is the exact revision the check audited
+      // whenever sourceVersionIds cites it. Resolving through the part NAME
+      // first dropped nodes whose manifest label was renamed (e.g. 壳体（含内齿圈）
+      // vs 壳体(含内齿圈)); they have no bench cell, so the assembly demo had to
+      // drop them onto the same ground spot as their coaxial neighbours.
+      if (node?.version && r.sourceVersionIds.includes(node.version)) return node.version;
       const partName = node?.part ?? nodeId;
       const part = parts.find((p) => p.name === partName) ?? parts.find((p) => p.id === partName);
       if (!part) return null;
@@ -4491,21 +4509,27 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
   // Wide stage → the bench; the 380px dock → the table. An explicit toggle wins.
   const benchOn = Boolean(bench && (benchChoice[benchRun?.id ?? ''] ?? stageW >= 640));
+  /**
+   * The 装配 demo is a mode of the 契约和装配 view's bench: the same check run
+   * and parts, with the assembly-step player replacing the placard table. The
+   * reading tab does not decide whether this mode is visible.
+   */
+  const contractAssemblyVisible = Boolean(
+    kind === 'machine' && machineView === 'contract' && contractAssembly && contractRun && contractRuns.length > 0);
   const selectedBenchVisible = Boolean(run && run.kind === 'assembly-check' && !run.hasGeometry
     && bench && benchOn && !machineStageActive);
-  const contractBenchVisible = Boolean(kind === 'machine' && tab === 'contract' && contractRun
-    && !contractRun.hasGeometry && bench && benchOn);
-  const machinePreviewVisible = machineStageActive && !contractBenchVisible
-    && !(kind === 'machine' && (tab === 'replay' || tab === 'assembly' || tab === 'evidence'));
-  const machineExplodeView = kind === 'machine' && tab === 'explode';
+  const contractBenchVisible = Boolean(kind === 'machine' && machineView === 'contract' && contractRun
+    && !contractRun.hasGeometry && bench && benchOn && !contractAssemblyVisible);
+  const machinePreviewVisible = machineStageActive && !contractBenchVisible && !contractAssemblyVisible
+    && !machineReplayRun;
   /**
    * The bench's stage children for one check run: the placard scene, its
    * contract summary, and the pinned detail strip. The same helper serves the
-   * selected check run and the latest check under the machine's 契约 tab, so the
-   * 3D reading of the contract cannot diverge between the two doors.
+   * selected check run and the latest check under the machine's contract view,
+   * so the 3D reading of the contract cannot diverge between the two doors.
    */
   const benchStage = (r: RunProduct, b: NonNullable<typeof bench>, rep: any) =>
-    React.createElement(React.Fragment, null,
+    React.createElement(React.Fragment, { key: `bench-stage-${r.id}` },
         React.createElement(ContractBench, {
           key: `bench-${r.id}`,
           parts: b.views,
@@ -4514,23 +4538,20 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           onPick: (id: string | null) => setBenchSel(id),
           background: bg.hex,
           shotLabel: runShotCaption(r, t('bench.entry')),
+          fileBase: r.id,
           onScreenshot: (canvas: HTMLCanvasElement, label: string) => openShotDraft(canvas, label),
-        }),
-        React.createElement('div', {
-          'data-bench-head': '1',
-          style: {
-            position: 'absolute', left: 8, top: 36, zIndex: 7, pointerEvents: 'none',
-            fontSize: 10, color: T.soft, background: T.plate, border: `1px solid ${T.line}`,
-            borderRadius: 6, padding: '3px 7px', maxWidth: '62%', whiteSpace: 'nowrap',
-            overflow: 'hidden', textOverflow: 'ellipsis',
+          backgroundId: bgChoice,
+          onPickBackground: (id: string | null) => {
+            setBgChoice(id);
+            if (id) saveBackgroundId(id); else clearBackgroundId();
           },
-        }, `${rep?.manifestName ?? runTitle(r)} · ${t('bench.count', { n: b.views.length })} · ` +
-           `${t('bench.headIface', { n: rep?.summary?.interfaces ?? 0 })} · ${t('bench.headPass', { n: rep?.summary?.pass ?? 0 })}` +
-           `${rep?.summary?.hardViolations ? ` · ${t('bench.headHard', { n: rep.summary.hardViolations })}` : ''}` +
-           `${rep?.summary?.skipped ? ` · ${t('bench.headSkip', { n: rep.summary.skipped })}` : ''}` +
-           `${b.parts.some((x) => !x.version) ? ` · ${t('bench.missingCount', { n: b.parts.filter((x) => !x.version).length })}` : ''}` +
-           `${b.notInRun > 0 ? ` · ${t('bench.notChecked', { n: b.notInRun })}` : ''}` +
-           ` · ${t('bench.pinHint')}`),
+          // The assembly demo belongs to the machine's contract VIEW; a check
+          // run's own page keeps the plain placard bench. It is a viewport
+          // control, so it follows what the stage shows, not which reading tab
+          // is open below it.
+          onAssembly: kind === 'machine' && machineView === 'contract' ? () => setContractAssembly(true) : undefined,
+          onGroundLayout: (layout: BenchGroundLayout) => { benchGroundRef.current = layout; },
+        }),
       benchSel &&
         (() => {
           const part = b.side.find((x) => x.id === benchSel);
@@ -4549,7 +4570,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           return React.createElement('div', {
             'data-bench-detail': benchSel,
             style: {
-              position: 'absolute', left: 8, bottom: 8, zIndex: 8, maxWidth: '58%', maxHeight: '66%',
+              // Centred at the bottom: the old left:8 box covered the view cube
+              // and the scale bar. Keep the model readable on both sides.
+              position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 8, zIndex: 8,
+              maxWidth: '56%', maxHeight: '66%',
               overflowY: 'auto', background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
               boxShadow: T.shadowMd, padding: '7px 9px', fontSize: 10.5, lineHeight: 1.5,
               color: T.ink,
@@ -4615,26 +4639,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     machineStageVersionRef.current = versionId;
     if (machineStage && before && before !== versionId) setMachineStage(false);
   }, [versionId, machineStage]);
-
-  // The view menu behaves like a popover, not like a latch: a click anywhere
-  // outside it, or Escape, closes it. The first cut only closed on selection and
-  // left a panel sitting over the model (and over 背景/对比, which now sit in the
-  // same corner column).
-  useEffect(() => {
-    if (!viewMenuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!viewMenuRef.current?.contains(event.target as Node)) setViewMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setViewMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [viewMenuOpen]);
 
   // i18n keys are a literal union; `audit-gaps.ts` takes plain strings so it can be
   // tested without the dictionary. This adapter is the one place the typing narrows.
@@ -4996,43 +5000,30 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, ...kids);
   };
 
-  // Opening 回放 with nothing selected showed a list and an empty viewport; the
-  // page's whole point is "watch the newest". Select it once, without stealing a
-  // run the human already picked.
-  const newestSimRunId = simRuns[0]?.id ?? '';
-  useEffect(() => {
-    if (kind !== 'machine' || tab !== 'replay') return;
-    if (!newestSimRunId) return;
-    if (recordId && simRuns.some((r) => r.id === recordId)) return;
-    setRecordId(newestSimRunId);
-  }, [kind, tab, recordId, newestSimRunId, simRuns]);
-
   /**
-   * Every playable run, newest first, one click from the player.
+   * Every simulation run, newest first, described below the viewport.
    *
-   * The nav's 仿真 section and this list read the same `simRuns`; the difference
-   * is that this one is a page you can leave open while scrubbing a replay,
-   * instead of a modal you dismiss to see the viewport.
+   * This is a description list, NOT a selector: clicking a row must not change
+   * the viewport subject. The top bar owns the one simulation-run selector;
+   * the navigator's 仿真 section opens the same runs as pages.
    */
   const replayBody = () => React.createElement(
     'div',
     { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
     React.createElement('div', { style: S.hint }, tr('ui.replay.note', { count: simRuns.length })),
-    ...simRuns.map((r) => React.createElement('button', {
+    ...simRuns.map((r) => React.createElement('div', {
       key: r.id,
-      type: 'button',
       'data-replay-run': r.id,
+      'data-on': recordId === r.id ? '1' : undefined,
       title: r.summary,
-      // Select in place: the player above switches to this run and the list
-      // stays available (点一行就播). The run page is still reachable from
-      // 证据 / the navigator's 运行 section.
-      onClick: () => { muteAttention(); setRecordId(r.id); },
-      // A bordered card row: `solid` keeps the box, `data-on` marks the open one.
-      ...btn({ variant: 'solid', on: recordId === r.id }, {
-        width: '100%', justifyContent: 'flex-start', alignItems: 'baseline', gap: 6, fontSize: 12,
-      }),
+      style: {
+        display: 'flex', alignItems: 'baseline', gap: 6, width: '100%',
+        boxSizing: 'border-box', minHeight: 25, padding: '4px 8px',
+        border: `1px solid ${T.line}`, borderRadius: 6,
+        background: recordId === r.id ? T.accentSoft : T.plate,
+        color: T.ink, fontSize: 12,
+      },
     },
-      React.createElement('span', { style: { flex: 'none' } }, '▶'),
       statusGlyph(r.status),
       React.createElement('span', {
         style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -5048,8 +5039,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // The machine's own page: these must be answered BEFORE the generic overview,
     // which would otherwise render the selected run's card as "the machine".
     if (kind === 'machine' && id === 'overview') return machineOverview();
-    if (kind === 'machine' && id === 'explode') return React.createElement('div', { style: S.hint }, tr('ui.machine.explodeHint'));
-    if (kind === 'machine' && id === 'assembly') return React.createElement('div', { style: S.hint }, tr('ui.machine.assemblyHint'));
     if (kind === 'machine' && id === 'evidence') return evidenceBody('machine');
     if (kind === 'machine' && id === 'replay') return replayBody();
     if (kind === 'machine' && id === 'contract') return machineContract();
@@ -5124,12 +5113,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // space — the same corner as 视图 / 背景 / 对比, one control group — instead of
   // being positioned from the panel (whose top region is the browse row, which
   // is how a first attempt landed on the 零件/记录 selectors).
-  // Deliberately NOT a sixth chip in `S.viewTools` either: that column already
-  // covers the model's top-left, and more chips would cover more of it.
-  // The stale banner sits at the very top of the viewport; the tool column must
-  // start below it, or the first two chips (截图 / 标注) are covered by it.
+  // The viewport's tool column is shared (ViewportToolRail); the stale banner
+  // sits at the very top, so the rail starts below it.
   const staleBanner = Boolean(version && latestVersionId && version.id !== latestVersionId);
-  const toolStripStyle = staleBanner ? { ...S.viewTools, top: 32 } : S.viewTools;
   /**
    * A playback run owns a function bar below the 3D canvas. The bar is a real
    * region inside the stage, so the stage must be tall enough to hold
@@ -5137,7 +5123,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * the height from the details area (which scrolls) keeps the canvas at ~416px
    * even at 380/320px, instead of the 109/85px the old caption produced.
    */
-  const playbackRun = Boolean(machineAssemblyView || (stageRun && stageRun.hasGeometry
+  const playbackRun = Boolean(contractAssemblyVisible || (stageRun && stageRun.hasGeometry
     && ['motion', 'physics', 'fluid', 'assembly'].includes(stageRun.kind)));
   const stageStyle = playbackRun ? { ...S.stage, minHeight: 'clamp(360px, 70vh, 550px)' } : S.stage;
 
@@ -5244,32 +5230,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
   // The comparison toggle sits under 背景: same corner, same pill. It names the
   // version it compares against, because "对比" alone does not say WHAT with.
-  /**
-   * U11 view menu — ONE corner button (2026-11-28, from user feedback).
-   *
-   * The first cut had 「视图」 and 「⤾ 复原」 side by side, then repeated 复原 INSIDE
-   * the menu (and only that copy forgot to clear the markup). It also spelled the
-   * same directions twice: 顶/前/右 above, +Z/−Y/+X below. The user's words:
-   * "这里好丑，而且功能也有重复，视图和复原能不能合并为一个按钮".
-   *
-   * So: one trigger; the six axis ends as NAMED views (后/左/底 included) plus 等轴;
-   * an explicit 透视|正交 pair instead of a toggle whose label named the CURRENT
-   * state; and 复原 as the menu's footer action. `Home` still resets the camera in
-   * one key, so the frequent action keeps a one-click path.
-   *
-   * The chrome children are absolutely positioned one by one, so this is a span in
-   * the overlay's `chrome` slot — a relative element in flow would land under the
-   * bottom-left plate and be invisible.
-   */
-  const viewDirs = [
-    ['front', 'ui.view.front'],
-    ['back', 'ui.view.back'],
-    ['left', 'ui.view.left'],
-    ['right', 'ui.view.right'],
-    ['top', 'ui.view.top'],
-    ['bottom', 'ui.view.bottom'],
-    ['iso', 'ui.view.iso'],
-  ] as const;
+  // U11 view menu: one corner button with named views, projection/ground
+  // settings and 复原. It now lives in the shared ViewportRightRail so the part
+  // viewport and the machine/playback views use the same trigger and dismissal
+  // behaviour; this panel only supplies the part-specific handlers.
 
   // The merged 复原: the old corner chip's behaviour — camera back to the initial
   // framing AND a clean slate for the view-bound markup — now reached through the
@@ -5290,132 +5254,18 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setHint(tr('ui.restore.hint'));
   };
 
-  const viewMenu = !machineStageActive && !glError && React.createElement('span', {
-    ref: viewMenuRef,
-    style: { position: 'absolute', right: 8, top: 8, pointerEvents: 'auto', zIndex: 12 },
-  },
-    React.createElement('button', {
-      ...btn({ variant: 'chip', size: 'xs', on: viewMenuOpen }),
-      type: 'button',
-      'data-view-menu': viewMenuOpen ? 'open' : 'closed',
-      'aria-haspopup': 'dialog',
-      'aria-expanded': viewMenuOpen,
-      onClick: () => setViewMenuOpen((open) => !open),
-      title: tr('ui.view.title'),
-    }, tr('ui.view.label'),
-    React.createElement('span', { style: { marginLeft: 3, fontSize: 9, color: T.soft } }, '▾')),
-    viewMenuOpen && React.createElement('div', {
-      'data-view-panel': '1',
-      role: 'dialog',
-      'aria-label': tr('ui.view.title'),
-      style: {
-        position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 13,
-        background: T.plate, border: `1px solid ${T.line}`, borderRadius: 8,
-        boxShadow: T.shadowLg, padding: 8, width: 208,
-        display: 'flex', flexDirection: 'column', gap: 6,
-      },
-    },
-      React.createElement('div', { style: { fontSize: 10, color: T.muted, fontWeight: 600 } }, tr('ui.view.directions')),
-      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 } },
-        ...viewDirs.map(([key, label]) => React.createElement('button', {
-          key, type: 'button', 'data-view': key,
-          onClick: () => {
-            viewToolsRef.current?.look(viewDirection(key as StandardView), key);
-            setViewMenuOpen(false);
-          },
-          ...btn({ size: 'xs' }, {
-             padding: '4px 6px', textAlign: 'center',
-            // 等轴 takes the last two cells, so six planes + iso make two full rows.
-            ...(key === 'iso' ? { gridColumn: 'span 2' } : {}),
-          }),
-        }, tr(label))),
-      ),
-      React.createElement('div', { style: { fontSize: 10, color: T.muted, fontWeight: 600, marginTop: 2 } }, tr('ui.view.projection')),
-      React.createElement('div', {
-        'data-view-projection': projection,
-        style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 },
-      },
-        ...([['persp', 'ui.view.persp'], ['ortho', 'ui.view.ortho']] as const).map(([mode, label]) => {
-          const active = projection === mode;
-          return React.createElement('button', {
-            key: mode, type: 'button', 'data-projection': mode, 'aria-pressed': active,
-            onClick: () => setProjection(mode),
-            // State lives in `data-on` + `--btn-accent`, never inline: an inline
-            // border/background outranks `.cad-btn:hover`, which is how these
-            // two lost their pointer feedback while looking "themed".
-            ...btn({ size: 'xs', on: active, accent: T.accent }, {
-              padding: '4px 6px', textAlign: 'center',
-              ...(active ? { fontWeight: 600 } : {}),
-            }),
-          }, tr(label));
-        }),
-      ),
-      // ── the ground (see ground.ts) ──
-      // Two mutually exclusive behaviours plus the grid, in the same menu as the
-      // views they interact with: "follow the view" is a property of how you are
-      // LOOKING at the part, not of the part.
-      React.createElement('div', { style: { fontSize: 10, color: T.muted, fontWeight: 600, marginTop: 2 } }, tr('ui.view.ground')),
-      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 } },
-        ...([['rig', 'ui.view.groundRig'], ['world', 'ui.view.groundWorld']] as const).map(([m, label]) => {
-          const active = groundMode === m;
-          return React.createElement('button', {
-            key: m, type: 'button', 'data-ground-mode': m, 'aria-pressed': active,
-            title: tr(m === 'rig' ? 'ui.view.groundRigTitle' : 'ui.view.groundWorldTitle'),
-            onClick: () => {
-              setGroundMode(m);
-              try { localStorage.setItem('cad.viewportGround', m); } catch { /* private mode */ }
-            },
-            // Same rule as 投影: `data-on` + accent var, so hover survives.
-            ...btn({ size: 'xs', on: active, accent: T.accent }, {
-              padding: '4px 6px', textAlign: 'center',
-              ...(active ? { fontWeight: 600 } : {}),
-            }),
-          }, tr(label));
-        }),
-        React.createElement('button', {
-          type: 'button', 'data-ground-grid': groundGridOn ? 'on' : 'off', 'aria-pressed': groundGridOn,
-          title: tr('ui.view.gridTitle'),
-          onClick: () => {
-            setGroundGridOn((v) => {
-              try { localStorage.setItem('cad.viewportGrid', v ? '0' : '1'); } catch { /* private mode */ }
-              return !v;
-            });
-          },
-          // `on` + accent var, not inline paint: the checkbox glyph stays as the
-          // non-colour cue, the accent adds the colour one (WCAG 1.4.1).
-          ...btn({ size: 'xs', on: groundGridOn, accent: T.accent }, {
-            padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2',
-          }),
-        }, `${groundGridOn ? '☑' : '☐'} ${tr('ui.view.grid')}`),
-        React.createElement('button', {
-          type: 'button', 'data-edges-toggle': edgesOn ? 'on' : 'off', 'aria-pressed': edgesOn,
-          title: tr('ui.view.edgesTitle'),
-          onClick: () => {
-            setEdgesOn((v) => {
-              try { localStorage.setItem('cad.viewportEdges', v ? '0' : '1'); } catch { /* private mode */ }
-              return !v;
-            });
-          },
-          ...btn({ size: 'xs', on: edgesOn, accent: T.accent }, {
-            padding: '4px 6px', textAlign: 'center', gridColumn: 'span 2',
-          }),
-        }, `${edgesOn ? '☑' : '☐'} ${tr('ui.view.edges')}`),
-      ),
-      React.createElement('div', { style: { height: 1, background: T.border, margin: '2px 0 0' } }),
-      React.createElement('button', {
-        type: 'button', 'data-view-home': '1',
-        onClick: () => { resetView(); setViewMenuOpen(false); },
-        title: tr('ui.view.homeTitle'),
-        ...btn({ size: 'xs' }, {
-           padding: '4px 8px',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-        }),
-      },
-        React.createElement('span', null, `⤾ ${tr('ui.view.home')}`),
-        React.createElement('span', { style: { fontSize: 10, color: T.muted } }, 'Home'),
-      ),
-    ),
-  );
+  const chooseGroundMode = (mode: GroundMode) => {
+    setGroundMode(mode);
+    try { localStorage.setItem('cad.viewportGround', mode); } catch { /* private mode */ }
+  };
+  const toggleGroundGrid = () => setGroundGridOn((v) => {
+    try { localStorage.setItem('cad.viewportGrid', v ? '0' : '1'); } catch { /* private mode */ }
+    return !v;
+  });
+  const toggleEdges = () => setEdgesOn((v) => {
+    try { localStorage.setItem('cad.viewportEdges', v ? '0' : '1'); } catch { /* private mode */ }
+    return !v;
+  });
 
   const ghostToggle = !machineStageActive && version && ghostVersionId && !glError
     ? React.createElement('button', {
@@ -5428,78 +5278,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       onClick: () => setCompareOn(!compareActive),
       ...btn(
         { variant: 'chip', size: 'xs', on: compareActive, accent: T.compare },
-        { position: 'absolute', right: 8, top: 66, zIndex: 8 },
+        { pointerEvents: 'auto' },
       ),
     }, `${compareActive ? '◫' : '▢'} ${tr('ui.compare.label')} ${ghostVersionId}`)
-    : null;
-
-  const bgPicker = !machineStageActive && version && !glError
-    ? React.createElement(
-      'div',
-      {
-        'data-bg-picker': '',
-        style: { position: 'absolute', right: 8, top: 36, zIndex: 8, pointerEvents: 'auto' },
-      },
-      React.createElement('button', {
-        type: 'button',
-        title: tr('ui.bg.title', { label: bg.label }),
-        'aria-label': tr('ui.bg.aria', { label: bg.label }),
-        onClick: () => setBgPickerOpen((v) => !v),
-        // A visual twin of the neighbouring 视图 pill — same plate, same type.
-        // (The ground's own colour is shown INSIDE the menu, not on the pill:
-        // filling the pill with it made the control vanish on pale grounds.)
-        ...btn({ variant: 'chip', size: 'xs', on: bgPickerOpen }),
-      }, tr('ui.bg.label')),
-      bgPickerOpen && React.createElement(
-        'div',
-        {
-          style: {
-            position: 'absolute', right: 0, top: 26, zIndex: 20,
-            display: 'flex', flexDirection: 'column', gap: 3, padding: 5,
-            background: T.chipMenu, border: `1px solid ${T.line}`,
-            borderRadius: 8, boxShadow: T.shadowSm,
-          },
-        },
-        React.createElement('button', {
-          key: 'auto',
-          type: 'button',
-          'data-bg-row': 'auto',
-          title: tr('ui.bg.autoTitle'),
-          onClick: () => { setBgChoice(null); clearBackgroundId(); setBgPickerOpen(false); },
-          // A menu ROW: the plate is the `menu` variant's job, the state is
-          // `data-on`, so hover and selection both come from CSS.
-          ...btn({ variant: 'menu', size: 'xs', on: bgChoice === null, accent: T.accent }, {
-            width: 96, padding: '0 6px', fontSize: 11,
-          }),
-        },
-          React.createElement('span', {
-            style: {
-              width: 14, height: 14, borderRadius: 4, flex: 'none',
-              border: `1px solid ${T.line}`,
-              background: `linear-gradient(135deg, ${SCENE_COLOR.groundPaper} 50%, ${SCENE_COLOR.groundMidnight} 50%)`,
-            },
-          }),
-          tr('ui.bg.auto'),
-        ),
-        VIEWPORT_BACKGROUNDS.map((option) => React.createElement('button', {
-          key: option.id,
-          type: 'button',
-          'data-bg-row': option.id,
-          title: tr('ui.bg.option', { label: option.label }),
-          onClick: () => { setBgChoice(option.id); saveBackgroundId(option.id); setBgPickerOpen(false); },
-          // `bgChoice`, not `bg`: `bg` falls back to the theme default, so keying
-          // the row off it lit 自动 AND 纸白 at the same time (two "selected" rows).
-          ...btn({ variant: 'menu', size: 'xs', on: bgChoice !== null && option.id === bgChoice, accent: T.accent }, {
-            width: 96, padding: '0 6px', fontSize: 11,
-          }),
-        },
-          React.createElement('span', {
-            style: { width: 14, height: 14, borderRadius: 4, background: option.hex, border: `1px solid ${T.line}`, flex: 'none' },
-          }),
-          option.label,
-        )),
-      ),
-    )
     : null;
 
   // Recomputed every render (the panel re-renders each poll), so a preset that
@@ -5549,7 +5330,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   };
   const navPickVersion = (partId: string, vid: string) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
   const navPickRun = (r: RunProduct) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
-  const navPickMachine = () => { muteAttention(); setKind('machine'); setRecordId(null); navClose(); };
+  const navPickMachine = () => {
+    muteAttention();
+    setKind('machine');
+    setRecordId(null);
+    setMachineView('overview');
+    navClose();
+  };
 
   const navPickFile = (path: string) => { muteAttention(); setRecent(pushRecent(`f:${path}`)); setKind('unregistered'); setRecordId(null); setFileSubject(path); setFileMeta(null); navClose(); refreshUnregistered(); };
 
@@ -5849,22 +5636,27 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       muteAttention();
       setMachineStage(false);
       setKind('machine');
-      setRecordId(null);
+      // The top navigator's 功能仿真 is a viewport selector: choosing it must
+      // actually play a simulation. Keep a run the user already picked when it
+      // is one of the machine's sim runs; otherwise select the newest playable
+      // one. The reading tab below the viewport does not go through this path.
+      setRecordId(nextTab === 'replay'
+        ? (recordId && simRuns.some((r) => r.id === recordId)
+          ? recordId
+          : (simRuns.find((r) => r.hasGeometry)?.id ?? simRuns[0]?.id ?? null))
+        : null);
       setTab(nextTab);
+      setMachineView(nextTab === 'contract' ? 'contract' : nextTab === 'replay' ? 'replay' : 'overview');
+      setContractAssembly(false);
       if (opts.evidence) { setEvidenceFilter(opts.evidence); }
       navClose();
     };
     if (machine) {
-      machineRows.push(navRow('machine', t('ui.machine.preview'), machine.name,
-        () => openMachine('overview'), kind === 'machine' && tab === 'overview'));
-      machineRows.push(navRow('machine:explode', t('ui.nav.machineExplode'),
-        tr('ui.nav.nodeMeta', { count: machine.nodes.length }),
-        () => openMachine('explode'), kind === 'machine' && tab === 'explode'));
-      if (contractRuns.length > 0) {
-        machineRows.push(navRow('machine:assembly', t('ui.nav.machineAssembly'),
-          tr('ui.nav.assemblyMeta', { check: contractRuns[0]?.id ?? '' }),
-          () => openMachine('assembly'), kind === 'machine' && tab === 'assembly'));
-      }
+      // One 3D entry for the machine: 整机演示 / 爆炸 are views inside it, not
+      // sibling rows and not page tabs. The 装配 demo lives in 契约和装配.
+      const inMachine3d = kind === 'machine' && machineView === 'overview';
+      machineRows.push(navRow('machine', t('ui.nav.machineEntry'), machine.name,
+        () => openMachine('overview'), inMachine3d));
     }
     if (machine || contractRuns.length > 0) {
       const latestCheck = contractRuns[0] ?? null;
@@ -5873,12 +5665,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           interfaces: machine?.contract.interfaces ?? 0,
           check: latestCheck ? latestCheck.id : t('ui.nav.noCheck'),
         }),
-        () => openMachine('contract'), kind === 'machine' && tab === 'contract'));
+        () => openMachine('contract'), kind === 'machine' && machineView === 'contract'));
     }
     if (simRuns.length > 0) {
       machineRows.push(navRow('machine:sim', t('ui.nav.machineSim'),
         tr('ui.nav.countMeta', { count: simRuns.length }),
-        () => openMachine('replay'), kind === 'machine' && tab === 'replay'));
+        () => openMachine('replay'), kind === 'machine' && machineView === 'replay'));
     }
 
     const body = q
@@ -6521,6 +6313,25 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         }, crumb),
         React.createElement('span', { style: { color: T.muted, flex: 'none' } }, '▾'),
       ),
+      // The one legitimate selector for what the 功能仿真 tab plays. It sits
+      // ABOVE the viewport; the list below describes the same runs and cannot
+      // change the viewport subject by being clicked.
+      kind === 'machine' && machineView === 'replay' && simRuns.length > 0 && React.createElement('select', {
+        key: 'machine-sim-run',
+        'data-machine-sim-run': '1',
+        value: simRuns.some((r) => r.id === recordId) ? recordId ?? '' : '',
+        title: tr('ui.replay.selectTitle'),
+        'aria-label': tr('ui.replay.selectTitle'),
+        onChange: (e: any) => {
+          muteAttention();
+          setRecordId(e.target.value || null);
+          setMachineView('replay');
+        },
+        style: { ...S.select, flex: '0 1 180px', minWidth: 120, maxWidth: 220 },
+      },
+        React.createElement('option', { value: '' }, tr('ui.replay.selectPlaceholder')),
+        ...simRuns.map((r) => React.createElement('option', { key: r.id, value: r.id },
+          `${r.id} · ${runTitle(r)}`))),
       kind === 'part' && currentPart?.retiredAt && React.createElement('span', {
         title: tr('ui.part.retiredBanner', { reason: currentPart.retiredReason ?? '—' }),
         style: {
@@ -6542,9 +6353,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     reviewOpen && reviewOverlay(),
 
     // ── the viewport: filled by what the product *is* ──
-    // Machine list tabs (装配清单 BOM / 证据) are tables, not another copy of
-    // the machine preview: they take the stage's height themselves.
-    !machineListMode && React.createElement(
+    // The machine page keeps the same 3D stage for every reading tab. Only the
+    // stage's own selection (machineView + viewport controls) may change what is
+    // inside it; no tab may hide it or replace it with a table.
+    React.createElement(
       'div',
       { style: stageStyle, 'data-stage': '1' },
       // Stale-version banner (DESIGN §20): the user demanded it be obvious.
@@ -6686,13 +6498,31 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         // The cube's faces are the view control: same entry point as the menu's
         // standard views, so a click and a menu item cannot drift apart.
         onLook: (view) => viewToolsRef.current?.look(viewDirection(view), view),
-        chrome: React.createElement(React.Fragment, null, viewMenu, ghostToggle, bgPicker),
-        // No `onReset` here on purpose: 复原 is the view menu's footer item (the
-        // corner chip it used to be is gone). Playback keeps the overlay chip,
-        // because that viewport has no view menu.
+        chrome: !machineStageActive && !glError
+          ? React.createElement(ViewportRightRail, {
+              backgroundId: bgChoice,
+              onPickBackground: (id: string | null) => {
+                setBgChoice(id);
+                if (id) saveBackgroundId(id); else clearBackgroundId();
+              },
+              onLook: (view) => viewToolsRef.current?.look(viewDirection(view), view),
+              onReset: resetView,
+              projection,
+              onProjection: setProjection,
+              groundMode,
+              onGroundMode: chooseGroundMode,
+              groundGridOn,
+              onGroundGridToggle: toggleGroundGrid,
+              edgesOn,
+              onEdgesToggle: toggleEdges,
+              extra: ghostToggle,
+            })
+          : null,
+        // 复原 lives in the shared view menu's footer. Playback keeps the
+        // same rail; the view cube stays a control in both.
         labels: probeLabels,
       }),
-      machineAssemblyView && React.createElement(AssemblyPlaybackView, {
+      contractAssemblyVisible && React.createElement(AssemblyPlaybackView, {
         key: `assembly-${contractRuns[0]?.id ?? 'none'}`,
         runId: contractRuns[0]?.id ?? null,
         parts: machineSpecs,
@@ -6702,6 +6532,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           setBgChoice(id);
           if (id) saveBackgroundId(id); else clearBackgroundId();
         },
+        // The demo starts from the bench table and plays through the checked
+        // assembly order when you click 装配.
+        autoPlay: true,
+        ground: benchGroundRef.current,
+        shotLabel: runShotCaption(contractRuns[0]!, t('ui.machine.assembly')),
+        onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) =>
+          openShotDraft(canvas, label, undefined, frame),
+        onToggleAssembly: () => setContractAssembly(false),
       }),
       stageRun && (stageRun.kind === 'motion' || stageRun.kind === 'physics') && stageRun.hasGeometry &&
         React.createElement(MotionPlaybackView, {
@@ -6772,15 +6610,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // and point at a problem. 测量 / 壁厚 / 剖切 / 热力图 need a stored mesh whose
     // facts a version owns; offering them here would produce numbers nothing
     // could cite (DESIGN §30.18: preview is not evidence).
-    !machineStageActive && !version && meshSource && React.createElement(
-      'div',
-      { style: toolStripStyle },
-      React.createElement('button', {
-        ...btn({ variant: 'chip', size: 'sm', strip: true }),
-        type: 'button',
-        title: tr('ui.unreg.shotTitle'),
-        onClick: () => void onScreenshot(),
-      }, `${t('ui.tool.screenshot')}${tray.length ? ` ${tray.length}` : ''}`),
+    !machineStageActive && !version && meshSource && React.createElement(ViewportToolRail, {
+      railData: { 'data-unreg-tools': '1' },
+      top: staleBanner ? 32 : 6,
+      onScreenshot: () => void onScreenshot(),
+      shotCount: tray.length,
+      shotTitle: tr('ui.unreg.shotTitle'),
+      onSaveShot,
+      shotData: { 'data-unreg-shot': '1' },
+      saveData: { 'data-unreg-save': '1' },
+    },
       React.createElement('button', {
         ...btn({ variant: 'chip', size: 'sm', strip: true, on: annotateMode, accent: ANN_PALETTE[0] }),
         type: 'button', title: annotateMode ? t('ui.tool.annotateOnTitle') : t('ui.tool.annotateTitle'),
@@ -6789,15 +6628,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
     // ── markup tools, in the viewport (top-left): these only make sense on a
     // single part version ──
-    !machineStageActive && version && React.createElement(
-      'div',
-      { style: toolStripStyle },
-      React.createElement('button', {
-        ...btn({ variant: 'chip', size: 'sm', strip: true }),
-        type: 'button',
-        title: t('ui.tool.shotTitle'),
-        onClick: () => void onScreenshot(),
-      }, `${t('ui.tool.screenshot')}${tray.length ? ` ${tray.length}` : ''}`),
+    !machineStageActive && version && React.createElement(ViewportToolRail, {
+      railData: { 'data-part-tools': '1' },
+      top: staleBanner ? 32 : 6,
+      onScreenshot: () => void onScreenshot(),
+      shotCount: tray.length,
+      onSaveShot,
+      shotData: { 'data-part-shot': '1' },
+      saveData: { 'data-part-save': '1' },
+    },
       React.createElement('button', {
         ...btn({ variant: 'chip', size: 'sm', strip: true, on: annotateMode, accent: ANN_PALETTE[0] }),
         type: 'button', title: annotateMode ? t('ui.tool.annotateOnTitle') : t('ui.tool.annotateTitle'),
@@ -6861,6 +6700,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // strip; the part's own chrome (视图/背景/对比/整机爆炸) is gated off while
     // this is on, because those controls act on the part camera.
     machinePreviewVisible && machine && React.createElement('div', {
+      key: 'machine-preview',
       'data-machine-stage': '1',
       style: {
         position: 'absolute', inset: 0, zIndex: 6, background: T.stage,
@@ -6871,7 +6711,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         ? React.createElement('div', { style: { padding: 16, fontSize: 12, color: T.muted } },
             tr('ui.machine.previewEmpty'))
         : React.createElement(PartsPreview, {
-            key: `machine-preview-${tab}`,
+            // Stable across tabs: the five reading tabs must not remount the
+            // scene (a remount reloads every STL and re-fits the camera).
+            key: 'machine-preview',
             parts: machineSpecs,
             background: bg.hex,
             backgroundId: bgChoice,
@@ -6879,43 +6721,30 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               setBgChoice(id);
               if (id) saveBackgroundId(id); else clearBackgroundId();
             },
-            label: `${machine.name} · ${machineSpecs.length}/${machine.nodes.length}`,
             shotLabel: tr('ui.machine.shot'),
             fileBase: 'machine',
-            // 整机预览 opens assembled; 爆炸视图 opens pre-exploded. The in-view
-            // Explode toggle/slider remains free to change either.
-            initialExplode: kind === 'machine' ? machineExplodeView : machineStageExplode,
+            // One 3D view: the rail's 爆炸 toggle starts/stops the explosion and
+            // its slider appears while on. The 装配 demo now lives in
+            // 契约和装配, under that bench's 截图 chip.
+            initialExplode: machineStageExplode,
             initialExplodePct: machineStageExplodePct,
             onExplodeChange: rememberExplode,
-            // On the machine page the preview IS the page: back leaves the
-            // machine and returns to the part view. When the preview was opened
-            // from a part page, the same control just closes the preview.
-            extraControls: [React.createElement('button', {
+            // The legend owns the "26/40" count and the no-version note now; the
+            // machine page has no floating warning chips over the viewport.
+            unpinned: machineUnpinned,
+            retired: machineRetired,
+            // On the machine page the preview IS the page, so there is no back
+            // chip. When the preview was opened from a part page, it is the way
+            // back to that part.
+            extraControls: kind === 'machine' ? [] : [React.createElement('button', {
               key: 'back', type: 'button', 'data-machine-stage-close': '1',
               title: tr('ui.machine.backToPartTitle'),
-              onClick: () => {
-                if (kind === 'machine') { setKind('part'); setRecordId(null); }
-                setMachineStage(false);
-              },
-              ...btn({ size: 'xs' }, {  flex: 'none' }),
+              onClick: () => setMachineStage(false),
+              ...btn({ variant: 'chip', size: 'sm', strip: true }, { flex: 'none' }),
             }, tr('ui.machine.backToPart'))],
             onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) =>
               openShotDraft(canvas, label, undefined, frame),
           }),
-      machineUnpinned > 0 && React.createElement('div', {
-        style: {
-          position: 'absolute', left: 8, top: 8, zIndex: 3, pointerEvents: 'none',
-          fontSize: 10, color: T.warn, background: T.warnSoft,
-          border: `1px solid ${T.warnLine}`, borderRadius: 4, padding: '1px 5px',
-        },
-      }, tr('ui.machine.previewUnpinned', { count: machineUnpinned })),
-      machineRetired > 0 && React.createElement('div', {
-        style: {
-          position: 'absolute', left: 8, top: machineUnpinned > 0 ? 26 : 8, zIndex: 3, pointerEvents: 'none',
-          fontSize: 10, color: T.muted, background: T.plate,
-          border: `1px solid ${T.line}`, borderRadius: 4, padding: '1px 5px',
-        },
-      }, tr('ui.machine.retiredNodes', { count: machineRetired })),
     ),
   ),            // closes the panel's createElement (children resume below)
 
@@ -7056,8 +6885,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ...tabs.map((t) => React.createElement('button', {
         key: t.id,
         type: 'button',
+        'data-tab': t.id,
         title: tr('ui.overlay.view', { label: t.label }),
-        onClick: () => { setTab(t.id); setSheet((cur) => (cur && cur !== 'tray' ? t.id : cur)); },
+        onClick: () => {
+          setTab(t.id);
+          setSheet((cur) => (cur && cur !== 'tray' ? t.id : cur));
+        },
         // The tab strip is the panel's one "which section am I in" control: it uses
         // the primitive's `tab` variant, so its states (hover/active/focus) come
         // from the stylesheet instead of being baked into a style object.
@@ -7073,9 +6906,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
 
     React.createElement('div', {
-      style: machineListMode
-        ? { ...S.details, flex: '1 1 0', minHeight: 0 }
-        : { ...S.details, flexBasis: stageBody },
+      style: { ...S.details, flexBasis: stageBody },
       ref: detailsRef,
     },
       sheet
@@ -7089,8 +6920,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       {
         style: {
           ...S.sheet,
-          bottom: (machineListMode ? SHEET_BELOW_FIXED : SHEET_BELOW_FIXED + stageBody),
-          maxHeight: `calc(100% - ${(machineListMode ? SHEET_BELOW_FIXED : SHEET_BELOW_FIXED + stageBody) + 12 + 26 + 8}px)`,
+          bottom: SHEET_BELOW_FIXED + stageBody,
+          maxHeight: `calc(100% - ${(SHEET_BELOW_FIXED + stageBody) + 12 + 26 + 8}px)`,
         },
       },
       React.createElement(

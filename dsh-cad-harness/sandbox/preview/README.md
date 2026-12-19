@@ -47,9 +47,9 @@ Open `http://127.0.0.1:4173/?w=380&h=900` in a real browser to click around.
 | `navq` | type into the navigator's search box (native setter + input event), e.g. `navq=滑座` |
 | `open` | click something after mount — a tab (`参数`, `用法`), a toolbar chip (`剖切`, `壁厚`, `测量`, `截图`) or `⤢`/`⤡`. **Comma-separated for a sequence**: `open=参数,⤢` selects the tab then expands it into the overlay |
 | `viewmenu` | `1` = open the `视图` popover as soon as its button exists. The button renders only after a version mesh is selected, so a fixed-time click races the load (and a screenshot of the closed menu looks like "nothing happened") |
-| `machine` | `1` = open the machine page (navigator → 机器 → 整机预览); the viewport `整机爆炸` chip was removed. Capture with `freezeat=` late enough that the machine's canvas is the frozen one |
-| `explodepct` | `0..100` = set the machine view's explode slider once it exists (native setter + input event, like a drag). Pair with `machine=1` (chip) or `open=整机预览,爆炸`; re-applies while the view remounts |
-| `assert=explode-entry` | the machine view is reached via 机器 → 整机预览 and renders IN the viewport: `[data-machine-stage]` inside `[data-stage]`, not `position:fixed`, no modal; the in-stage 爆炸 toggle shows the slider; `← 零件` restores the previous viewer |
+| `machine` | `1` = open the machine page (navigator → 机器 → 整机); the viewport `整机爆炸` chip was removed. Capture with `freezeat=` late enough that the machine's canvas is the frozen one |
+| `explodepct` | `0..100` = set the machine view's explode slider once it exists (native setter + input event, like a drag); clicks the 爆炸 toggle first if the slider is hidden. Pair with `machine=1`; re-applies while the view remounts |
+| `assert=explode-entry` | the machine view is reached via 机器 → 整机 and renders IN the viewport: `[data-machine-stage]` inside `[data-stage]`, not `position:fixed`, no modal; the in-stage 爆炸 toggle shows the slider; the machine page has no back chip |
 | `assert=machine-capture` | open the machine view and stop (no close) so the screenshot shows it — the visual-review twin of `assert=explode-entry`; also reports `parts loaded / drawn` from the live scene |
 | `wheel` | wheel-delta to push through OrbitControls (e.g. `-1400` zooms in) — lets a screenshot prove the scale bar re-ranges |
 | `reset` | open `视图` and click `复原视图` after the wheel, to prove the camera returns to its initial framing |
@@ -71,8 +71,9 @@ Open `http://127.0.0.1:4173/?w=380&h=900` in a real browser to click around.
 | `assert=review` | assert the queue contract: the strip under the viewport opens a list, **opening it does not move the viewport**, and choosing 看 closes the list and lands on the item's target |
 | `assert=deeplink` | with `expect=<text>`: assert `?t=<address>` landed on that object, and that an old version opened in the history state (banner present) |
 | `assert=history` | assert the gate: 5 recent versions, expanding reveals the rest (5 → 11), collapsing returns to 5 |
-| `assert=machine` | with `expect=<name>`: assert the navigator has a 机器 row, the breadcrumb names it, its tabs include 爆炸 / 装配 / 证据 (with count) / 契约, and the machine section lists the five fixed entries (no 装配清单 / 装配体) |
-| `assert=machine-contract` | the contract entry opens ONE page with the current declaration rows and the latest check |
+| `assert=machine` | with `expect=<name>`: assert the navigator has a 机器 row, the breadcrumb names it, its page tabs no longer include 概览 / 爆炸 / 装配 (契约和装配 / 回放 / 证据 with count / 导出 / 用法 remain), the 整机演示 left rail has no 装配 chip, the 零件 chip sits 4px under 背景, and the machine section lists 整机演示 / 契约和装配 / 功能仿真 (no 装配清单 / 装配体) |
+| `assert=machine-contract` | the 契约和装配 tab opens ONE page with the current declaration rows and the latest check; the bench has no floating head, shares the 视图 / 背景 / 零件 rail, starts with the parts list collapsed, puts 装配 under 截图, and (when the report has insertions) enters the assembly player with 上一步 / 自动播放 / 下一步 / step select and moves only the selected step's part off the table |
+| `assert=machine-explode` | the machine 3D view is one page (no 概览 / 爆炸 / 装配 tabs): the left rail's 爆炸 toggle reveals the slider with a % readout, no separate 调节 chip remains, and the 整机演示 left rail has no 装配 chip; the machine page has no back chip |
 | `assert=project-follow` | no `?project=`: the project selector resolves to the conversation cwd (used by the `project-follow` scenario) |
 | `assert=evidence` | click 证据 and assert the evidence table is scannable: every row carries its run id, names a version, and the same-mechanism rows (机构运动) have distinct second lines; exact-duplicate runs are reported, not failed |
 | `assert=layout` | run the layout-stability assertion: click 测量 → 壁厚 → 剖切 → 参数 → 截图 and compare **every** region's and every chip's `w/h/y` against the baseline, printing PASS/FAIL into the screenshot. Absolute- AND fixed-positioned overlays are excluded (they take no space) |

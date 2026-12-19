@@ -15,6 +15,8 @@
 
 import * as THREE from 'three';
 import { encodeGif } from './gif-encoder';
+import { downloadName } from '../shared/download-name';
+import { captureStamp } from './capture';
 
 export type AnimationFormat = 'gif' | 'webm';
 
@@ -151,7 +153,8 @@ export function downloadAnimation(blob: Blob, runId: string, extension: string):
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${runId}-playback.${extension}`;
+  // Same grammar as every other client capture: subject, action, one stamp.
+  a.download = downloadName([runId, 'playback', captureStamp()], extension);
   document.body.appendChild(a);
   a.click();
   a.remove();
