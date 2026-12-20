@@ -10721,3 +10721,119 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 行星 r060 `accept-ui machine-contract` 输出 `bench ×3.404295..., target ×3.125168...`，`seated 309×281 on table 353, max side 87.7%`，成品包围盒完全在方台内；球阀 `machine-contract` 1/1；`accept-contract-bench` 52/52、`accept-explode` 35/35、`accept-assembly-plan`、`accept-assembly-sequence`、`accept-i18n` 18/18、`accept-ui-i18n` 1/1、`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-lighting` 通过；`tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过。
 
 **影响：** `src/client/playback.ts`（`targetScale` 去掉 `min(1)`、新增 `flightScale` 与姿态插值/远起点尺寸）、`sandbox/preview/entry.tsx`（填充率 ≥75% 断言、flightScale 断言、目标描述）、`README.md`、`README.en.md`、`DESIGN.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、本记录。无后端/数据模型变更；调整展示占满程度只需改 `1.14` 边距常量（1.14 对应最长边 87.7%、方形包围盒面积 76.9%）。
+
+## 2026-12-19：模型预览侧栏四段布局、选择器与详情页签命名
+
+**触发条件：** 第 1 条（用户逐项拍板：四段纵向布局、两级主体选择器、详情页签、项目术语和三视图导出方向）+ 第 4 条（影响面板区域契约、术语表、后续 UI 实现与验收）。
+
+**要解决的问题：** 模型预览侧栏的区域名、选择器层级和页签名没有统一说法：当前存在 `整机演示 / 契约和装配 / 功能仿真` 与 `契约和装配 / 证据 / 导出 / 用法` 等页面/页签组合，项目选择器又被描述成“选一份 CAD 语料”或被误叫“子项目”，零件、装配体、整机与运行之间也没有统一的界面层级；同时需要决定三视图导出是否在项目范围内。
+
+**决策内容：**
+1. **纵向四段**：`选择栏` → `视口` → `详情区` → `状态栏`。选择栏、页签栏、状态栏固定高度；视口是唯一弹性区域；详情区可拖拽/展开、内部滚动。反馈行属于视口，不单独占第五段；待关注作为选择栏/状态栏中的 chip。
+2. **选择器层级**：第一级 `项目选择器`（包含 `cad-data/` 的工程目录，不用“子项目选择器 / 语料选择器”）、第二级 `对象选择器`（零件 / 装配体 / 整机）、上下文 `上下文选择器`（版本 / 运行）。`会话工作区` 是容器，不是选择器单元；`项目语料` 只指项目内的 `cad-data/`，不在界面上作为标签。
+3. **详情页签**：目标为五项 `概览 / 关系 / 证据 / 导出 / 用法`。原「基本」并入 `概览`（含状态摘要与基本信息），原「邻居」只作为 `关系` 页签内的分区；新增 `证据` 页签承载 run / 检查 / 仿真与过期/缺口。`关系` 只讲声明关系，`证据` 只讲验证；完整报告不放进概览。
+4. **状态栏**：固定单行，放判定、对象身份、证据来源和待关注入口；长文用省略号 + tooltip/展开，不使用自动滚动字幕，关键判定常驻可见。
+5. **导出边界**：对象是零件时导出零件，对象是整机时导出整机与全部零件；目标包含 `三视图图片`（top / front / side 正交渲染，可附 iso），仅作图片，不包含尺寸标注、隐藏线、标题栏、公差。`工程三视图 / 工程图` 不在当前范围，另需单独决策；整机导出的“全部零件”是每个零件的几何文件还是视图图片、三视图的投影制式/拼版方式在实现前确认。
+6. **文档**：`docs/dev/TERMINOLOGY.md` 新增 §1.1 目标命名，`docs/dev/VIEWPORT-CHROME.md` 新增 §11 目标布局；两处均标注“2026-12-19 对齐，待实现”，实现完成前现有契约仍描述当前行为。
+
+**理由：** 用户需要的是一条稳定的纵向信息主线：先选项目与对象，再看模型，再读状态/关系/证据，最后看一行状态摘要。两级主体选择 + 上下文版本/运行避免把版本和运行混进对象；页签按内容职责拆分，避免“页签变成第二套选择器”；`项目` 是用户理解的工程目录，`工作区` 是插件运行容器，`语料` 是项目内部数据，三者分开才能在插件用户场景下说清楚。三视图先限定为渲染图片，和现有“不做工业工程图”的项目边界保持一致。
+
+**依据：** 用户 2026-12-19 对话逐项确认；现状与约束见 [VIEWPORT-CHROME.md](dev/VIEWPORT-CHROME.md) §8（三类分离、页签只读、视口唯一弹性）、[TERMINOLOGY.md](dev/TERMINOLOGY.md) 与 [ISSUES-2026-12-19.md](dev/ISSUES-2026-12-19.md) UI-01；项目边界见 [limits.md](user/limits.md)（不提供工程图）；零件渲染入口 `renderStlViews` 已提供 top / front / side / iso，装配渲染入口 `renderAssemblyViews` 提供 iso / front / side；三视图图片可复用这些能力。尚未实现，无运行结果可引用。
+
+**影响：** 文档改动为 `docs/dev/TERMINOLOGY.md`（§1.1 目标命名表）、`docs/dev/VIEWPORT-CHROME.md`（§11 目标布局）、本记录；`docs/dev/TODO.md` 的 U25 记录已对齐到该方向。后续实现涉及 `src/client/panel.ts`、`src/client/playback.ts`、`src/client/i18n.ts`、`src/client/bench-view.tsx` 及相关 `accept-ui` 场景；当前未改代码、未改验收，现有实现与验收仍按旧页签/区域行为通过。
+
+
+## 2026-12-19（续）：四段侧栏、选择器与五个详情页签落地
+
+**触发条件：** 第 4 条（落实上一条决策；影响面板布局、选择器、页签、导出分工、测试与用户文档）。
+
+**要解决的问题：** 上一条只把目标布局写进文档，代码仍是旧的单行工作区选择 + 面包屑、旧页签（契约和装配 / 证据 / 导出 / 用法）和视口下方的独立反馈行；需要把已对齐的四段布局与命名落到真实面板，同时保持“页签只读、视口唯一弹性、不改相机”的既有约束。
+
+**决策内容 / 落地：**
+- `src/client/panel.ts`：面板改为四个在流区域 `选择栏 → 视口 → 详情区 → 状态栏`。选择栏包含 `项目选择器`（`data-project-select`）、`对象选择器`（`data-object-select`；机器 + 活跃零件）、`上下文选择器`（`data-context-select`；零件版本 / 运行、运行上下文、机器视图）；导航按钮保留为高级搜索入口，`data-machine-sim-run` 保留为功能仿真运行选择器。旧面包屑文本保留为视觉隐藏的可访问文本，原有导航和深链不变。
+- `视口` 外包 `data-viewport-region`，`25px` 模式反馈行移到视口内部底边（`data-feedback` 仍是固定高度），不再单独占纵向区域；`data-stage` 仍是画布区域，恢复/剖切/装配视图等行为不变。
+- `详情区` 外包 `data-details-region`（页签栏 + 详情正文），支持原拖拽 / 展开；页签改为 `概览 / 关系 / 证据 / 导出 / 用法`，机器 / 零件 / 运行页统一；未登记页保留 `概览 / 用法`。页签只换正文，不改 `kind`、`machineView`、场景、canvas 或相机；功能仿真进入时下方仍显示运行列表（通过 `evidence` 页签在 replay 模式显示 `replayBody`）。
+- 内容：`概览` 增加当前判定、材料 / 工艺（来自装配节点）；新增 `partRelations` / `machineRelations` / `runRelations`（接口、邻居、宿主、装配归属、装配节点和主机；机器 `关系` 复用契约声明与最新检查）；`证据` 复用证据表 / 报告；`导出` 拆分：零件只导出该版本几何格式，整机导出项目 ZIP + 整机 STL + BOM CSV；`用法` 沿用上下文帮助。
+- `状态栏` 加 `data-status-bar`；`待关注` 从在流条改为选择栏里的 chip + 绝对定位收件浮层；`src/client/i18n.ts` 新增 `ui.tab.relations`、`ui.select.*`、`ui.relations.*`，项目工具提示改为用户可读的“包含 CAD 数据的文件夹”。`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README*.md` 同步为落地状态；`docs/dev/ISSUES-2026-12-19.md` 保持只记录问题。
+- 验收：更新并新增 `sandbox/preview/entry.tsx` 的 `machine` / `machine-tabs` / `machine-explode` / `assembly-hide` 断言；新增 `assert=selection` 与 `accept-ui` 场景 `selection-bar`；更新 `accept-ui` 的 `section` 右 rail（允许 `零件 / 分析` 额外 chip）与 `assembly-hide` 先展开零件 chip。
+
+**理由：** 四段区域让选择、观看、阅读和摘要各有唯一职责；版本 / 运行作为上下文而不是对象，避免“页签或列表变成第二套选择器”；拆分导出让“导零件”和“导整机”不再混在同一个导出列表里。
+
+**依据：** 用户 2026-12-19 授权“开始实现”；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1；`accept-ui` 完整一轮 42/43（1 个 attention skip），唯一失败 `webgl-recover` 立即单跑通过，随后最终定向回归 `project-follow / machine / machine-contract / machine-tabs / machine-explode / selection-bar / section / assembly-hide / webgl-recover / section-free` 10/10 通过；`selection-bar` 校验项目 / 对象 / 上下文选择器、五页签、视口内反馈行和独立状态栏。
+
+**影响：** `src/client/panel.ts`、`src/client/i18n.ts`、`sandbox/preview/entry.tsx`、`scripts/accept-ui.mjs`、`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`docs/dev/TODO.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无后端 / 数据模型 / 动作 id 变化；`三视图图片` 导出、整机“所有零件图”打包粒度仍未实现（投影制式 / 拼版 / 单或多文件待确认，见 VIEWPORT-CHROME §11.3），工程图仍不在范围。
+
+## 2026-12-19（续三）：选择栏收回到两个选择器（项目 / 对象）
+
+**触发条件：** 第 1 条（用户指出“选择栏，你开倒车了，这个我们之前就明确弱化版本概念，只放两个选择器，一个选项目，一个选对象，这个不如改前”）+ 第 4 条（影响选择栏、运行选择器位置、测试与文档）。
+
+**要解决的问题：** 上一条实现把版本 / 运行 / 机器视图做成选择栏的第三级 `data-context-select`，违背用户早先“弱化版本概念、选择栏只放两个选择器”的决定；选择栏在正常模式下多出一个选择器，机器功能仿真模式下还出现另一个运行选择器。
+
+**决策内容：**
+- 选择栏只保留 **项目选择器 + 对象选择器** 两个 `<select>`；删除 `data-context-select` 及其版本 / 运行 / 机器视图选项，项目选择器和对象选择器的职责不变。
+- 版本 / 运行继续从导航浮层（搜索按钮）选择；对象选择器切换后按既有规则进入该对象的最新记录（零件最新版本 / 整机概览）。选择栏不再承担版本选择。
+- 功能仿真的 `data-machine-sim-run` 选择器从选择栏移到视口内顶部（绝对定位，居中），作为功能仿真视口的播放控制保留；它不进入选择栏。
+- 同步删除不再使用的 `ui.select.context / versions / runs / views` i18n key；更新 `selection-bar` 断言为“选择栏恰有两个 select、无 `data-context-select`”，并保留导航浮层与运行选择器测试。
+
+**理由：** 版本是记录而不是顶层对象；把版本 / 运行放进选择栏会把“选对象”和“选哪一次记录”混为一谈，也让选择栏在窄宽度下多一个控件。导航浮层已承担精确的版本 / 运行跳转，选择栏保持两级选择即可。功能仿真运行选择器是播放控制，属于视口。
+
+**依据：** 用户 2026-12-19 明确纠正；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1；`accept-ui` 定向回归 `layout-380 / layout-320 / machine / machine-contract / machine-tabs / machine-explode / selection-bar / contract-bench / replay-selector` 9/9 通过，其中 `selection-bar` 校验选择栏恰有两个选择器且无上下文选择器。
+
+**影响：** `src/client/panel.ts`、`src/client/i18n.ts`、`sandbox/preview/entry.tsx`、`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`docs/dev/TODO.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无后端 / 数据模型 / 动作 id 变化；三视图图片导出与整机“所有零件图”打包粒度仍待确认（VIEWPORT-CHROME §11.3）。
+
+## 2026-12-19（续四）：对象选择器收回机器内部的三个视图入口
+
+**触发条件：** 第 1 条（用户指出删掉上下文选择器后，机器里的整机预览 / 契约和装配 / 仿真验证没有入口，“之前对象选择器已经打磨得相当好了，你这个回退后退回了原始状态”）+ 第 4 条（影响对象选择器选项、机器视图入口、测试与文档）。
+
+**要解决的问题：** 续三把选择栏收回两个选择器时，也把原本放在上下文选择器里的机器视图入口删掉了；选择栏虽然只剩两个选择器，但整机演示 / 契约和装配 / 功能仿真在对象选择器里没有入口，只剩导航浮层里的路径。
+
+**决策内容：**
+- 选择栏不变：仍只有 **项目选择器 + 对象选择器** 两个 `<select>`，不恢复 `data-context-select`。
+- 对象选择器的整机 optgroup 列出四个入口：`整机`（机器名）、`整机演示`、`契约和装配`、`功能仿真`。后者分别调用 `navPickMachineView('overview' / 'contract' / 'replay')`；选中机器页时对象选择器的值映射为 `machine:<machineView>`，因此三个视图入口会正确高亮。
+- 机器 / 零件页的版本与运行仍从导航浮层进入；功能仿真运行选择器仍留在视口内。机器的“证据”等页签仍在详情区。
+- 同步更新 `selection-bar` 断言：对象选择器必须包含三个机器视图入口，并实际选择 `契约和装配` 验证进入机器关系视图（`data-tab="relations"` 激活）；`selection-bar` 仍断言选择栏恰有两个 select 且无上下文选择器。
+
+**理由：** 机器内部视图是对象选择器的“对象内容”，不是第三个选择器；把它们收回到对象选择器的整机组，既保持选择栏两个选择器，也恢复整机演示 / 契约和装配 / 功能仿真的一级入口。版本 / 运行仍是记录，留在导航浮层；功能仿真运行仍是播放控制，放在视口内。
+
+**依据：** 用户 2026-12-19 纠正；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui` 定向回归 `layout-380 / machine / machine-contract / machine-tabs / machine-explode / selection-bar / replay-selector` 7/7 通过（`machine-explode` 由名称前缀匹配一并跑过）；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
+
+**影响：** `src/client/panel.ts`（对象选择器整机组、`selectedObjectId` 映射、切换处理）、`sandbox/preview/entry.tsx`（`selection-bar` 断言）、`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无新增选择器、无后端 / 数据模型 / 动作 id 变化；版本 / 运行仍在导航浮层，三视图图片导出仍待确认。
+
+## 2026-12-19（续五）：对象选择器恢复为之前的导航浮层按钮
+
+**触发条件：** 第 1 条（用户指出“对象选择器真的不能恢复到之前的样子么？之前的那个我们打磨出来的挺满意的”）+ 第 4 条（影响选择栏对象选择器、机器视图 / 版本 / 运行入口、测试与文档）。
+
+**要解决的问题：** 续四把对象选择器做成了原生 `<select>`，即使列了整机三个视图，也丢掉了之前打磨过的对象选择器体验：显示当前位置的面包屑按钮 + 可搜索的导航浮层（最近 / 机器 / 零件 / 运行 / 已注销 / 未登记 / 版本）。用户明确希望恢复之前那个。
+
+**决策内容：**
+- **恢复之前的对象选择器**：选择栏里第二级改为原来的面包屑按钮（`data-object-select`），显示当前对象，点击打开既有导航浮层；搜索、最近、机器、零件、运行、已注销、未登记、版本及其键盘 / 分组 / 图标全部沿用原实现。
+- 选择栏不再使用原生对象 `<select>`；第一级项目选择器仍是下拉。仍然只有两个选择器（项目下拉 + 对象选择器按钮），没有恢复 `data-context-select`。
+- 机器入口回到导航浮层的机器段：`整机演示` / `契约和装配` / `功能仿真`；零件、版本、运行也在同一浮层。功能仿真运行选择器继续放在视口内。
+- `selection-bar` 断言改为：选择栏只有一个 `<select>`（项目）+ 一个 `data-object-select` 按钮；点击对象按钮打开导航浮层，机器段包含三个入口、零件段存在，点 `契约和装配` 后机器关系页签激活。
+- 删除不再使用的 `ui.select.placeholder` / `ui.select.machineOption`；`ui.select.object` 保留为对象按钮的 title 文案。
+
+**理由：** 之前那个对象选择器经过多轮打磨：一个按钮同时承担“我现在在哪”和“选择对象 / 机器视图 / 版本 / 运行”的入口，既满足选择栏两级结构，也不把版本 / 运行 / 机器视图塞进第三个控件。原生 `<select>` 是能力倒退，应恢复原交互。
+
+**依据：** 用户 2026-12-19 纠正；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui` 定向回归 `layout-320 / machine / machine-contract / machine-tabs / machine-explode / navrows / selection-bar / recent / replay-selector` 9/9 通过；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
+
+**影响：** `src/client/panel.ts`（对象按钮 / 移除原生对象 select 与 option 派生）、`src/client/i18n.ts`（清理未用 key）、`sandbox/preview/entry.tsx`（`selection-bar` 断言导航浮层）、`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无后端 / 数据模型 / 导航动作变化；三视图图片导出仍待确认。
+
+## 2026-12-20：默认对象优先落在整机预览
+
+**触发条件：** 第 1 条（用户提出：机器里已有内容时默认放整机预览，没有整机预览则默认哪个都可以；机器没有内容时默认零件中的第一个）+ 第 4 条（影响默认选择、项目切换、验收场景与用户文档）。
+
+**要解决的问题：** 面板此前在项目加载后总是把对象选择器的默认值落在第一个活跃零件，即使项目已有装配清单和可用的整机预览；用户希望打开项目时先看到整机。
+
+**决策内容：**
+- 定义“有可用的整机预览”为：装配清单能解析成机器，且至少有一个已固定、未注销的节点可组成整机预览（`machineSpecs.length > 0`）。首次打开（没有 `?t=` 深链、没有最近记录恢复、没有 agent 目标、用户尚未手选）时，默认对象为 `整机演示`（`kind='machine'`、`machineView='overview'`、`tab='overview'`、`recordId=null`）。
+- 没有可用整机预览（无装配清单 / 无可解析节点 / 全部已注销）时，保持既有“第一个活跃零件”的默认，符合用户“没有整机预览则默认哪个都可以”的要求。
+- 默认每个项目只判断一次，并在切换项目时重置；用户回到曾打开过的项目会重新得到该项目自己的默认。显式来源（深链、最近记录、agent 目标、用户选择）优先，默认绝不覆盖明确选择。
+- 装配清单的异步加载用 `machineProject` 标记其所属项目，避免项目切换时旧机器的预览状态被误用于新项目的默认判断。
+- 选择栏结构不变：项目下拉 + 对象选择器（面包屑按钮 / 导航浮层）；版本、运行、机器视图都在对象选择器浮层内。功能仿真运行选择器仍在视口内。
+- 验收：新增 `accept-ui default-object` 场景，检查全新打开落在机器预览且导航浮层中 `整机演示` 行为当前对象；`rerun-check` 先等待 `?t=` 深链落地再打开导航，避免深链应用关闭已打开的浮层造成的竞态。
+
+**理由：** 机器是对象，不是零件的附属视图；项目已有可用整机预览时，先看整体比先看任意一个零件更符合“机器中已有内容”的语义。没有可渲染的预览时强行进入空机器页没有收益，因此回退到既有的第一个活跃零件默认。
+
+**依据：** 用户 2026-12-20 明确要求；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui` 完整一轮 OK 43/44（1 个 `attention` skip），新增 `default-object` 通过；补上项目切换重置后在当前构建上定向回归 `project-follow / machine / machine-contract / machine-tabs / machine-explode / selection-bar / default-object / recent / rerun-check / explode-floor` 10/10 通过；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
+
+**影响：** `src/client/panel.ts`（机器加载项目标记、默认对象一次性判断、显式选择标记与项目切换重置）、`sandbox/preview/entry.tsx`（新增 `default-object` 断言、稳定 `rerun-check` 深链顺序）、`scripts/accept-ui.mjs`（新增场景）、`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无后端 / 数据模型 / 选择栏结构变化；三视图图片导出仍待确认。

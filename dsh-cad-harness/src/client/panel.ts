@@ -660,7 +660,7 @@ const S: Record<string, React.CSSProperties> = {
     padding: '4px 8px', borderRadius: 6, fontSize: 11, lineHeight: 1.35,
     background: T.warnSoft, border: `1px solid ${T.warnLine}`, color: T.warnInk,
   },
-  bar: { display: 'flex', alignItems: 'center', gap: 5, flex: 'none', flexWrap: 'wrap' },
+  bar: { display: 'flex', alignItems: 'center', gap: 5, flex: 'none', flexWrap: 'nowrap', minWidth: 0 },
   // Every region except the viewport keeps a fixed footprint. The viewport is
   // the only flexible one, so a mode toggle, a hint or an opened disclosure must
   // never resize it: resizing re-fits the camera (aspect changes) and the model
@@ -834,6 +834,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [attentionMuted, setAttentionMuted] = useState('');
   /** Who owns the current selection: the human's own gesture, or an agent target. */
   const selectionSourceRef = useRef<'user' | 'agent'>('agent');
+  /** True once an address / target / human gesture decided the initial object. */
+  const explicitSelectionRef = useRef(false);
+  /** Project whose one-shot default object already ran. */
+  const defaultMachineAppliedForRef = useRef('');
   /** Latest tab info (visible? expanded?), readable from effects. */
   const tabInfoRef = useRef<any>(null);
   tabInfoRef.current = tabInfo;
@@ -1199,13 +1203,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const stageW = Math.max(120, p.clientWidth - padX);
       // In-flow rows: browse 26, feedback 20, strip 26, band 23 — the tools live
       // INSIDE the viewport, so they no longer cost layout height.
-      const fixed = 26 + 25 + 26 + 23;
-      const gaps = 5 * 5;                     // six in-flow children
+      // In-flow regions: selection bar, viewport (canvas + feedback), details
+      // (tab strip + body), status bar. The feedback row is inside the viewport.
+      const FEEDBACK_H = 25;
+      const fixed = 26 + 26 + 23;             // selection + tab strip + status
+      const gaps = 3 * 5;                     // four in-flow children
       const avail = p.clientHeight - padY - gaps - fixed;
       setStageW(Math.round(stageW));
       setStageAvail(avail);
-      // Default: the body takes everything above a 4:3 viewport.
-      setAutoBodyH(Math.max(BODY_MIN_PX, Math.round(avail - stageW * VIEWPORT_RATIO_DEFAULT)));
+      // Default: the body takes everything above a 4:3 canvas.
+      setAutoBodyH(Math.max(BODY_MIN_PX, Math.round(avail - stageW * VIEWPORT_RATIO_DEFAULT - FEEDBACK_H)));
     };
     compute();
     const ro = new ResizeObserver(compute);
@@ -1216,7 +1223,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   /** Splitter's upper limit: a 16:9 viewport — flatter than that is pure model loss. */
   const bodyMax = Math.max(
     autoBodyH,
-    Math.round(stageAvail - (panelRef.current?.clientWidth ?? 355) * VIEWPORT_RATIO_MIN),
+    Math.round(stageAvail - (panelRef.current?.clientWidth ?? 355) * VIEWPORT_RATIO_MIN - 25),
   );
   useEffect(() => {
     if (bodyH === null) return;
@@ -1252,6 +1259,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [unregError, setUnregError] = useState<string | null>(null);
   // The machine the assembly manifest describes (null: no manifest).
   const [machine, setMachine] = useState<Machine | null>(null);
+  // Which project the loaded machine belongs to; '' while a fetch is in flight.
+  const [machineProject, setMachineProject] = useState('');
   // Whole-machine 3D view. This is NOT a run: it is assembled from the
   // contract's part@version nodes, so a project with no assembly run (the
   // winder has 12 assembly-CHECK runs and zero geometry runs) still has a
@@ -1319,6 +1328,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   /** Manual navigation yields the strip but keeps the row in the inbox. */
   const muteAttention = () => {
     selectionSourceRef.current = 'user';
+    explicitSelectionRef.current = true;
     const top = attentionLive[0];
     if (top) setAttentionMuted(top.key);
   };
@@ -1366,6 +1376,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // cite one body — see `isMachineEvidence` for why the old ≥2-parts rule hid
   // the pitcher pump's fluid run from this page.
   const machineRuns = allRuns.filter((r) => isMachineEvidence(r, ownersOfRun(r).size));
+  // Material / process facts are declared on the machine's part nodes; the
+  // overview shows them for the selected part when a manifest is present.
+  const currentPartNodes = currentPart ? (machine?.nodes ?? []).filter((n) => n.part === currentPart.name) : [];
+  const currentPartMaterial = [...new Set(currentPartNodes.map((n) => n.material).filter((x): x is string => Boolean(x)))];
+  const currentPartProcess = [...new Set(currentPartNodes.map((n) => n.process?.id).filter((x): x is string => Boolean(x)))];
 
   /**
    * The subject's history: its revisions plus the runs that touched it. While
@@ -1508,6 +1523,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const owner = list.find((p) => p.versions.some((v) => v.id === pending));
       if (owner) {
         pendingFocusRef.current = null;
+        explicitSelectionRef.current = true;
         setKind('part');
         setSubjectId(owner.id);
         setRecordId(pending);
@@ -1524,6 +1540,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         .find((r) => r.id === nav.runId) ?? null;
       if (run) {
         pendingNavRef.current = null;
+        explicitSelectionRef.current = true;
         setKind(browseKindOf(run));
         setSubjectId(SCENE);
         setRecordId(run.id);
@@ -1532,6 +1549,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       const owner = list.find((p) => p.id === nav.partId);
       if (owner) {
         pendingNavRef.current = null;
+        explicitSelectionRef.current = true;
         setKind('part');
         setSubjectId(owner.id);
         setRecordId(nav.versionId && owner.versions.some((v) => v.id === nav.versionId)
@@ -1551,12 +1569,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // what it is building. Read once per project; a missing manifest is a normal
   // state (a project may not have an assembly yet), not an error.
   useEffect(() => {
-    if (!workspaceCwd) { setMachine(null); return; }
+    if (!workspaceCwd) { setMachine(null); setMachineProject(''); return; }
     let dead = false;
+    setMachineProject('');
     fetch(withProject('/api/cad/assembly/manifest'))
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!dead) setMachine(parseMachine(d)); })
-      .catch(() => { if (!dead) setMachine(null); });
+      .then((d) => {
+        if (dead) return;
+        setMachine(parseMachine(d));
+        setMachineProject(workspaceCwd);
+      })
+      .catch(() => {
+        if (dead) return;
+        setMachine(null);
+        setMachineProject(workspaceCwd);
+      });
     return () => { dead = true; };
   }, [sessionDir, workspaceCwd, scopeTick]);
 
@@ -1941,6 +1968,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setFileMeta(null);
     void refreshProducts();
   }, [workspaces, workspacesReady, defaultProject, workspaceCwd]);
+
+  // A project change starts a fresh default decision: explicit selections from
+  // the previous corpus must not suppress this corpus's default object, and a
+  // project revisited later gets its own one-shot default again.
+  useEffect(() => {
+    explicitSelectionRef.current = false;
+    defaultMachineAppliedForRef.current = '';
+  }, [workspaceCwd]);
 
   // (Re)build the Three.js scene whenever the selected *version* changes.
   // Run products render through their own view instead.
@@ -4113,28 +4148,33 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // content is exclusive, so the section's inputs are never mounted twice.
   const tabs: { id: string; label: string }[] = kind === 'machine'
     ? [
-      // The 3D machine views (整机预览 / 爆炸 / 装配) are switched from the
-      // viewport's left rail; they are not page tabs.
-      { id: 'contract', label: t('ui.tab.contract') },
-      // 功能仿真 is now a viewport mode reached from the top navigator; it still
-      // shows the run list below, but there is no duplicate reading-tab button.
+      // The 3D machine views are switched from the viewport / context selector;
+      // they are not page tabs. The reading surface is the same five tabs for
+      // every object (2026-12-19 redesign).
+      { id: 'overview', label: t('ui.tab.overview') },
+      { id: 'relations', label: t('ui.tab.relations') },
       { id: 'evidence', label: `${t('ui.tab.evidence')}${machineRuns.length ? ` ${machineRuns.length}` : ''}` },
       { id: 'export', label: t('ui.tab.export') },
       { id: 'help', label: t('ui.tab.help') },
     ]
-    : version
+    : kind === 'part'
     ? [
       { id: 'overview', label: t('ui.tab.overview') },
-      // The part's whole evidence, not only the runs that named THIS revision:
-      // that narrower list stays in 验证.
+      { id: 'relations', label: t('ui.tab.relations') },
       { id: 'evidence', label: `${t('ui.tab.evidence')}${currentPart?.runs.length ? ` ${currentPart.runs.length}` : ''}` },
       { id: 'export', label: t('ui.tab.export') },
       { id: 'help', label: t('ui.tab.help') },
     ]
+    : kind === 'unregistered'
+    ? [
+      { id: 'overview', label: t('ui.tab.overview') },
+      { id: 'help', label: t('ui.tab.help') },
+    ]
     : [
       { id: 'overview', label: t('ui.tab.overview') },
-      ...(run ? [{ id: 'report', label: t('ui.tab.report') }] : []),
-      ...(run?.hasGeometry ? [{ id: 'geometry', label: `${t('ui.tab.geometry')} ${run.parts.length}` }] : []),
+      { id: 'relations', label: t('ui.tab.relations') },
+      { id: 'evidence', label: t('ui.tab.evidence') },
+      { id: 'export', label: t('ui.tab.export') },
       { id: 'help', label: t('ui.tab.help') },
     ];
   const tabLabel = (id: string): string => (id === 'tray'
@@ -4395,6 +4435,25 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       color: n.color,
     }));
   const machineUnpinned = (machine?.nodes ?? []).length - machineSpecs.length - machineRetired;
+
+  // Default object (2026-12-20): a project whose machine has a usable preview
+  // opens on 整机演示, not on its first part. A project with no preview keeps
+  // the existing first-active-part default. This is one-shot per project and
+  // yields to a deep link, a restored recent address, an agent target, or a
+  // human pick that arrived while the manifest was loading.
+  useEffect(() => {
+    if (!workspaceCwd || machineProject !== workspaceCwd || machineSpecs.length === 0) return;
+    if (defaultMachineAppliedForRef.current === workspaceCwd) return;
+    defaultMachineAppliedForRef.current = workspaceCwd;
+    if (explicitSelectionRef.current || pendingNavRef.current || pendingFocusRef.current
+      || selectionSourceRef.current === 'user') return;
+    setKind('machine');
+    setMachineView('overview');
+    setMachineStage(false);
+    setRecordId(null);
+    setTab('overview');
+    setContractAssembly(false);
+  }, [workspaceCwd, machineProject, machineSpecs.length]);
 
   /**
    * The contract bench (DECISION-LOG 2026-12-15). An assembly-check run has no
@@ -4858,7 +4917,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     'div',
     { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
     React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-      ...projectExportButtons()),
+      ...projectExportButtons(),
+      machine && React.createElement('button', {
+        key: 'project-bom', type: 'button', ...btn({ size: 'xs' }),
+        title: t('ui.machine.bomTitle'),
+        'data-bom-csv': '1',
+        onClick: exportBom,
+      }, t('ui.machine.bom'))),
     React.createElement('span', { style: S.hint },
       t('panel.projectStlNote')),
   );
@@ -4872,9 +4937,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       onClick: () => { if (version) void downloadExport(withProject(`/api/cad/export?v=${version.id}&format=${fmt}`)); },
     }, fmt.toUpperCase())),
     React.createElement('span', { style: S.hint }, t('panel.exportGeometry')),
-    React.createElement('div', { key: '__project-sep', style: { width: '100%', height: 0, borderTop: `1px solid ${T.border}`, margin: '2px 0' } }),
-    React.createElement('span', { key: '__project-label', style: { ...S.hint, fontWeight: 600, color: T.soft } }, t('panel.projectLabel')),
-    ...projectExportButtons(),
   );
 
   /**
@@ -5034,25 +5096,127 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     )),
   );
 
+  /** A compact key/value row shared by the relation views. */
+  const relationRow = (key: string, ...children: React.ReactNode[]) => React.createElement('div', {
+    key,
+    style: {
+      display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0,
+      padding: '2px 0', borderBottom: `1px solid ${T.divider}`,
+      fontSize: 11, lineHeight: 1.45, color: T.ink,
+    },
+  }, ...children);
+
+  /** The version/run list shown under 关系 for a run context. */
+  const runRelations = () => {
+    if (!run) return React.createElement('div', { style: S.hint }, t('ui.relations.noRun'));
+    return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 5 } },
+      React.createElement('div', { style: S.hint }, t('ui.relations.runSources')),
+      sourceVersionChips(run),
+    );
+  };
+
+  /** How the selected part sits in the machine: its nodes, hosts and declared interfaces. */
+  const partRelations = () => {
+    if (!currentPart) return React.createElement('div', { style: S.hint }, t('ui.relations.noPart'));
+    if (!machine) return React.createElement('div', { style: S.hint }, t('ui.relations.noMachine'));
+    const nodes = machine.nodes.filter((n) => n.part === currentPart.name);
+    if (nodes.length === 0) return React.createElement('div', { style: S.hint }, t('ui.relations.notInMachine'));
+    const nodeIds = new Set(nodes.map((n) => n.id));
+    const endpoint = (s: string) => s.split('.')[0] ?? s;
+    const ifaces = machine.interfaces.filter((it) => nodeIds.has(endpoint(it.a)) || nodeIds.has(endpoint(it.b)));
+    return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+      React.createElement('div', { style: { fontSize: 11, fontWeight: 600, color: T.ink } }, t('ui.relations.nodes')),
+      ...nodes.map((n) => relationRow(`node-${n.id}`,
+        React.createElement('span', { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+          `${n.id} · ${n.part}`),
+        React.createElement('span', { style: { flex: 'none', color: T.muted, fontSize: 10 } },
+          n.version ?? t('ui.relations.versionMissing')),
+        n.attachedTo && React.createElement('span', { style: { flex: 'none', color: T.muted, fontSize: 10 } },
+          t('ui.relations.attachedTo', { host: n.attachedTo })),
+      )),
+      React.createElement('div', { style: { fontSize: 11, fontWeight: 600, color: T.ink, marginTop: 2 } }, t('ui.relations.interfaces')),
+      ifaces.length === 0
+        ? React.createElement('div', { style: S.hint }, t('ui.relations.noInterfaces'))
+        : React.createElement('div', { style: { display: 'flex', flexDirection: 'column' } },
+          ...ifaces.map((it) => relationRow(`iface-${it.id}`,
+            React.createElement('span', { style: { flex: 'none', fontWeight: 600, minWidth: 26 } }, it.id),
+            React.createElement('span', { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: it.note ?? '' },
+              `${it.a} ↔ ${it.b}`),
+            React.createElement('span', { style: { flex: 'none', color: T.muted, fontSize: 10 } },
+              [it.type, it.severity].filter(Boolean).join(' · ')),
+            it.tolerance && React.createElement('span', { style: { flex: 'none', color: T.soft, fontSize: 10 } },
+              reqText({ min: it.tolerance.min, max: it.tolerance.max })),
+          )),
+        ),
+    );
+  };
+
+  /** The machine's relation view: the declared contract plus the node/host map. */
+  const machineRelations = () => React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+    machineContract(),
+    React.createElement('div', { style: { fontSize: 11, fontWeight: 600, color: T.ink, marginTop: 2 } }, t('ui.relations.nodes')),
+    ...(machine?.nodes ?? []).map((n) => relationRow(`machine-node-${n.id}`,
+      React.createElement('span', { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+        `${n.id} · ${n.part}`),
+      React.createElement('span', { style: { flex: 'none', color: T.muted, fontSize: 10 } },
+        n.version ?? t('ui.relations.versionMissing')),
+      n.attachedTo && React.createElement('span', { style: { flex: 'none', color: T.muted, fontSize: 10 } },
+        t('ui.relations.attachedTo', { host: n.attachedTo })),
+    )),
+  );
+
+  const runReportSection = () => {
+    if (!run) return null;
+    const body = runReportBody(run);
+    const notice = run.staleVersionIds?.length
+      ? React.createElement('div', {
+        style: { background: T.warnWash, border: `1px solid ${T.warn}`,
+          borderRadius: 6, padding: '4px 8px', fontSize: 12, fontWeight: 600,
+          color: T.warnInk, marginBottom: 4 },
+      }, tr('ui.run.staleBanner', { versions: run.staleVersionIds.join(', ') }))
+      : null;
+    return React.createElement('div', null, notice, body);
+  };
+
+  const runGeometrySection = () => run
+    ? React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+      ...run.parts.map((name) => React.createElement('button', {
+        key: name, type: 'button', ...btn({ size: 'xs' }),
+        title: tr('ui.download.title', { name: `${run.id}_${name}.stl` }),
+        onClick: () => { window.location.href = withProject(`/api/cad/run/stl?id=${run.id}&part=${encodeURIComponent(name)}`); },
+      }, `${name}.stl`)))
+    : null;
+
   const sectionBody = (id: string): React.ReactNode => {
     if (kind === 'unregistered') return unregisteredBody();
     // The machine's own page: these must be answered BEFORE the generic overview,
     // which would otherwise render the selected run's card as "the machine".
     if (kind === 'machine' && id === 'overview') return machineOverview();
-    if (kind === 'machine' && id === 'evidence') return evidenceBody('machine');
+    if (kind === 'machine' && (id === 'relations' || id === 'contract')) return machineRelations();
+    if (kind === 'machine' && id === 'evidence') return machineView === 'replay' ? replayBody() : evidenceBody('machine');
     if (kind === 'machine' && id === 'replay') return replayBody();
-    if (kind === 'machine' && id === 'contract') return machineContract();
     if (kind === 'machine' && id === 'export') return projectExportRow();
     if (id === 'tray') return trayBody();
     if (id === 'help') return helpBody();
+    if (run && id === 'relations') return runRelations();
+    if (run && (id === 'evidence' || id === 'report')) return runReportSection();
+    if (run && (id === 'export' || id === 'geometry')) return runGeometrySection();
+    if (id === 'relations' && kind === 'part') return partRelations();
     if (id === 'overview') {
       return React.createElement(
         'div',
         { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
         React.createElement('div', { style: S.caption, title: version?.title ?? run?.title },
           version ? version.title : run ? `${runTitle(run)} · ${fmtTime(run.timestamp)}` : ''),
+        record && React.createElement('div', {
+          style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: verdictColor(verdict) },
+        }, judgementGlyph(verdict), verdictWord(verdict ?? (run ? 'unjudged' : 'draft'))),
         spec && React.createElement('div', { style: { fontSize: 11, color: T.soft } },
           tr('ui.spec.size', { size: spec.size.map((v) => v.toFixed(1)).join(' × '), triangles: spec.triangles })),
+        currentPartMaterial.length > 0 && React.createElement('div', { style: { fontSize: 11, color: T.soft } },
+          tr('ui.relations.materialValue', { value: currentPartMaterial.join(' / ') })),
+        currentPartProcess.length > 0 && React.createElement('div', { style: { fontSize: 11, color: T.soft } },
+          tr('ui.relations.processValue', { value: currentPartProcess.join(' / ') })),
         version?.source === 'imported' && React.createElement('div', { style: { fontSize: 11, color: T.soft } },
           tr('ui.imported.from', { origin: version.origin ?? 'external file' }),
           version.solid === false && React.createElement('span', { style: { color: T.danger } },
@@ -5125,7 +5289,20 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    */
   const playbackRun = Boolean(contractAssemblyVisible || (stageRun && stageRun.hasGeometry
     && ['motion', 'physics', 'fluid', 'assembly'].includes(stageRun.kind)));
-  const stageStyle = playbackRun ? { ...S.stage, minHeight: 'clamp(360px, 70vh, 550px)' } : S.stage;
+  const viewportStyle: React.CSSProperties = {
+    ...S.stage,
+    display: 'flex', flexDirection: 'column',
+    ...(playbackRun ? { minHeight: 'clamp(360px, 70vh, 550px)' } : {}),
+  };
+  const stageStyle: React.CSSProperties = {
+    position: 'relative', width: '100%', flex: '1 1 auto', minHeight: 0,
+    overflow: 'hidden', background: T.stage,
+  };
+  const detailsRegionStyle: React.CSSProperties = {
+    flex: `0 100 ${26 + stageBody}px`,
+    minHeight: 26 + 27,
+    display: 'flex', flexDirection: 'column', minWidth: 0,
+  };
 
   // Section controls used to be the last flex item of the 25px feedback row.
   // At 380 they were competing with 撤销/清除标注 and the hint, and the row
@@ -5330,13 +5507,22 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   };
   const navPickVersion = (partId: string, vid: string) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
   const navPickRun = (r: RunProduct) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
-  const navPickMachine = () => {
+  const navPickMachineView = (view: 'overview' | 'contract' | 'replay') => {
     muteAttention();
+    setMachineStage(false);
     setKind('machine');
-    setRecordId(null);
-    setMachineView('overview');
+    const replayRun = view === 'replay'
+      ? (recordId && simRuns.some((r) => r.id === recordId)
+        ? recordId
+        : (simRuns.find((r) => r.hasGeometry)?.id ?? simRuns[0]?.id ?? null))
+      : null;
+    setRecordId(replayRun);
+    setMachineView(view);
+    setContractAssembly(false);
+    setTab(view === 'overview' ? 'overview' : view === 'contract' ? 'relations' : 'evidence');
     navClose();
   };
+  const navPickMachine = () => navPickMachineView('overview');
 
   const navPickFile = (path: string) => { muteAttention(); setRecent(pushRecent(`f:${path}`)); setKind('unregistered'); setRecordId(null); setFileSubject(path); setFileMeta(null); navClose(); refreshUnregistered(); };
 
@@ -5383,7 +5569,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     restoredRef.current = true;
     const id = loadRecent()[0];
     if (!id) return;
-    resolveAddress(id)?.apply();
+    const hit = resolveAddress(id);
+    if (!hit) return;
+    explicitSelectionRef.current = true;
+    hit.apply();
   }, [parts.length]);
 
   /**
@@ -5405,6 +5594,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const hit = resolveAddress(target);
     if (!hit) return;   // try again when the corpus (or a file list) arrives
     deepLinkedRef.current = true;
+    explicitSelectionRef.current = true;
     hit.apply();
     if (params.get('compare') === 'latest') setCompareOn(true);
   }, [parts, unregistered]);
@@ -5633,23 +5823,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // fixed: missing rows disappear, they never change meaning.
     const machineRows: React.ReactNode[] = [];
     const openMachine = (nextTab: string, opts: { evidence?: EvidenceFilter } = {}) => {
-      muteAttention();
-      setMachineStage(false);
-      setKind('machine');
-      // The top navigator's 功能仿真 is a viewport selector: choosing it must
-      // actually play a simulation. Keep a run the user already picked when it
-      // is one of the machine's sim runs; otherwise select the newest playable
-      // one. The reading tab below the viewport does not go through this path.
-      setRecordId(nextTab === 'replay'
-        ? (recordId && simRuns.some((r) => r.id === recordId)
-          ? recordId
-          : (simRuns.find((r) => r.hasGeometry)?.id ?? simRuns[0]?.id ?? null))
-        : null);
-      setTab(nextTab);
-      setMachineView(nextTab === 'contract' ? 'contract' : nextTab === 'replay' ? 'replay' : 'overview');
-      setContractAssembly(false);
+      navPickMachineView(nextTab === 'contract' ? 'contract' : nextTab === 'replay' ? 'replay' : 'overview');
       if (opts.evidence) { setEvidenceFilter(opts.evidence); }
-      navClose();
     };
     if (machine) {
       // One 3D entry for the machine: 整机演示 / 爆炸 are views inside it, not
@@ -5915,6 +6090,31 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     return kind === 'sim' ? t('ui.crumb.sim') : kind === 'check' ? t('ui.crumb.check') : kind === 'assembly' ? t('ui.crumb.assembly') : t('ui.crumb.contract');
   })();
 
+  // The functional-simulation run selector is a playback control inside the
+  // viewport, not a third selector in the selection bar.
+  const replayRunSelect = kind === 'machine' && machineView === 'replay' && simRuns.length > 0
+    ? React.createElement('select', {
+        key: 'machine-sim-run',
+        'data-machine-sim-run': '1',
+        value: simRuns.some((r) => r.id === recordId) ? recordId ?? '' : '',
+        title: tr('ui.replay.selectTitle'),
+        'aria-label': tr('ui.replay.selectTitle'),
+        onChange: (e: any) => {
+          muteAttention();
+          setRecordId(e.target.value || null);
+          setMachineView('replay');
+        },
+        style: {
+          ...S.select, position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+          zIndex: 20, flex: 'none', width: 'min(220px, 60%)', height: 26,
+        },
+      },
+        React.createElement('option', { value: '' }, tr('ui.replay.selectPlaceholder')),
+        ...simRuns.map((r) => React.createElement('option', { key: r.id, value: r.id },
+          `${r.id} · ${runTitle(r)}`)),
+      )
+    : null;
+
   return React.createElement(
     'div',
     { className: 'cad-theme', style: S.panel, ref: panelRef },
@@ -6156,100 +6356,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       },
     }),
 
-    // ── attention: what the agent asked you to look at ───────────────────────
-    // The strip yields to manual navigation (muteAttention), the inbox keeps
-    // every live row; a row expires on its own once its record is no longer
-    // current, so nothing here is cleaned up by hand.
-    !attentionDismissed && (attentionLive.length > 0 || attentionBack) && React.createElement(
-      'div',
-      { 'data-attention-strip': '', style: S.attention },
-      attentionLive.length > 0 && React.createElement('span', { style: { fontWeight: 600, flex: 'none' } },
-        `${t('ui.attention.title')} ${attentionLive.length}`),
-      attentionLive.length > 0 && React.createElement('button', {
-        type: 'button',
-        ...btn({ size: 'xxs' }, { flex: 'none' }),
-        title: t('ui.attention.title'),
-        onClick: () => setAttentionOpen((open) => !open),
-      }, attentionOpen ? '▾' : '▸'),
-      // Pick another live invitation without opening the inbox: one click on the
-      // native list right after the caret, then it jumps (the same goToAttention).
-      attentionLive.length > 0 && React.createElement(
-        'select',
-        {
-          key: 'attention-pick',
-          style: S.attentionPick,
-          value: attentionLive[0].key,
-          title: t('ui.attention.title'),
-          onChange: (e: any) => {
-            const pin = attentionLive.find((row) => row.key === e.target.value);
-            if (pin) goToAttention(pin);
-          },
-        },
-        attentionLive.map((pin) => React.createElement('option', { key: pin.key, value: pin.key },
-          `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`)),
-      ),
-      attentionBack && React.createElement('button', {
-        type: 'button', ...btn({ size: 'xxs' }, { flex: 'none' }), onClick: backFromAttention,
-      }, t('ui.attention.back')),
-      // The sentence yields to manual navigation (the select already names the
-      // record); the ACTIONS never do — hiding 打开/知道了 behind the same mute
-      // flag made the strip look broken (2026-12-04, user screenshot).
-      attentionLive[0] && attentionLive[0].key !== attentionMuted && React.createElement('span', {
-        style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-        title: attentionLive[0].note ?? '',
-      }, (attentionLive[0].kind === 'run'
-        ? tr('ui.attention.runStrip', {
-          label: attentionLive[0].partId
-            ? `${attentionName(attentionLive[0])} · ${attentionLive[0].id}`
-            : attentionLive[0].id,
-        })
-        : tr('ui.attention.strip', { name: attentionName(attentionLive[0]), version: attentionLive[0].id }))
-        + (attentionLive[0].note ? ` — ${attentionLive[0].note}` : '')),
-      attentionLive[0] && React.createElement(React.Fragment, null,
-        React.createElement('button', {
-          type: 'button', ...btn({ size: 'xxs' }), onClick: () => goToAttention(attentionLive[0]),
-        }, t('ui.attention.open')),
-        React.createElement('button', {
-          type: 'button', ...btn({ size: 'xxs' }), onClick: () => { void spendAttentionNow(attentionLive[0].key); },
-        }, t('ui.attention.ack'))),
-      React.createElement('button', {
-        type: 'button',
-        ...btn({ size: 'xxs' }, { flex: 'none' }),
-        title: t('ui.attention.close'),
-        'aria-label': t('ui.attention.close'),
-        onClick: () => {
-          setAttentionDismissedAt(attentionNewestAt || Date.now());
-          setAttentionBack(null);
-          setAttentionOpen(false);
-        },
-      }, '×'),
-    ),
-    !attentionDismissed && attentionOpen && attentionLive.length > 0 && React.createElement(
-      'div',
-      { 'data-attention-inbox': '', style: S.attentionInbox },
-      attentionLive.map((pin) => React.createElement(
-        'div',
-        { key: pin.key, style: S.attentionRow },
-        React.createElement('span', {
-          style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-        }, `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`),
-        React.createElement('button', {
-          type: 'button', ...btn({ size: 'xxs' }), onClick: () => goToAttention(pin),
-        }, t('ui.attention.open')),
-        React.createElement('button', {
-          type: 'button', ...btn({ size: 'xxs' }), onClick: () => { void spendAttentionNow(pin.key); },
-        }, t('ui.attention.ack')),
-      )),
-    ),
-
-    // ── one row: WHERE YOU ARE, and the one way in ────────────────────────────
-    // 类别 is gone from this row. Its buckets still exist, as SECTIONS inside the
-    // navigator this breadcrumb opens: nothing has to be declared before you can
-    // see anything, and the row now spends its width on the answer ("吊架 · v029")
-    // instead of on four controls.
+    // ── selection bar: project · object · context ───────────────────────────
+    // One fixed-height row. The project is the corpus root; the object is what
+    // the viewport shows (machine / part); the context is the version, run or
+    // machine view. The navigator button remains an advanced search entry.
     React.createElement(
       'div',
-      { style: S.bar },
+      { 'data-selection-bar': '', 'data-region': 'selection', style: { ...S.bar, position: 'relative' } },
       workspaces.length > 0 && React.createElement(
         'select',
         {
@@ -6273,15 +6386,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             setUnregistered([]);
             setFileSubject('');
             setFileMeta(null);
-            // Fetch the selected project NOW. The 3 s poll was the only trigger
-            // before, so the part list sat empty (or showed the "no parts" state)
-            // until the next tick — and a switch during an in-flight request
-            // waited even longer.
             void refreshProducts();
           },
           title: t('ui.project.title'),
           'aria-label': t('ui.project.label'),
-          style: { ...S.select, flex: 'none', maxWidth: 150 },
+          style: { ...S.select, flex: '0 1 120px', minWidth: 0, maxWidth: 150 },
         },
         React.createElement('option', { key: '', value: '', disabled: true }, t('ui.project.placeholder')),
         workspaces.map((w) => React.createElement('option', { key: w.cwd, value: w.cwd },
@@ -6292,16 +6401,17 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         style: { flex: 'none', color: T.dangerText, fontSize: 11, whiteSpace: 'nowrap' },
         title: t('ui.project.notSelectedTitle'),
       }, t('ui.project.notSelected')),
+      // The object selector is the polished navigator overlay (the previous
+      // breadcrumb button): it shows where you are and opens the searchable
+      // 最近 / 机器 / 零件 / 运行 / 已注销 / 未登记 / 版本 list. The project
+      // selector remains a native select — two selectors in the bar.
       React.createElement('button', {
+        key: 'object',
         type: 'button',
+        'data-object-select': '1',
         onClick: () => { setNavQuery(''); setNavOpen(true); },
-        title: t('ui.project.navTitle'),
+        title: `${t('ui.select.object')} — ${t('ui.project.navTitle')}`,
         'aria-label': t('ui.project.navLabel'),
-        // The breadcrumb IS the navigator's door: a plate, by class. Only its
-        // flex basis is geometry, and it must stay `1 1 0` — in a WRAPPING flex
-        // row the wrap decision uses the flex base size, so an auto basis (the
-        // breadcrumb's text width) makes the row wrap at 320 instead of
-        // ellipsizing (the bug this comment has guarded since §20).
         ...btn({ variant: 'solid' }, {
           flex: '1 1 0', minWidth: 0, height: 26, gap: 6,
           padding: '0 8px', justifyContent: 'flex-start', fontSize: 12,
@@ -6313,40 +6423,54 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         }, crumb),
         React.createElement('span', { style: { color: T.muted, flex: 'none' } }, '▾'),
       ),
-      // The one legitimate selector for what the 功能仿真 tab plays. It sits
-      // ABOVE the viewport; the list below describes the same runs and cannot
-      // change the viewport subject by being clicked.
-      kind === 'machine' && machineView === 'replay' && simRuns.length > 0 && React.createElement('select', {
-        key: 'machine-sim-run',
-        'data-machine-sim-run': '1',
-        value: simRuns.some((r) => r.id === recordId) ? recordId ?? '' : '',
-        title: tr('ui.replay.selectTitle'),
-        'aria-label': tr('ui.replay.selectTitle'),
-        onChange: (e: any) => {
-          muteAttention();
-          setRecordId(e.target.value || null);
-          setMachineView('replay');
-        },
-        style: { ...S.select, flex: '0 1 180px', minWidth: 120, maxWidth: 220 },
-      },
-        React.createElement('option', { value: '' }, tr('ui.replay.selectPlaceholder')),
-        ...simRuns.map((r) => React.createElement('option', { key: r.id, value: r.id },
-          `${r.id} · ${runTitle(r)}`))),
-      kind === 'part' && currentPart?.retiredAt && React.createElement('span', {
-        title: tr('ui.part.retiredBanner', { reason: currentPart.retiredReason ?? '—' }),
-        style: {
-          flex: 'none', fontSize: 10, color: T.muted, background: T.plate,
-          border: `1px solid ${T.line}`, borderRadius: 4, padding: '1px 5px',
-        },
-      }, tr('ui.nav.retiredBadge')),
-      kind === 'part' && record && statusGlyph(record.status),
       React.createElement('button', {
+        key: 'unregistered',
         type: 'button',
         title: t('ui.project.unregisteredTitle'),
         'aria-label': t('ui.project.unregisteredLabel'),
         onClick: () => { setKind('unregistered'); setRecordId(null); refreshUnregistered(); },
-        ...btn({ size: 'xs' }, {  padding: '2px 6px' }),
+        ...btn({ size: 'xs' }, { flex: 'none', padding: '2px 6px' }),
       }, '📂'),
+      !attentionDismissed && (attentionLive.length > 0 || attentionBack) && React.createElement('button', {
+        key: 'attention-chip',
+        type: 'button',
+        'data-attention-strip': '',
+        title: t('ui.attention.title'),
+        onClick: () => setAttentionOpen((open) => !open),
+        ...btn({ variant: 'chip', size: 'xs' }, { flex: 'none' }),
+      }, `● ${attentionLive.length}`),
+      !attentionDismissed && attentionOpen && attentionLive.length > 0 && React.createElement('div', {
+        key: 'attention-inbox',
+        'data-attention-inbox': '',
+        style: {
+          ...S.attentionInbox,
+          position: 'absolute', top: 30, left: 0, right: 0, zIndex: 70,
+          maxHeight: 180, padding: '6px 8px',
+        },
+      },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600 } },
+          React.createElement('span', { style: { flex: 1 } }, t('ui.attention.title')),
+          attentionBack && React.createElement('button', {
+            type: 'button', ...btn({ size: 'xxs' }), onClick: backFromAttention,
+          }, t('ui.attention.back')),
+          React.createElement('button', {
+            type: 'button', ...btn({ size: 'xxs' }),
+            title: t('ui.attention.close'), 'aria-label': t('ui.attention.close'),
+            onClick: () => { setAttentionOpen(false); },
+          }, '×'),
+        ),
+        ...attentionLive.map((pin) => React.createElement('div', { key: pin.key, style: S.attentionRow },
+          React.createElement('span', {
+            style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          }, `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`),
+          React.createElement('button', {
+            type: 'button', ...btn({ size: 'xxs' }), onClick: () => goToAttention(pin),
+          }, t('ui.attention.open')),
+          React.createElement('button', {
+            type: 'button', ...btn({ size: 'xxs' }), onClick: () => { void spendAttentionNow(pin.key); },
+          }, t('ui.attention.ack')),
+        )),
+      ),
     ),
 
     navOpen && navOverlay(),
@@ -6358,7 +6482,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // inside it; no tab may hide it or replace it with a table.
     React.createElement(
       'div',
-      { style: stageStyle, 'data-stage': '1' },
+      { style: viewportStyle, 'data-viewport-region': '1' },
+      React.createElement(
+        'div',
+        { style: stageStyle, 'data-stage': '1' },
       // Stale-version banner (DESIGN §20): the user demanded it be obvious.
       !machineStageActive && kind === 'part' && version && latestVersionId && versionId !== latestVersionId &&
         React.createElement('div', {
@@ -6748,12 +6875,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
   ),            // closes the panel's createElement (children resume below)
 
+    replayRunSelect,
+
     // ── contextual feedback: measured values, mode instructions, hints ──
     // Always this exact height (S.feedback): entering 测量 used to add a row,
     // shrink the viewport and make the model jump.
     React.createElement(
       'div',
-      { style: S.feedback, 'data-feedback': '', 'data-measure-mode': measureMode ? '1' : '0', 'data-measure-family-active': measureFamily },
+      { style: { ...S.feedback, padding: '0 6px' }, 'data-feedback': '', 'data-measure-mode': measureMode ? '1' : '0', 'data-measure-family-active': measureFamily },
       !section && measure && React.createElement('span', {
         style: { fontSize: 12, fontWeight: 700, color: T.danger, flex: 'none', lineHeight: '18px' },
       }, measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : t('ui.feedback.selectedOne')),
@@ -6843,8 +6972,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           title: feedbackText,
         }, feedbackText),
     ),
+    ),
 
-    // ── sections: one fixed strip, one fixed body, one optional overlay ──
+    // ── details region: tab strip + detail body ─────────────────────────────
+    React.createElement('div', { style: detailsRegionStyle, 'data-details-region': '1' },
     React.createElement(
       'div',
       { style: { ...S.tabs, position: 'relative' } },
@@ -6906,12 +7037,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
 
     React.createElement('div', {
-      style: { ...S.details, flexBasis: stageBody },
+      style: { ...S.details, flex: '1 1 auto', minHeight: 0 },
       ref: detailsRef,
     },
       sheet
         ? React.createElement('div', { style: S.hint }, tr('ui.overlay.expanded', { label: tabLabel(sheet) }))
         : sectionBody(tab),
+    ),
     ),
 
     // Expanded section: absolute, so opening/closing it cannot move anything.
@@ -6959,7 +7091,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // ── status band: pinned to the bottom, one muted line, never the star ──
     React.createElement(
       'div',
-      { style: S.status, title: statusTooltip },
+      { style: S.status, title: statusTooltip, 'data-status-bar': '', 'data-region': 'status' },
       record && React.createElement('span', { style: { flex: 'none' } }, judgementGlyph(verdict)),
       record && React.createElement('span', {
         style: { flex: 'none', fontWeight: 600, color: verdictColor(verdict) },

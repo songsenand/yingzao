@@ -1469,17 +1469,19 @@ if (q.get('assert') === 'layout') {
         await new Promise((r) => setTimeout(r, 120));
       }
       const after = snap();
-      // The body sits directly after the strip, which is the row carrying the grip.
-      const stripI = before.findIndex((c) => document.querySelectorAll('#root [role="separator"]').length > 0
-        && c.t.startsWith('chrome') && /概览/.test(c.t));
-      const bodyI = stripI + 1;
+      // The tab strip and body are one in-flow region (`data-details-region`);
+      // the splitter grows that whole region and the viewport gives the height.
+      const detailsEl = document.querySelector('#root .cad-theme > [data-details-region]') as HTMLElement | null;
+      const inFlow = Array.from(panel()?.children ?? []).filter((c) => !['absolute', 'fixed'].includes(getComputedStyle(c).position));
+      const detailsI = detailsEl ? inFlow.indexOf(detailsEl) : -1;
+      const bodyI = detailsI;
       const hDelta = (a: typeof before, b: typeof before) => a.map((c, i) => Math.round((b[i]!.h - c.h) * 10) / 10);
       const dh = hDelta(before, after);
       const vp = before.findIndex((c) => c.t.startsWith('VIEWPORT'));
       const others = dh.filter((_, i) => i !== vp && i !== bodyI);
       // ±2px tolerance: the body basis is an integer px but the flexed result is
       // rounded against the sibling's border box.
-      const okSplit = Math.abs(dh[bodyI]! + 32) <= 2 && dh[vp] === -dh[bodyI]! && others.every((v) => v === 0);
+      const okSplit = bodyI >= 0 && Math.abs(dh[bodyI]! + 32) <= 2 && dh[vp] === -dh[bodyI]! && others.every((v) => v === 0);
       out.push(okSplit
         ? `PASS  splitter ArrowDown×2: body ${dh[bodyI]}, viewport +${dh[vp]}, others unchanged`
         : `FAIL  splitter ArrowDown×2: body ${dh[bodyI]}, viewport ${dh[vp]}, others ${others.join(',')}`);
@@ -1732,7 +1734,7 @@ if (q.get('assert') === 'replay-selector') {
     const picked = select?.value ?? '';
     show([
       `replay selector (dock ${w}×${h})`,
-      `${select ? 'PASS' : 'FAIL'}  the 功能仿真 page has a top-bar simulation-run selector`,
+      `${select ? 'PASS' : 'FAIL'}  the 功能仿真 page has a viewport-top simulation-run selector`,
       `${before !== '' ? 'PASS' : 'FAIL'}  the top navigator's 功能仿真 chooses a run (${before || 'empty'})`,
       `${autoPlay && barBefore ? 'PASS' : 'FAIL'}  choosing it immediately opens playback`,
       `${rows.length > 0 ? 'PASS' : 'FAIL'}  the list below still describes the runs (${rows.length} row(s))`,
@@ -1804,7 +1806,7 @@ if (q.get('assert') === 'machine-tabs') {
   };
   void (async () => {
     const lines: string[] = [`machine tabs (dock ${w}×${h})`];
-    const ids = ['evidence', 'export', 'help', 'contract'];
+    const ids = ['overview', 'relations', 'evidence', 'export', 'help'];
     await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
     (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
     await waitFor(() => Boolean(document.querySelector('[data-nav-id="contract"]')), 12000);
@@ -1815,7 +1817,8 @@ if (q.get('assert') === 'machine-tabs') {
     lines.push(`${base ? 'PASS' : 'FAIL'}  the machine contract view has a live 3D stage`);
     const readingTabs = Array.from(document.querySelectorAll('[data-tab]'))
       .map((b) => b.getAttribute('data-tab'));
-    lines.push(`${readingTabs.length === 4 && !readingTabs.includes('replay') ? 'PASS' : 'FAIL'}  the reading-tab strip has no duplicate 功能仿真 button: ${readingTabs.join(' / ') || '(none)'}`);
+    const expectedTabs = ['overview', 'relations', 'evidence', 'export', 'help'];
+    lines.push(`${readingTabs.length === 5 && expectedTabs.every((id) => readingTabs.includes(id)) && !readingTabs.includes('replay') ? 'PASS' : 'FAIL'}  the reading-tab strip is the five target tabs: ${readingTabs.join(' / ') || '(none)'}`);
     for (const id of ids) {
       (document.querySelector(`[data-tab="${id}"]`) as HTMLElement | null)?.click();
       await new Promise((r) => setTimeout(r, 250));
@@ -2165,11 +2168,12 @@ if (q.get('assert') === 'section') {
       (() => {
         const rail = document.querySelector('[data-playback-rail]') as HTMLElement | null;
         if (!rail) return 'FAIL  the replay has no right rail';
-        const chips = Array.from(rail.children).map((c) => c.querySelector('button') as HTMLElement | null);
-        const names = chips.map((c) => (c?.textContent ?? '').trim());
-        const chipsOk = chips.length === 2 && chips.every((c) => c && c.classList.contains('cad-btn--chip')
-          && c.style.border === '' && c.style.background === '');
-        return `${chipsOk ? 'PASS' : 'FAIL'}  the right rail is 视图 + 背景, unpainted (${names.join(' / ')})`;
+        const buttons = Array.from(rail.querySelectorAll('button.cad-btn--chip')) as HTMLElement[];
+        const names = buttons.map((c) => (c.textContent ?? '').trim());
+        const firstTwo = /视图/.test(names[0] ?? '') && /背景/.test(names[1] ?? '');
+        const chipsOk = buttons.length >= 2 && firstTwo
+          && buttons.every((c) => c.style.border === '' && c.style.background === '');
+        return `${chipsOk ? 'PASS' : 'FAIL'}  the right rail starts with 视图 + 背景 and keeps extra chips as chips (${names.join(' / ')})`;
       })(),
       (() => {
         const standalone = Array.from(document.querySelectorAll('#root button'))
@@ -2243,20 +2247,14 @@ if (q.get('assert') === 'attention') {
       return;
     }
     const strip = document.querySelector('[data-attention-strip]') as HTMLElement;
-    const buttons = () => Array.from(strip.querySelectorAll('button')) as HTMLElement[];
-    lines.push(`${buttons().length >= 3 ? 'PASS' : 'FAIL'}  the strip carries its actions (${buttons().length})`);
-    const notPrimitive = buttons().filter((b) => !b.classList.contains('cad-btn'));
-    lines.push(`${notPrimitive.length === 0 ? 'PASS' : 'FAIL'}  every strip button is a .cad-btn (${notPrimitive.length} raw)`);
-    const sized = buttons().filter((b) => !b.classList.contains('cad-btn--xxs'));
-    lines.push(`${sized.length === 0 ? 'PASS' : 'FAIL'}  the in-strip size is xxs, not a full pill (${sized.length} wrong)`);
-    const painted = buttons().filter((b) => b.style.border !== '' || b.style.background !== '' || b.style.color !== '');
-    lines.push(`${painted.length === 0 ? 'PASS' : 'FAIL'}  no strip button is painted inline (${painted.length} painted)`);
-    // The inbox rows are the same primitive: opening the list must not swap in
-    // a second, hand-painted button shape.
+    const stripOk = strip.classList.contains('cad-btn') && strip.style.border === ''
+      && strip.style.background === '' && strip.style.color === '';
+    lines.push(`${stripOk ? 'PASS' : 'FAIL'}  the attention chip is an unpainted primitive (${strip.textContent?.trim() || '(empty)'})`);
+    // The inbox is an overlay opened by the chip; it must not add a layout row.
     const inbox = () => document.querySelector('[data-attention-inbox]');
-    buttons()[0]?.click();
+    strip.click();
     const opened = await waitFor(() => Boolean(inbox()), 4000);
-    lines.push(`${opened ? 'PASS' : 'FAIL'}  the caret opens the inbox rows`);
+    lines.push(`${opened ? 'PASS' : 'FAIL'}  the chip opens the inbox overlay`);
     const rowBtns = Array.from(inbox()?.querySelectorAll('button') ?? []) as HTMLElement[];
     const rawRows = rowBtns.filter((b) => !b.classList.contains('cad-btn') || b.style.border !== '' || b.style.color !== '');
     lines.push(`${rowBtns.length > 0 && rawRows.length === 0 ? 'PASS' : 'FAIL'}  inbox row actions are primitives too (${rowBtns.length} buttons, ${rawRows.length} raw)`);
@@ -2294,6 +2292,89 @@ if (q.get('assert') === 'navrows') {
     const stage = document.getElementById('stage');
     if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
     pre.textContent = lines.join('\n');
+  })();
+}
+
+// ?assert=selection — the redesigned sidebar's selection bar and four regions.
+// Structural (no WebGL): the selection bar has exactly two selectors (project
+// and object); the detail tabs are the five target names; the feedback row is
+// inside the viewport region; the status bar is a separate fixed row.
+if (q.get('assert') === 'selection') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`selection bar (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    const ready = await waitFor(() => Boolean(
+      (document.querySelector('[data-project-select]') as HTMLSelectElement | null)?.value
+      && document.querySelector('[data-object-select]')
+      && document.querySelectorAll('[data-selection-bar] select').length === 1,
+    ), 16000);
+    const project = document.querySelector('[data-project-select]') as HTMLSelectElement | null;
+    const objectButton = document.querySelector('[data-object-select]') as HTMLButtonElement | null;
+    lines.push(`${ready ? 'PASS' : 'FAIL'}  selection bar renders one project select + the object-selector button`);
+    lines.push(`${project?.value ? 'PASS' : 'FAIL'}  project selector has a value (${project?.value ?? '(none)'})`);
+    lines.push(`${!document.querySelector('[data-context-select]') ? 'PASS' : 'FAIL'}  there is no version/run context selector in the selection bar`);
+    lines.push(`${objectButton?.tagName === 'BUTTON' && (objectButton.textContent ?? '').trim().length > 0 ? 'PASS' : 'FAIL'}  object selector is the breadcrumb button showing the current object`);
+    objectButton?.click();
+    const navReady = await waitFor(() => Boolean(document.querySelector('[data-nav-section="machine"]'))
+      && Boolean(document.querySelector('[data-nav-id="contract"]')) && Boolean(document.querySelector('[data-nav-id="machine"]')), 10000);
+    const navText = document.querySelector('[data-nav-section="machine"]')?.textContent ?? '';
+    const machineViews = ['整机演示', '契约和装配', '功能仿真'].every((name) => navText.includes(name));
+    lines.push(`${navReady ? 'PASS' : 'FAIL'}  object selector opens the navigator overlay`);
+    lines.push(`${machineViews ? 'PASS' : 'FAIL'}  the navigator's machine section keeps 整机演示 / 契约和装配 / 功能仿真`);
+    const partsSection = Boolean(document.querySelector('[data-nav-section="parts"]'));
+    lines.push(`${partsSection ? 'PASS' : 'FAIL'}  the same navigator keeps the parts section`);
+    (document.querySelector('[data-nav-id="contract"]') as HTMLElement | null)?.click();
+    const entered = await waitFor(() => document.querySelector('[data-tab="relations"]')?.getAttribute('data-on') === '1', 9000);
+    lines.push(`${entered ? 'PASS' : 'FAIL'}  choosing 契约和装配 in the navigator opens the machine relation view`);
+    const tabs = Array.from(document.querySelectorAll('[data-tab]')).map((b) => b.getAttribute('data-tab'));
+    const expected = ['overview', 'relations', 'evidence', 'export', 'help'];
+    lines.push(`${expected.every((id) => tabs.includes(id)) && !tabs.includes('contract') && !tabs.includes('replay') ? 'PASS' : 'FAIL'}  detail tabs are the five target tabs: ${tabs.join(' / ') || '(none)'}`);
+    const fb = document.querySelector('[data-viewport-region] [data-feedback]');
+    lines.push(`${fb ? 'PASS' : 'FAIL'}  feedback row lives inside the viewport region`);
+    const status = document.querySelector('[data-status-bar]');
+    lines.push(`${status ? 'PASS' : 'FAIL'}  status bar is a separate fixed row`);
+    show();
+  })();
+}
+
+// ?assert=default-object — a fresh open (no recent / no t=) must land on the
+// machine preview when the machine has drawable content; a project without a
+// preview keeps the first-part fallback.
+if (q.get('assert') === 'default-object') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`default object (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    const onPreview = await waitFor(() => Boolean(document.querySelector('[data-machine-stage]')), 20000);
+    lines.push(`${onPreview ? 'PASS' : 'FAIL'}  a fresh open defaults to the machine preview, not the first part`);
+    const button = document.querySelector('[data-object-select]') as HTMLElement | null;
+    button?.click();
+    const navReady = await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 8000);
+    const machineActive = document.querySelector('[data-nav-id="machine"]')?.getAttribute('data-on') === '1';
+    lines.push(`${navReady ? 'PASS' : 'FAIL'}  the object selector opens on the machine list`);
+    lines.push(`${machineActive ? 'PASS' : 'FAIL'}  its 整机演示 row is the current object`);
+    show();
   })();
 }
 
@@ -2830,7 +2911,8 @@ if (q.get('assert') === 'machine-explode') {
     const toggle = document.querySelector('[data-explode-toggle]') as HTMLElement | null;
     const tabButtons = Array.from(document.querySelectorAll('button.cad-btn--tab'))
       .map((b) => (b.textContent ?? '').trim());
-    const no3dTabs = !tabButtons.some((t) => /^(概览|爆炸|装配)$/.test(t));
+    const no3dTabs = !tabButtons.some((t) => /^(爆炸|装配)$/.test(t));
+    const targetTabs = ['概览', '关系', '证据', '导出', '用法'].every((name) => tabButtons.some((t) => t.startsWith(name)));
     const adjustGone = !document.querySelector('[data-explode-adjust]');
     const rangeBefore = document.querySelector('[data-explode-range]');
     const railAssembly = document.querySelector('[data-machine-assembly]') as HTMLElement | null;
@@ -2842,7 +2924,7 @@ if (q.get('assert') === 'machine-explode') {
       `machine 3D view with left-rail modes (dock ${w}×${h})`,
       `${toggleReady && toggle ? 'PASS' : 'FAIL'}  the left rail exposes a 爆炸 toggle`,
       `${toggle && /爆炸/.test(toggle.textContent ?? '') && /💥/.test(toggle.textContent ?? '') ? 'PASS' : 'FAIL'}  the chip is labelled 爆炸 with an icon: ${(toggle?.textContent ?? '(none)').trim()}`,
-      `${no3dTabs ? 'PASS' : 'FAIL'}  page tabs no longer include 概览 / 爆炸 / 装配: ${tabButtons.join(' | ') || '(none)'}`,
+      `${no3dTabs && targetTabs ? 'PASS' : 'FAIL'}  page tabs are the five target tabs and exclude 爆炸 / 装配: ${tabButtons.join(' | ') || '(none)'}`,
       `${adjustGone ? 'PASS' : 'FAIL'}  no separate 调节 chip remains`,
       `${rangeBefore === null ? 'PASS' : 'FAIL'}  the slider starts hidden`,
       `${rangeAfter ? 'PASS' : 'FAIL'}  clicking 爆炸 reveals the slider`,
@@ -2886,11 +2968,12 @@ if (q.get('assert') === 'machine') {
     const crumb = (document.querySelector('[aria-label="打开产物导航"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
     const tabTexts = Array.from(document.querySelectorAll('button.cad-btn--tab'))
       .map((b) => (b.textContent ?? '').trim())
-      .filter((t) => t.length > 0 && t.length < 12 && /(概览|爆炸|装配|证据|回放|仿真|契约|用法)/.test(t));
-    const no3dTabs = !tabTexts.some((t) => /^(概览|爆炸|装配)$/.test(t));
+      .filter((t) => t.length > 0 && t.length < 12 && /(概览|爆炸|装配|证据|回放|仿真|契约|关系|用法)/.test(t));
+    const overviewTab = tabTexts.find((t) => t === '概览') ?? '';
+    const no3dTabs = !tabTexts.some((t) => /^(爆炸|装配)$/.test(t));
     const evidenceTab = tabTexts.find((t) => t.startsWith('证据')) ?? '';
-    const contractTab = tabTexts.find((t) => t.startsWith('契约')) ?? '';
-    const contractTabOk = contractTab === '契约和装配';
+    const relationsTab = tabTexts.find((t) => t.startsWith('关系')) ?? '';
+    const relationsTabOk = relationsTab === '关系';
     const viewChip = document.querySelector('[data-playback-view-menu]') as HTMLElement | null;
     const staticBar = document.querySelector('[data-machine-stage] [data-playback-bar]');
     const staticRail = document.querySelector('[data-static-tools]') as HTMLElement | null;
@@ -2905,9 +2988,10 @@ if (q.get('assert') === 'machine') {
       `machine object (dock ${w}×${h})`,
       `${rowSeen ? 'PASS' : 'FAIL'}  navigator has a 机器 row`,
       `${expect && crumb.includes(expect) ? 'PASS' : 'FAIL'}  breadcrumb names the machine${expect ? ` ("${expect}")` : ''}: ${crumb}`,
+      `${overviewTab ? 'PASS' : 'FAIL'}  machine tabs carry 概览: ${tabTexts.join(' | ') || '(none)'}`,
       `${evN > 0 ? 'PASS' : 'FAIL'}  machine evidence tab carries a count: ${evidenceTab || '(none)'}`,
-      `${no3dTabs ? 'PASS' : 'FAIL'}  machine page tabs no longer include 概览 / 爆炸 / 装配: ${tabTexts.join(' | ') || '(none)'}`,
-      `${contractTabOk ? 'PASS' : 'FAIL'}  machine tab is named 契约和装配: ${contractTab || '(none)'}`,
+      `${no3dTabs ? 'PASS' : 'FAIL'}  machine page tabs no longer include 爆炸 / 装配: ${tabTexts.join(' | ') || '(none)'}`,
+      `${relationsTabOk ? 'PASS' : 'FAIL'}  machine tab is named 关系: ${relationsTab || '(none)'}`,
       `${viewChip && /🧊/.test(viewChip.textContent ?? '') ? 'PASS' : 'FAIL'}  the view chip carries an icon: ${(viewChip?.textContent ?? '(none)').trim()}`,
       `${staticBar ? 'FAIL' : 'PASS'}  the static preview has no bottom function bar`,
       `${staticRail && railExplode ? 'PASS' : 'FAIL'}  static controls live in the left viewport rail (explode toggle present)`,
@@ -3901,6 +3985,13 @@ if (q.get('assert') === 'assembly-hide') {
     lines.push(`${count > 1 ? 'PASS' : 'FAIL'}  ${count} parts loaded, ${visible} drawn`);
     lines.push(`${visible === count ? 'PASS' : 'FAIL'}  every part is drawn before any gesture`);
 
+    // The part list is a collapsed chip by default; open it before using rows.
+    const toggle = document.querySelector('[data-parts-toggle="closed"]') as HTMLElement | null;
+    toggle?.click();
+    const rowsReady = await waitFor(() => Boolean(document.querySelector('[data-part-hide="0"]')), 4000);
+    lines.push(`${rowsReady ? 'PASS' : 'FAIL'}  the collapsed 零件 chip expands to individual rows`);
+    if (!rowsReady) { show(); return; }
+
     // 1. hide one
     (document.querySelector('[data-part-hide="0"]') as HTMLElement | null)?.click();
     const hid = await waitFor(() => handle().visible() === count - 1, 5000);
@@ -4612,6 +4703,10 @@ if (q.get('assert') === 'rerun-check') {
       pre.textContent = lines.join('\n');
     };
     try {
+      // Let the ?t= deep link settle first: its navPickPart closes the
+      // navigator, so opening the overlay while the address is still pending
+      // would make the part list vanish a moment later.
+      await waitFor(() => Boolean(document.querySelector('[data-stage-mount]')), 15000);
       // Open the evidence section on a part page: it holds the re-run row.
       await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
       (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();

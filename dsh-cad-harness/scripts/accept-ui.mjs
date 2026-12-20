@@ -66,6 +66,12 @@ const SCENARIOS = [
   // The navigator's row list: `menu` rows with CSS state, and history rows still
   // dimmed. No WebGL needed, so it also covers bare headless runs.
   { name: 'navrows', query: 'w=380&h=900&recent=p005&assert=navrows&debug=0' },
+  // The redesigned sidebar: project / object / context in one fixed row, five
+  // reading tabs, feedback inside the viewport, fixed status bar.
+  { name: 'selection-bar', query: 'w=380&h=900&recent=p005&assert=selection&debug=0&slow=18000' },
+  // A fresh open with no recent / deep link: if the machine has drawable
+  // content, land on 整机演示; otherwise the first part default remains.
+  { name: 'default-object', query: 'w=520&h=900&assert=default-object&debug=0&slow=22000' },
   // The index's shape: 最近 first and capped at five (more than five addresses
   // are seeded), 版本 last, and 装配体/契约/仿真/检查 all present under an
   // assembly manifest — the categories the old machine-conditional rule dropped.
@@ -145,7 +151,7 @@ const SCENARIOS = [
   { name: 'bom-csv', query: 'w=760&h=1000&assert=bom-csv&debug=0' },
   // U12: per-part hide / isolate / highlight in the whole-machine preview. The
   // part list is read from the live scene, so a legend that lies cannot pass.
-  { name: 'assembly-hide', query: 'w=1100&h=900&assert=assembly-hide&debug=0' },
+  { name: 'assembly-hide', query: 'w=1100&h=900&assert=assembly-hide&debug=0&slow=45000', timeoutMs: 180000 },
   // 2026-11-28: the exploded view is one click from the part viewport, not a
   // trip through 整机 → 整机预览, and the overlay opens already exploded.
   { name: 'explode-entry', query: 'w=520&h=900&t=p005&assert=explode-entry&debug=0&slow=22000', timeoutMs: 120000 },
