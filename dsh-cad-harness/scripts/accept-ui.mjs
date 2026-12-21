@@ -69,6 +69,9 @@ const SCENARIOS = [
   // The redesigned sidebar: project / object / context in one fixed row, five
   // reading tabs, feedback inside the viewport, fixed status bar.
   { name: 'selection-bar', query: 'w=380&h=900&recent=p005&assert=selection&debug=0&slow=18000' },
+  // The visible-region contract: stable data-region-id markers, top-level order,
+  // and the inbox nested in details instead of floating over the viewport.
+  { name: 'regions', query: 'w=380&h=900&queue=1&recent=p005&assert=regions&debug=0&slow=18000' },
   // A fresh open with no recent / deep link: if the machine has drawable
   // content, land on 整机演示; otherwise the first part default remains.
   { name: 'default-object', query: 'w=520&h=900&assert=default-object&debug=0&slow=22000' },

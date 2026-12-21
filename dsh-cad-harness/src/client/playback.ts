@@ -618,6 +618,7 @@ const PlaybackFrame: React.FC<{
     !hideBar && React.createElement(
       'div',
       {
+        'data-region-id': 'viewport.playback.bar',
         'data-playback-bar': '1',
         style: {
           flex: '0 0 auto', minHeight: 0, overflow: 'visible',
@@ -793,6 +794,7 @@ function RunDataStrip(props: {
     return React.createElement(
       'div',
       {
+        'data-region-id': 'viewport.playback.data',
         'data-playback-data': '1',
         style: {
           display: 'flex', gap: 5, alignItems: 'center', minWidth: 0,
@@ -818,7 +820,11 @@ function RunDataStrip(props: {
   }
   return React.createElement(
     'div',
-    { 'data-playback-data': '1', style: { display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 4, borderTop: `1px solid ${T.border}` } },
+    {
+      'data-region-id': 'viewport.playback.data',
+      'data-playback-data': '1',
+      style: { display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 4, borderTop: `1px solid ${T.border}` },
+    },
     React.createElement(
       'div',
       { style: { display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' } },
@@ -1691,6 +1697,7 @@ export function MotionPlaybackView(props: {
     ? React.createElement('div', {
         ref: analysisPanelRef,
         'data-playback-analysis-panel': '1',
+        'data-region-id': 'viewport.analysis',
         role: 'dialog',
         'aria-label': tr('playback.chart'),
         style: {
@@ -2203,7 +2210,10 @@ export function FluidPlaybackView(props: {
     mountRef,
     backgroundId: props.backgroundId,
     onPickBackground: props.onPickBackground,
-    overlay: React.createElement(React.Fragment, null, fluidTool, verdictCard, advancedPanel),
+    overlay: React.createElement('div', {
+      'data-region-id': 'viewport.fluid',
+      style: { display: 'contents' },
+    }, fluidTool, verdictCard, advancedPanel),
     data: fluidFacts ? React.createElement(RunDataStrip, {
       facts: fluidFacts,
       dense: true,
@@ -4600,7 +4610,10 @@ export function AssemblyPlaybackView(props: {
     onReset: () => sceneRef.current?.refit(),
     onLook: (view) => sceneRef.current?.look(view),
     railExtra: React.createElement(React.Fragment, null, stepsChip, partsChip),
-    overlay: React.createElement(React.Fragment, null,
+    overlay: React.createElement('div', {
+      'data-region-id': 'viewport.assembly',
+      style: { display: 'contents' },
+    },
       rail,
       stepsPanel,
       partsPanel,

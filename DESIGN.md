@@ -672,10 +672,10 @@ profile 层（不属于任何项目）：
 **回放三视图共用同一套观看条件（2026-12-08，P1）**。`createScene()`（`src/client/playback.ts`）原先只挂三点光，运动/流体/装配回放因此没有遮蔽、没有地面、没有折边——「凹槽像凸起」会在回放页回来。现在四条与零件视口对齐：①`EffectComposer` + `SSAOPass`（4× MSAA target）；②世界水平 `ShadowMaterial` 地面 + `buildGroundGrid` 基准网格（地面在场景包围盒最低点，不随动画跳动）；③主光 `castShadow`，`configureShadowRig` 按场景半径建阴影相机，`aimShadowRig` 每帧瞄准场景中心；④每个零件网格挂 `creaseLineGeometry` 折边子节点（随件移动；16% 透明墙不画折边，45% 固定件仍画）。地面/边线颜色随底色换（`setEdgeInk`），不重建场景。验收：`accept-ui section` 新增四条（SSAO composer、地面+网格、折边数、key casts shadows）全 PASS。
 
 **回放版式的底线：视口稳定，功能区按最终内容定高（2026-12-08 起，2026-12-18 更新）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。中间试过 `minHeight` + 滚动、浮层抽屉，用户仍认为"不顺手 / 功能区还是粗放"，后来固定成两段；2026-12-18 又去掉固定 132px 与通用「更多」：
-- `PlaybackFrame` 仍是两段：3D canvas `flex:1`，下面是 `data-playback-bar`（`flex:0 0 auto`，按最终行数定高；不再预留 132px）。数据槽固定 20px 占位；GIF / WebM 导出在详情区「导出」页签（GIF / WebM 下拉 + 导出；离屏导出，不碰活视口 canvas），视口功能条不再有导出下拉；分析（曲线 / 关键帧）以视口内专用浮层打开，贴视口底边居中，零件列表回到右侧 `零件` 面板；`<details>` 折叠条已删除；
+- `PlaybackFrame` 仍是两段：3D canvas `flex:1`，下面是 `data-playback-bar`（`flex:0 0 auto`，按最终行数定高；不再预留 132px）。数据槽固定 20px 占位；GIF / WebM 导出在详情区「导出」页签（GIF / WebM 下拉 + 导出；离屏导出，不碰活视口 canvas），视口功能条不再有导出下拉；分析（曲线 / 关键帧）以视口内显式面板打开，贴视口底边居中，属于视口子区域而不是受控层；零件列表回到右侧 `零件` 面板；`<details>` 折叠条已删除；
 - 播放 run 仍把 stage 的 `minHeight` 提到 `clamp(360px, 70vh, 550px)`（面板 `stageStyle`），多出的高度从下方详情区借（详情区本来就滚动）。所以 380/320 宽下视口实测仍 ≥160px（当前约 416px）；
 - 功能区自身压缩：`RunDataStrip` 保留 `dense` 单行（判定 + 3 个关键数 + 摘要省略号）；关键帧选择器 / 速度 / 停在关键帧 / 事件时间轴留在主行；`data-playback-more` 不再存在；
-- 验收：`accept-ui playback` 视口断言保持 ≥160、`data-playback-bar` 高度按内容（≤140px）且无 `更多`；`playback`/`playback-380`/`playback-320`/`playback-analysis`/`playback-ann` 全 PASS；`playback-analysis`（`?analysis=1`）断言「分析浮层打开前后视口不变、贴视口底边居中」；`playback-export` 断言导出期间活视口 canvas 尺寸不变并产生 GIF 下载。
+- 验收：`accept-ui playback` 视口断言保持 ≥160、`data-playback-bar` 高度按内容（≤140px）且无 `更多`；`playback`/`playback-380`/`playback-320`/`playback-analysis`/`playback-ann` 全 PASS；`playback-analysis`（`?analysis=1`）断言「分析面板打开前后视口不变、贴视口底边居中」；`playback-export` 断言导出期间活视口 canvas 尺寸不变并产生 GIF 下载。
 
 ### 6.9 面板：产物优先，不选模式（Client 右栏 Tab，v2.13）
 
@@ -1251,13 +1251,13 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
   - **持久身份/判定** → 底部状态带（上面那条，不改）。
   - **当前模式** → 视口下 25px 反馈行：只有正在进行的模式（标注/测量/壁厚/剖切/热力图）能写它；
     `撤销标注`/`清除标注` 只在标注模式出现，不再因为"历史上有过标注"就常驻。
-  - **瞬时结果** → 浮层 toast（`data-toast`，2.8s 自动消失，`aria-live=polite`，不占布局高度）：
+  - **瞬时结果** → 状态栏临时消息槽（`data-toast`，2.8s 自动消失，`aria-live=polite`，占同一行而不改变高度）：
     截图/复制/重跑/热力图失败/复原等都走这里；只有"点击零件表面""选两个面"这类**模式指令**留在反馈行。
   - **后台任务** → 视口内的进度胶囊（已有，不新增第五种状态面）。
   - **剖切控件从反馈行迁出**：放进视口内独立面板（`data-section-panel`，紧挨「◐ 剖切」chip，绝对定位）。
     反馈行只留一句模式提示；打开/关闭剖切不改变任何区域高度，因此不会触发相机重取景。
   - **验收**：`accept-ui layout-380/320` 除"区域不变"外，还断言反馈行子元素不越界、剖切控件不在反馈行；
-    `views` 断言「复原」结果进 toast 且反馈行不重复。380/320 实图见 `ui-layout-380.png` / `ui-layout-320.png`。
+    `views` 断言「复原」结果进状态栏且反馈行不重复。380/320 实图见 `ui-layout-380.png` / `ui-layout-320.png`。
   - **边界**：错误/环境提示仍是顶部常驻横幅（它们不是"操作结果"，需要人处理），注意力条仍是独立持久提示；
     这两类没有塞进 toast。
   - **版本自己永远没有结论**（`status` 恒为 `draft`）：结论**由"关于它的运行"推导**——没有运行 = 未验证，有则取最严（fail > check > pass）。这是"诚实标注"落到像素上：没验过就写"未验证"，不冒充通过。
@@ -2643,8 +2643,9 @@ host/client 两端 `esbuild` 构建通过，`tsc` 对本轮改动文件无报错
   行标题仍带 kind；段首四个计数 chip 做筛选（**不是前置门槛**），空类目点进去给一行
   「这一类还没有运行」。已注销放在未登记之前；版本仍是当前对象的细节，不占地图首页。
 - **待关注入口**（同日）：有 live pin 或未读待阅时，最近上方出现一行
-  **「● 待关注 · N」**（meta 拆成 N 提示 / N 待阅），点一下打开统一浮层——上半是 Agent 提示
-  （去看看 / 知道了），下半是原来的待阅队列。它是一行**入口**，不是一个段：队列空时不存在。
+  **「● 待关注 · N」**（meta 拆成 N 提示 / N 待阅），点一下在**详情区**打开统一的
+  “待关注/审核”收件子区域——上半是 Agent 提示（去看看 / 知道了），下半是原来的待阅队列；
+  它不悬浮在视口上。它是一行**入口**，不是一个段：队列空时不存在。
 - **收藏 / 标准件库不单独占段**：收藏应折进「最近」（置顶 3–5 条），标准件库应折进「零件」
   （一行入口）；各占一段会把地图又推回 9–10 段。
 - `recent.ts` 的 `RECENT_MAX` 从 8 降到 5，最近只做快捷方式，不做第二份索引。
@@ -2712,7 +2713,7 @@ sim run，播放器立即出现；视口内的 `data-machine-sim-run` 仍可切�
 `machineStage` 布尔量只对从零件页打开的整机演示 / 爆炸生效（`kind === 'part'`）或机器页自身，
 导航到 run / 零件时清掉，避免整机舞台盖住回放。整机 3D 视图（`PartsPreview`）不显示底部传输条，
 操作在左侧工具列（截图 / 存图 / 爆炸）；回放播放器不再有「更多（导出 / 显示 / 分析）」折叠条：
-导出动作在固定页签条「导出」里，分析（曲线与关键帧）以视口内专用浮层打开，零件列表回到右侧 rail；功能区按最终行数定高，
+导出动作在固定页签条「导出」里，分析（曲线与关键帧）以视口内显式面板打开，零件列表回到右侧 rail；功能区按最终行数定高，
 不再预留 132px 空块。
 
 **装配路径的两个消费者**：`src/client/assembly-path.ts` 的 `motionFromInsertion`（方向 / 行程 /
@@ -2821,12 +2822,33 @@ MaxRects 排进方台外 L 形区域并取最大显示比例；固定牌子连�
 → **状态栏**（固定单行，长文省略 + tooltip，不用自动滚动字幕）。`概览` 放身份 / 尺寸 / 工艺 /
 状态摘要；`关系` 放接口 / 邻居 / 宿主 / 装配归属（`邻居` 只是关系内分区）；`证据` 放运行、检查
 与仿真及过期状态；`导出` 按对象区分（零件几何 / 整机项目 ZIP + 整机 STL + BOM）；`用法` 为
-上下文帮助。页签只换详情正文，不改对象、视口、相机；待关注是选择栏里的 chip + 浮层。
+上下文帮助。页签只换详情正文，不改对象、视口、相机；待关注是选择栏里的 chip + 详情区收件子区域。
 三视图图片导出、整机“所有零件图”的打包粒度仍待确认，边界见
 [docs/dev/VIEWPORT-CHROME.md](docs/dev/VIEWPORT-CHROME.md) §11.3；术语见
 [docs/dev/TERMINOLOGY.md](docs/dev/TERMINOLOGY.md) §1.1。实现入口 `src/client/panel.ts`
 （选择栏 / 五个详情页签 / 视口与反馈行 / 状态栏）。验证见 `accept-ui selection-bar`、
 `layout-380`、`layout-320`、`machine`、`machine-tabs` 等。
+
+**2026-12-21 区域模型与受控层最小化（UI-01，已落地）**：侧栏区域固定为三层——
+**常驻区域**（选择栏 / 视口 / 详情区 / 状态栏）、**子区域**（所属常驻区域内部的稳定分区或模式面板）、
+**受控层**（只在用户显式触发时打开的导航/模态确认）。按钮、选择项、图标是控件，不单列为区域；
+菜单、下拉、tooltip、popover 是控件的弹出状态，不算层；每行记录 `挂载容器` 与 `触发归属` 两个字段。
+视口权限分三档：**内容**（可改项目/对象/版本/运行/机器视图或视口内容）、**引导**（只可显式改相机/
+聚焦/高亮/临时光照）、**无**；详情区和状态栏只属于引导，打开项等导航动作按内容单独登记。
+`VIEWPORT-CHROME` §11.7 是 26 个可见区域/受控层的当前清单；实现用 `data-region-id` 标记，
+`scripts/accept-region-contract.mjs` 校对文档表与代码标记，`accept-ui regions` 校对 DOM 顺序与嵌套。
+
+按 UI-01 的收口结果：待关注/审核收件、交付审核和截图托盘都在**详情区**内部显示（`data-details-inbox` /
+`data-details-audit` / `data-region-id="details.tray"`），不再有全屏 scrim 浮层；操作结果进入**状态栏**
+临时消息槽（`data-toast` 在 `[data-status-bar]` 内）；详情区「⤢」是显式布局放大（详情区变高、视口
+按分割规则让位），不再有覆盖视口的 sheet；分析面板仍是视口内显式子区域（`viewport.analysis`）。
+受控层只保留**对象选择器导航浮层**、**文件导入对话框**、**截图确认对话框**三个白名单，且任何数据到达/
+后台完成都不得自动打开它们。尺寸沿用当前实现：视口宽 100%，默认画布约 4:3，可拖动至最低 16:9，
+不硬固定长宽比；内容、页签、接口报告、收件/审核更新、toast、受控层开合都不改变视口高度，只有
+dock 尺寸变化、用户拖动分隔条或显式放大详情区可以改变它。验证：`accept-ui regions` /
+`review` / `attention` / `audit-view` / `layout-380` / `layout-320`、`accept-region-contract`、
+`accept-docs-consistency`、`accept-docs-parity`、`accept-terminology`、`accept-i18n`、
+`accept-ui-i18n`、`tsc --noEmit`、`sandbox/preview/build.mjs` 通过。
 
 ---
 

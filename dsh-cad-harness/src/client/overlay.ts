@@ -228,6 +228,7 @@ export function ViewportOverlay(props: {
         // data-corner is a debug hook (like data-scale/data-ppm): it lets the
         // sandbox probe measure THIS plate instead of guessing at the DOM.
         'data-corner': 'triad+scale',
+        'data-region-id': 'viewport.cube-scale',
         style: {
           position: 'absolute', left: 6, bottom: 6, padding: '5px 9px 4px',
           // Stacked (triad on top, scale below): at a flattened 4:3 viewport the

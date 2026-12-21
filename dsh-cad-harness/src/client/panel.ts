@@ -147,15 +147,6 @@ export interface FileMeta {
 // which made exactly the thin features unmeasurable.
 // ---------------------------------------------------------------------------
 /**
- * Chrome below the overlay sheet: band 23, strip 26, feedback 38, toolbar 26,
- * plus the 12px paddings and 8px gaps. The section body is NOT in here — its
- * height is user-adjustable and added at render time. Keeping the sheet anchored
- * below the toolbar/strip means every control stays visible and clickable while
- * it is open (no need to close it to switch tabs or take a screenshot).
- */
-const SHEET_BELOW_FIXED = 12 + 23 + 5 + 5 + 26 + 5 + 25 + 5 + 26 + 5;
-
-/**
  * The section body is the FUNCTION AREA, and it is paid for by the viewport:
  *   viewportH = stageAvail − bodyH
  * so a taller body is a shorter viewport (the viewport never moves, it shrinks).
@@ -170,6 +161,8 @@ const SHEET_BELOW_FIXED = 12 + 23 + 5 + 5 + 26 + 5 + 25 + 5 + 26 + 5;
 const BODY_MIN_PX = 110;
 const VIEWPORT_RATIO_DEFAULT = 3 / 4;   // 4:3
 const VIEWPORT_RATIO_MIN = 9 / 16;      // 16:9
+/** Details-region content modes: the fixed tabs or one of the in-page panes. */
+type DetailsPane = 'tab' | 'inbox' | 'audit' | 'tray';
 
 const DOT_PX = 7;
 const MEASURE_COLOR = 0xff3040;
@@ -646,16 +639,6 @@ const S: Record<string, React.CSSProperties> = {
     padding: '3px 8px', borderRadius: 6, fontSize: 11,
     background: T.warnSoft, border: `1px solid ${T.warnLine}`, color: T.warnInk,
   },
-  attentionPick: {
-    maxWidth: 260, minWidth: 120, flex: '0 1 auto', fontSize: 11, height: 22,
-    color: T.ink, background: T.plate, border: `1px solid ${T.line}`, borderRadius: 4,
-  },
-  attentionInbox: {
-    display: 'flex', flexDirection: 'column', gap: 2, flex: 'none',
-    maxHeight: 120, overflow: 'auto', padding: '4px 6px',
-    border: `1px solid ${T.line}`, borderRadius: 6, background: T.plate,
-  },
-  attentionRow: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: T.ink, minWidth: 0 },
   // Same slot as `error` but amber: a standing condition, not a failure.
   notice: {
     position: 'absolute', top: 4, left: 8, right: 8, zIndex: 30,
@@ -720,16 +703,6 @@ const S: Record<string, React.CSSProperties> = {
     flex: '0 100 158px', minHeight: 27,
     overflow: 'auto', scrollbarGutter: 'stable', display: 'flex', flexDirection: 'column',
   },
-  // Expanded section: floats over the viewport. Absolute positioning is the
-  // point — it takes no layout space, so opening it cannot move the model.
-  sheet: {
-    position: 'absolute', left: 8, right: 8, zIndex: 25,
-    display: 'flex', flexDirection: 'column', overflow: 'hidden',
-    background: T.plate, border: `1px solid ${T.edge}`, borderRadius: 10,
-    boxShadow: T.shadowMd, padding: 10,
-  },
-  sheetHead: { display: 'flex', alignItems: 'center', gap: 6, flex: 'none', marginBottom: 6 },
-  sheetBody: { minHeight: 0, overflow: 'auto', scrollbarGutter: 'stable' },
   // Bottom status band: the viewport keeps the spotlight, this is the caption.
   status: {
     flex: 'none', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0,
@@ -829,7 +802,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // leave the page with unstyled — i.e. un-hoverable — buttons.
   useEffect(() => installControlStyles(), []);
   useEffect(() => subscribeAttention(() => setAttention(attentionSnapshot())), []);
-  const [attentionOpen, setAttentionOpen] = useState(false);
   /** Newest pin time the human dismissed the strip for; a newer raise shows it again. */
   const [attentionDismissedAt, setAttentionDismissedAt] = useState(0);
   /** Pin key the human navigated away from: the strip yields, the inbox keeps it. */
@@ -1067,8 +1039,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * surface — the section face must face the user, so view mode starts `false`.
    */
   const [sectionKeepNegative, setSectionKeepNegative] = useState(false);
-  /** Inline section (the strip's selection) and the one expanded into the sheet. */
+  /** Current detail tab; `detailsPane` decides whether a pane replaces its body. */
   const [tab, setTab] = useState<string>('overview');
+  const [detailsPane, setDetailsPane] = useState<DetailsPane>('tab');
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   /**
    * What the machine page's viewport shows. This is deliberately NOT `tab`:
    * the five tabs below the viewport are a reading surface, so clicking one may
@@ -1077,7 +1051,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * controls are the only things that move this pointer.
    */
   const [machineView, setMachineView] = useState<'overview' | 'contract' | 'replay' | 'wholeSim'>('overview');
-  const [sheet, setSheet] = useState<string | null>(null);
   // The navigator overlay: one searchable list instead of a 类别 dropdown you had
   // to answer before you could see anything.
   const [navOpen, setNavOpen] = useState(false);
@@ -1096,7 +1069,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // The review queue (T4.2): the badge and the overlay read ONE snapshot, so they
   // cannot disagree about how many things are waiting.
   const [review, setReview] = useState<{ items: ReviewItem[]; unread: number; error: string | null }>({ items: [], unread: 0, error: null });
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const openInbox = () => { setDetailsPane('inbox'); void refreshReviewQueue(); };
   useEffect(() => subscribeReviewQueue(setReview), []);
   // Most-recently-viewed addresses (localStorage): the navigator's first section
   // and what the panel restores on reopen.
@@ -1232,13 +1205,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     try { localStorage.setItem('cad.bodyH', String(bodyH)); } catch { /* ignore */ }
   }, [bodyH]);
 
-  // Esc closes the overlay: it is a dialog, and it must be cheap to dismiss.
+  // Esc returns a details-pane mode (收件 / 审核 / 托盘) to the selected tab.
   useEffect(() => {
-    if (!sheet) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(null); };
+    if (detailsPane === 'tab') return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDetailsPane('tab'); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sheet]);
+  }, [detailsPane]);
 
   const SCENE = '__scene__';
   /**
@@ -1249,6 +1222,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    */
   type BrowseKind = 'part' | 'machine' | 'assembly' | 'sim' | 'check' | 'contract' | 'unregistered';
   const [kind, setKind] = useState<BrowseKind>('part');
+  // Object/view/tab changes leave any details-pane mode (收件 / 审核 / 托盘).
+  useEffect(() => {
+    setDetailsPane('tab');
+  }, [tab, kind, subjectId, recordId, machineView, workspaceCwd]);
   // Kept fresh for the target effect, which must not re-subscribe on every render.
   viewStateRef.current = { project: currentViewProject(), kind };
   /** The mounted playback view's export service, consumed by the fixed 导出 tab. */
@@ -1309,7 +1286,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * disagree with `cad_deliver audit` the first time either learned a finding.
    */
   const [audit, setAudit] = useState<AuditValue | null>(null);
-  const [auditOpen, setAuditOpen] = useState(false);
+  const auditOpen = detailsPane === 'audit';
   const [auditError, setAuditError] = useState<string | null>(null);
   const [deliveryState, setDeliveryState] = useState<any>(null);
 
@@ -3482,7 +3459,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       setTray((t) => t.map((x) => x.id === id ? { ...x, status: tr('ui.shot.status.copied') } : x));
     } else {
       // Last resort: the tray is the one place guaranteed visible, so open it.
-      setSheet('tray');
+      setDetailsPane('tray');
       setTray((t) => t.map((x) => x.id === id ? { ...x, status: tr('ui.shot.status.manual') } : x));
       setHint(tr('ui.shot.manualHint', { reason: sent.reason ? tr('ui.shot.reasonFailed', { reason: sent.reason }) : tr('ui.shot.reasonBoth'), count: tray.length + 1 }));
     }
@@ -4237,15 +4214,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       { id: 'export', label: t('ui.tab.export') },
       { id: 'help', label: t('ui.tab.help') },
     ];
-  const tabLabel = (id: string): string => (id === 'tray'
-    ? t('ui.tab.tray', { count: tray.length })
-    // 功能仿真 and the machine overview are viewport modes reached from the top
-    // navigator, not buttons in the reading-tab strip. Their expanded-sheet title
-    // still needs the human name.
-    : id === 'replay' ? `${t('ui.tab.replay')}${simRuns.length ? ` ${simRuns.length}` : ''}`
-      : id === 'overview' && kind === 'machine' ? t('ui.tab.overview')
-        : tabs.find((t) => t.id === id)?.label ?? id);
-
   /** What each tool does and how to drive it; the answer to "这些按钮怎么用". */
   const helpBody = () => React.createElement(
     'div',
@@ -4267,7 +4235,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
   const trayBody = () => React.createElement(
     'div',
-    { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+    { 'data-region-id': 'details.tray', style: { display: 'flex', flexDirection: 'column', gap: 6 } },
     tray.length === 0
       ? React.createElement('div', { style: S.hint }, tr('ui.tray.empty'))
       : React.createElement('div', null, ...tray.map((item) => React.createElement(
@@ -4812,7 +4780,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       if (res.ok) setDeliveryState(await res.json());
     } catch { /* the overlay still shows the audit */ }
   };
-  const openDelivery = () => { setAuditOpen(true); void refreshAudit(); void refreshDelivery(); };
+  const openDelivery = () => { setDetailsPane('audit'); setDetailsExpanded(true); void refreshAudit(); void refreshDelivery(); };
 
   // One fetch per open. The host computes the revision and the plan; there is no
   // score to poll and no N setting any more (DECISION-LOG 2026-11-30 evening).
@@ -4832,12 +4800,129 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     if (!target) return;
     if (target.kind === 'run') {
       const run = allRuns.find((r) => r.id === target.runId);
-      if (run) { navPickRun(run); setAuditOpen(false); }
+      if (run) { navPickRun(run); setDetailsPane('tab'); }
       return;
     }
     navPickVersion(target.partId, target.versionId);
-    setAuditOpen(false);
+    setDetailsPane('tab');
   };
+
+  /**
+   * U19: the delivery audit is a details-region pane, not a modal. It uses the
+   * same host judgement the tool returns and keeps its rows navigable.
+   */
+  const auditBody = () => React.createElement('div', {
+    'data-region-id': 'details.audit',
+    'data-details-audit': '1',
+    style: { display: 'flex', flexDirection: 'column', gap: 2, padding: 8, minHeight: 0, flex: '1 1 auto' },
+  },
+    React.createElement('div', {
+      style: { display: 'flex', alignItems: 'center', gap: 8, paddingBottom: 6, borderBottom: `1px solid ${T.divider}` },
+    },
+      React.createElement('div', { style: { fontSize: 12, fontWeight: 600, color: T.ink, flex: 'none' } }, t('ui.audit.title')),
+      audit && React.createElement('span', {
+        'data-audit-verdict': audit.verdict,
+        style: {
+          fontSize: 11, fontWeight: 700, padding: '1px 7px', borderRadius: 999,
+          color: audit.verdict === 'excluded' ? T.dangerInk : audit.verdict === 'difficult' ? T.warnInk : T.accentInk,
+          background: audit.verdict === 'excluded' ? T.dangerSoft : audit.verdict === 'difficult' ? T.warnSoft : T.accentSoft,
+        },
+      }, audit.judgement ?? audit.verdict),
+      React.createElement('span', { style: { flex: 1, minWidth: 0, fontSize: 11, color: T.soft, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+        audit?.summary ?? (auditError ? tr('ui.audit.error', { error: auditError }) : tr('ui.audit.loading'))),
+      React.createElement('button', {
+        type: 'button', onClick: () => setDetailsPane('tab'), ...btn({ size: 'xs' }), title: tr('ui.audit.close'),
+        'data-audit-close': '1',
+      }, '✕'),
+    ),
+    React.createElement('div', { style: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 2px', display: 'flex', flexDirection: 'column', gap: 2 } },
+      audit && React.createElement('div', { style: { fontSize: 10, fontWeight: 700, color: T.muted, marginTop: 2 } }, t('ui.audit.gaps')),
+      ...auditGaps(audit, trKey).map((row, index) => React.createElement('div', {
+        key: `gap-${index}`,
+        'data-audit-row': row.jump ?? '',
+        'data-audit-tone': row.tone,
+        onClick: row.jump ? () => jumpToAuditTarget(row.jump!) : undefined,
+        style: {
+          display: 'flex', alignItems: 'flex-start', gap: 6, padding: '2px 4px', borderRadius: 4,
+          cursor: row.jump ? 'pointer' : 'default', fontSize: 11, lineHeight: '16px',
+          color: T.ink, background: row.tone === 'blocked' ? T.dangerSoft : row.tone === 'warn' ? T.warnSoft : 'transparent',
+        },
+      },
+        React.createElement('span', {
+          style: { flex: 'none', fontWeight: 700, color: row.tone === 'blocked' ? T.dangerInk : row.tone === 'warn' ? T.warnInk : T.soft },
+        }, row.tone === 'blocked' ? tr('ui.audit.blocked') : row.tone === 'warn' ? tr('ui.audit.warn') : tr('ui.audit.info')),
+        React.createElement('span', { style: { flex: 1, minWidth: 0 } }, row.text),
+        row.jump && React.createElement('span', { style: { flex: 'none', color: T.accent, fontSize: 10 } }, tr('ui.audit.jump')),
+      )),
+      audit && React.createElement('div', { style: { fontSize: 10, fontWeight: 700, color: T.muted, marginTop: 8 } }, t('ui.audit.findings')),
+      ...(audit?.findings ?? []).map((finding, index) => React.createElement('div', {
+        key: `finding-${index}`,
+        'data-audit-finding': finding.code,
+        'data-audit-tone': finding.severity,
+        style: {
+          display: 'flex', alignItems: 'flex-start', gap: 6, padding: '2px 4px', borderRadius: 4,
+          fontSize: 11, lineHeight: '16px',
+          background: finding.severity === 'blocked' ? T.dangerSoft : finding.severity === 'warn' ? T.warnSoft : 'transparent',
+        },
+      },
+        React.createElement('span', {
+          style: { flex: 'none', fontWeight: 700, color: finding.severity === 'blocked' ? T.dangerInk : finding.severity === 'warn' ? T.warnInk : T.soft },
+        }, finding.severity),
+        React.createElement('span', { style: { flex: 'none', fontFamily: 'ui-monospace, monospace', color: T.soft } }, finding.code),
+        React.createElement('span', { style: { flex: 1, minWidth: 0 } }, finding.detail),
+      )),
+      audit && auditGaps(audit, trKey).length === 0 && React.createElement('div', { style: { fontSize: 11, color: T.soft, padding: 4 } }, tr('ui.audit.nothingPending')),
+    ),
+    React.createElement('div', {
+      style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', paddingTop: 8, borderTop: `1px solid ${T.divider}` },
+    },
+      React.createElement('span', {
+        'data-delivery-state': deliveryState?.receipt
+          ? 'delivered'
+          : deliveryState?.defer ? 'deferred'
+            : deliveryState?.reminder?.escalatedAt ? 'escalated'
+              : deliveryState?.verdict === 'ready' ? 'ready' : deliveryState?.present ? 'blocked' : 'none',
+        title: deliveryState?.revision ? `revision ${deliveryState.revision}` : undefined,
+        style: {
+          ...S.hint, fontWeight: 600,
+          color: deliveryState?.receipt ? T.soft
+            : deliveryState?.reminder?.escalatedAt ? T.dangerInk
+              : deliveryState?.defer ? T.warnInk
+                : deliveryState?.verdict === 'ready' ? T.soft : T.dangerInk,
+        },
+      }, !deliveryState?.present
+        ? t('ui.deliver.noStatus')
+        : deliveryState?.receipt
+          ? (deliveryState.receipt.warnings?.length
+            ? t('ui.deliver.deliveredWarnings', {
+              time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' '),
+              warnings: String(deliveryState.receipt.warnings.length),
+            })
+            : t('ui.deliver.delivered', { time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' ') }))
+          : deliveryState?.defer
+            ? t('ui.deliver.deferred', { reason: String(deliveryState.defer.reason ?? '').slice(0, 48) })
+            : deliveryState?.reminder?.escalatedAt
+              ? t('ui.deliver.escalated')
+              : deliveryState?.verdict === 'ready'
+                ? (deliveryState.warnings?.length
+                  ? t('ui.deliver.readyWarnings', { warnings: String(deliveryState.warnings.length) })
+                  : t('ui.deliver.readyNotDelivered'))
+                : t('ui.deliver.notDelivered', {
+                  gaps: String((deliveryState.blockers?.length ?? 0) + (deliveryState.warnings?.length ?? 0)),
+                })),
+      React.createElement('button', {
+        type: 'button', 'data-deliver-export': 'zip', ...btn({ size: 'xs' }, { fontWeight: 600 }),
+        onClick: () => { void downloadExport(withProject('/api/cad/project/export?format=zip')); },
+      }, t('ui.deliver.exportZip')),
+      React.createElement('button', {
+        type: 'button', 'data-deliver-export': 'stl',
+        ...btn({ size: 'xs' }),
+        disabled: !machine,
+        onClick: () => { if (machine) void downloadExport(withProject('/api/cad/project/export?format=stl')); },
+      }, t('ui.deliver.exportStl')),
+      React.createElement('span', { style: S.hint }, t('ui.deliver.hint')),
+    ),
+  );
 
   /**
    * U22: the BOM as a spreadsheet row set. The gaps are stated next to the button
@@ -4872,7 +4957,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       machine && deliveryButton(),
       machine && React.createElement('button', {
         type: 'button',
-        onClick: () => { setAuditOpen(true); void refreshAudit(); },
+        onClick: () => { setDetailsPane('audit'); setDetailsExpanded(true); void refreshAudit(); },
         ...btn({ size: 'xs' }),
         title: tr('ui.audit.openTitle'),
         'data-audit-open': '1',
@@ -5465,13 +5550,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ...S.stage,
     display: 'flex', flexDirection: 'column',
     ...(playbackRun ? { minHeight: 'clamp(360px, 70vh, 550px)' } : {}),
+    // Explicit user expansion: the details take the slack and the viewport
+    // yields down to its floor; content changes still never resize it.
+    ...(detailsExpanded ? { flex: '0 0 120px' } : {}),
   };
   const stageStyle: React.CSSProperties = {
     position: 'relative', width: '100%', flex: '1 1 auto', minHeight: 0,
     overflow: 'hidden', background: T.stage,
   };
   const detailsRegionStyle: React.CSSProperties = {
-    flex: `0 100 ${26 + stageBody}px`,
+    flex: detailsExpanded ? '1 1 auto' : `0 100 ${26 + stageBody}px`,
     minHeight: 26 + 27,
     display: 'flex', flexDirection: 'column', minWidth: 0,
   };
@@ -5933,7 +6021,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       'attention',
       `● ${t('ui.attention.queue', { count: attentionCount })}`,
       t('ui.attention.queueMeta', { pins: attentionLive.length, review: reviewPending }),
-      () => { setReviewOpen(true); void refreshReviewQueue(); navClose(); },
+      () => { openInbox(); navClose(); },
     )) : null;
 
     // ONE run section, with a kind filter. `all` is the default: choosing a
@@ -6061,6 +6149,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ];
 
     return React.createElement('div', {
+      'data-region-id': 'layer.nav',
       style: {
         position: 'absolute', inset: 0, zIndex: 50, background: T.scrimSoft,
         display: 'flex', padding: 8, boxSizing: 'border-box',
@@ -6094,14 +6183,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   };
 
   /**
-   * The review queue, consumed at the human's pace.
+   * The attention / review inbox, consumed at the human's pace.
    *
-   * Opening this overlay NEVER changes the viewport: that is the whole contract
-   * (attention is requested, not taken). Choosing 看 does — one click, one object.
-   * A rollback proposal carries its own action, because approving it writes a new
-   * version and that must not be a side effect of "look at it".
+   * It is a details-region pane, not an overlay: opening it NEVER changes the
+   * viewport (attention is requested, not taken). Choosing 看 does — one click,
+   * one object. A rollback proposal carries its own action, because approving it
+   * writes a new version and that must not be a side effect of "look at it".
    */
-  const reviewOverlay = () => {
+  const inboxBody = () => {
     const pending = review.items.filter((i) => i.status === 'unread');
     const settled = review.items.filter((i) => i.status !== 'unread');
     const card = { background: T.plate, borderRadius: 10, border: `1px solid ${T.line}`, padding: '6px 8px', display: 'flex', flexDirection: 'column' as const, gap: 3 };
@@ -6132,7 +6221,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         React.createElement('span', { style: { marginLeft: 'auto' } }),
         React.createElement('button', {
           type: 'button',
-          onClick: () => { goToAttention(pin); setReviewOpen(false); },
+          onClick: () => { goToAttention(pin); setDetailsPane('tab'); },
           ...btn({ variant: 'info', size: 'xs' }, { padding: '1px 7px' }),
         }, t('ui.attention.open')),
         React.createElement('button', {
@@ -6176,7 +6265,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               const res = await approveReviewItem(item.id);
               const pid = item.target ? partOfVersion.get(item.target) ?? null : null;
               if (res.versionId && pid) { setKind('part'); setSubjectId(pid); setRecordId(res.versionId); }
-              setReviewOpen(false);
+              setDetailsPane('tab');
             } catch (e: any) {
               setError(tr('ui.review.failed', { error: String(e?.message ?? e) }));
             }
@@ -6193,7 +6282,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             const hit = item.target ? resolveAddress(item.target) : null;
             hit?.apply();
             void setReviewItemStatus(item.id, 'read');
-            setReviewOpen(false);
+            setDetailsPane('tab');
           },
           ...btn({ variant: 'info', size: 'xs' }, { padding: '1px 7px' }),
         }, tr('ui.review.view')),
@@ -6209,49 +6298,41 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     );
 
     return React.createElement('div', {
-      style: {
-        position: 'absolute', inset: 0, zIndex: 50, background: T.scrimSoft,
-        display: 'flex', padding: 8, boxSizing: 'border-box',
-      },
-      onClick: (e: any) => { if (e.target === e.currentTarget) setReviewOpen(false); },
+      'data-region-id': 'details.inbox',
+      'data-details-inbox': '1',
+      style: { display: 'flex', flexDirection: 'column', gap: 6, padding: 8, minHeight: 0 },
     },
       React.createElement('div', {
-        style: {
-          flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: T.ground,
-          borderRadius: 10, boxShadow: T.shadowXl, overflow: 'hidden',
-        },
+        style: { display: 'flex', alignItems: 'center', gap: 6, paddingBottom: 6, borderBottom: `1px solid ${T.edge}` },
       },
-        React.createElement('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 6, padding: '7px 9px', borderBottom: `1px solid ${T.edge}`, background: T.plate },
-        },
-          React.createElement('span', { style: { fontSize: 13, fontWeight: 600, color: T.ink } },
-            t('ui.attention.title')),
-          attentionLive.length > 0 && React.createElement('span', { style: { fontSize: 11, color: T.muted } },
-            tr('ui.attention.pinCount', { count: attentionLive.length })),
-          React.createElement('span', { style: { fontSize: 11, color: T.muted } },
-            tr('ui.review.unreadCount', { pending: pending.length, settled: settled.length ? tr('ui.review.settled', { count: settled.length }) : '' })),
-          review.error && React.createElement('span', { style: { fontSize: 10, color: T.danger } }, review.error),
-          React.createElement('button', {
-            type: 'button', onClick: () => setReviewOpen(false), title: t('ui.nav.close'),
-            ...btn({ size: 'xs' }, {  marginLeft: 'auto' }),
-          }, '✕'),
-        ),
-        React.createElement('div', {
-          style: { overflow: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minHeight: 0 },
-        },
-          ...attentionLive.map(pinRow),
-          review.items.length > 0 && React.createElement('div', {
-            style: { fontSize: 11, color: T.muted, fontWeight: 600, padding: '6px 2px 2px' },
-          }, tr('ui.review.title')),
-          review.items.length === 0
-            ? React.createElement('div', { style: { color: T.muted, fontSize: 12, padding: 8 } },
-              tr('ui.review.empty'))
-            : [...pending, ...settled].map(row),
-        ),
-        React.createElement('div', {
-          style: { borderTop: `1px solid ${T.edge}`, padding: '5px 9px', fontSize: 10, color: T.muted, background: T.plate },
-        }, tr('ui.review.footer')),
+        React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: T.ink } },
+          t('ui.attention.title')),
+        attentionLive.length > 0 && React.createElement('span', { style: { fontSize: 11, color: T.muted } },
+          tr('ui.attention.pinCount', { count: attentionLive.length })),
+        React.createElement('span', { style: { fontSize: 11, color: T.muted } },
+          tr('ui.review.unreadCount', { pending: pending.length, settled: settled.length ? tr('ui.review.settled', { count: settled.length }) : '' })),
+        review.error && React.createElement('span', { style: { fontSize: 10, color: T.danger } }, review.error),
+        attentionBack && React.createElement('button', {
+          type: 'button', title: t('ui.attention.back'),
+          onClick: () => { backFromAttention(); setDetailsPane('tab'); },
+          ...btn({ size: 'xs' }, { marginLeft: 'auto' }),
+        }, t('ui.attention.back')),
+        React.createElement('button', {
+          type: 'button', onClick: () => setDetailsPane('tab'), title: t('ui.attention.close'),
+          ...btn({ size: 'xs' }, { marginLeft: attentionBack ? 0 : 'auto' }),
+        }, '✕'),
       ),
+      ...attentionLive.map(pinRow),
+      review.items.length > 0 && React.createElement('div', {
+        style: { fontSize: 11, color: T.muted, fontWeight: 600, padding: '6px 2px 2px' },
+      }, tr('ui.review.title')),
+      review.items.length === 0
+        ? React.createElement('div', { style: { color: T.muted, fontSize: 12, padding: 8 } },
+          tr('ui.review.empty'))
+        : [...pending, ...settled].map(row),
+      React.createElement('div', {
+        style: { borderTop: `1px solid ${T.edge}`, paddingTop: 5, fontSize: 10, color: T.muted },
+      }, tr('ui.review.footer')),
     );
   };
 
@@ -6324,6 +6405,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     shotDraft && React.createElement(
       'div',
       {
+        'data-region-id': 'layer.shot',
         style: {
           position: 'fixed', inset: 0, background: T.scrimStrong, zIndex: 60,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -6390,131 +6472,6 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ),
     ),
 
-    // ── U19: delivery audit (audit + "what has not been run") ────────────────
-    auditOpen && React.createElement('div', {
-      'data-audit-overlay': '1',
-      style: {
-        position: 'fixed', inset: 0, background: T.scrimStrong, zIndex: 72,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12,
-      },
-      onClick: (e: any) => { if (e.target === e.currentTarget) setAuditOpen(false); },
-    },
-      React.createElement('div', {
-        style: {
-          width: 'min(860px, 94vw)', height: 'min(720px, 88vh)', background: T.plate,
-          borderRadius: 10, boxShadow: T.shadowXl, display: 'flex', flexDirection: 'column', overflow: 'hidden',
-        },
-      },
-        React.createElement('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderBottom: `1px solid ${T.divider}` },
-        },
-          React.createElement('div', { style: { fontSize: 12, fontWeight: 600, color: T.ink, flex: 'none' } }, t('ui.audit.title')),
-          audit && React.createElement('span', {
-            'data-audit-verdict': audit.verdict,
-            style: {
-              fontSize: 11, fontWeight: 700, padding: '1px 7px', borderRadius: 999,
-              color: audit.verdict === 'excluded' ? T.dangerInk : audit.verdict === 'difficult' ? T.warnInk : T.infoInk,
-              background: audit.verdict === 'excluded' ? T.dangerSoft : audit.verdict === 'difficult' ? T.warnSoft : T.accentSoft,
-            },
-          }, audit.judgement ?? audit.verdict),
-          React.createElement('span', { style: { flex: 1, minWidth: 0, fontSize: 11, color: T.soft, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-            audit?.summary ?? (auditError ? tr('ui.audit.error', { error: auditError }) : tr('ui.audit.loading'))),
-          React.createElement('button', {
-            type: 'button', onClick: () => setAuditOpen(false), ...btn({ size: 'xs' }), title: tr('ui.audit.close'),
-            'data-audit-close': '1',
-          }, '✕'),
-        ),
-        React.createElement('div', { style: { flex: 1, overflowY: 'auto', padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 2 } },
-          audit && React.createElement('div', { style: { fontSize: 10, fontWeight: 700, color: T.muted, marginTop: 2 } }, t('ui.audit.gaps')),
-          ...auditGaps(audit, trKey).map((row, index) => React.createElement('div', {
-            key: `gap-${index}`,
-            'data-audit-row': row.jump ?? '',
-            'data-audit-tone': row.tone,
-            onClick: row.jump ? () => jumpToAuditTarget(row.jump!) : undefined,
-            style: {
-              display: 'flex', alignItems: 'flex-start', gap: 6, padding: '2px 4px', borderRadius: 4,
-              cursor: row.jump ? 'pointer' : 'default', fontSize: 11, lineHeight: '16px',
-              color: T.ink, background: row.tone === 'blocked' ? T.dangerSoft : row.tone === 'warn' ? T.warnSoft : 'transparent',
-            },
-          },
-            React.createElement('span', {
-              style: { flex: 'none', fontWeight: 700, color: row.tone === 'blocked' ? T.dangerInk : row.tone === 'warn' ? T.warnInk : T.soft },
-            }, row.tone === 'blocked' ? tr('ui.audit.blocked') : row.tone === 'warn' ? tr('ui.audit.warn') : tr('ui.audit.info')),
-            React.createElement('span', { style: { flex: 1, minWidth: 0 } }, row.text),
-            row.jump && React.createElement('span', { style: { flex: 'none', color: T.accent, fontSize: 10 } }, tr('ui.audit.jump')),
-          )),
-          audit && React.createElement('div', { style: { fontSize: 10, fontWeight: 700, color: T.muted, marginTop: 8 } }, t('ui.audit.findings')),
-          ...(audit?.findings ?? []).map((finding, index) => React.createElement('div', {
-            key: `finding-${index}`,
-            'data-audit-finding': finding.code,
-            'data-audit-tone': finding.severity,
-            style: {
-              display: 'flex', alignItems: 'flex-start', gap: 6, padding: '2px 4px', borderRadius: 4,
-              fontSize: 11, lineHeight: '16px',
-              background: finding.severity === 'blocked' ? T.dangerSoft : finding.severity === 'warn' ? T.warnSoft : 'transparent',
-            },
-          },
-            React.createElement('span', {
-              style: { flex: 'none', fontWeight: 700, color: finding.severity === 'blocked' ? T.dangerInk : finding.severity === 'warn' ? T.warnInk : T.soft },
-            }, finding.severity),
-            React.createElement('span', { style: { flex: 'none', fontFamily: 'ui-monospace, monospace', color: T.soft } }, finding.code),
-            React.createElement('span', { style: { flex: 1, minWidth: 0 } }, finding.detail),
-          )),
-          audit && auditGaps(audit, trKey).length === 0 && React.createElement('div', { style: { fontSize: 11, color: T.soft, padding: 4 } }, tr('ui.audit.nothingPending')),
-        ),
-        React.createElement('div', {
-          style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', padding: '8px 10px', borderTop: `1px solid ${T.divider}` },
-        },
-          React.createElement('span', {
-            'data-delivery-state': deliveryState?.receipt
-              ? 'delivered'
-              : deliveryState?.defer ? 'deferred'
-                : deliveryState?.reminder?.escalatedAt ? 'escalated'
-                  : deliveryState?.verdict === 'ready' ? 'ready' : deliveryState?.present ? 'blocked' : 'none',
-            title: deliveryState?.revision ? `revision ${deliveryState.revision}` : undefined,
-            style: {
-              ...S.hint, fontWeight: 600,
-              color: deliveryState?.receipt ? T.soft
-                : deliveryState?.reminder?.escalatedAt ? T.dangerInk
-                  : deliveryState?.defer ? T.warnInk
-                    : deliveryState?.verdict === 'ready' ? T.soft : T.dangerInk,
-            },
-          }, !deliveryState?.present
-            ? t('ui.deliver.noStatus')
-            : deliveryState?.receipt
-              ? (deliveryState.receipt.warnings?.length
-                ? t('ui.deliver.deliveredWarnings', {
-                  time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' '),
-                  warnings: String(deliveryState.receipt.warnings.length),
-                })
-                : t('ui.deliver.delivered', { time: String(deliveryState.receipt.at ?? '').slice(0, 16).replace('T', ' ') }))
-              : deliveryState?.defer
-                ? t('ui.deliver.deferred', { reason: String(deliveryState.defer.reason ?? '').slice(0, 48) })
-                : deliveryState?.reminder?.escalatedAt
-                  ? t('ui.deliver.escalated')
-                  : deliveryState?.verdict === 'ready'
-                    ? (deliveryState.warnings?.length
-                      ? t('ui.deliver.readyWarnings', { warnings: String(deliveryState.warnings.length) })
-                      : t('ui.deliver.readyNotDelivered'))
-                    : t('ui.deliver.notDelivered', {
-                      gaps: String((deliveryState.blockers?.length ?? 0) + (deliveryState.warnings?.length ?? 0)),
-                    })),
-          React.createElement('button', {
-            type: 'button', 'data-deliver-export': 'zip', ...btn({ size: 'xs' }, {  fontWeight: 600 }),
-            onClick: () => { void downloadExport(withProject('/api/cad/project/export?format=zip')); },
-          }, t('ui.deliver.exportZip')),
-          React.createElement('button', {
-            type: 'button', 'data-deliver-export': 'stl',
-            // Disabled styling lives in the class (`[disabled]`), not in a second object.
-      ...btn({ size: 'xs' }),
-            disabled: !machine,
-            onClick: () => { if (machine) void downloadExport(withProject('/api/cad/project/export?format=stl')); },
-          }, t('ui.deliver.exportStl')),
-          React.createElement('span', { style: S.hint }, t('ui.deliver.hint')),
-        ),
-      ),
-    ),
-
     // ── 本地 STL：看（不登记）或登记（成版本）──
     // The write target is the project the human explicitly selected, NOT the
     // session cwd. No selection = no import: "path is empty" is an error, not a
@@ -6539,7 +6496,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // machine view. The navigator button remains an advanced search entry.
     React.createElement(
       'div',
-      { 'data-selection-bar': '', 'data-region': 'selection', style: { ...S.bar, position: 'relative' } },
+      {
+        'data-selection-bar': '', 'data-region': 'selection', 'data-region-id': 'selection.bar',
+        style: { ...S.bar, position: 'relative' },
+      },
       workspaces.length > 0 && React.createElement(
         'select',
         {
@@ -6613,45 +6573,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         type: 'button',
         'data-attention-strip': '',
         title: t('ui.attention.title'),
-        onClick: () => setAttentionOpen((open) => !open),
+        onClick: () => {
+          if (detailsPane === 'inbox') setDetailsPane('tab');
+          else openInbox();
+        },
         ...btn({ variant: 'chip', size: 'xs' }, { flex: 'none' }),
       }, `● ${attentionLive.length}`),
-      !attentionDismissed && attentionOpen && attentionLive.length > 0 && React.createElement('div', {
-        key: 'attention-inbox',
-        'data-attention-inbox': '',
-        style: {
-          ...S.attentionInbox,
-          position: 'absolute', top: 30, left: 0, right: 0, zIndex: 70,
-          maxHeight: 180, padding: '6px 8px',
-        },
-      },
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600 } },
-          React.createElement('span', { style: { flex: 1 } }, t('ui.attention.title')),
-          attentionBack && React.createElement('button', {
-            type: 'button', ...btn({ size: 'xxs' }), onClick: backFromAttention,
-          }, t('ui.attention.back')),
-          React.createElement('button', {
-            type: 'button', ...btn({ size: 'xxs' }),
-            title: t('ui.attention.close'), 'aria-label': t('ui.attention.close'),
-            onClick: () => { setAttentionOpen(false); },
-          }, '×'),
-        ),
-        ...attentionLive.map((pin) => React.createElement('div', { key: pin.key, style: S.attentionRow },
-          React.createElement('span', {
-            style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-          }, `${attentionName(pin)} · ${pin.id}${pin.note ? ` — ${pin.note}` : ''}`),
-          React.createElement('button', {
-            type: 'button', ...btn({ size: 'xxs' }), onClick: () => goToAttention(pin),
-          }, t('ui.attention.open')),
-          React.createElement('button', {
-            type: 'button', ...btn({ size: 'xxs' }), onClick: () => { void spendAttentionNow(pin.key); },
-          }, t('ui.attention.ack')),
-        )),
-      ),
     ),
 
     navOpen && navOverlay(),
-    reviewOpen && reviewOverlay(),
 
     // ── the viewport: filled by what the product *is* ──
     // The machine page keeps the same 3D stage for every reading tab. Only the
@@ -6659,14 +6589,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // inside it; no tab may hide it or replace it with a table.
     React.createElement(
       'div',
-      { style: viewportStyle, 'data-viewport-region': '1' },
+      { style: viewportStyle, 'data-viewport-region': '1', 'data-region-id': 'viewport' },
       React.createElement(
         'div',
-        { style: stageStyle, 'data-stage': '1' },
+        { style: stageStyle, 'data-stage': '1', 'data-region-id': 'viewport.stage' },
       // Stale-version banner (DESIGN §20): the user demanded it be obvious.
       !machineStageActive && kind === 'part' && version && latestVersionId && versionId !== latestVersionId &&
         React.createElement('div', {
           title: tr('ui.stale.tooltip'),
+          'data-region-id': 'viewport.stale-banner',
           style: {
             position: 'absolute', top: 0, left: 0, right: 0, zIndex: 30,
             display: 'flex', alignItems: 'center', gap: 8,
@@ -6688,6 +6619,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       // has no DOM inside it.
       !machineStageActive && compareActive && ghostVersionId && React.createElement('div', {
         'data-compare-inset': '',
+        'data-region-id': 'viewport.compare',
         style: {
           position: 'absolute', right: 6, bottom: 6, height: '54%', aspectRatio: '1 / 1',
           border: `1px solid ${T.line}`, borderRadius: 8, pointerEvents: 'none', zIndex: 5,
@@ -6736,6 +6668,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       // U21: the download is visible while it runs. A pill at the bottom of the
       // viewport, not a full-screen spinner: the previous model is still there
       // and still usable while the next one arrives.
+      React.createElement('div', { 'data-region-id': 'viewport.load-state', style: { display: 'contents' } },
       loadProgress && !machineStageActive && React.createElement('div', {
         'data-load-progress': fraction(loadProgress) === null ? 'bytes' : 'fraction',
         style: {
@@ -6795,6 +6728,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         t('ui.webgl.body'),
         React.createElement('br'),
         React.createElement('span', { style: { fontFamily: 'ui-monospace, monospace' } }, glError)),
+      ),
       ),
       meshSource && !glError && React.createElement(ViewportOverlay, {
         getScene: () => versionSceneRef.current,
@@ -7061,7 +6995,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // shrink the viewport and make the model jump.
     React.createElement(
       'div',
-      { style: { ...S.feedback, padding: '0 6px' }, 'data-feedback': '', 'data-measure-mode': measureMode ? '1' : '0', 'data-measure-family-active': measureFamily },
+      {
+        style: { ...S.feedback, padding: '0 6px' }, 'data-feedback': '',
+        'data-region-id': 'viewport.feedback',
+        'data-measure-mode': measureMode ? '1' : '0', 'data-measure-family-active': measureFamily,
+      },
       !section && measure && React.createElement('span', {
         style: { fontSize: 12, fontWeight: 700, color: T.danger, flex: 'none', lineHeight: '18px' },
       }, measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : t('ui.feedback.selectedOne')),
@@ -7119,7 +7057,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         ? React.createElement('button', {
           type: 'button',
           'data-review-strip': '',
-          onClick: () => { setReviewOpen(true); void refreshReviewQueue(); },
+          onClick: () => { openInbox(); },
           title: tr('ui.review.openTitle'),
           style: {
             display: 'flex', alignItems: 'center', gap: 5, flex: '1 1 auto', minWidth: 0,
@@ -7154,10 +7092,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     ),
 
     // ── details region: tab strip + detail body ─────────────────────────────
-    React.createElement('div', { style: detailsRegionStyle, 'data-details-region': '1' },
+    React.createElement('div', {
+      style: detailsRegionStyle,
+      'data-details-region': '1',
+      'data-region-id': 'details',
+      'data-details-expanded': detailsExpanded ? '1' : '0',
+    },
     React.createElement(
       'div',
-      { style: { ...S.tabs, position: 'relative' } },
+      { style: { ...S.tabs, position: 'relative' }, 'data-region-id': 'details.tabbar' },
       // Splitter grip on the strip's top edge: drag to trade viewport for content
       // (double-click, or Home, returns to the automatic split). Keyboard arrows
       // work too, which is also how the sandbox can assert it.
@@ -7166,8 +7109,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         'aria-label': tr('ui.splitter.aria'),
         tabIndex: 0,
         title: tr('ui.splitter.title'),
-        onDoubleClick: () => setBodyH(null),
+        onDoubleClick: () => { setDetailsExpanded(false); setBodyH(null); },
         onPointerDown: (e: any) => {
+          setDetailsExpanded(false);
           e.currentTarget.setPointerCapture?.(e.pointerId);
           dragRef.current = { y: e.clientY, h: stageBody };
         },
@@ -7180,10 +7124,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         onKeyDown: (e: any) => {
           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault();
+            setDetailsExpanded(false);
             const step = (e.key === 'ArrowUp' ? 16 : -16) * (e.shiftKey ? 4 : 1);
             setBodyH(Math.max(BODY_MIN_PX, Math.min(bodyHeight + step, bodyMax)));
           } else if (e.key === 'Home') {
             e.preventDefault();
+            setDetailsExpanded(false);
             setBodyH(null);
           }
         },
@@ -7197,86 +7143,56 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         type: 'button',
         'data-tab': t.id,
         title: tr('ui.overlay.view', { label: t.label }),
-        onClick: () => {
-          setTab(t.id);
-          setSheet((cur) => (cur && cur !== 'tray' ? t.id : cur));
-        },
+        onClick: () => { setTab(t.id); setDetailsPane('tab'); },
         // The tab strip is the panel's one "which section am I in" control: it uses
         // the primitive's `tab` variant, so its states (hover/active/focus) come
         // from the stylesheet instead of being baked into a style object.
-        ...btn({ variant: 'tab', on: t.id === tab && !sheet }),
+        ...btn({ variant: 'tab', on: t.id === tab && detailsPane === 'tab' }),
       }, t.label)),
       React.createElement('button', {
         key: '__expand',
         type: 'button',
-        title: sheet ? tr('ui.overlay.collapse') : tr('ui.overlay.expand'),
-        onClick: () => setSheet((cur) => (cur ? null : tab)),
+        title: detailsExpanded ? tr('ui.overlay.collapse') : tr('ui.overlay.expand'),
+        onClick: () => setDetailsExpanded((v) => !v),
         ...btn({ size: 'xs' }, {  marginLeft: 'auto', padding: '2px 6px' }),
-      }, sheet ? '⤡' : '⤢'),
+      }, detailsExpanded ? '⤡' : '⤢'),
     ),
 
     React.createElement('div', {
-      style: { ...S.details, flex: '1 1 auto', minHeight: 0 },
+      style: {
+        ...S.details, flex: '1 1 auto', minHeight: 0,
+        ...(detailsPane === 'audit' ? { overflow: 'hidden' } : {}),
+      },
+      'data-region-id': 'details.body',
       ref: detailsRef,
     },
-      sheet
-        ? React.createElement('div', { style: S.hint }, tr('ui.overlay.expanded', { label: tabLabel(sheet) }))
-        : sectionBody(tab),
+      detailsPane === 'inbox' ? inboxBody()
+        : detailsPane === 'audit' ? auditBody()
+          : detailsPane === 'tray' ? trayBody()
+            : sectionBody(tab),
     ),
-    ),
-
-    // Expanded section: absolute, so opening/closing it cannot move anything.
-    sheet && React.createElement(
-      'div',
-      {
-        style: {
-          ...S.sheet,
-          bottom: SHEET_BELOW_FIXED + stageBody,
-          maxHeight: `calc(100% - ${(SHEET_BELOW_FIXED + stageBody) + 12 + 26 + 8}px)`,
-        },
-      },
-      React.createElement(
-        'div',
-        { style: S.sheetHead },
-        React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: T.ink } }, tabLabel(sheet)),
-        run && React.createElement('span', { style: { fontSize: 11, color: T.muted } }, run.id),
-        React.createElement('button', {
-          type: 'button', onClick: () => setSheet(null),
-          title: tr('ui.overlay.close'), ...btn({ size: 'xs' }, {  marginLeft: 'auto' }),
-        }, tr('ui.overlay.closeShort')),
-      ),
-      React.createElement('div', { style: S.sheetBody }, sectionBody(sheet)),
-    ),
-
-    // ── transient result: a floating toast, not a status row ──
-    toast && React.createElement(
-      'div',
-      {
-        'data-toast': '',
-        'data-toast-tone': toast.tone,
-        role: 'status',
-        'aria-live': 'polite',
-        style: {
-          position: 'absolute', left: '50%', bottom: 36, transform: 'translateX(-50%)',
-          zIndex: 45, maxWidth: 'calc(100% - 24px)', boxSizing: 'border-box',
-          padding: '5px 10px', borderRadius: 7, border: '1px solid',
-          ...toastTone, boxShadow: T.shadowMd, fontSize: 11.5, lineHeight: '16px',
-          textAlign: 'center', pointerEvents: 'none',
-        },
-      },
-      toast.text,
     ),
 
     // ── status band: pinned to the bottom, one muted line, never the star ──
     React.createElement(
       'div',
-      { style: S.status, title: statusTooltip, 'data-status-bar': '', 'data-region': 'status' },
+      { style: S.status, title: statusTooltip, 'data-status-bar': '', 'data-region': 'status', 'data-region-id': 'status.bar' },
       record && React.createElement('span', { style: { flex: 'none' } }, judgementGlyph(verdict)),
       record && React.createElement('span', {
         style: { flex: 'none', fontWeight: 600, color: verdictColor(verdict) },
       }, verdictWord(verdict ?? (run ? 'unjudged' : 'draft'))),
-      React.createElement('span', { style: S.statusText },
-        statusDetail ? `${statusIdentity} — ${statusDetail}` : statusIdentity),
+      toast
+        ? React.createElement('span', {
+            style: { ...S.statusText, color: toastTone.color, fontWeight: 600 },
+            title: toast.text,
+            role: 'status',
+            'aria-live': 'polite',
+            'data-region-id': 'status.message',
+            'data-toast': '',
+            'data-toast-tone': toast.tone,
+          }, toast.text)
+        : React.createElement('span', { style: S.statusText },
+          statusDetail ? `${statusIdentity} — ${statusDetail}` : statusIdentity),
       record && provenance && React.createElement('span', {
         style: { flex: 'none', color: T.muted },
       }, provenance),
@@ -7287,7 +7203,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         type: 'button',
         'data-review-badge': '',
         'data-band-link': 'review',
-        onClick: () => { setReviewOpen(true); void refreshReviewQueue(); },
+        onClick: () => { openInbox(); },
         title: tr('ui.review.processedTitle', { count: review.items.length }),
         // A band LINK: no box, so the band keeps its height (see `link` variant).
         ...btn({ variant: 'link' }, { flex: 'none' }),
@@ -7295,7 +7211,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       tray.length > 0 && React.createElement('button', {
         type: 'button',
         'data-band-link': 'tray',
-        onClick: () => setSheet('tray'),
+        onClick: () => setDetailsPane('tray'),
         title: tr('ui.tray.buttonTitle'),
         // Deliberately boxless: it must occupy exactly the height of the text it
         // replaced, or the band grows and the viewport shrinks by 2px the moment

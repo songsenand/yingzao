@@ -1185,7 +1185,8 @@ if (q.get('assert') === 'orbit') {
       const dist = cam.position.distanceTo(startPos);
       const resetToast = document.querySelector('[data-toast]') as HTMLElement | null;
       lines.push(`${resetBtn ? 'PASS' : 'FAIL'}  复原 control is present (view menu footer)`);
-      lines.push(`${resetToast ? 'PASS' : 'FAIL'}  复原 result is announced by a toast, not the feedback row`);
+      lines.push(`${resetToast ? 'PASS' : 'FAIL'}  复原 result is announced in the status bar, not the feedback row`);
+      lines.push(`${resetToast?.closest('[data-status-bar]') ? 'PASS' : 'FAIL'}  the operation result stays inside the status bar`);
       lines.push(`${dist < radius * 0.02 ? 'PASS' : 'FAIL'}  复原 returns the camera (off by ${dist.toFixed(3)}mm, radius ${radius.toFixed(2)}mm)`);
       lines.push(`${det > 0.99 ? 'PASS' : 'FAIL'}  复原 keeps the basis right-handed`);
     }
@@ -1328,7 +1329,7 @@ if (q.get('assert') === 'layout') {
   };
   const steps: [string, string][] = [
     ['测量', '测量'], ['壁厚', '壁厚'], ['剖切', '剖切'], ['参数', '参数'],
-    ['⤢ 放大', '⤢'], ['⤡ 收回', '⤡'], ['截图', '截图'],
+    ['截图', '截图'],
   ];
   // Chip widths inside the toolbar: they must not change with mode/badge state
   // either (a wider label would shift every chip after it).
@@ -1376,6 +1377,16 @@ if (q.get('assert') === 'layout') {
       out.push(`${d || cd || fd || sc ? 'FAIL' : 'PASS'}  after ${label.padEnd(4)}  ${[d, cd, fd, sc].filter(Boolean).join(' | ') || 'every region + chip identical, feedback row fits'}`);
       show();   // incremental: a capture mid-run still shows the verdicts so far
     }
+
+    // ⤢/⤡ is now an explicit layout action, not a sheet over the viewport: the
+    // details region grows and the viewport yields. It must be reversible.
+    clickByText('⤢');
+    await new Promise((r) => setTimeout(r, 140));
+    const expanded = document.querySelector('[data-details-region]')?.getAttribute('data-details-expanded') === '1';
+    out.push(`${expanded ? 'PASS' : 'FAIL'}  ⤢ expands the details region in place (no floating sheet)`);
+    clickByText('⤡');
+    await new Promise((r) => setTimeout(r, 140));
+    out.push(`${diff(base, snap()) === '' ? 'PASS' : 'FAIL'}  ⤡ restores the automatic split`);
 
     // 只存托盘 creates the tray footnote without sending anything to the model, so
     // the band's second link exists to be measured (the 截图 step above cancelled).
@@ -1548,7 +1559,10 @@ if (q.get('assert') === 'review') {
     const opened = await waitFor(() => rowsNow() > 0);
     const rows = rowsNow();
     const mid = crumb();
-    lines.push(`${opened ? 'PASS' : 'FAIL'}  the badge opens a list with items (${rows})`);
+    const inbox = document.querySelector('[data-details-inbox]');
+    const inDetails = Boolean(inbox?.closest('[data-details-region]'));
+    lines.push(`${opened ? 'PASS' : 'FAIL'}  the badge opens a details pane with items (${rows})`);
+    lines.push(`${inDetails ? 'PASS' : 'FAIL'}  the queue is a details subregion, not an overlay`);
     lines.push(`${mid === before ? 'PASS' : 'FAIL'}  opening the list did NOT move the viewport`);
     // The row actions are the queue's HANDS. They must be primitives (class +
     // data-on, so hover works), not inline-painted plates — the exact shape this
@@ -2438,11 +2452,17 @@ if (q.get('assert') === 'attention') {
     const stripOk = strip.classList.contains('cad-btn') && strip.style.border === ''
       && strip.style.background === '' && strip.style.color === '';
     lines.push(`${stripOk ? 'PASS' : 'FAIL'}  the attention chip is an unpainted primitive (${strip.textContent?.trim() || '(empty)'})`);
-    // The inbox is an overlay opened by the chip; it must not add a layout row.
-    const inbox = () => document.querySelector('[data-attention-inbox]');
+    // The inbox is a details-region pane opened by the chip; it must not be an
+    // overlay or add a layout row.
+    const inbox = () => document.querySelector('[data-details-inbox]');
+    const vpBefore = document.querySelector('[data-viewport-region]')?.getBoundingClientRect().height ?? 0;
     strip.click();
     const opened = await waitFor(() => Boolean(inbox()), 4000);
-    lines.push(`${opened ? 'PASS' : 'FAIL'}  the chip opens the inbox overlay`);
+    const inDetails = Boolean(inbox()?.closest('[data-details-region]'));
+    const vpAfter = document.querySelector('[data-viewport-region]')?.getBoundingClientRect().height ?? 0;
+    lines.push(`${opened ? 'PASS' : 'FAIL'}  the chip opens the inbox in the details region`);
+    lines.push(`${inDetails ? 'PASS' : 'FAIL'}  the inbox is a details subregion, not an overlay`);
+    lines.push(`${vpBefore > 0 && Math.abs(vpAfter - vpBefore) < 1 ? 'PASS' : 'FAIL'}  opening it did not resize the viewport (${vpBefore.toFixed(1)} → ${vpAfter.toFixed(1)}px)`);
     const rowBtns = Array.from(inbox()?.querySelectorAll('button') ?? []) as HTMLElement[];
     const rawRows = rowBtns.filter((b) => !b.classList.contains('cad-btn') || b.style.border !== '' || b.style.color !== '');
     lines.push(`${rowBtns.length > 0 && rawRows.length === 0 ? 'PASS' : 'FAIL'}  inbox row actions are primitives too (${rowBtns.length} buttons, ${rawRows.length} raw)`);
@@ -2533,6 +2553,62 @@ if (q.get('assert') === 'selection') {
     lines.push(`${fb ? 'PASS' : 'FAIL'}  feedback row lives inside the viewport region`);
     const status = document.querySelector('[data-status-bar]');
     lines.push(`${status ? 'PASS' : 'FAIL'}  status bar is a separate fixed row`);
+    show();
+  })();
+}
+
+// ?assert=regions — the visible-region contract's stable IDs, nesting, order.
+// The full field-by-field table is checked statically by accept-region-contract;
+// this scenario proves the ids are on real DOM and the top-level order holds.
+if (q.get('assert') === 'regions') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  void (async () => {
+    await subjectReady;
+    const lines: string[] = [`region contract (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    const ready = await waitFor(() => Boolean(
+      document.querySelector('[data-region-id="selection.bar"]')
+      && document.querySelector('[data-region-id="viewport"]')
+      && document.querySelector('[data-region-id="details"]')
+      && document.querySelector('[data-region-id="status.bar"]'),
+    ));
+    lines.push(`${ready ? 'PASS' : 'FAIL'}  four persistent regions render with stable ids`);
+    const required = [
+      'selection.bar', 'viewport', 'details', 'status.bar',
+      'viewport.stage', 'viewport.feedback', 'details.tabbar', 'details.body',
+    ];
+    for (const id of required) {
+      lines.push(`${document.querySelector(`[data-region-id="${id}"]`) ? 'PASS' : 'FAIL'}  data-region-id="${id}"`);
+    }
+    const order = ['selection.bar', 'viewport', 'details', 'status.bar']
+      .map((id) => document.querySelector(`[data-region-id="${id}"]`)?.getBoundingClientRect().top ?? NaN);
+    const ordered = order.every((y, i) => Number.isFinite(y) && (i === 0 || y > order[i - 1]!));
+    lines.push(`${ordered ? 'PASS' : 'FAIL'}  the four regions stay in vertical order (${order.map((y) => Number.isFinite(y) ? Math.round(y) : '?').join(' / ')})`);
+    const inViewport = (id: string) => Boolean(document.querySelector(`[data-region-id="${id}"]`)?.closest('[data-region-id="viewport"]'));
+    const inDetails = (id: string) => Boolean(document.querySelector(`[data-region-id="${id}"]`)?.closest('[data-region-id="details"]'));
+    lines.push(`${inViewport('viewport.stage') && inViewport('viewport.feedback') ? 'PASS' : 'FAIL'}  viewport subregions are nested inside the viewport`);
+    lines.push(`${inDetails('details.tabbar') && inDetails('details.body') ? 'PASS' : 'FAIL'}  detail subregions are nested inside the details region`);
+    // The review queue is a details pane, not an overlay.
+    const strip = document.querySelector('[data-review-strip]') as HTMLElement | null;
+    if (strip) {
+      strip.click();
+      const opened = await waitFor(() => Boolean(document.querySelector('[data-details-inbox]')), 4000);
+      lines.push(`${opened ? 'PASS' : 'FAIL'}  the review entry opens the details inbox`);
+      lines.push(`${document.querySelector('[data-details-inbox]')?.closest('[data-details-region]') ? 'PASS' : 'FAIL'}  the inbox is nested in details, not a layer`);
+      lines.push(`${!document.querySelector('[data-attention-inbox]') ? 'PASS' : 'FAIL'}  the old floating inbox marker is absent`);
+    } else {
+      lines.push('SKIP  no review entry in this fixture');
+    }
     show();
   })();
 }
@@ -4695,12 +4771,13 @@ if (q.get('assert') === 'views') {
     (document.querySelector('[data-view-home]') as HTMLElement).click();
     const returned = await waitFor(() => JSON.stringify(host().__camera.position.toArray()) !== JSON.stringify(home), 4000);
     lines.push(`${returned ? 'PASS' : 'FAIL'}  复原 moved the camera back from the axis view`);
-    // 复原 is a transient result, so it must be announced by the toast — not by
-    // silently rewriting the feedback row, which belongs to the active mode.
+    // 复原 is a transient result, so it must be announced in the status bar — not
+    // by silently rewriting the feedback row, which belongs to the active mode.
     const resetToast = document.querySelector('[data-toast]') as HTMLElement | null;
     const toastText = (resetToast?.textContent ?? '').trim();
     const feedbackText = (document.querySelector('[data-feedback]')?.textContent ?? '').trim();
     lines.push(`${resetToast ? 'PASS' : 'FAIL'}  复原 result goes to the toast (${toastText.slice(0, 24) || 'none'})`);
+    lines.push(`${resetToast?.closest('[data-status-bar]') ? 'PASS' : 'FAIL'}  the operation result stays inside the status bar`);
     lines.push(`${toastText && !feedbackText.includes(toastText) ? 'PASS' : 'FAIL'}  the feedback row does not duplicate the toast`);
     show();
   })();
@@ -4809,8 +4886,10 @@ if (q.get('assert') === 'audit-view') {
       if (!button) { show(); return; }
       const crumbBefore = (document.querySelector('[aria-label="打开产物导航"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
       (document.querySelector('[data-audit-open]') as HTMLElement).click();
-      const opened = await waitFor(() => Boolean(document.querySelector('[data-audit-overlay] [data-audit-verdict]')), 15000);
-      lines.push(`${opened ? 'PASS' : 'FAIL'}  the overlay opens with a verdict`);
+      const opened = await waitFor(() => Boolean(document.querySelector('[data-details-audit] [data-audit-verdict]')), 15000);
+      lines.push(`${opened ? 'PASS' : 'FAIL'}  the details pane opens with a verdict`);
+      const inDetails = Boolean(document.querySelector('[data-details-audit]')?.closest('[data-details-region]'));
+      lines.push(`${inDetails ? 'PASS' : 'FAIL'}  the audit is a details subregion, not a modal overlay`);
       if (!opened) { show(); return; }
       const verdict = document.querySelector('[data-audit-verdict]')?.getAttribute('data-audit-verdict');
       lines.push(`INFO  verdict: ${verdict}`);
@@ -4824,7 +4903,7 @@ if (q.get('assert') === 'audit-view') {
       if (jumpRow) {
         const target = jumpRow.getAttribute('data-audit-row')!.slice(4);
         jumpRow.click();
-        const jumped = await waitFor(() => !document.querySelector('[data-audit-overlay]')
+        const jumped = await waitFor(() => !document.querySelector('[data-details-audit]')
           && /r0\d+|r\d+/.test((document.querySelector('[aria-label="打开产物导航"]')?.textContent ?? '')), 8000);
         const crumbAfter = (document.querySelector('[aria-label="打开产物导航"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
         lines.push(`${jumped ? 'PASS' : 'FAIL'}  clicking a run row opens ${target} (${crumbBefore} → ${crumbAfter})`);
@@ -4833,9 +4912,9 @@ if (q.get('assert') === 'audit-view') {
       }
       // The close control still works after following a row.
       (document.querySelector('[data-audit-open]') as HTMLElement | null)?.click();
-      await waitFor(() => Boolean(document.querySelector('[data-audit-overlay]')), 8000);
+      await waitFor(() => Boolean(document.querySelector('[data-details-audit]')), 8000);
       (document.querySelector('[data-audit-close]') as HTMLElement | null)?.click();
-      const closed = await waitFor(() => !document.querySelector('[data-audit-overlay]'), 5000);
+      const closed = await waitFor(() => !document.querySelector('[data-details-audit]'), 5000);
       lines.push(`${closed ? 'PASS' : 'FAIL'}  ✕ closes the audit view`);
     } catch (error) {
       lines.push(`FAIL  the audit view threw: ${String((error as Error)?.message ?? error)}`);

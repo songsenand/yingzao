@@ -45,7 +45,7 @@ Open `http://127.0.0.1:4173/?w=380&h=900` in a real browser to click around.
 | `nav` | `1` = open the product navigator (the breadcrumb overlay) — the 类别/条目/记录 selects no longer exist |
 | `navpick` | open the navigator and click one row by product id (`p005`, `v066`, `r013`, `machine`, a file path). This is how `subject`/`record` now select |
 | `navq` | type into the navigator's search box (native setter + input event), e.g. `navq=滑座` |
-| `open` | click something after mount — a tab (`参数`, `用法`), a toolbar chip (`剖切`, `壁厚`, `测量`, `截图`) or `⤢`/`⤡`. **Comma-separated for a sequence**: `open=参数,⤢` selects the tab then expands it into the overlay |
+| `open` | click something after mount — a tab (`参数`, `用法`), a toolbar chip (`剖切`, `壁厚`, `测量`, `截图`) or `⤢`/`⤡`. **Comma-separated for a sequence**: `open=参数,⤢` selects the tab then expands the details region (the viewport yields; it no longer opens an overlay) |
 | `viewmenu` | `1` = open the `视图` popover as soon as its button exists. The button renders only after a version mesh is selected, so a fixed-time click races the load (and a screenshot of the closed menu looks like "nothing happened") |
 | `machine` | `1` = open the machine page (navigator → 机器 → 整机); the viewport `整机爆炸` chip was removed. Capture with `freezeat=` late enough that the machine's canvas is the frozen one |
 | `explodepct` | `0..100` = set the machine view's explode slider once it exists (native setter + input event, like a drag); clicks the 爆炸 toggle first if the slider is hidden. Pair with `machine=1`; re-applies while the view remounts |
@@ -66,9 +66,9 @@ Open `http://127.0.0.1:4173/?w=380&h=900` in a real browser to click around.
 | `navexpand` | `1` = open the navigator and expand the version history (visual) |
 | `assert=ghost` | assert the comparison control names the compared version and toggles the corner inset (the server logs each STL id once, so `stl v030` + `stl v066` proves both meshes were fetched) |
 | — | `shot.mjs` now probes the URL before launching Firefox and deletes the old capture: a dead server used to leave the PREVIOUS image on disk while still printing a path (observed twice — a silently stale image is worse than none) |
-| `queue` | `1` = serve a demo review queue (two items: a 待看 and a 回退提议) — the panel's badge/overlay need SOMETHING to show, and a real corpus must not carry fake queue items |
+| `queue` | `1` = serve a demo review queue (two items: a 待看 and a 回退提议) — the details inbox needs SOMETHING to show, and a real corpus must not carry fake queue items |
 | `POST /api/cad/assert-result` | the page forwards its assert verdict here; `accept-ui.mjs` reads it instead of the screenshot (a screenshot can be green while the assert never ran; `?clear=1` resets) |
-| `assert=review` | assert the queue contract: the strip under the viewport opens a list, **opening it does not move the viewport**, and choosing 看 closes the list and lands on the item's target |
+| `assert=review` | assert the queue contract: the strip under the viewport opens a details pane, **opening it does not move the viewport**, and choosing 看 closes the pane and lands on the item's target |
 | `assert=deeplink` | with `expect=<text>`: assert `?t=<address>` landed on that object, and that an old version opened in the history state (banner present) |
 | `assert=history` | assert the gate: 5 recent versions, expanding reveals the rest (5 → 11), collapsing returns to 5 |
 | `assert=machine` | with `expect=<name>`: assert the navigator has a 机器 row, the breadcrumb names it, its page tabs no longer include 概览 / 爆炸 / 装配 (契约和装配 / 回放 / 证据 with count / 导出 / 用法 remain), the 整机演示 left rail has no 装配 chip, the 零件 chip sits 4px under 背景, and the machine section lists 整机演示 / 契约和装配 / 功能仿真 (no 装配清单 / 装配体) |
@@ -76,7 +76,8 @@ Open `http://127.0.0.1:4173/?w=380&h=900` in a real browser to click around.
 | `assert=machine-explode` | the machine 3D view is one page (no 概览 / 爆炸 / 装配 tabs): the left rail's 爆炸 toggle reveals the slider with a % readout, no separate 调节 chip remains, and the 整机演示 left rail has no 装配 chip; the machine page has no back chip |
 | `assert=project-follow` | no `?project=`: the project selector resolves to the conversation cwd (used by the `project-follow` scenario) |
 | `assert=evidence` | click 证据 and assert the evidence table is scannable: every row carries its run id, names a version, and the same-mechanism rows (机构运动) have distinct second lines; exact-duplicate runs are reported, not failed |
-| `assert=layout` | run the layout-stability assertion: click 测量 → 壁厚 → 剖切 → 参数 → 截图 and compare **every** region's and every chip's `w/h/y` against the baseline, printing PASS/FAIL into the screenshot. Absolute- AND fixed-positioned overlays are excluded (they take no space) |
+| `assert=layout` | run the layout-stability assertion: click 测量 → 壁厚 → 剖切 → 参数 → 截图 and compare **every** region's and every chip's `w/h/y` against the baseline, printing PASS/FAIL into the screenshot. Absolute- AND fixed-positioned layers are excluded (they take no space); ⤢/⤡ is checked separately as an explicit, reversible layout action |
+| `assert=regions` | assert the region contract's DOM half: four persistent `data-region-id`s and their order, viewport/details child nesting, and the review inbox inside details rather than an overlay |
 | `dark` | `1` = emulate the host's dark theme by setting `data-ds-dark-theme` on `<body>` (the same attribute `dsh-client-ui-theme` sets), so the panel's `--cad-*` dark palette and the dock chrome both apply |
 | `assert=theme` | measure the panel's palette instead of eyeballing it: the active `--cad-plate` / `--cad-ink` must point the right way, and every element with its own text plus every text-painted control must clear 2.5:1 contrast against the background actually behind it. Runs in light or dark (`dark=1`). The scene overlays (`[data-corner]`, `[data-label]`) are excluded: their ink follows the viewport ground, not the panel theme |
 | `project` | stand a session cwd in front of the panel (`session.list` + binding + retention), so project-scoped UI (the local-STL import target) renders its normal state instead of the "未识别" guard |
@@ -146,20 +147,20 @@ can see the evidence; the rest stays here (ignored, local only):
 | `local-stl-import2.png` | the import tab: the write target names the SESSION corpus (`?project=…`), unit defaults to mm |
 | `probe-base-380x{560,900,1200}.png` | the *old* square layout with the per-child probe: stage 355 tall at every height, details 411 / 711px |
 
-## Sections: strip + overlay (`tabs-*.png`)
+## Sections: strip + inline expansion (`tabs-*.png`)
 
 The accordion's header rows ate the detail box (4 × 26px of the 190px), so the
 content had ~70px and everything scrolled. Now: a one-line tab strip, a fixed
-158px body, and "⤢" lifts the section into an absolutely-positioned overlay over
-the viewport (so it cannot reflow anything, and the toolbar/strip/band stay
-usable while it is open).
+158px body, and "⤢" expands the details region in place. The viewport yields
+height (never the other way round); "⤡" restores the automatic split. There is
+no sheet covering the viewport.
 
 | shot | shows |
 |---|---|
 | `tabs-params.png` / `tabs-params-probe.png` | all 11 parameters in a 2-column grid; the probe prints **no scroller** (was `+307px hidden, 2.6x`) |
 | `tabs-params-320.png` | the same at a 320px dock |
-| `tabs-sheet-params.png` / `tabs-sheet-help.png` | the overlay: sheet over the viewport only, tabs + tools + band still visible; the 用法 text fully readable |
-| `tabs-tray-sheet.png` | 📸截图 opens the tray in the overlay automatically (the old "nothing happened" complaint) |
+| `tabs-sheet-params.png` / `tabs-sheet-help.png` | **historical** captures of the removed overlay sheet; current expansion is an inline details-region state |
+| `tabs-tray-sheet.png` | **historical** capture of the removed tray overlay; the tray is now a details-region mode |
 | `tabs-overview.png` | 概览: intent + `尺寸 115.0 × 115.0 × 48.0 mm · 2192 面` + a "这些按钮怎么用？" link |
 | `viewtools.png` | the five tool chips live **inside the viewport**, top-left column, in the same visual language as `⤾ 复原` (which owns top-right) |
 | `orbit-verified.png` | `?assert=orbit&record=v105&freeze=1&freezeat=6000&slow=9000`: one downward drag hits the default polar clamp, `camera.up` stays (0,1,0), and no orientation step exceeds 90° |

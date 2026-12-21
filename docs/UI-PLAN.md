@@ -1,5 +1,10 @@
 # 面板 UI：现状诊断与改造清单（2026-10-23）
 
+> **历史诊断，不是当前区域契约（2026-12-21 标注）。** 本文记录 2026-10-23 的 UI 现状与
+> 改造诊断；当前区域层级、权限、尺寸和可见区域清单以
+> [`docs/dev/VIEWPORT-CHROME.md`](dev/VIEWPORT-CHROME.md) §11（尤其 §11.7）为准。
+> 实际施工顺序仍见 [`UI-EXECUTION.md`](UI-EXECUTION.md)；两者冲突时不再以本文为准。
+
 > **基线**：`8b172d8` + 工作树（含另一车道未提交的改动）。本次读到的
 > `src/client/panel.ts` 为 **3111 行**，读取时间 2026-10-23 15:10。
 > **范围**：`dsh-cad-harness/src/client/**`（右栏 Tab 面板）、`sandbox/preview/**`（UI 沙箱），

@@ -48,6 +48,7 @@ export function ViewportRightRail(props: {
   usePopoverDismiss(viewOpen || bgOpen, () => { setViewOpen(false); setBgOpen(false); }, viewPanelRef, bgPanelRef);
   return React.createElement('div', {
     'data-playback-rail': '1',
+    'data-region-id': 'viewport.tools.right',
     style: {
       position: 'absolute', top: 8, right: 8, zIndex: 9,
       display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4,

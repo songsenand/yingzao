@@ -335,7 +335,7 @@ export function LocalFileDialog(props: LocalFileDialogProps): React.ReactElement
   };
 
   return (
-    <div style={S.backdrop} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div data-region-id="layer.file" style={S.backdrop} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div style={S.panel} role="dialog" aria-modal="true" aria-label="本地 STL 文件">
         <div style={S.head}>
           <span style={S.title}>📂 本地 STL</span>

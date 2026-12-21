@@ -42,6 +42,7 @@ export function ViewportToolRail(props: ViewportToolRailProps): React.ReactEleme
   return React.createElement(
     'div',
     {
+      'data-region-id': 'viewport.tools.left',
       ...props.railData,
       style: {
         position: 'absolute',
