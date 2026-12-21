@@ -10948,3 +10948,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-21 指示；提交 `2cc890c`；`accept-evidence-core`、`accept-verify`、`accept-delivery-audit`、`accept-plan-verdict`、`accept-tool-surface`、`accept-tool-contracts`、`accept-docs-consistency`、`accept-docs-parity` 通过（本次仅改注释与文档，行为相对 `2cc890c` 未变）。
 
 **影响：** 仅 `src/host/process-catalog.ts` 注释、`docs/llm/processes.md` 与英文镜像、本记录；无运行时行为变化，无 schema/数据迁移。
+
+## 2026-12-21（补记）：流体仿真保持 2026-12-08 冻结；路线/XLB 文档作为冻结期历史参考入库
+
+**触发条件：** 第 1 条（用户明确流体保留冻结，不归档、不删除，作为冻结期历史参考提交入库）+ 第 4 条（补全 TODO/README 已链接但未入库的两份文档）。
+
+**要解决的问题：** `docs/dev/FLUID-ROADMAP-2026-12-08.md` 和 `docs/dev/XLB-PLUGIN-ASSESSMENT.md` 在 2026-12-08 完成但从未入库；已跟踪的 TODO 与 docs/dev/README 已链接它们，干净 checkout 会断链；同时不能把“提交入库”误读为解冻或当前执行计划。
+
+**决策内容：**
+
+1. **流体仿真保持冻结**：沿用 2026-12-08 用户决定，推进暂停、不重开；当前冻结状态仍以 TODO 与 `FLUID-SUMMARY-2026-12-09.md` 为准。
+2. **两份文档不归档、不删除**，作为冻结期历史参考提交入库；头部状态改为“冻结期历史参考”，明确不是当前执行计划；TODO/README 既有链接因此可解析。
+3. 本次不新增流体工具、不修改求解器/后端实现，也不解除 F/G 队列冻结。
+
+**理由：** 冻结不等于丢弃已完成的路线评估；作为历史参考保留才能让重开时直接复核。提交入库同时修复干净 checkout 的悬空链接，并用状态行阻止读者把它当作当前路线。
+
+**依据：** 用户 2026-12-21 指示；`docs/dev/TODO.md` 2026-12-08 冻结说明、`FLUID-SUMMARY-2026-12-09.md`、`FLUID-REPORT-2026-12-07.md`；`accept-docs-consistency`、`accept-docs-parity` 通过。
+
+**影响：** 新增跟踪 `docs/dev/FLUID-ROADMAP-2026-12-08.md`、`docs/dev/XLB-PLUGIN-ASSESSMENT.md` 的冻结期状态注记、本记录；无代码/数据模型变更。
