@@ -10837,3 +10837,77 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-20 明确要求；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui` 完整一轮 OK 43/44（1 个 `attention` skip），新增 `default-object` 通过；补上项目切换重置后在当前构建上定向回归 `project-follow / machine / machine-contract / machine-tabs / machine-explode / selection-bar / default-object / recent / rerun-check / explode-floor` 10/10 通过；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
 
 **影响：** `src/client/panel.ts`（机器加载项目标记、默认对象一次性判断、显式选择标记与项目切换重置）、`sandbox/preview/entry.tsx`（新增 `default-object` 断言、稳定 `rerun-check` 深链顺序）、`scripts/accept-ui.mjs`（新增场景）、`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无后端 / 数据模型 / 选择栏结构变化；三视图图片导出仍待确认。
+
+## 2026-12-20：回放导出改为一个下拉菜单（GIF / WebM）
+
+**触发条件：** 第 1 条（用户反馈回放工具条里并排的两个导出按钮不好看，要求“把导出改成下拉列表，然后选择是 gif 还是 webm”）+ 第 4 条（影响回放工具条、导出动作的可达性、验收与文档）。
+
+**要解决的问题：** `导出 GIF` 与 `导出 WebM` 是两个并排的 84px 按钮，窄宽度下会折行成两块，既占高度，也让“选格式”看起来像两个独立动作。
+
+**决策内容：**
+- 导出组改为一个 `导出 ▾` 按钮 + 向上展开的菜单（`data-export-menu` / `data-export-toggle` / `data-export-panel`）；菜单项为 `GIF` 与 `WebM`（`data-export-format="gif" | "webm"`），点击立即执行原来的浏览器端导出。
+- 菜单向上打开，避开回放 frame 的 `overflow: hidden` 裁切；使用共享的 `usePopoverDismiss`，点外部或 Esc 关闭。导出中按钮显示进度并禁用，菜单隐藏。
+- 保留原来的导出实现与文件名后缀，不改变 `anim-export.ts` / 下载路径；只改触发控件。
+- 新增/同步 i18n 人读文案：`action.export.gif.option` / `action.export.webm.option` / `action.export.menu.title`；`ui.tab.export` 作为按钮文字，原有 `action.export.*.label` 保留。
+- 验收：`playback` 断言改为“导出是一个下拉，不是两个直按钮”，点击后菜单必须同时提供 GIF / WebM；术语与设计文档同步。
+
+**理由：** 导出的主语是“导出一段动画”，格式是它的一个选项；收进一个下拉后，工具条少一个动作块，窄宽度下不折行，同时仍保留 GIF 与 WebM 两个格式。
+
+**依据：** 用户 2026-12-20 反馈；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui playback` 通过（`playback` / `playback-380` / `playback-320` / `playback-analysis` / `playback-ann` / `theme-dark-playback` / `playback-no-gl` 7/7），其中 `playback` 新增下拉形态与 GIF/WebM 菜单项断言；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
+
+**影响：** `src/client/playback.ts`（导出下拉、状态与关闭）、`src/client/i18n.ts`（下拉/选项文案）、`sandbox/preview/entry.tsx`（`playback` 断言）、`docs/dev/TERMINOLOGY.md`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、本记录。无导出格式、编码器或下载文件名变化；三视图图片导出仍待确认。
+
+## 2026-12-20：分析浮层下移；回放导出改为离屏渲染
+
+**触发条件：** 第 1 条（用户指出回放分析浮层与顶部内容重叠，要求放在正中下方；点导出时视口闪烁）+ 第 4 条（影响回放浮层位置、导出渲染路径、验收与文档）。
+
+**要解决的问题：** 分析浮层原先贴视口顶边居中，覆盖左侧工具列 / 顶部运行选择器所在的区域；回放的 GIF/WebM 导出直接在活视口 renderer 上 `setSize(560, 420)` 并逐帧改动画布，导出期间视口会缩小、闪动。
+
+**决策内容：**
+- 分析浮层改为贴视口**底边居中**（`bottom: 8`、水平 50%），不再覆盖顶部 rail、运行选择器或视图菜单；打开仍不改变视口尺寸。`playback-analysis` 断言浮层底边居中。
+- 回放导出改为**离屏渲染**：每次导出把当前 scene / camera / 零件网格按相同子路径克隆，并新建一个不挂 DOM 的 `WebGLRenderer` 来步进帧；活视口的 scene、camera、renderer、canvas 尺寸与网格姿态全程不动。克隆只共享几何 / 材质，不复制大数组；导出后释放离屏 renderer 与 context。
+- `anim-export.ts` 的编码、帧步进与下载逻辑不变；GIF/WebM 格式选择仍是导出下拉的两个菜单项。
+- 新增 `accept-ui playback-export`：选择 GIF 后，导出期间活视口 canvas 的宽高保持不变，导出结束恢复按钮并产生 `.gif` 下载。启动新的离屏导出不得改动当前帧；停播与恢复仍沿用原有逻辑。
+
+**理由：** 分析是一项阅读动作，内容放在视口下方既符合“输入在顶、信息在下”的布局，也不挡顶部控件。导出是后台渲染任务，不应把工作视口当成离屏缓冲；克隆场景能让导出保持当前 camera / 灯光 / 隐藏件 / 剖切状态，同时不扰动用户正在看的画面。
+
+**依据：** 用户 2026-12-20 反馈；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui playback` 系列 7/7 通过（含 `playback-analysis` 新增的底边居中与视口高度断言）；`accept-ui playback-export` 通过（活视口 canvas 导出前后同为 493×429，GIF 下载成功）；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
+
+**影响：** `src/client/playback.ts`（分析浮层位置、离屏导出克隆与释放）、`sandbox/preview/entry.tsx`（`playback-analysis` 底边断言、新 `playback-export` 场景）、`scripts/accept-ui.mjs`、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、`docs/dev/TERMINOLOGY.md`、本记录。无导出格式、编码器、下载文件名变化；无 host / 数据模型变更。
+
+## 2026-12-20（续）：离屏导出渲染器改为按页面预热复用
+
+**触发条件：** 第 1 条（用户反馈导出时视口仍会闪烁）+ 第 4 条（影响导出渲染器生命周期、验收与 GUI 构建）。
+
+**要解决的问题：** 上一版虽然不再把导出帧画到活视口上，但每次点 GIF/WebM 都会新建并销毁一个离屏 `WebGLRenderer`，并在结束时 `forceContextLoss()`；如果浏览器在创建/丢失 WebGL context 时出现合成器抖动，仍会在点击导出时表现为闪烁。另外，验收场景没有关闭 sandbox 自己的 `freeze` 机制（2.9 秒把 canvas 替换成 `<img data-frozen>`），导致“导出期间 canvas 消失”的测量被 sandbox 的截图冻结伪装成了产品问题。
+
+**决策内容：**
+- 离屏导出 renderer 改成 **页面级单例**：播放场景建立时预热一次（`getExportRenderer()`），之后 GIF/WebM 导出复用同一个 renderer，不再在每次点击时创建/销毁，也不在导出结束时调用 `forceContextLoss()`。`anim-export.ts`、编码流程、输出尺寸与文件名均不变。
+- 活视口的 `scene` / `camera` / `renderer` / canvas 全程保持原样；导出仍使用克隆的 scene / camera / meshes 与离屏 renderer。
+- `accept-ui playback-export` 设置 `freeze=0`（关闭 sandbox 的截图冻结），并断言：导出期间同一个 canvas 元素保持挂载、尺寸一致、像素不变、WebGL context 不丢；导出结束有 `.gif` 下载；切到详情「导出」页签也保持同一 canvas。
+- 重新构建 `lib/client.js`（GUI 使用的客户端包）；浏览器侧需要重新加载这个新包。
+
+**理由：** 导出是一次后台渲染，不应该让“点击”本身成为 GPU 资源生命周期事件。预热并复用一个离屏 context，避免 context 创建/销毁与用户点击耦合；同时把 sandbox 的截图冻结与产品行为分开，避免验收把测试台的假象当产品回归。
+
+**依据：** 用户 2026-12-20 反馈；`npx tsc --noEmit`、`node esbuild.mjs`（含 GUI `lib/client.js`）、`node sandbox/preview/build.mjs` 通过；`accept-ui playback` 系列 8/8 通过（含 `playback-analysis` 底边居中、`playback-export`）；`playback-export` 在 `freeze=0` 下测得导出全过程活视口 canvas 尺寸 493×429 不变、像素不变、context 未丢、GIF 下载成功；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
+
+**影响：** `src/client/playback.ts`（页面级导出 renderer 预热/复用，去掉每次导出的创建与 force-loss）、`sandbox/preview/entry.tsx`（`playback-export` 关闭 freeze 并强化断言）、`scripts/accept-ui.mjs`（场景 query）、`docs/dev/VIEWPORT-CHROME.md`、`DESIGN.md`、本记录。无导出格式、编码器、下载文件名、host / 数据模型变化。
+
+## 2026-12-20：回放 GIF / WebM 导出移入固定「导出」页签
+
+**触发条件：** 第 1 条（用户提出“把视口里面的仿真删掉，合并到固定页签条里面的导出里面”）+ 第 4 条（影响回放工具条、详情导出页签、导出服务接线、验收与文档）。
+
+**要解决的问题：** 回放的 GIF/WebM 导出按钮此前在视口功能条里，既让视口承担导出动作，也一直困扰“点导出视口闪烁”的问题；用户希望视口只负责看和控制播放，导出动作收进固定的详情「导出」页签。
+
+**决策内容：**
+- `PlaybackFrame` 的功能条不再渲染导出控件；回放功能条只保留数据槽、传输、关键帧/速度/停在关键帧。
+- `MotionPlaybackView` 通过 `exportApiRef` 暴露 `PlaybackExportApi`（`runId` + `exportFormat(format, onProgress)`），由面板的详情区调用；导出仍使用离屏 renderer + 克隆 scene/camera/mesh，不触活视口。
+- 详情「导出」页签新增**仿真动画**分区：`GIF / WebM` 下拉 + `导出` 按钮，导出时按钮显示进度并禁用，失败在页签内显示；仅当当前 stageRun 是可导出的 motion / physics 运行（有几何）时出现。机器页的功能仿真在机器「导出」页签里同样出现（与项目导出并列）；运行页的几何 `.stl` 下载仍保留。
+- 视口功能条和「仿真产物」提示不再提供导出动作；`playback-export` 验收改为在「导出」页签操作，并检查视口功能条没有导出控件、活视口 canvas 在导出的整个期间尺寸/像素/元素不变。
+- 重新构建 `lib/client.js`（GUI 客户端包），确保面板加载到新的导出入口。
+
+**理由：** 视口是观看和播放控制的位置，导出是文件/格式选择，属于详情区「导出」页签；这样既回应用户“视口只放仿真展示、导出合并到页签”的要求，也消除了导出交互对活视口的扰动。
+
+**依据：** 用户 2026-12-20 反馈；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui playback` 系列 8/8（含 `playback-analysis` 底边居中、`playback-export` 从导出页签导出）；`accept-ui` 定向 `machine / machine-contract / machine-tabs / machine-explode / selection-bar / bom-csv` 6/6；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
+
+**影响：** `src/client/playback.ts`（移除视口导出下拉、导出 API、离屏 renderer 预热）、`src/client/panel.ts`（导出页签的仿真动画分区、导出状态/进度/错误、API 接线）、`src/client/i18n.ts`（`ui.export.animation*`）、`sandbox/preview/entry.tsx`（`playback`/`playback-export` 断言）、`docs/dev/VIEWPORT-CHROME.md`、`docs/dev/TERMINOLOGY.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无导出格式/编码器/下载文件名、host 或数据模型变化。

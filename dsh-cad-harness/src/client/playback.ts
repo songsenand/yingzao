@@ -955,6 +955,54 @@ function RunTimeline(props: {
   );
 }
 
+/** Child-index path from a root, and the matching node in a structured clone. */
+function childPath(root: THREE.Object3D, target: THREE.Object3D): number[] {
+  const path: number[] = [];
+  let cur: THREE.Object3D | null = target;
+  while (cur && cur !== root) {
+    const parent: THREE.Object3D | null = cur.parent;
+    if (!parent) return [];
+    path.unshift(parent.children.indexOf(cur));
+    cur = parent;
+  }
+  return path;
+}
+
+function atPath(root: THREE.Object3D, path: number[]): THREE.Object3D | null {
+  let cur: THREE.Object3D | null = root;
+  for (const index of path) {
+    if (!cur) return null;
+    cur = cur.children[index] ?? null;
+  }
+  return cur;
+}
+
+/**
+ * Export renders into this long-lived offscreen renderer. Creating and tearing
+ * down a WebGL context on every export click made the browser's compositor
+ * hiccup; one context, created during playback setup, keeps export off the live
+ * viewport's critical path.
+ */
+let exportRenderer: THREE.WebGLRenderer | null = null;
+function getExportRenderer(): THREE.WebGLRenderer | null {
+  if (exportRenderer) return exportRenderer;
+  try {
+    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    configureStudioRenderer(r);
+    r.localClippingEnabled = true;
+    exportRenderer = r;
+    return r;
+  } catch {
+    return null;
+  }
+}
+
+/** Imperative service the fixed details pane uses for GIF/WebM export. */
+export interface PlaybackExportApi {
+  runId: string;
+  exportFormat: (format: 'gif' | 'webm', onProgress?: (done: number, total: number) => void) => Promise<void>;
+}
+
 export function MotionPlaybackView(props: {
   /** The run this playback belongs to — every artifact is addressed by run id. */
   runId: string;
@@ -971,12 +1019,13 @@ export function MotionPlaybackView(props: {
   /** part name → #rrggbb from the assembly manifest (identity, not decoration). */
   partColors?: Record<string, string>;
   onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
+  /** Export service for the details 「导出」 tab; the viewport bar no longer has export controls. */
+  exportApiRef?: React.MutableRefObject<PlaybackExportApi | null>;
 }): React.ReactElement {
   const [traj, setTraj] = useState<TrajectoryJson | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [frameIdx, setFrameIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [speed, setSpeed] = useState(1);
   const [meshesVersion, setMeshesVersion] = useState(0);
   const [kfIdx, setKfIdx] = useState(-1);
@@ -1055,6 +1104,9 @@ export function MotionPlaybackView(props: {
     const handle = createScene(mount, props.background);
     if (!handle) { setErr(tr('playback.webgl')); return; }
     sceneRef.current = handle;
+    // Warm the offscreen export renderer while the viewport is loading, so the
+    // first export click does not create a WebGL context under the user's eyes.
+    void getExportRenderer();
     let dead = false;
 
     void (async () => {
@@ -1182,31 +1234,58 @@ export function MotionPlaybackView(props: {
     });
   };
 
-  const onExport = async (format: 'gif' | 'webm') => {
+  // Exported to the fixed details 「导出」 tab through an imperative handle. The
+  // viewport's function bar is reserved for playback controls and no longer
+  // carries export buttons (2026-12-20).
+  const runExport = async (
+    format: 'gif' | 'webm',
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<void> => {
     const handle = sceneRef.current;
-    if (!handle || !traj) return;
+    if (!handle || !traj) throw new Error('export: no trajectory');
     setPlaying(false);
-    setExporting({ done: 0, total: 1 });
-    try {
-      const { blob, extension } = await exportAnimation({
-        renderer: handle.renderer,
-        scene: handle.scene,
-        camera: handle.camera,
-        meshes: meshesRef.current,
-        parts: traj.trajectory.parts,
-        width: 560,
-        height: 420,
-        fps: 15,
-        onProgress: (done, total) => setExporting({ done, total }),
-      }, format);
-      downloadAnimation(blob, props.runId, extension);
-    } catch (e) {
-      setErr(String((e as Error)?.message ?? e));
-    } finally {
-      setExporting(null);
-      setMeshesVersion((v) => v + 1); // put the meshes back on the current frame
+    // Render into an OFFSCREEN renderer/scene. The live canvas, camera, lights
+    // and mesh poses stay untouched for the whole export.
+    const offscreen = getExportRenderer();
+    if (!offscreen) throw new Error('export: no offscreen WebGL renderer');
+    const exportScene = handle.scene.clone(true) as THREE.Scene;
+    const liveCameraPath = childPath(handle.scene, handle.camera);
+    const exportCamera = atPath(exportScene, liveCameraPath) as THREE.PerspectiveCamera | null;
+    if (!exportCamera || !(exportCamera as unknown as { isPerspectiveCamera?: boolean }).isPerspectiveCamera) {
+      throw new Error('export: no camera in the scene clone');
     }
+    const exportMeshes = meshesRef.current.map(({ name, mesh }) => ({
+      name,
+      mesh: atPath(exportScene, childPath(handle.scene, mesh)) as THREE.Mesh | null,
+    })).filter((entry): entry is { name: string; mesh: THREE.Mesh } => Boolean(entry.mesh));
+    const { blob, extension } = await exportAnimation({
+      renderer: offscreen,
+      scene: exportScene,
+      camera: exportCamera,
+      meshes: exportMeshes,
+      parts: traj.trajectory.parts,
+      width: 560,
+      height: 420,
+      fps: 15,
+      onProgress: onProgress ?? (() => {}),
+    }, format);
+    downloadAnimation(blob, props.runId, extension);
   };
+
+  const exportFunctionRef = useRef(runExport);
+  exportFunctionRef.current = runExport;
+  const exportApiRef = props.exportApiRef;
+  useEffect(() => {
+    if (!exportApiRef) return;
+    const api: PlaybackExportApi = {
+      runId: props.runId,
+      exportFormat: (format, onProgress) => exportFunctionRef.current(format, onProgress),
+    };
+    exportApiRef.current = api;
+    return () => {
+      if (exportApiRef.current === api) exportApiRef.current = null;
+    };
+  }, [exportApiRef, props.runId]);
 
   const seekTime = (time: number) => {
     setPlaying(false);
@@ -1611,7 +1690,7 @@ export function MotionPlaybackView(props: {
         role: 'dialog',
         'aria-label': tr('playback.chart'),
         style: {
-          position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+          position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)',
           zIndex: 11, width: 'min(520px, calc(100% - 16px))', maxHeight: 'calc(100% - 16px)',
           overflow: 'auto', padding: 8, background: T.plate, border: `1px solid ${T.edge}`,
           borderRadius: 10, boxShadow: T.shadowMd, display: 'flex', flexDirection: 'column', gap: 6,
@@ -1780,19 +1859,6 @@ export function MotionPlaybackView(props: {
         type: 'checkbox', checked: pauseAtKf,
         onChange: (e: any) => setPauseAtKf(Boolean(e.target.checked)),
       }), tr('playback.stopAtKf')),
-      ]),
-      groupEl('export', [
-      // Whole-run exports: same camera, same trajectory, produced in the browser.
-      React.createElement('button', {
-        key: 'export-gif', title: tr(VIEWPORT_ACTIONS['export.gif'].titleKey), disabled: !!exporting || !traj,
-        onClick: () => { void onExport('gif'); },
-        style: { ...btn(false), width: 84, justifyContent: 'center', opacity: exporting ? 0.5 : 1 },
-      }, exporting ? `${exporting.done}/${exporting.total}` : tr(VIEWPORT_ACTIONS['export.gif'].labelKey)),
-      React.createElement('button', {
-        key: 'export-webm', title: tr(VIEWPORT_ACTIONS['export.webm'].titleKey), disabled: !!exporting || !traj,
-        onClick: () => { void onExport('webm'); },
-        style: { ...btn(false), width: 84, justifyContent: 'center', opacity: exporting ? 0.5 : 1 },
-      }, exporting ? '…' : tr(VIEWPORT_ACTIONS['export.webm'].labelKey)),
       ]),
     ],
   });

@@ -54,6 +54,7 @@
 - 反馈行 / 详情区的数据槽保留固定最小高度（当前 20px），这样报告晚到时不会改变视口高度。
   功能区控件集合在给定宽度下是固定的；只有窗口 / dock 尺寸变化可以改变换行和高度。
 - 菜单、零件面板、分析面板都是绝对定位，不占布局。开合只改变覆盖层，不改变 canvas 尺寸。
+  回放的分析浮层贴视口底边居中打开，不覆盖顶部的工具列、运行选择器与左右 rail。
 - 阅读页签的内容可以变化，但只能影响详情区；视口高度必须是 0 位移，且不得重挂载 / 重载。
 - 相机在“用户没有接管”时会对窗口尺寸变化重新取景；下方区域的任何内容变化都不应触发它。
 
@@ -88,7 +89,7 @@
 - 大浮层：分析曲线 / 关键帧、报告体。用 `useEscapeDismiss`：Esc 或显式关闭；点击下方时间轴
   不会把它关掉。它不占布局。
 - 不再使用原生 `<details>` 作为视口功能区的折叠手段。旧的 `更多（导出 / 显示 / 分析）` 已删除：
-  导出动作常驻，分析进入视口浮层，零件可见性进入右 rail 的 `零件` 面板。
+  回放 GIF / WebM 导出在详情区「导出」页签（视口功能条不再放导出控件）；分析进入视口浮层，零件可见性进入右 rail 的 `零件` 面板。
 
 ## 7. 零件 / 图例
 
@@ -113,7 +114,8 @@
 - `node scripts/accept-i18n.mjs`、`node scripts/accept-ui-i18n.mjs`。
 - `node scripts/accept-ui.mjs playback`：数据 / 时间轴、无第二个进度条、无 `data-playback-more`、
   分析触发存在。
-- `node scripts/accept-ui.mjs playback-analysis`：分析浮层打开且 canvas 高度不变。
+- `node scripts/accept-ui.mjs playback-analysis`：分析浮层打开且 canvas 高度不变，浮层贴视口底边居中。
+- `node scripts/accept-ui.mjs playback-export`：回放导出控件在详情区「导出」页签（视口功能条没有导出控件）；导出在离屏渲染器/场景里完成，过程中活视口 canvas 仍是同一元素、尺寸与像素不变，结束后产生 GIF 下载。
 - `node scripts/accept-ui.mjs machine-tabs`：机器页五个详情页签逐个点击，`data-stage`、场景、
   canvas、相机都保持同一实例；页签栏无同名功能仿真按钮；证据表在视口下方。
 - `node scripts/accept-ui.mjs replay-selector`：顶部导航的功能仿真自动选可播放 run 并播放、上方选择器可切换 run，下方列表点击不改选。

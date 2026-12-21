@@ -20,7 +20,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { fraction, readBodyWithProgress, type Progress } from './stream-progress';
 import { sharedMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
-import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec } from './playback';
+import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec, type PlaybackExportApi } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
 import { downloadName } from '../shared/download-name';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
@@ -1249,6 +1249,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [kind, setKind] = useState<BrowseKind>('part');
   // Kept fresh for the target effect, which must not re-subscribe on every render.
   viewStateRef.current = { project: currentViewProject(), kind };
+  /** The mounted playback view's export service, consumed by the fixed 导出 tab. */
+  const playbackExportRef = useRef<PlaybackExportApi | null>(null);
+  const [animationExportFormat, setAnimationExportFormat] = useState<'gif' | 'webm'>('gif');
+  const [animationExporting, setAnimationExporting] = useState<{ done: number; total: number } | null>(null);
+  const [animationExportError, setAnimationExportError] = useState<string | null>(null);
   /**
    * 未登记: workspace mesh files no version accounts for. It is a KIND of the
    * same browse axis, not a modal — the human browses it where they browse
@@ -1434,6 +1439,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     : null;
   /** What the viewport actually shows: the picked run, the replay run, or nothing. */
   const stageRun = machineReplayRun ?? run;
+  useEffect(() => {
+    setAnimationExporting(null);
+    setAnimationExportError(null);
+  }, [stageRun?.id]);
   /**
    * A contract check has no geometry, so there is no 4:3 frame for the viewport to
    * protect: the document takes the stage and the function area keeps only its
@@ -5187,6 +5196,77 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       }, `${name}.stl`)))
     : null;
 
+  const startPlaybackExport = async (format: 'gif' | 'webm') => {
+    const api = playbackExportRef.current;
+    if (!api || (stageRun && api.runId !== stageRun.id)) {
+      setAnimationExportError(tr('ui.export.animationUnavailable'));
+      return;
+    }
+    setAnimationExportError(null);
+    setAnimationExporting({ done: 0, total: 1 });
+    try {
+      await api.exportFormat(format, (done, total) => setAnimationExporting({ done, total }));
+    } catch (e) {
+      setAnimationExportError(String((e as Error)?.message ?? e));
+    } finally {
+      setAnimationExporting(null);
+    }
+  };
+
+  // GIF/WebM moved out of the viewport function bar into the fixed 导出 tab
+  // (2026-12-20): the stage is for viewing; export is a detail-pane action.
+  const playbackAnimationExportSection = () => {
+    if (!stageRun || !stageRun.hasGeometry
+      || (stageRun.kind !== 'motion' && stageRun.kind !== 'physics')) return null;
+    const busy = Boolean(animationExporting);
+    return React.createElement('div', {
+      'data-export-animation': '1',
+      style: { display: 'flex', flexDirection: 'column', gap: 6 },
+    },
+      React.createElement('div', { style: { fontSize: 12, fontWeight: 600, color: T.ink } },
+        tr('ui.export.animation')),
+      React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+        React.createElement('select', {
+          'data-export-format-select': '1',
+          value: animationExportFormat,
+          disabled: busy,
+          title: tr('action.export.menu.title'),
+          'aria-label': tr('ui.export.animation'),
+          onChange: (e: any) => setAnimationExportFormat(e.target.value === 'webm' ? 'webm' : 'gif'),
+          style: { ...S.select, flex: '0 1 120px', minWidth: 80, height: 24, fontSize: 11 },
+        },
+          React.createElement('option', { value: 'gif' }, tr('action.export.gif.option')),
+          React.createElement('option', { value: 'webm' }, tr('action.export.webm.option')),
+        ),
+        React.createElement('button', {
+          type: 'button', 'data-export-run': '1', disabled: busy,
+          title: tr('action.export.menu.title'),
+          onClick: () => { void startPlaybackExport(animationExportFormat); },
+          ...btn({ size: 'xs' }),
+        }, busy ? `${animationExporting!.done}/${animationExporting!.total}` : tr('ui.tab.export')),
+      ),
+      React.createElement('span', { style: S.hint }, tr('ui.export.animationHint')),
+      animationExportError && React.createElement('div', {
+        'data-export-error': '1', style: { fontSize: 11, color: T.danger },
+      }, animationExportError),
+    );
+  };
+
+  const runExportSection = () => {
+    const geometry = run && run.parts.length > 0 ? runGeometrySection() : null;
+    const animation = playbackAnimationExportSection();
+    if (!geometry && !animation) return null;
+    return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+      geometry, animation);
+  };
+
+  const machineExportSection = () => {
+    const animation = playbackAnimationExportSection();
+    return animation
+      ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } }, projectExportRow(), animation)
+      : projectExportRow();
+  };
+
   const sectionBody = (id: string): React.ReactNode => {
     if (kind === 'unregistered') return unregisteredBody();
     // The machine's own page: these must be answered BEFORE the generic overview,
@@ -5195,12 +5275,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     if (kind === 'machine' && (id === 'relations' || id === 'contract')) return machineRelations();
     if (kind === 'machine' && id === 'evidence') return machineView === 'replay' ? replayBody() : evidenceBody('machine');
     if (kind === 'machine' && id === 'replay') return replayBody();
-    if (kind === 'machine' && id === 'export') return projectExportRow();
+    if (kind === 'machine' && id === 'export') return machineExportSection();
     if (id === 'tray') return trayBody();
     if (id === 'help') return helpBody();
     if (run && id === 'relations') return runRelations();
     if (run && (id === 'evidence' || id === 'report')) return runReportSection();
-    if (run && (id === 'export' || id === 'geometry')) return runGeometrySection();
+    if (run && (id === 'export' || id === 'geometry')) return runExportSection();
     if (id === 'relations' && kind === 'part') return partRelations();
     if (id === 'overview') {
       return React.createElement(
@@ -6680,6 +6760,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           },
           partColors: partColors,
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
+          exportApiRef: playbackExportRef,
         }),
       stageRun && stageRun.kind === 'fluid' &&
         React.createElement(FluidPlaybackView, {

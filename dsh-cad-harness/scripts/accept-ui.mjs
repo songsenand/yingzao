@@ -99,6 +99,9 @@ const SCENARIOS = [
   // Opening the analysis overlay must not resize the canvas (the camera would
   // re-fit and the model would jump); the old fixed 更多 drawer did neither.
   { name: 'playback-analysis', query: 'w=520&h=900&analysis=1&assert=playback&debug=0', resolve: 'motion' },
+  // Export runs offscreen: the live canvas must keep its size and a real GIF
+  // download must be produced while the menu/progress runs.
+  { name: 'playback-export', query: 'w=520&h=900&assert=playback-export&debug=0&slow=40000&freeze=0', resolve: 'motion', timeoutMs: 180000 },
   // The playback toolbar's 「▭ 标注」: a screen-space box that must survive a drag
   // (and must not steal the orbit controls while disarmed).
   { name: 'playback-ann', query: 'w=520&h=900&assert=playback-annotate&debug=0', resolve: 'motion' },

@@ -1899,6 +1899,13 @@ if (q.get('assert') === 'playback') {
       `${playbackSave ? 'PASS' : 'FAIL'}  the playback has the shared 存图 button in the viewport rail`,
       `${viewport && viewport.getBoundingClientRect().height >= 160 ? 'PASS' : 'FAIL'}  the 3D viewport keeps ${Math.round(viewport?.getBoundingClientRect().height ?? 0)}px (≥160; target ~416)`,
     ];
+    // The viewport function bar is playback controls only; GIF/WebM export
+    // lives in the fixed details 导出 tab.
+    {
+      const inBar = Boolean(document.querySelector('[data-playback-bar] [data-export-toggle], [data-playback-bar] [data-playback-group="export"]'));
+      const exportTab = document.querySelector('[data-tab="export"]');
+      lines.push(`${!inBar && exportTab ? 'PASS' : 'FAIL'}  export controls live in the fixed 导出 tab, not the viewport bar`);
+    }
     // ONE progress bar. A range input beside a timeline meant two playheads on
     // the same run: the range is gone and the timeline is the scrubber.
     {
@@ -1949,10 +1956,125 @@ if (q.get('assert') === 'playback') {
       lines.push(`${panel?.querySelector('[data-run-chart]') ? 'PASS' : 'FAIL'}  the overlay keeps the time-series chart`);
       lines.push(`${panel?.querySelector('[data-keyframe-strip]') ? 'PASS' : 'FAIL'}  the overlay keeps the keyframe thumbnail strip`);
       lines.push(`${before > 0 && Math.abs(after - before) < 1 ? 'PASS' : 'FAIL'}  opening it does not resize the 3D viewport (${before.toFixed(1)} → ${after.toFixed(1)}px)`);
+      const pr = panel?.getBoundingClientRect();
+      const vr = viewport?.getBoundingClientRect();
+      const bottomCentered = Boolean(pr && vr
+        && Math.abs((pr.left + pr.right) / 2 - (vr.left + vr.right) / 2) < 2
+        && pr.bottom <= vr.bottom + 1 && vr.bottom - pr.bottom <= 20);
+      lines.push(`${bottomCentered ? 'PASS' : 'FAIL'}  the analysis overlay sits centered at the bottom, not over the top rail (${pr ? `${Math.round(pr.left)}..${Math.round(pr.right)} y${Math.round(pr.top)}..${Math.round(pr.bottom)}` : 'none'} vs viewport ${vr ? `${Math.round(vr.left)}..${Math.round(vr.right)} y${Math.round(vr.top)}..${Math.round(vr.bottom)}` : 'none'})`);
     }
     finish(lines);
   };
   setTimeout(tick, 1200);
+}
+
+// ?assert=playback-export — exporting must not disturb the live viewport: the
+// dump runs in an offscreen renderer/scene, so the on-screen canvas keeps its
+// exact size while the menu/progress runs, and a real GIF download is produced.
+if (q.get('assert') === 'playback-export') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => (fn() ? resolve(true) : performance.now() - t0 > ms ? resolve(false) : setTimeout(tick, 100));
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`playback export (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    const tab = await waitFor(() => Boolean(document.querySelector('[data-tab="export"]')), 15000)
+      ? document.querySelector('[data-tab="export"]') as HTMLElement : null;
+    const canvas = document.querySelector('[data-playback-viewport] canvas') as HTMLCanvasElement | null;
+    if (!tab || !canvas) {
+      lines.push('SKIP  no canvas / export tab (WebGL unavailable)');
+      show();
+      return;
+    }
+    // Let the data strip / toolbar finish its first layout before locking the
+    // baseline: a late text change moves the viewport by a few pixels.
+    await new Promise((r) => setTimeout(r, 700));
+    const before = { w: canvas.width, h: canvas.height };
+    const downloads: string[] = [];
+    const origClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      if (this.download) { downloads.push(this.download); return; }
+      return origClick.call(this);
+    };
+    const gl = (canvas.getContext('webgl2') ?? canvas.getContext('webgl')) as WebGLRenderingContext | null;
+    const pixel = (): string => {
+      const tmp = document.createElement('canvas');
+      tmp.width = 24; tmp.height = 24;
+      const ctx = tmp.getContext('2d');
+      if (!ctx) return '';
+      ctx.drawImage(canvas, 0, 0, 24, 24);
+      return Array.from(ctx.getImageData(0, 0, 24, 24).data).join(',').slice(0, 600);
+    };
+    const p0 = pixel();
+    let pixelsChanged = false;
+    let contextLost = false;
+    let monitoring = true;
+    const monitor = () => {
+      if (!monitoring) return;
+      if (gl?.isContextLost()) contextLost = true;
+      if (pixel() !== p0) pixelsChanged = true;
+      requestAnimationFrame(monitor);
+    };
+    requestAnimationFrame(monitor);
+    try {
+      tab.click();
+      const ready = await waitFor(() => Boolean(document.querySelector('[data-export-run]')), 8000);
+      const select = document.querySelector('[data-export-format-select]') as HTMLSelectElement | null;
+      const formats = select ? Array.from(select.options).map((o) => o.value) : [];
+      lines.push(`${ready && select ? 'PASS' : 'FAIL'}  the fixed 导出 tab carries the playback animation export controls`);
+      lines.push(`${select && formats.length === 2 && formats.includes('gif') && formats.includes('webm') ? 'PASS' : 'FAIL'}  its dropdown lists GIF / WebM (${formats.join(',') || 'none'})`);
+      const inViewportBar = Boolean(document.querySelector('[data-playback-bar] [data-export-toggle], [data-playback-bar] [data-export-group], [data-playback-bar] [data-playback-group="export"]'));
+      lines.push(`${!inViewportBar ? 'PASS' : 'FAIL'}  the viewport function bar carries no export control`);
+      if (select) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+        setter.call(select, 'gif');
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      const runButton = () => document.querySelector('[data-export-run]') as HTMLButtonElement | null;
+      runButton()?.click();
+      const started = await waitFor(() => runButton()?.disabled === true, 4000);
+      lines.push(`${started ? 'PASS' : 'FAIL'}  choosing GIF starts an export and disables the button`);
+      let resized = false;
+      let samples = 0;
+      let attachedDuring = true;
+      const seen = new Set<string>([`${before.w}×${before.h}`]);
+      const t0 = performance.now();
+      while (performance.now() - t0 < 1500) {
+        const now = `${canvas.width}×${canvas.height}`;
+        seen.add(now);
+        if (canvas.width !== before.w || canvas.height !== before.h) resized = true;
+        if (document.querySelector('[data-playback-viewport] canvas') !== canvas) attachedDuring = false;
+        samples++;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      lines.push(`${samples > 0 && !resized ? 'PASS' : 'FAIL'}  the live canvas stays ${before.w}×${before.h} while exporting (${samples} samples; seen ${[...seen].join(' / ')})`);
+      lines.push(`${attachedDuring ? 'PASS' : 'FAIL'}  the same live canvas element stays mounted during export`);
+      lines.push(`${!pixelsChanged ? 'PASS' : 'FAIL'}  the live canvas picture stays still while exporting (rAF monitor)`);
+      lines.push(`${!contextLost ? 'PASS' : 'FAIL'}  the live WebGL context is not lost during export`);
+      const done = await waitFor(() => downloads.length > 0 && runButton()?.disabled === false, 90000);
+      const after = { w: canvas.width, h: canvas.height };
+      lines.push(`${done ? 'PASS' : 'FAIL'}  the export finishes and re-enables the button`);
+      lines.push(`${downloads.some((n) => /\.gif$/.test(n)) ? 'PASS' : 'FAIL'}  it produces a GIF download (${downloads.join(', ') || 'none'})`);
+      lines.push(`${after.w === before.w && after.h === before.h ? 'PASS' : 'FAIL'}  the live canvas ends at its original size (${after.w}×${after.h})`);
+      const liveAfter = document.querySelector('[data-playback-viewport] canvas') === canvas;
+      lines.push(`${liveAfter ? 'PASS' : 'FAIL'}  the live canvas stays attached after export`);
+    } catch (e) {
+      lines.push(`FAIL  export threw: ${String((e as Error)?.message ?? e)}`);
+    } finally {
+      monitoring = false;
+      HTMLAnchorElement.prototype.click = origClick;
+    }
+    show();
+  })();
 }
 
 // ?assert=bgpicker — the 背景 popover's rows are REAL buttons, not hand-painted

@@ -672,10 +672,10 @@ profile 层（不属于任何项目）：
 **回放三视图共用同一套观看条件（2026-12-08，P1）**。`createScene()`（`src/client/playback.ts`）原先只挂三点光，运动/流体/装配回放因此没有遮蔽、没有地面、没有折边——「凹槽像凸起」会在回放页回来。现在四条与零件视口对齐：①`EffectComposer` + `SSAOPass`（4× MSAA target）；②世界水平 `ShadowMaterial` 地面 + `buildGroundGrid` 基准网格（地面在场景包围盒最低点，不随动画跳动）；③主光 `castShadow`，`configureShadowRig` 按场景半径建阴影相机，`aimShadowRig` 每帧瞄准场景中心；④每个零件网格挂 `creaseLineGeometry` 折边子节点（随件移动；16% 透明墙不画折边，45% 固定件仍画）。地面/边线颜色随底色换（`setEdgeInk`），不重建场景。验收：`accept-ui section` 新增四条（SSAO composer、地面+网格、折边数、key casts shadows）全 PASS。
 
 **回放版式的底线：视口稳定，功能区按最终内容定高（2026-12-08 起，2026-12-18 更新）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。中间试过 `minHeight` + 滚动、浮层抽屉，用户仍认为"不顺手 / 功能区还是粗放"，后来固定成两段；2026-12-18 又去掉固定 132px 与通用「更多」：
-- `PlaybackFrame` 仍是两段：3D canvas `flex:1`，下面是 `data-playback-bar`（`flex:0 0 auto`，按最终行数定高；不再预留 132px）。数据槽固定 20px 占位，导出按钮常驻；分析（曲线 / 关键帧）以视口内专用浮层打开，零件列表回到右侧 `零件` 面板；`<details>` 折叠条已删除；
+- `PlaybackFrame` 仍是两段：3D canvas `flex:1`，下面是 `data-playback-bar`（`flex:0 0 auto`，按最终行数定高；不再预留 132px）。数据槽固定 20px 占位；GIF / WebM 导出在详情区「导出」页签（GIF / WebM 下拉 + 导出；离屏导出，不碰活视口 canvas），视口功能条不再有导出下拉；分析（曲线 / 关键帧）以视口内专用浮层打开，贴视口底边居中，零件列表回到右侧 `零件` 面板；`<details>` 折叠条已删除；
 - 播放 run 仍把 stage 的 `minHeight` 提到 `clamp(360px, 70vh, 550px)`（面板 `stageStyle`），多出的高度从下方详情区借（详情区本来就滚动）。所以 380/320 宽下视口实测仍 ≥160px（当前约 416px）；
 - 功能区自身压缩：`RunDataStrip` 保留 `dense` 单行（判定 + 3 个关键数 + 摘要省略号）；关键帧选择器 / 速度 / 停在关键帧 / 事件时间轴留在主行；`data-playback-more` 不再存在；
-- 验收：`accept-ui playback` 视口断言保持 ≥160、`data-playback-bar` 高度按内容（≤140px）且无 `更多`；`playback`/`playback-380`/`playback-320`/`playback-analysis`/`playback-ann` 全 PASS；`playback-analysis`（`?analysis=1`）断言「分析浮层打开前后视口不变（当前 454.0 → 454.0px）」。
+- 验收：`accept-ui playback` 视口断言保持 ≥160、`data-playback-bar` 高度按内容（≤140px）且无 `更多`；`playback`/`playback-380`/`playback-320`/`playback-analysis`/`playback-ann` 全 PASS；`playback-analysis`（`?analysis=1`）断言「分析浮层打开前后视口不变、贴视口底边居中」；`playback-export` 断言导出期间活视口 canvas 尺寸不变并产生 GIF 下载。
 
 ### 6.9 面板：产物优先，不选模式（Client 右栏 Tab，v2.13）
 
@@ -2712,7 +2712,7 @@ sim run，播放器立即出现；视口内的 `data-machine-sim-run` 仍可切�
 `machineStage` 布尔量只对从零件页打开的整机演示 / 爆炸生效（`kind === 'part'`）或机器页自身，
 导航到 run / 零件时清掉，避免整机舞台盖住回放。整机 3D 视图（`PartsPreview`）不显示底部传输条，
 操作在左侧工具列（截图 / 存图 / 爆炸）；回放播放器不再有「更多（导出 / 显示 / 分析）」折叠条：
-导出按钮直出，分析（曲线与关键帧）以视口内专用浮层打开，零件列表回到右侧 rail；功能区按最终行数定高，
+导出动作在固定页签条「导出」里，分析（曲线与关键帧）以视口内专用浮层打开，零件列表回到右侧 rail；功能区按最终行数定高，
 不再预留 132px 空块。
 
 **装配路径的两个消费者**：`src/client/assembly-path.ts` 的 `motionFromInsertion`（方向 / 行程 /
