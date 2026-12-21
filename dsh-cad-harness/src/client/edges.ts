@@ -12,11 +12,30 @@
 // vertex. The 23 776-triangle microscope assembly is ~ms; the map is keyed by
 // quantized positions because STL has no shared index and identical corners are
 // written as separate float triples.
+//
+// PERF (2026-12-16). Selecting a version rebuilds the scene, and this pass is a
+// main-thread cost that scales with the triangle count. Keying by interpolated
+// strings allocated a string (and a Vector3 + arrays) per triangle: a 430k-tri
+// STL took ~1 s and ~50 MB of heap, freezing the click for a second. Keys are
+// now 32-bit hashes of the quantized endpoints with an exact-coordinate check
+// on collision, and the per-triangle temporaries are plain numbers. The result
+// is byte-identical to the string-keyed version (differential test in
+// scripts/accept-crease-edges.mjs, plus the real micro/macro STL fixtures).
 
 import * as THREE from 'three';
 
 interface EdgeRecord {
-  readonly normal: THREE.Vector3;
+  readonly nx: number;
+  readonly ny: number;
+  readonly nz: number;
+  /** Canonical (lo, hi) quantized endpoints, for exact collision checks. */
+  readonly lqx: number;
+  readonly lqy: number;
+  readonly lqz: number;
+  readonly hqx: number;
+  readonly hqy: number;
+  readonly hqz: number;
+  /** Endpoints in the order the first face saw them (what gets emitted). */
   readonly ax: number;
   readonly ay: number;
   readonly az: number;
@@ -27,6 +46,9 @@ interface EdgeRecord {
 
 /** Quantize a coordinate for the edge key (0.001 mm — far below any feature). */
 const q = (v: number): number => Math.round(v * 1e3);
+
+const mix = (x: number, y: number, z: number, a: number): number =>
+  (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791) ^ a) >>> 0;
 
 /**
  * Line segment geometry for interior creases.
@@ -43,51 +65,96 @@ export function creaseLineGeometry(geometry: THREE.BufferGeometry, thresholdDeg 
   const index = geometry.getIndex();
   const triangleCount = index ? index.count / 3 : position.count / 3;
   const cosLimit = Math.cos((thresholdDeg * Math.PI) / 180);
-  const edges = new Map<string, EdgeRecord>();
+  /** Hash → record, or a small list when two different edges share a hash. */
+  const edges = new Map<number, EdgeRecord | EdgeRecord[]>();
   const out: number[] = [];
 
-  const v = (i: number): [number, number, number] =>
-    [position.getX(i), position.getY(i), position.getZ(i)];
+  const posX = (i: number) => position.getX(i);
+  const posY = (i: number) => position.getY(i);
+  const posZ = (i: number) => position.getZ(i);
+
+  const sameEdge = (rec: EdgeRecord, lqx: number, lqy: number, lqz: number, hqx: number, hqy: number, hqz: number) =>
+    rec.lqx === lqx && rec.lqy === lqy && rec.lqz === lqz
+    && rec.hqx === hqx && rec.hqy === hqy && rec.hqz === hqz;
+
+  const handle = (
+    p: boolean, // true = record a first face, false = second face (test + drop)
+    nx: number, ny: number, nz: number,
+    aqx: number, aqy: number, aqz: number,
+    bqx: number, bqy: number, bqz: number,
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+  ) => {
+    // Canonical endpoint order for the hash/compare; the emit order stays a→b.
+    let lqx = aqx, lqy = aqy, lqz = aqz, hqx = bqx, hqy = bqy, hqz = bqz;
+    if (lqx > hqx || (lqx === hqx && (lqy > hqy || (lqy === hqy && lqz > hqz)))) {
+      lqx = bqx; lqy = bqy; lqz = bqz;
+      hqx = aqx; hqy = aqy; hqz = aqz;
+    }
+    const hash = mix(lqx, lqy, lqz, mix(hqx, hqy, hqz, 0));
+    const hit = edges.get(hash);
+    if (hit === undefined) {
+      if (!p) return;
+      edges.set(hash, { nx, ny, nz, lqx, lqy, lqz, hqx, hqy, hqz, ax, ay, az, bx, by, bz });
+      return;
+    }
+    const found = (rec: EdgeRecord): boolean => sameEdge(rec, lqx, lqy, lqz, hqx, hqy, hqz);
+    if (Array.isArray(hit)) {
+      const at = hit.findIndex(found);
+      if (at < 0) {
+        if (p) hit.push({ nx, ny, nz, lqx, lqy, lqz, hqx, hqy, hqz, ax, ay, az, bx, by, bz });
+        return;
+      }
+      const rec = hit[at]!;
+      // Second face for this edge: emit only if the two disagree enough.
+      if (rec.nx * nx + rec.ny * ny + rec.nz * nz < cosLimit) {
+        out.push(rec.ax, rec.ay, rec.az, rec.bx, rec.by, rec.bz);
+      }
+      // A third face on the same edge cannot add anything: drop the record so a
+      // degenerate mesh does not emit the same line twice.
+      hit.splice(at, 1);
+      if (hit.length === 0) edges.delete(hash);
+      return;
+    }
+    if (found(hit)) {
+      if (hit.nx * nx + hit.ny * ny + hit.nz * nz < cosLimit) {
+        out.push(hit.ax, hit.ay, hit.az, hit.bx, hit.by, hit.bz);
+      }
+      edges.delete(hash);
+      return;
+    }
+    // Hash collision with a different edge: keep both and look them up exactly.
+    if (!p) return;
+    edges.set(hash, [hit, { nx, ny, nz, lqx, lqy, lqz, hqx, hqy, hqz, ax, ay, az, bx, by, bz }]);
+  };
 
   for (let t = 0; t < triangleCount; t++) {
     const i0 = index ? index.getX(t * 3) : t * 3;
     const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
     const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
-    const a = v(i0), b = v(i1), c = v(i2);
+    const ax = posX(i0), ay = posY(i0), az = posZ(i0);
+    const bx = posX(i1), by = posY(i1), bz = posZ(i1);
+    const cx = posX(i2), cy = posY(i2), cz = posZ(i2);
 
-    // Face normal (unnormalized ok for the dot-product test after normalize).
-    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
-    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
-    const nx = aby * acz - abz * acy;
-    const ny = abz * acx - abx * acz;
-    const nz = abx * acy - aby * acx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    const normal = new THREE.Vector3(nx / len, ny / len, nz / len);
+    // Face normal; the dot-product test only needs its direction.
+    const abx = bx - ax, aby = by - ay, abz = bz - az;
+    const acx = cx - ax, acy = cy - ay, acz = cz - az;
+    const nx0 = aby * acz - abz * acy;
+    const ny0 = abz * acx - abx * acz;
+    const nz0 = abx * acy - aby * acx;
+    const len = Math.hypot(nx0, ny0, nz0) || 1;
+    const nx = nx0 / len, ny = ny0 / len, nz = nz0 / len;
 
-    const corners: [number[], number[]][] = [
-      [a, b], [b, c], [c, a],
-    ];
-    for (const [p, r] of corners) {
-      const pKey = `${q(p[0]!)},${q(p[1]!)},${q(p[2]!)}`;
-      const rKey = `${q(r[0]!)},${q(r[1]!)},${q(r[2]!)}`;
-      const key = pKey < rKey ? `${pKey}|${rKey}` : `${rKey}|${pKey}`;
-      const hit = edges.get(key);
-      if (!hit) {
-        edges.set(key, {
-          normal,
-          ax: p[0]!, ay: p[1]!, az: p[2]!,
-          bx: r[0]!, by: r[1]!, bz: r[2]!,
-        });
-        continue;
-      }
-      // Second face for this edge: emit only if the two disagree enough.
-      if (hit.normal.dot(normal) < cosLimit) {
-        out.push(hit.ax, hit.ay, hit.az, hit.bx, hit.by, hit.bz);
-      }
-      // A third face on the same edge (non-manifold) cannot add anything; drop
-      // the record so a degenerate mesh does not emit the same line twice.
-      edges.delete(key);
-    }
+    const aqx = q(ax), aqy = q(ay), aqz = q(az);
+    const bqx = q(bx), bqy = q(by), bqz = q(bz);
+    const cqx = q(cx), cqy = q(cy), cqz = q(cz);
+
+    handle(true, nx, ny, nz,
+      aqx, aqy, aqz, bqx, bqy, bqz, ax, ay, az, bx, by, bz);
+    handle(true, nx, ny, nz,
+      bqx, bqy, bqz, cqx, cqy, cqz, bx, by, bz, cx, cy, cz);
+    handle(true, nx, ny, nz,
+      cqx, cqy, cqz, aqx, aqy, aqz, cx, cy, cz, ax, ay, az);
   }
 
   result.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
