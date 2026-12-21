@@ -11,7 +11,7 @@
 // method, and every method names what remains a handoff (physical test, CAE, vendor).
 // Marking a process `planned` means "record the decision, do not read it as pass".
 
-export type ProcessFamily = 'additive' | 'molding' | 'subtractive' | 'cutting' | 'forming';
+export type ProcessFamily = 'additive' | 'molding' | 'subtractive' | 'cutting' | 'forming' | 'purchased';
 export type ProcessSupport = 'supported' | 'partial' | 'planned';
 
 export interface ProcessVerification {
@@ -56,6 +56,17 @@ export const PROCESS_CATALOG: Record<string, ProcessCapability> = {
       handoff: ['layer adhesion', 'warp', 'actual print time'],
     },
     note: 'the built-in profile; samples/areas, not a print test',
+  },
+  'fdm-petg': {
+    id: 'fdm-petg', label: 'FDM PETG 0.4 mm (project profile)', family: 'additive', support: 'partial',
+    verification: {
+      method: 'wall / feature / gap + overhang-area screen with the project PETG profile',
+      evaluator: 'check_printability', built: true,
+      criteria: ['min-wall', 'min-feature', 'min-gap', 'overhang-area', 'print-orientation'],
+      inputs: ['profiles/fdm-petg.json', 'printOrientationDeg'],
+      handoff: ['layer adhesion', 'warp', 'actual print time', 'profile calibration'],
+    },
+    note: 'partial: project-local PETG profile is still uncalibrated; this is not the shipped PLA profile',
   },
   'sla-resin': {
     id: 'sla-resin', label: 'SLA / DLP resin', family: 'additive', support: 'partial',
@@ -150,6 +161,22 @@ export const PROCESS_CATALOG: Record<string, ProcessCapability> = {
     },
     note: 'partial: the profile covers circular bores/wall; check_cnc_access covers six-direction reach/setups; oblique setups and tool/fixture limits remain handoffs',
   },
+  'cnc-5axis': {
+    id: 'cnc-5axis', label: '5-axis CNC milling (vendor)', family: 'subtractive', support: 'partial',
+    verification: {
+      method: 'wall/feature/gap + circular-bore radius screen with the project cnc-5axis profile; six principal access/setup screen',
+      evaluator: 'check_printability', built: true,
+      criteria: ['min-wall', 'min-feature', 'min-gap', 'circular-bore tool radius', 'hole-aspect', 'tool-access (six principal directions)', 'setup-count'],
+      inputs: ['profiles/cnc-5axis.json', 'printOrientationDeg', 'maxSetups', 'requireAllAccessible'],
+      handoff: ['5-axis toolpath', 'tool-holder collision', 'oblique setups', 'fixturing', 'chatter/cost', 'blade strength/fatigue'],
+      additional: [{
+        evaluator: 'check_cnc_access', built: true,
+        criteria: ['tool-access (six principal directions)', 'undercut (no principal access)', 'setup-count'],
+        inputs: ['maxSetups', 'requireAllAccessible'],
+      }],
+    },
+    note: 'partial: the wall/bore profile and six-direction access are screened; 5-axis CAM, oblique access, tool-holder and blade strength remain handoffs',
+  },
   'cnc-turning': {
     id: 'cnc-turning', label: 'CNC turning (lathe)', family: 'subtractive', support: 'partial',
     verification: {
@@ -226,6 +253,17 @@ export const PROCESS_CATALOG: Record<string, ProcessCapability> = {
     note: 'a section screen, not an extrusion-die check; constant-section and die swell are handoffs',
   },
 
+  'stock': {
+    id: 'stock', label: 'Purchased / stock standard part', family: 'purchased', support: 'supported',
+    verification: {
+      method: 'BOM / standard-part identity and specification; no fabricated geometry screen',
+      evaluator: null, built: true,
+      criteria: ['standard-part identity', 'quantity/specification'],
+      inputs: ['stockRef / library spec'],
+      handoff: ['supplier certificate', 'material traceability', 'actual dimensions'],
+    },
+    note: 'not a fabrication process; stock parts are role=stock and exempt from fabrication geometry checks',
+  },
 };
 
 export function processCapability(id: string): ProcessCapability | null {
