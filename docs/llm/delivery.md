@@ -46,6 +46,10 @@ of a CAD path does not write a receipt.
 - Every completed **user** turn with design/verification tool calls and a delivery
   subject (a printed part or a claim) is evaluated. The user does **not** have to
   say "deliver": a four-bar linkage that was drawn and simulated is enough.
+- A delegated **subagent** turn is evaluated too when its input is the parent's
+  `agent-message` relay: a subproject may be bound to that subagent and would
+  otherwise never be checked. A non-delegated agent-message relay, a goal
+  continuation and injected context batches remain synthetic and are skipped.
 - Still blocked, ordinary iteration: `inject` the gaps into the next context, once
   per revision. No extra turn wakes the agent.
 - Still blocked, but the turn claims completion or attempts delivery: one

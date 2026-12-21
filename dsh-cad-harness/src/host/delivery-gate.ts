@@ -80,7 +80,9 @@ function turnView(events: readonly any[], end: any): TurnView | null {
   const startSeq = Number(start.seq ?? -1);
   const inTurn = events.filter((event) => Number(event?.seq ?? -1) > startSeq && Number(event?.seq ?? -1) < endSeq);
   const input = inTurn.find((event) => event?.type === 'user/message'
-    && (event?.data?.source?.kind === 'user' || event?.data?.source?.kind === REMINDER_SOURCE));
+    && (event?.data?.source?.kind === 'user'
+      || event?.data?.source?.kind === REMINDER_SOURCE
+      || event?.data?.source?.kind === 'agent-message'));
   const assistant = [...inTurn].reverse().find((event) => event?.type === 'assistant/message');
   const toolCalls: ToolCallView[] = inTurn
     .filter((event) => event?.type === 'tool/call')
@@ -121,6 +123,12 @@ function isDeliveryAttempt(call: ToolCallView, projectRoot: string): boolean {
 
 function isDefer(call: ToolCallView): boolean {
   return call.name === 'cad_deliver' && call.action === 'defer';
+}
+
+/** A delegated session: its only direct input is the parent's agent-message relay. */
+function isDelegatedSession(agent: any): boolean {
+  const header = agent?.session?.header;
+  return Number(header?.delegationDepth ?? 0) > 0 || header?.origin === 'subagent';
 }
 
 function gateSource(summary: string): any {
@@ -225,10 +233,12 @@ async function onUserTurn(agent: any, view: TurnView): Promise<void> {
 }
 
 /**
- * Watch completed turns. A direct user turn is evaluated; the gate's own
- * follow-up turn is evaluated only to decide whether the reminder worked.
- * Other synthetic turns (goal continuation, injected context batches) are left
- * alone: they are not a human request.
+ * Watch completed turns. A direct user turn is evaluated; a delegated
+ * subagent's `agent-message` relay is also evaluated because that is how its
+ * design work arrives (a subproject may be delegated to a subagent). The gate's
+ * own follow-up turn is evaluated only to decide whether the reminder worked.
+ * Other synthetic turns (goal continuations, injected context batches) are
+ * still left alone: they are not a human or subagent request.
  */
 export function applyDeliveryGate(ctx: any): void {
   if (typeof ctx?.on !== 'function') return;
@@ -244,7 +254,8 @@ export function applyDeliveryGate(ctx: any): void {
           await afterReminder(agent);
           return;
         }
-        if (view.source !== 'user') return;
+        const delegatedAgentMessage = view.source === 'agent-message' && isDelegatedSession(agent);
+        if (view.source !== 'user' && !delegatedAgentMessage) return;
         await onUserTurn(agent, view);
       } catch {
         // A gate failure must never break the session; the artifact gate still blocks.

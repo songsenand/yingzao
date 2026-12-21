@@ -72,9 +72,13 @@ async function freshProject() {
 }
 
 let seq = 0;
-async function makeAgent(project) {
+async function makeAgent(project, header = {}) {
   const agent = {
-    session: { header: { id: `delivery-gate-${++sessionNo}` }, events: [], snapshotEvents() { return this.events; } },
+    session: {
+      header: { id: `delivery-gate-${++sessionNo}`, ...header },
+      events: [],
+      snapshotEvents() { return this.events; },
+    },
     ctx: { on: (_name, fn) => { agent.sessionHandler = fn; } },
     followups: [],
     injects: [],
@@ -259,6 +263,49 @@ check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer reco
     assistant: '画好了。',
   });
   check(agent.followups.length === 0 && agent.injects.length === 0, 'a synthetic non-user turn is ignored');
+}
+
+// A subproject can be delegated to a subagent. Its only input is an
+// agent-message relay, so the gate must evaluate that too — otherwise the
+// subproject's design turn is never checked. A non-delegated agent-message
+// relay stays ignored, and goal turns remain synthetic.
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project, { delegationDepth: 1, origin: 'subagent', parentSession: 'session-parent' });
+  await runTurn(agent, 1, {
+    sourceKind: 'agent-message',
+    tools: [{ name: 'cad_part', args: { action: 'generate', args: { part: 'link' } } }],
+    assistant: '子项目零件已生成。',
+  });
+  check(agent.followups.length === 1, 'a delegated subagent design turn gets a followup', String(agent.followups.length));
+  check(agent.injects.length === 0, 'the subagent followup does not also inject');
+  check((await readDeliveryReminder(project))?.remindedAt !== undefined, 'the subagent reminder is recorded');
+}
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project);
+  await runTurn(agent, 1, {
+    sourceKind: 'agent-message',
+    tools: [{ name: 'cad_part', args: { action: 'generate', args: {} } }],
+    assistant: '转述结果。',
+  });
+  check(agent.followups.length === 0 && agent.injects.length === 0, 'a non-delegated agent-message relay is ignored');
+}
+{
+  const project = await freshProject();
+  const agent = await makeAgent(project, { delegationDepth: 1, origin: 'subagent' });
+  await runTurn(agent, 1, {
+    sourceKind: 'agent-message',
+    tools: [],
+    assistant: '只读了说明。',
+  });
+  check(agent.followups.length === 0 && agent.injects.length === 0, 'a read-only subagent turn is ignored');
+  await runTurn(agent, 2, {
+    sourceKind: 'goal',
+    tools: [{ name: 'cad_part', args: { action: 'generate', args: {} } }],
+    assistant: '画好了。',
+  });
+  check(agent.followups.length === 0 && agent.injects.length === 0, 'a subagent goal turn stays synthetic');
 }
 
 // A check is not a delivery attempt: the audit already printed the same gaps, so
