@@ -26,7 +26,7 @@ import { weldToSolid } from './solidify.ts';
 import { writeAssemblyContract, type ContractWriteInput } from './assembly-contract.ts';
 import { withFileLock } from './file-lock.ts';
 import { defaultLibraryPartName, libraryDatums, libraryRoot, librarySpecDetail, libraryVisualModelPath, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
-import { assertFitLibraryVersion, displayStlPath, libraryVisualStlPath } from './display-geometry.ts';
+import { displayStlPath, libraryVisualStlPath } from './display-geometry.ts';
 import { persistDeliveryAudit } from './delivery-audit.ts';
 import { assemblyFrameDir, renderAssemblyViews } from './assembly-render.ts';
 import { formatSnapFitChecks, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
@@ -810,9 +810,6 @@ export function registerCadTools(
   }> {
     const { store } = project;
     if (p.versionId) {
-      // Contract/check/simulation geometry is fit-only. A legacy visual-LOD
-      // version is refused here, before any bytes are read or measured.
-      await assertFitLibraryVersion(store, p.versionId);
       try {
         return {
           stl: new Uint8Array(await readFile(join(store.root, 'versions', p.versionId, 'model.stl'))),
@@ -2407,20 +2404,22 @@ export function registerCadTools(
   // WHY ONE OP, THREE SUB-OPERATIONS: listing, inspecting and importing a
   // standard part are one decision ("which M5 screw, and give it to me"), and
   // three top-level actions would grow the frozen surface for one workflow.
-  // LOD is forced, not chosen: import creates only `fit`; display consumers
-  // substitute `visual` automatically; contracts/checks accept only `fit`.
+  // Display is forced: every visual consumer substitutes `visual`
+  // automatically. Simulation/checks/delivery use the LOD the agent chose at
+  // import (`fit` by default, or an explicit `visual` version).
   registerTool(defineTool({
     name: 'library_part',
     description:
       'The bundled standard-parts catalogue: 99 pre-generated specs / 14 families (fit + visual LOD), shipped with the plugin. '
-      + 'op="list" filters by family/package/query (no lod argument) and returns ids; op="get" returns one spec (params, datums, bbox, both LOD paths and hashes); '
-      + 'op="import" always creates the stock version from the fit LOD, with the catalogue datums attached and a structured libraryRef '
-      + '(specId + lod=fit + catalogVersion) recorded on the version; there is NO LOD argument to choose — panels and render tools '
-      + 'automatically substitute the same spec\'s visual LOD for display, and assembly/contract/check tools accept only fit. '
+      + 'op="list" filters by family/package/query and returns ids; op="get" returns one spec (params, datums, bbox, both LOD paths and hashes); '
+      + 'op="import" creates a stock version from the chosen LOD (optional lod="fit" [default] or "visual"), with the catalogue datums attached and a structured libraryRef '
+      + '(specId + lod + catalogVersion) recorded on the version. Panels, render tools, visual review, previews and assembly renders always substitute the visual LOD for display '
+      + 'regardless of the version\'s chosen LOD; simulation/checks/delivery gate accept either chosen LOD version. '
       + 'This is NOT BOSL2 and NOT the spring `standardId` seed used by check_assembly — different things.',
     parameters: {
       op: { type: 'string', required: true, description: 'list | get | import' },
       specId: { type: 'string', description: 'Catalogue id, e.g. "iso4762.M5x16"; required for get/import.' },
+      lod: { type: 'string', description: 'import only: "fit" (default nominal geometry) or "visual" (detailed geometry the agent explicitly chooses for simulation/checks/delivery). Display ignores this and always uses visual.' },
       package: { type: 'string', description: 'list filter: catalogue package (currently "core").' },
       family: { type: 'string', description: 'list filter: family id, e.g. "iso4762".' },
       query: { type: 'string', description: 'list filter: substring of id/spec/standard/tags.' },
@@ -2452,10 +2451,15 @@ export function registerCadTools(
         throw argError('library_part', 'op', 'must be list | get | import', 'list to discover ids, get for one spec, import to create a version',
           { example: 'library_part({ op: "list", family: "iso4762" })', received: a.op });
       }
-      if (a.lod !== undefined) {
-        throw argError('library_part', 'lod', 'is not an option — no LOD choice: import always creates fit, display uses visual automatically',
-          'omit lod; op:"list"/"get" return both LODs as information only.',
-          { example: 'library_part({ op: "import", specId: "iso4762.M5x16" })', received: a.lod });
+      if (a.lod !== undefined && op !== 'import') {
+        throw argError('library_part', 'lod', 'is only accepted by op:"import"',
+          'list/get return both LOD paths; choose a LOD only when importing the version to use',
+          { example: 'library_part({ op: "import", specId: "iso4762.M5x16", lod: "visual" })', received: a.lod });
+      }
+      if (a.lod !== undefined && a.lod !== 'fit' && a.lod !== 'visual') {
+        throw argError('library_part', 'lod', 'must be fit | visual',
+          'fit is the default nominal geometry; visual is the detailed geometry the agent chooses for simulation/checks/delivery',
+          { example: 'library_part({ op: "import", specId: "iso4762.M5x16", lod: "visual" })', received: a.lod });
       }
       const root = libraryRoot();
       const catalog = readLibraryCatalog(root);
@@ -2475,8 +2479,9 @@ export function registerCadTools(
       const detail = librarySpecDetail(catalog, root, specId);
       if (op === 'get') return detail as never;
 
-      // Forced contract geometry: every library import is the fit version.
-      const lod: LibraryRef['lod'] = 'fit';
+      // Agent choice is recorded on the version. Display still resolves the
+      // catalogue visual independently (previewFile below).
+      const lod: LibraryRef['lod'] = a.lod === 'visual' ? 'visual' : 'fit';
       const model = resolveLibraryModel(catalog, root, specId, lod, 'stl');
       if (model.expectedSha256 && model.expectedSha256 !== model.sha256) {
         throw new Error(
@@ -2486,7 +2491,7 @@ export function registerCadTools(
       }
       const lodModel = detail.lods[lod]?.model;
       // Preview renders show the catalogue visual form (threads, chamfers, ...)
-      // while the version stores fit. Never a caller choice.
+      // regardless of the stored LOD. Display is never a caller choice.
       const previewFile = libraryVisualModelPath({ specId }, 'stl') ?? model.path;
       const ref: LibraryRef = {
         specId,
@@ -2510,7 +2515,7 @@ export function registerCadTools(
         datums: libraryDatums(detail),
         render: a.render !== false,
         renderFile: previewFile,
-        userIntent: a.userIntent?.trim() || `标准件 ${specId} (fit, catalogue ${catalog.catalogVersion})`,
+        userIntent: a.userIntent?.trim() || `标准件 ${specId} (${lod}, catalogue ${catalog.catalogVersion})`,
         libraryRef: ref,
       }, project);
       return { ...result, libraryRef: ref, catalogVersion: catalog.catalogVersion } as never;

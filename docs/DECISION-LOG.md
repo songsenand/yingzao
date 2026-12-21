@@ -10911,3 +10911,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-20 反馈；`npx tsc --noEmit`、`node esbuild.mjs`、`node sandbox/preview/build.mjs` 通过；`accept-ui playback` 系列 8/8（含 `playback-analysis` 底边居中、`playback-export` 从导出页签导出）；`accept-ui` 定向 `machine / machine-contract / machine-tabs / machine-explode / selection-bar / bom-csv` 6/6；`accept-docs-consistency` 93/93、`accept-terminology` 34/34、`accept-i18n` 18/18、`accept-ui-i18n` 1/1。
 
 **影响：** `src/client/playback.ts`（移除视口导出下拉、导出 API、离屏 renderer 预热）、`src/client/panel.ts`（导出页签的仿真动画分区、导出状态/进度/错误、API 接线）、`src/client/i18n.ts`（`ui.export.animation*`）、`sandbox/preview/entry.tsx`（`playback`/`playback-export` 断言）、`docs/dev/VIEWPORT-CHROME.md`、`docs/dev/TERMINOLOGY.md`、`DESIGN.md`、`README.md`、`README.en.md`、本记录。无导出格式/编码器/下载文件名、host 或数据模型变化。
+
+## 2026-12-21（补记）：标准件 LOD——视口强制 visual，仿真/交付门允许 agent 选择
+
+**触发条件：** 第 1 条（用户确认 2026-12-16 标准的决定依据：视口反复出现光杆紧固件；并纠正落点：视口强制 visual 是对的，但仿真和交付门强制 fit 不合适，应允许 agent 选择）+ 第 4 条（影响标准件导入、显示消费、契约/装配/检查/仿真与文档）。
+
+**要解决的问题：** 之前为修复“视口出现光杆螺钉”把 `fit` 设成了所有检查/交付/仿真路径的强制几何，并拒绝历史 visual 版本；这把“显示必须用 visual”和“仿真/交付必须用 fit”混成了一条规则。用户确认前者是明确要求，后者过度约束：agent 在仿真和交付判断中应能显式选择 detailed 的 visual 几何，同时显示侧不需要也不允许选择。
+
+**决策内容：**
+
+1. **显示强制 visual**：面板、`render_part`、`review_visual`、库件导入预览和装配渲染始终按 `libraryRef` 取同一 spec 的 `visual` 文件；即使版本存的是 `fit`，视口也显示 visual，不由 agent 选择。
+2. **`import` 保留 agent 选择**：`library_part` 的 `import` 接受可选 `lod: "fit" | "visual"`，默认 `fit`；显式 `visual` 会存 visual 版本并在 `libraryRef.lod` 记录。`list` / `get` 不接受 `lod`，仍返回两档信息；非法 `lod` 拒绝。
+3. **仿真/交付门接受所选 LOD**：移除契约写入、装配检查、几何校验、打印性/测量/扫描和仿真几何解析中的 fit-only 拒绝门禁；`write_assembly`、`check_assembly`、`validate_assembly` 等使用版本记录的那一档，历史 visual 版本不再被拒绝。
+4. 本条取代 DECISION-LOG 2026-12-02 中“visual 可导入但只给警告、契约只接受 fit”的语义；2026-12-02 的“目录用单一 `library` op、`fit`/`visual` 是同一零件两档 LOD”仍有效。
+
+**理由：** 显示要解决的是用户看见的光杆问题，必须固定用 visual；仿真和交付判断的几何取舍是 agent 的任务，fit 是默认名义几何而 visual 是可选 detailed 几何，强制 fit 会把合法的 detailed 验证和旧项目直接挡死。让 import 记录选择、让消费者使用所选版本，既保留可追溯性，也符合用户“视口强制 visual、仿真/交付允许选择”的原意。
+
+**依据：** 用户 2026-12-21 对话确认；`accept-library-tool.mjs` 通过（list/get 拒绝 lod、import 默认 fit、显式 visual 记录 libraryRef、未知 lod 拒绝、显示始终取 visual、`write_assembly` 接受 visual 版本、用 visual+fit 两件做 `check_assembly` 偏移判定、`validate_assembly` 接受 visual 版本）；`accept-library-catalog`、`accept-tool-contracts`、`accept-docs-consistency`、`accept-docs-parity`、`tsc --noEmit`、`node esbuild.mjs` 通过。
+
+**影响：** `src/host/{display-geometry,tools,inspect,geometry-validate,assembly-check,write-assembly,library}.ts`、`scripts/accept-library-tool.mjs`、`docs/llm/library.md` 与英文镜像、`docs/user/{workflow,preview}.md` 与英文镜像、`docs/TOOL-CONTRACTS.md`、`skills/cad-toolbox/SKILL.md`、`docs/DECISION-LOG.md`。无 schema/数据迁移；旧 visual 库版本重新可作为仿真/交付对象。

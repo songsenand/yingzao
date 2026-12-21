@@ -3,13 +3,13 @@
 // WHAT THIS PINS: discover ids, inspect one spec, and turn one LOD into a stock
 // version with a structured `libraryRef` — through the REAL registered tool.
 //
-//   list filters (family / package / query / lod / limit) and a compact table
+//   list filters (family / package / query / limit) and a compact table
 //   get returns params + datums + bbox + both LOD paths
-//   import fit writes the catalogue datums and records libraryRef
+//   import fit (default) or visual writes the catalogue datums and records libraryRef
 //   re-import iterates the SAME part (parentVersion chain)
-//   import always creates fit; any lod argument is refused (no LOD choice)
-//   display geometry resolves the same spec's visual LOD automatically
-//   a legacy visual-LOD library version is refused by the fit contract guard
+//   import accepts lod fit|visual; invalid lod is refused; list/get reject lod
+//   display geometry always resolves the same spec's visual LOD automatically
+//   simulation/checks/delivery accept either chosen LOD (fit or visual)
 //   unknown ids refuse with suggestions, not an empty result
 //
 //   node scripts/accept-library-tool.mjs
@@ -32,7 +32,7 @@ const { registerCadTools } = await import('../src/host/tools.ts');
 const { defaultLibraryPartName } = await import('../src/host/library.ts');
 const { projectStores } = await import('../src/host/project.ts');
 const { readVersionEntry, saveVersion } = await import('../src/host/version.ts');
-const { assertFitLibraryVersion, displayStlPath } = await import('../src/host/display-geometry.ts');
+const { displayStlPath } = await import('../src/host/display-geometry.ts');
 const { libraryRoot, readLibraryCatalog } = await import('../src/host/library.ts');
 
 let failures = 0;
@@ -129,26 +129,37 @@ const second = await readVersionEntry(stores.store, again.versionId);
 check(again.part === imported.part && second?.parentVersion === imported.versionId,
   're-import iterates the same part (parent chain)', `${again.versionId} <- ${second?.parentVersion}`);
 
-// ---------------------------------------------------------------- forced LOD roles
+// ---------------------------------------------------------------- display and LOD choice
 const m5spec = catalog.specs.find((s) => s.id === 'iso4762.M5x16');
 const visualRel = m5spec?.lod?.visual?.model?.stl;
 const fitRel = m5spec?.lod?.fit?.model?.stl;
 const display = await displayStlPath(stores.store, imported.versionId);
-check(Boolean(visualRel) && display === join(root, visualRel), 'display geometry is forced to the catalogue visual LOD',
+check(Boolean(visualRel) && display === join(root, visualRel), 'display geometry is forced to visual even for a fit version',
   `${display} vs ${join(root, String(visualRel))}`);
 check(Boolean(fitRel) && Buffer.compare(readFileSync(display), readFileSync(join(root, String(fitRel)))) !== 0,
   'display visual bytes differ from the fit bytes (threaded preview)');
 
-const visualTry = await attempt({ op: 'import', specId: 'iso4762.M5x16', lod: 'visual', render: false });
-check(!visualTry.ok && /not an option|no LOD choice|always fit/i.test(visualTry.error),
-  'import refuses lod:"visual" — no LOD choice', visualTry.error?.slice(0, 140));
-const fitLodTry = await attempt({ op: 'import', specId: 'iso4762.M5x16', lod: 'fit', render: false });
-check(!fitLodTry.ok && /not an option|no LOD choice|always fit/i.test(fitLodTry.error),
-  'import refuses any lod argument (no LOD choice)', fitLodTry.error?.slice(0, 140));
+const visualImported = await call({ op: 'import', specId: 'iso4762.M5x16', lod: 'visual', render: false });
+check(visualImported.libraryRef?.lod === 'visual',
+  'import lod:"visual" records the chosen visual version', JSON.stringify(visualImported.libraryRef));
+const visualEntry = await readVersionEntry(stores.store, visualImported.versionId);
+check(visualEntry?.libraryRef?.lod === 'visual', 'the visual version manifest records libraryRef.lod visual',
+  JSON.stringify(visualEntry?.libraryRef));
+check(visualImported.part === imported.part && visualEntry?.parentVersion === again.versionId,
+  'visual import iterates the same part after the fit imports', `${visualImported.versionId} <- ${visualEntry?.parentVersion}`);
+const visualDisplay = await displayStlPath(stores.store, visualImported.versionId);
+check(Boolean(visualRel) && visualDisplay === join(root, visualRel),
+  'display geometry is forced to visual for a visual version too', visualDisplay);
+const badLod = await attempt({ op: 'import', specId: 'iso4762.M5x16', lod: 'display', render: false });
+check(!badLod.ok && /fit \| visual/.test(badLod.error),
+  'import refuses an unknown lod value', badLod.error?.slice(0, 140));
+const listLod = await attempt({ op: 'list', lod: 'visual' });
+check(!listLod.ok && /only accepted by op:"import"/.test(listLod.error),
+  'list rejects lod (both LOD paths are returned anyway)', listLod.error?.slice(0, 140));
 
-// A legacy visual-LOD library version cannot enter contract/assembly checks or
-// fit-consuming geometry resolution. Create one directly (bypassing the tool, as
-// an old project could have) and assert the guard rejects it by name.
+// A visual-LOD library version must be accepted by contracts, checks and
+// simulation geometry resolution. Create a direct fixture (as an existing
+// project could have) and assert write_assembly accepts it.
 const visualBytes = readFileSync(join(root, String(visualRel)));
 const legacyVisualId = await saveVersion(stores.store, {
   stl: new Uint8Array(visualBytes),
@@ -157,17 +168,15 @@ const legacyVisualId = await saveVersion(stores.store, {
   ...(first?.partId ? { partId: first.partId } : {}),
   libraryRef: { ...imported.libraryRef, lod: 'visual' },
 });
-const guard = await assertFitLibraryVersion(stores.store, legacyVisualId).then(() => null, (e) => String(e?.message ?? e));
-check(Boolean(guard && /visual/i.test(guard) && /fit/i.test(guard)), 'fit-contract guard rejects a legacy visual version', guard?.slice(0, 140));
 const legacyWrite = await tools.get('write_assembly').execute({
   manifestPath: 'assembly/legacy-visual.json', mode: 'create', expectedRevision: 0, dryRun: true,
-  reason: 'acceptance: visual LOD must be refused in a contract',
+  reason: 'acceptance: visual LOD must be accepted in a contract',
   root: {
     id: 'root', kind: 'assembly', name: 'legacy-visual',
     children: [{ id: 'legacy', name: 'legacy', kind: 'part', version: legacyVisualId, source: 'stock' }],
   },
-}, exec).then(() => null, (e) => String(e?.message ?? e));
-check(Boolean(legacyWrite && /fit/i.test(legacyWrite)), 'write_assembly refuses a node citing a visual library version', legacyWrite?.slice(0, 140));
+}, exec).then((result) => ({ ok: true, result }), (e) => ({ ok: false, error: String(e?.message ?? e) }));
+check(legacyWrite.ok, 'write_assembly accepts a node citing a visual library version', legacyWrite.error?.slice(0, 140));
 
 // ---------------------------------------------------------------- refusals
 check(!(await attempt({ op: 'import', specId: 'no.such.part' })).ok, 'importing an unknown id refuses');
@@ -197,7 +206,7 @@ const datumOf = (name) => {
 const assemblyRoot = {
   id: 'root', kind: 'assembly', name: 'library-e2e',
   children: [
-    { id: 'bolt', name: 'bolt', kind: 'part', version: imported.versionId, datums: [datumOf('axis')] },
+    { id: 'bolt', name: 'bolt', kind: 'part', version: visualImported.versionId, datums: [datumOf('axis')] },
     { id: 'nut', name: 'nut', kind: 'part', version: nut.versionId, datums: [datumOf('axis')], transform: { translate: [0.2, 0, 0] } },
   ],
   interfaces: [{
@@ -207,9 +216,10 @@ const assemblyRoot = {
 };
 const wrote = await tools.get('write_assembly').execute({
   manifestPath: 'assembly/assembly.json', mode: 'create', expectedRevision: 0,
-  reason: 'library acceptance: one coaxial interface between two catalogue parts', root: assemblyRoot,
+  reason: 'library acceptance: one coaxial interface between a visual and a fit catalogue part', root: assemblyRoot,
 }, exec);
-check(Boolean(wrote?.revision !== undefined || wrote?.ok !== false), 'the assembly contract is written with catalogue datums', JSON.stringify(wrote).slice(0, 120));
+check(Boolean(wrote?.revision !== undefined || wrote?.ok !== false),
+  'the assembly contract is written with a visual-LOD bolt and catalogue datums', JSON.stringify(wrote).slice(0, 120));
 
 // Deliberately 0.2 mm off-axis against a 0.05 mm tolerance: a clean interface
 // would simply be absent from the violation lists, which cannot prove it was
@@ -217,8 +227,20 @@ check(Boolean(wrote?.revision !== undefined || wrote?.ok !== false), 'the assemb
 const checked = await tools.get('check_assembly').execute({ manifestPath: 'assembly/assembly.json' }, exec);
 const violation = (checked?.hardViolations ?? []).find((h) => h.interfaceId === 'I1');
 const skipped = (checked?.skipped ?? []).find((x) => x.interfaceId === 'I1');
-check(!!violation, 'check_assembly evaluates the catalogue-datum interface', JSON.stringify(violation ?? skipped ?? checked?.hardViolations ?? checked).slice(0, 180));
+check(!!violation, 'check_assembly evaluates the visual-LOD catalogue-datum interface', JSON.stringify(violation ?? skipped ?? checked?.hardViolations ?? checked).slice(0, 180));
 check(!skipped, 'the coaxial interface is not skipped (the datum resolved)', JSON.stringify(skipped ?? '').slice(0, 120));
+
+// The same visual version must reach simulation geometry resolution: the
+// validation tool uses resolvePartGeometry, the shared path for motion/physics.
+const validated = await tools.get('validate_assembly').execute({
+  parts: [
+    { name: 'bolt', versionId: visualImported.versionId },
+    { name: 'nut', versionId: nut.versionId },
+  ],
+}, exec);
+check(Array.isArray(validated?.parts) && validated.parts.length === 2,
+  'validate_assembly accepts a visual-LOD version through shared geometry resolution',
+  JSON.stringify(validated?.parts ?? validated).slice(0, 160));
 
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nOK');
 process.exit(failures ? 1 : 0);

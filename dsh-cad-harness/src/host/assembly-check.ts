@@ -1081,13 +1081,6 @@ export async function runAssemblyCheck(
   opts: { adjacencyThresholdMm?: number; runs?: RunEntry[] } = {},
 ): Promise<AssemblyCheckReport> {
   const manifest = await loadAssemblyManifest(manifestPath);
-  // FORCED ROLE: a legacy assembly citing a visual-LOD library version is
-  // rejected before any geometry is measured.
-  const { libraryContractErrors } = await import('./display-geometry.ts');
-  const libraryErrors = await libraryContractErrors(store, manifest.root);
-  if (libraryErrors.length) {
-    throw new Error(`assembly check accepts only fit-LOD library versions:\n${libraryErrors.map((e) => `- ${e}`).join('\n')}`);
-  }
   const parts = new Map<string, PartWorld>();
   const partWarnings: AssemblyCheckReport['partWarnings'] = [];
   for (const flat of flattenParts(manifest.root)) {

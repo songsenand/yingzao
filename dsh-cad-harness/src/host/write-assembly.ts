@@ -10,7 +10,6 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, dirname } from 'node:path';
 import type { ProjectStores } from './project.ts';
 import { listVersions, versionExists, readVersionDatums } from './version.ts';
-import { libraryContractErrors } from './display-geometry.ts';
 import { isPartRetired, listParts, normalizeName } from './parts.ts';
 import { ensureBudgetSkeleton, missingGroupNotes, type BudgetSkeletonResult } from './budget-bootstrap.ts';
 import {
@@ -467,13 +466,6 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
   warnings.push(...insertionCoverageWarnings(next));
   const topIssues = validateTopLevel(next);
   if (topIssues.length) throw new Error(`manifest validation failed:\n${topIssues.map((i) => `- ${i}`).join('\n')}`);
-
-  // FORCED ROLE: assembly/contract nodes use fit library versions only. A
-  // legacy visual-LOD version is refused here with the spec named.
-  const libraryErrors = await libraryContractErrors(project.store, root);
-  if (libraryErrors.length) {
-    throw new Error(`assembly contract accepts only fit-LOD library versions:\n${libraryErrors.map((e) => `- ${e}`).join('\n')}`);
-  }
 
   // ONE PART, ONE VERSION: a contract cannot mix versions of the same part (see
   // `mixedPartVersions`). Refuse at the writer, before anything is touched.

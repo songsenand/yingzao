@@ -10,7 +10,7 @@ import { Vector3, Ray, DoubleSide } from 'three';
 import { parseBinaryStl, boundingBox } from './mesh.ts';
 import { renderScadPng } from './compile.ts';
 import type { VersionStore } from './version.ts';
-import { assertFitLibraryVersion, displayStlPath } from './display-geometry.ts';
+import { displayStlPath } from './display-geometry.ts';
 
 export interface MeasureReport {
   versionId: string;
@@ -201,7 +201,6 @@ type PrintabilitySolve = Omit<PrintabilityReport, 'versionId'>;
  * not a reason to keep the screen in TypeScript.
  */
 export async function checkPrintability(store: VersionStore, options: PrintabilityOptions): Promise<PrintabilityReport> {
-  await assertFitLibraryVersion(store, options.versionId);
   const path = join(store.root, 'versions', options.versionId, 'model.stl');
   const worker = await ensurePythonWorker();
   const solved = await worker.request<PrintabilitySolve & { field?: AttentionFieldSamples }>('check_printability', {
@@ -280,7 +279,6 @@ export async function scanAttention(
   store: VersionStore,
   options: { versionId: string; concaveMinDeg?: number; minChainMm?: number },
 ): Promise<AttentionScanReport> {
-  await assertFitLibraryVersion(store, options.versionId);
   const path = join(store.root, 'versions', options.versionId, 'model.stl');
   const worker = await ensurePythonWorker();
   const solved = await worker.request<Omit<AttentionScanReport, 'versionId'>>('scan_attention', {
@@ -316,7 +314,6 @@ interface MeasureSolve {
  * trimesh work, which is domain, not platform.
  */
 export async function measureVersion(store: VersionStore, versionId: string): Promise<MeasureReport> {
-  await assertFitLibraryVersion(store, versionId);
   const path = join(store.root, 'versions', versionId, 'model.stl');
   const worker = await ensurePythonWorker();
   const solved = await worker.request<MeasureSolve>('measure_part', { path });

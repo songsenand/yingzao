@@ -121,11 +121,11 @@ For bolts, nuts, washers, bearings and springs you do not model them from scratc
 
 - `op: "list"` filters by family / keyword (e.g. `iso4762`, `M5`);
 - `op: "get"` shows one spec's dimensions, datums, bbox and both LODs;
-- `op: "import"` always turns the **fit** LOD into a `stock` version in the project, with the catalogue datums attached; import takes no `lod` choice.
+- `op: "import"` turns the **fit** LOD into a `stock` version in the project by default, or you can explicitly pass `lod: "visual"` to select the visual geometry; the catalogue datums come along. `list` / `get` reject `lod` and already return both LODs.
 
 Rules:
 
-- **Roles are forced by the plugin**: `fit` is the nominal geometry for assembly/checks; `visual` is display-only. Panels and render tools substitute `visual` automatically; contracts/checks accept only `fit` and refuse legacy visual versions. Do not import a visual version separately.
+- **Display is forced by the plugin to use `visual`**: panels and renders always use visual, even when the version stores `fit`. **Simulation and the delivery gate let the agent choose**: import `fit` by default (nominal geometry), or explicitly import `visual` when needed; contracts/checks/simulation use the LOD recorded on the version.
 - Importing the same spec again **iterates that part** (a new version), it does not create a duplicate part.
 - Catalogue dimensions are **nominal**, `source: purchased`, not a compliance certificate; strength/life checks still go through your normal verification flow.
 - This is not BOSL2: BOSL2 is an optional modelling library (threads/gears); the catalogue is 99 pre-generated parts.

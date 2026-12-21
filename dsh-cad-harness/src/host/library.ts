@@ -11,9 +11,10 @@
 // trick as `manifestSchemaPath`), and a missing catalogue is a named error, not
 // an empty list.
 //
-// WHAT IT DOES NOT CLAIM: `visual` is display geometry. Library import creates a
-// `fit` version only; panels/renderers substitute the visual artifact
-// automatically, and contracts/checks accept only `fit` (no LOD choice).
+// WHAT IT DOES NOT CLAIM: `visual` is display geometry. Rendering always
+// substitutes the visual artifact automatically, independent of the imported
+// version's LOD; simulation/checks/delivery use the LOD the agent chose at
+// import (fit by default, or visual when explicitly chosen).
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -300,9 +301,10 @@ export function resolveLibraryModel(
 /** Convert `part.json` datums to the import shape. */
 /**
  * The display model for a library version. Rendering never chooses a LOD:
- * library versions are fit/contract records, and every visual consumer resolves
- * the catalogue's `visual` artifact for the same spec here. Returns null when
- * the version is not a library part (or the visual artifact is unavailable).
+ * every visual consumer resolves the catalogue's `visual` artifact for the
+ * same spec here, regardless of the LOD stored on the version. Returns null
+ * when the version is not a library part (or the visual artifact is
+ * unavailable).
  */
 export function libraryVisualModelPath(
   ref: Pick<LibraryRef, 'specId'> | null | undefined,

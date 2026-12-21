@@ -24,7 +24,7 @@
   `cad_check`/`cad_simulate`/`cad_inspect`/`cad_see`/`cad_python`/`cad_deliver`），
   参数按 `action` 展开；
 - 标准件目录 v0：99 个规范件，预生成 STEP/STL（fit / visual 两档），随包分发；用
-  `cad_part` (`action: "library"`) 的 `list` / `get` / `import` 访问：import 固定生成 fit 版本，面板/渲染自动用 visual，契约/检查只用 fit（不可手选），
+  `cad_part` (`action: "library"`) 的 `list` / `get` / `import` 访问：显示始终用 visual；import 默认 fit，也可显式选 visual 供仿真/检查/交付使用，
   详见 [标准件目录](../llm/library.md)；这与可选的 BOSL2 建模库不是一回事；
 - 五层验证：几何 / 装配 / 刚体与机构 / 流体 / 工艺；
 - **生成前门禁**：`cad_part generate` 的 `dryRun` 只编译 + 测量、不落版本；`preflight` 只在网格闭合且单实体时写版本（薄壁只警告）；

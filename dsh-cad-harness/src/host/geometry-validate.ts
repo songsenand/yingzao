@@ -13,7 +13,6 @@ import { parseBinaryStl, isWatertight, boundingBox, type ParsedMesh } from './me
 import { weldToSolid } from './solidify.ts';
 import { importGeometry, normalizeDatums } from './import.ts';
 import { readVersionEntry, type VersionStore } from './version.ts';
-import { assertFitLibraryVersion } from './display-geometry.ts';
 
 export type ValidationSeverity = 'blocked' | 'warn';
 
@@ -85,7 +84,6 @@ export async function validateVersionGeometry(
   versionId: string,
   opts: { requireStep?: boolean } = {},
 ): Promise<VersionGeometryValidation> {
-  await assertFitLibraryVersion(store, versionId);
   const dir = join(store.root, 'versions', versionId);
   const entry = await readVersionEntry(store, versionId);
   const issues: GeometryIssue[] = [];

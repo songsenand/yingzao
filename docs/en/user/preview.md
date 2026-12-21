@@ -23,7 +23,7 @@
   `cad_see`/`cad_python`/`cad_deliver`), with arguments under `action`;
 - Standard-parts catalogue v0: 99 catalogue items with pre-generated STEP/STL
   (fit and visual LOD), shipped in the package; use `cad_part` (`action: "library"`)
-  with `list` / `get` / `import`: import always creates fit, panels/renderers substitute visual automatically, and contracts/checks accept only fit (no manual choice) — see [the catalogue reference](../llm/library.md). This is not the
+  with `list` / `get` / `import`: display always uses visual; import defaults to fit, or explicitly choose visual for simulation/checks/delivery — see [the catalogue reference](../llm/library.md). This is not the
   optional BOSL2 modelling library;
 - Five verification layers: geometry / assembly / rigid body & mechanism / fluid / process;
 - **Check before you save**: `cad_part generate` takes `dryRun` (compile + measure, write nothing) and `preflight` (save only when the mesh is watertight and a single body; sub-1.2mm walls are a warning);
