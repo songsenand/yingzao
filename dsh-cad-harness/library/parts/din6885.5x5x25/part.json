@@ -4,7 +4,7 @@
   "family": "din6885",
   "spec": "5×5×25",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:21.984394+00:00",
+  "generatedAt": "2026-12-16T14:29:56.953034+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -60,12 +60,12 @@
     "triangles": 28
   },
   "visual": {
-    "step": "parts/din6885.5x5x25/fit/model.step",
-    "stl": "parts/din6885.5x5x25/fit/model.stl",
-    "stepSha256": "1a07730550c3140f182cbe78bd059604f242447be3022fd93d95face15b6eec6",
-    "stlSha256": "ee8bd886a6c5789a5dacdd04fe5d9a67d319557c97f029f97367531dbc979e45",
-    "mode": "alias-fit",
-    "triangles": 28,
+    "step": "parts/din6885.5x5x25/visual/model.step",
+    "stl": "parts/din6885.5x5x25/visual/model.stl",
+    "stepSha256": "a2d67b08a6fdf5d318570572989632ebb939696eb2dc0b259263a5015fe3a18f",
+    "stlSha256": "26e75786ca141a52f7deef911ba5e99a5a50b58af2cfc384d8320b77bd2cfbb0",
+    "mode": "distinct",
+    "triangles": 428,
     "bboxMm": {
       "min": [
         -12.5,

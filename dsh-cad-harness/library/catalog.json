@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "library": "yingzao-standard-parts",
   "catalogVersion": "0.1.0-v0",
-  "generatedAt": "2026-11-17",
+  "generatedAt": "2026-12-16",
   "units": "mm",
   "description": "v0 heuristic catalog; 99 core specs generated with fit+visual. Package membership is metadata, not part identity.",
   "dimensionPolicy": "Spec params are selection values; standard dimension tables are resolved by the generator at build time. Nulls are not stored.",
@@ -87,8 +87,8 @@
         "pitchMm",
         "point"
       ],
-      "fitRule": "光杆 + 平端/锥端；不建螺纹",
-      "visualRule": "visual 复用 fit（几何增量无意义）",
+      "fitRule": "光杆 + 平端；杆径=公称大径；不建螺纹",
+      "visualRule": "visual 加低分辨率外螺纹切槽、内六角与平端/锥端；不用于锁紧/强度判定",
       "datums": [
         "axis",
         "end"
@@ -97,7 +97,7 @@
         "shaft-collar"
       ],
       "defaultLod": "fit",
-      "visualDefault": "alias-fit",
+      "visualDefault": "distinct",
       "source": "purchased",
       "tags": [
         "fastener",
@@ -144,7 +144,7 @@
         "insert"
       ],
       "fitRule": "六方 + 光孔；尼龙圈只做包络/元数据，不做接触",
-      "visualRule": "visual 可显示尼龙圈；不用于预紧/强度判定",
+      "visualRule": "visual 可显示尼龙圈与低分辨率内螺纹装饰；不用于预紧/强度判定",
       "datums": [
         "axis",
         "seat"
@@ -172,8 +172,8 @@
         "thicknessMm",
         "hardness"
       ],
-      "fitRule": "同轴圆环；内径/外径/厚度为配合尺寸",
-      "visualRule": "visual 复用 fit",
+      "fitRule": "同轴圆环；内径/外径/厚度为配合尺寸；不建倒角",
+      "visualRule": "visual 加内/外缘上下倒角；不用于密封/承载判定",
       "datums": [
         "axis",
         "seat"
@@ -183,7 +183,7 @@
         "iso4032"
       ],
       "defaultLod": "fit",
-      "visualDefault": "alias-fit",
+      "visualDefault": "distinct",
       "source": "purchased",
       "tags": [
         "fastener",
@@ -202,7 +202,7 @@
         "thicknessMm"
       ],
       "fitRule": "开口圆环；保留自由高度/开口，不建弹力",
-      "visualRule": "visual 复用 fit",
+      "visualRule": "visual 加偏置开口螺旋片与端部形状；不建弹性/预紧力；不用于强度判定",
       "datums": [
         "axis",
         "seat"
@@ -212,7 +212,7 @@
         "iso4032"
       ],
       "defaultLod": "fit",
-      "visualDefault": "alias-fit",
+      "visualDefault": "distinct",
       "source": "purchased",
       "tags": [
         "fastener",
@@ -284,7 +284,7 @@
         "freeDiameterMm"
       ],
       "fitRule": "开口环；保留轴径/厚度/自由外径；不建弹性",
-      "visualRule": "visual 复用 fit",
+      "visualRule": "visual 加挡圈耳孔与边缘倒角；不建弹性/轴向力；不用于强度判定",
       "datums": [
         "axis",
         "face"
@@ -293,7 +293,7 @@
         "iso15"
       ],
       "defaultLod": "fit",
-      "visualDefault": "alias-fit",
+      "visualDefault": "distinct",
       "source": "purchased",
       "tags": [
         "retaining",
@@ -312,14 +312,14 @@
         "form"
       ],
       "fitRule": "长方体；宽/高/长为配合尺寸；可保留端部倒角",
-      "visualRule": "visual 复用 fit",
+      "visualRule": "visual 按 Form A 做圆端与边缘倒角；不用于剪切/挤压判定",
       "datums": [
         "center",
         "long-axis"
       ],
       "compatibleWith": [],
       "defaultLod": "fit",
-      "visualDefault": "alias-fit",
+      "visualDefault": "distinct",
       "source": "purchased",
       "tags": [
         "key",
@@ -335,15 +335,15 @@
         "lengthMm",
         "tolerance"
       ],
-      "fitRule": "圆柱 + 端部倒角；直径/长度为配合尺寸",
-      "visualRule": "visual 复用 fit",
+      "fitRule": "圆柱；直径/长度为配合尺寸；端部倒角在 visual",
+      "visualRule": "visual 加两端倒角；不用于剪切/配合公差判定",
       "datums": [
         "axis",
         "end"
       ],
       "compatibleWith": [],
       "defaultLod": "fit",
-      "visualDefault": "alias-fit",
+      "visualDefault": "distinct",
       "source": "purchased",
       "tags": [
         "pin",
@@ -386,8 +386,8 @@
         "widthMm",
         "locking"
       ],
-      "fitRule": "圆环/开口环；bore/OD/width 为配合尺寸；紧定螺钉只做孔包络",
-      "visualRule": "visual 复用 fit",
+      "fitRule": "圆环；bore/OD/width 为配合尺寸；紧定螺钉孔包络在 visual",
+      "visualRule": "visual 加紧定螺钉径向孔与边缘倒角；不用于夹紧/保持力判定",
       "datums": [
         "axis",
         "face"
@@ -396,7 +396,7 @@
         "iso4026"
       ],
       "defaultLod": "fit",
-      "visualDefault": "alias-fit",
+      "visualDefault": "distinct",
       "source": "purchased",
       "tags": [
         "shaft",
@@ -435,8 +435,8 @@
           "model": {
             "step": "parts/iso4014.M3x10/visual/model.step",
             "stl": "parts/iso4014.M3x10/visual/model.stl",
-            "stepSha256": "f0499f0898431fbce00e4ead3c931a9a032ac956326fca962544b0e44de8a29f",
-            "stlSha256": "6055b68cca76e64583b512365d2aa41b3151de76173e6a7f4e12b36e6a6179c8"
+            "stepSha256": "4d06bce31cbe6b39ecd99509c388ea1d9aae513b726ce605bf6c4f5a5c483103",
+            "stlSha256": "5954b9746d629d750284ffe7f29444df1eb121d0ceed959014de4bc257d3bdd2"
           },
           "mode": "distinct"
         }
@@ -492,8 +492,8 @@
           "model": {
             "step": "parts/iso4014.M3x16/visual/model.step",
             "stl": "parts/iso4014.M3x16/visual/model.stl",
-            "stepSha256": "60dcf636aec3079ca7e9db3d32d65b8f21e0d6d46f5e827e2e358d0173b25420",
-            "stlSha256": "833e06cba0b7d5dcb375615873be042e29f4db4c8574b01e99c8b11cf43fd1de"
+            "stepSha256": "bef7271ae2e457d25f513d4b0d7674ccddfa1f4ab9b990c82ec00cf0ce1298d4",
+            "stlSha256": "1adaac7517ccedbe3889746a3ad5f3fc4976b1861757d37adf7d205e4eff44e9"
           },
           "mode": "distinct"
         }
@@ -549,8 +549,8 @@
           "model": {
             "step": "parts/iso4014.M4x12/visual/model.step",
             "stl": "parts/iso4014.M4x12/visual/model.stl",
-            "stepSha256": "36bdbc0b3214d2fa581a5efffddd9078d61d876f99127b4fc59d1f2b06638a42",
-            "stlSha256": "603d9483ec32f9e66fd9ccaff4a59b3ac93a584d68f5b7007ecf18df8afc5d16"
+            "stepSha256": "8084aea95b4b0107910edee0a44db3ddb2d7075c9cef1c2e385143cc9c9b7922",
+            "stlSha256": "92b5a6fd1fe4615266efbdabcddfa4eba0be255900c6fc1e308258105a2f0552"
           },
           "mode": "distinct"
         }
@@ -606,8 +606,8 @@
           "model": {
             "step": "parts/iso4014.M4x20/visual/model.step",
             "stl": "parts/iso4014.M4x20/visual/model.stl",
-            "stepSha256": "3b85858334639842e70833fc02c17cdf28171005511b3c34716bce111b6cc293",
-            "stlSha256": "02ca320abb964f7b4cddaf957dde4340b3b7eea389db383f42ea8be8915ccfbd"
+            "stepSha256": "65e36415519198a5e94f1c790229c7847e8316aa109d5005bd8fd1076182e0bf",
+            "stlSha256": "882d67c927921201f8dba9c7804ae84bb003d6b0e7d7b4115545e8695fb21a94"
           },
           "mode": "distinct"
         }
@@ -663,8 +663,8 @@
           "model": {
             "step": "parts/iso4014.M5x16/visual/model.step",
             "stl": "parts/iso4014.M5x16/visual/model.stl",
-            "stepSha256": "3d0a0572198e5bdf6487c35ee188cf75bb3a07e3a9380ee33ecf1f509066191f",
-            "stlSha256": "227cef1886d72ce691c7595e342caefe076505134589f67cb50e6edbd45a0ba9"
+            "stepSha256": "925dceecd956aec462efa2e179b1a0a0ae6410a48dbcbb9943b4a77b633ac00f",
+            "stlSha256": "1e9a28c93bb169d061b5240fb94d1c2e5c573d91a180db1e19f6004cec2d762e"
           },
           "mode": "distinct"
         }
@@ -720,8 +720,8 @@
           "model": {
             "step": "parts/iso4014.M5x25/visual/model.step",
             "stl": "parts/iso4014.M5x25/visual/model.stl",
-            "stepSha256": "4cdeec139a24881b77698800a7efe4aeb3ce21b3985e6f55710457c24fa04cbe",
-            "stlSha256": "e2e74ca5d7881f81462adb5eb7a3a2e623c37ca52d42dae0ac9fc458597e1539"
+            "stepSha256": "d373699d7656a18c16b0ccbe773a71e0be506f0ff311235040b27d57862c0be3",
+            "stlSha256": "359939fbb52d4c736bb05b6f319cc63c78c3614feac4093cab8675caa0a2674e"
           },
           "mode": "distinct"
         }
@@ -777,8 +777,8 @@
           "model": {
             "step": "parts/iso4014.M6x20/visual/model.step",
             "stl": "parts/iso4014.M6x20/visual/model.stl",
-            "stepSha256": "2a5d39a06401797779e5fdb632b1266f5f22995f105b7a39fa8293033251eb21",
-            "stlSha256": "cda1920ee0192696f1e7ab26744cbf6c3858ee4e7da6d8955b241aa8a5a1ecbf"
+            "stepSha256": "eb5ec9dde5c78ad217e2bb630dfc3c82fdb0279d188d2b476633caa3d1792394",
+            "stlSha256": "83b18bdba847b183fb8803fc19cbba9a30d629c2be551e27943399b6c95eed90"
           },
           "mode": "distinct"
         }
@@ -834,8 +834,8 @@
           "model": {
             "step": "parts/iso4014.M6x30/visual/model.step",
             "stl": "parts/iso4014.M6x30/visual/model.stl",
-            "stepSha256": "cdb3c3bc65164e107a4aac4e8644dc5478039c14222be8f4a84fbbcf0926cb4e",
-            "stlSha256": "0eb45b2a5b62bee4ab87cb39d0356e0da86f6cfdb4d1341b750491485e1e35f9"
+            "stepSha256": "a4f61bbe4c6746c97d2a40f785136d50ed17a9ce19b28b40ad3cc75e9241741c",
+            "stlSha256": "2a09dfd06280bf68ecf60c7d3548f70438635df5883fca06477bc1ada1a95aca"
           },
           "mode": "distinct"
         }
@@ -891,8 +891,8 @@
           "model": {
             "step": "parts/iso4014.M8x25/visual/model.step",
             "stl": "parts/iso4014.M8x25/visual/model.stl",
-            "stepSha256": "b5717e744260dce3b9ed541b6e092540249194accabb01b49e5870060d6c753a",
-            "stlSha256": "accb71ab8abd1caf8bc9f4491acc895ac71b71c2728c4933e322a8acd59cb39a"
+            "stepSha256": "0c1a27bdf8b58a75b4b551f68332e5c2c3f0ed3d43805e38b3b9db470e81e3c5",
+            "stlSha256": "d2efabe6ef2b570a39f2302131f2dcc9e00e905dc659c0702fa927be71f1b6d9"
           },
           "mode": "distinct"
         }
@@ -948,8 +948,8 @@
           "model": {
             "step": "parts/iso4014.M8x40/visual/model.step",
             "stl": "parts/iso4014.M8x40/visual/model.stl",
-            "stepSha256": "4d3e5aefb220c58b446216e40e090214dc7a4aeba8e33333a0be347acc0f5ca2",
-            "stlSha256": "7a38691087591b7e8b553552e432b1aad1a3b1396422e85c83367a6927a31f89"
+            "stepSha256": "d7c57d9b870c571c833c6642e9010dcaef84d77e9e1c84bd04d5dd77a0573e5e",
+            "stlSha256": "3743a0164385eff3e8d1bca576e4d284bbebaec2be2045a69f5f0f12bb38f88e"
           },
           "mode": "distinct"
         }
@@ -1005,8 +1005,8 @@
           "model": {
             "step": "parts/iso4014.M10x30/visual/model.step",
             "stl": "parts/iso4014.M10x30/visual/model.stl",
-            "stepSha256": "2cec844786239a30975e16bc1adddc8ffe42a3fb0e966181dc809ee95800ac42",
-            "stlSha256": "e7bb44cdb64e9ef980d09d2b4828498313cfe93d80e32fed45f20efed683c85a"
+            "stepSha256": "9a34ebcdcfac61aca7841f463bf4d663574f04c9f78742457924e03c5bcc7678",
+            "stlSha256": "52d16818613a59b6b4beb4742cff8a37b95d28a90f2223d08fb7aae0bdca8a04"
           },
           "mode": "distinct"
         }
@@ -1062,8 +1062,8 @@
           "model": {
             "step": "parts/iso4014.M10x50/visual/model.step",
             "stl": "parts/iso4014.M10x50/visual/model.stl",
-            "stepSha256": "cac623b5b9801e036d3161b86238d21698f011f36069096e9ef6a2fe042c6969",
-            "stlSha256": "a34f13e0b5364fc0ad3ca50e7a0d549bb757e211bad958bc0fc4ab73932cbce0"
+            "stepSha256": "97bcebccaa0de83523b49163aa2d1f521c47b806a17fedfae6286a439b10b257",
+            "stlSha256": "f2253e3762a094aa141e0da1f9364276fe6984f9983f1284df847eef2b910286"
           },
           "mode": "distinct"
         }
@@ -1119,8 +1119,8 @@
           "model": {
             "step": "parts/iso4014.M12x40/visual/model.step",
             "stl": "parts/iso4014.M12x40/visual/model.stl",
-            "stepSha256": "12a891fc1f224fb56936d9f721cbca3f51d1d8e4e1666075455c3d698cd1c14d",
-            "stlSha256": "f6a0c8a2a8a58f634375d5d6d0e3cb88341ab8820a8e49e6be0c8a85711ddf83"
+            "stepSha256": "c162e81b7a118190db63d482467edf25fe97f58c2d857c8ce2c9f45fbbef652a",
+            "stlSha256": "ede05140e5da6dfe7341c9ad710ec3a1119468c885d612300a437cc71f2ded95"
           },
           "mode": "distinct"
         }
@@ -1176,8 +1176,8 @@
           "model": {
             "step": "parts/iso4014.M12x60/visual/model.step",
             "stl": "parts/iso4014.M12x60/visual/model.stl",
-            "stepSha256": "1b6283557b7b042c26b2110706eeb7cd7f6761247fbc8f756e4f8f711abb11f4",
-            "stlSha256": "93a277111bc46c2cfadd508d15aaad55a3707d526228adabaa2e508d074ad17a"
+            "stepSha256": "1dc7a2d1adc85cb69596931c3bf1f91496d58a50356dec582743b08b1ae0f45c",
+            "stlSha256": "b949f557f85733211ca90ce627ace818d9aa34084e5eaa0791d64a22387c4028"
           },
           "mode": "distinct"
         }
@@ -1233,8 +1233,8 @@
           "model": {
             "step": "parts/iso4014.M16x60/visual/model.step",
             "stl": "parts/iso4014.M16x60/visual/model.stl",
-            "stepSha256": "3050ee3a518d556090853956abc3abc0989cb08d6a6722e8694e34341cf5ef02",
-            "stlSha256": "74786aa1ef2775e876db4b8a29cc36bdf446cffbde7a363fe1c95bbd3bc1c812"
+            "stepSha256": "da8fe426acc33d752568689b9437875d043a9fa721d4da0b5b07b155e61e3e56",
+            "stlSha256": "d92d414e3862dbed80e0c8375adc72b7602f6fd606631bdba8aed6190387a440"
           },
           "mode": "distinct"
         }
@@ -1290,8 +1290,8 @@
           "model": {
             "step": "parts/iso4014.M16x80/visual/model.step",
             "stl": "parts/iso4014.M16x80/visual/model.stl",
-            "stepSha256": "6fe199d57be84568c4749e48c1b58d88d9bce2e4d3893dc32b959362db7558c2",
-            "stlSha256": "2f6bde3cdd60da0ee3ce2e270c0ec653c47d6cd58459da1fefd940f62174d5a1"
+            "stepSha256": "0897f44c65f7eb7ab4f46fd40891d48a78ec6fe7f0f550238be5e9026dcc8ac1",
+            "stlSha256": "1e7c4a127554f0845d229da95b802a1b1477f190488e05eca647176d7b9525b2"
           },
           "mode": "distinct"
         }
@@ -1347,8 +1347,8 @@
           "model": {
             "step": "parts/iso4762.M3x10/visual/model.step",
             "stl": "parts/iso4762.M3x10/visual/model.stl",
-            "stepSha256": "99e5bbd49aad9c46c048a8f2ab92a15d25f41994b2eefd2a45de148e0fdcb5be",
-            "stlSha256": "cebaaca051a203a4c5fedba78815e8f27d84c4aff23a6aef8284881957b5b363"
+            "stepSha256": "8fce08ec56a570fc82b7a7bd684722b8ccae2f4f894f24eb29faf5408076c7ec",
+            "stlSha256": "a9838eb0d532bf14df63936152e4f310c30bb56230419582ebf735a6e26d9fd0"
           },
           "mode": "distinct"
         }
@@ -1402,8 +1402,8 @@
           "model": {
             "step": "parts/iso4762.M4x12/visual/model.step",
             "stl": "parts/iso4762.M4x12/visual/model.stl",
-            "stepSha256": "149f9324c4d216576fefa826552bca945ab0f00ed73fdd1ae963d01175966468",
-            "stlSha256": "bdd35bb6982390c63388c8c2c4198292674460776409cf035efaea690216b307"
+            "stepSha256": "a3df555065152d9f04de16c740f7bdf51440f245deba000b1323db98f59e56ad",
+            "stlSha256": "4c0533b6e19c69ae4e48263b7770637aefd2fffa7621a1083d7f8e9036a00e48"
           },
           "mode": "distinct"
         }
@@ -1457,8 +1457,8 @@
           "model": {
             "step": "parts/iso4762.M5x16/visual/model.step",
             "stl": "parts/iso4762.M5x16/visual/model.stl",
-            "stepSha256": "46e96f3502eb58815cfdbd205dfc4f154e1a81653ec72210f0997aeaa0ccbdee",
-            "stlSha256": "9a3721a8c250f197c86fe269edb749c78180aafe7d9e7970c05ac80b416ffc9a"
+            "stepSha256": "0e8181a0f738b3547f627e72dbb41de8455e7e16157f6f131c8230969582dbe9",
+            "stlSha256": "79f0a64f00489ecca1514ac3768de6d48058d80ea59a20048d38d6a0943c8c21"
           },
           "mode": "distinct"
         }
@@ -1512,8 +1512,8 @@
           "model": {
             "step": "parts/iso4762.M6x20/visual/model.step",
             "stl": "parts/iso4762.M6x20/visual/model.stl",
-            "stepSha256": "16a40e34a34e18c07562e2390b0ca8352a486ebd84e94fe3302ab8a230658474",
-            "stlSha256": "0824d42049a2222d596848aeb01fae5629982e812c0a684837da7cae06fc4c3d"
+            "stepSha256": "c1ba863f5e3c104bd946616dea464eace3679fbe6ab5371e686925c50bb3a48e",
+            "stlSha256": "a5d2d70f6587a1a682ca9f59db428d21b882f284e1e9570961dcd3072ff06d44"
           },
           "mode": "distinct"
         }
@@ -1567,8 +1567,8 @@
           "model": {
             "step": "parts/iso4762.M8x25/visual/model.step",
             "stl": "parts/iso4762.M8x25/visual/model.stl",
-            "stepSha256": "bb0a9ffb8ee151b7b7cbfddde9b003037de058adfde98398cc0f6606370f2c80",
-            "stlSha256": "e8e620d14fbb6923a13b816582921f92bc7cf272c032a8a385ff9ed5f5a8a801"
+            "stepSha256": "72c39ff1a8e73f391c62f6654bbe7241329016eff42a411129595733d3aeaafe",
+            "stlSha256": "ec635e36065780be49d635fd36139a8f097ceba0f81db11cb209a052eaa17040"
           },
           "mode": "distinct"
         }
@@ -1622,8 +1622,8 @@
           "model": {
             "step": "parts/iso4762.M8x40/visual/model.step",
             "stl": "parts/iso4762.M8x40/visual/model.stl",
-            "stepSha256": "7f066e735caf471a01ec6970fd1bf9c1deec8d0613a640628de01b9b45025a80",
-            "stlSha256": "fbc06710cf8fca64dfbc621a3f4d6974bdeb206cf8b83567b663619773118a6a"
+            "stepSha256": "fab241f5284cfb2329c8d89b087890a7b955f82f8175cc46aee30249e2bb3a06",
+            "stlSha256": "3e391c6c7cb30a8c362e7558041c54a80aaadee2a11f512bfd0a77eed28d61b2"
           },
           "mode": "distinct"
         }
@@ -1677,8 +1677,8 @@
           "model": {
             "step": "parts/iso4762.M10x30/visual/model.step",
             "stl": "parts/iso4762.M10x30/visual/model.stl",
-            "stepSha256": "11e50fb57c82d68b753a879fb0856faddfce3ae9af97596132b58e594db4db63",
-            "stlSha256": "d8eeb6c809ee38384e51b87aec436f0216267d52f7c1585dad4bd10726ff13c5"
+            "stepSha256": "70e02c13bd7b365ab9db05fc38a65b8a36f4bd6582cce0412ec41c19193ee7d2",
+            "stlSha256": "d93761759ea6ff58a212d8c0e5786c85391d6d8147c49030c879bee3b49f77dd"
           },
           "mode": "distinct"
         }
@@ -1730,12 +1730,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso4026.M3x5/fit/model.step",
-            "stl": "parts/iso4026.M3x5/fit/model.stl",
-            "stepSha256": "4caa15f98956934e9463f3e60e46a43494c9a668fdd5785b0c0105036617fb3c",
-            "stlSha256": "b08a1582e6639f41c37d1775e773c43e3f086d20c987fac89811d11f510cc17b"
+            "step": "parts/iso4026.M3x5/visual/model.step",
+            "stl": "parts/iso4026.M3x5/visual/model.stl",
+            "stepSha256": "ed3811a99cd4b201bc950ee2cec8704f123cf7ac061d590650f8860fbd9b5060",
+            "stlSha256": "ca8ad2703fe679a69e0aefb36183fec47669385d1cab3bb1079ea6f7f18937b4"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -1785,12 +1785,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso4026.M4x6/fit/model.step",
-            "stl": "parts/iso4026.M4x6/fit/model.stl",
-            "stepSha256": "b209052de2bdc589d9c3aa5ae0637eb6b5fae8cc785ff1bc014589b948ffebb4",
-            "stlSha256": "58788c1d0a0a02c2eebc666231ab1a3f37a715a52ee53fa72e3a4e382f735ac1"
+            "step": "parts/iso4026.M4x6/visual/model.step",
+            "stl": "parts/iso4026.M4x6/visual/model.stl",
+            "stepSha256": "d2840b97836efe60fe59f9eb1eabcece6227c4ed2303abca9e3322ebc2061856",
+            "stlSha256": "cd38ec850a65f20fc57b5bd727db5d96e9d7c1f8d9a87e93cb65b3303d671b4c"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -1840,12 +1840,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso4026.M5x8/fit/model.step",
-            "stl": "parts/iso4026.M5x8/fit/model.stl",
-            "stepSha256": "f81d33cd2f08033d75b800df7ff2d362df645bfe20f71440b3800270548a81f1",
-            "stlSha256": "234a7b505730cda6d8f9e6abbd7285835b9ed0b9ec47501470760e1080271652"
+            "step": "parts/iso4026.M5x8/visual/model.step",
+            "stl": "parts/iso4026.M5x8/visual/model.stl",
+            "stepSha256": "e17c8d93cf1899c1183103ca0a12a2249dd79d236478f9592c9166d7bed7184c",
+            "stlSha256": "da7390aa3684014de8c8293223029027f6e8d6f80c895bd1a9fa03a21d94bbc9"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -1895,12 +1895,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso4026.M6x10/fit/model.step",
-            "stl": "parts/iso4026.M6x10/fit/model.stl",
-            "stepSha256": "2cbb348953f7baaecb04d452cc1846241a0146ca9f45c26f36c6356f7434c8ae",
-            "stlSha256": "9592738210e24f5ccfe50c379e6de9d67374725e7748f3297268c2b1c8d48ecf"
+            "step": "parts/iso4026.M6x10/visual/model.step",
+            "stl": "parts/iso4026.M6x10/visual/model.stl",
+            "stepSha256": "612046abd00f03349b21c6c3f054438b3617fde9f3165648cc9c7a7b7a504869",
+            "stlSha256": "86b9052cf31bafe6a23e52b8933726b0eb6c0e7963706be996c72db471543884"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -1950,12 +1950,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso4026.M8x12/fit/model.step",
-            "stl": "parts/iso4026.M8x12/fit/model.stl",
-            "stepSha256": "51e13e040f1a54cd836d7496c4016221c4413678352b0e186b7c7ecedbd25c7a",
-            "stlSha256": "aebe44e2c4a36b34cf6acc4d7ab7a2c5ae8047aba51a03152997d66b348ca32c"
+            "step": "parts/iso4026.M8x12/visual/model.step",
+            "stl": "parts/iso4026.M8x12/visual/model.stl",
+            "stepSha256": "ab3936d85e15dde468e29eb93b7a742d184c8b379f4c9a98353b59dae0e287f6",
+            "stlSha256": "497401200244f3fa3217629dbcadf859525f81f17a84c1fe74c47701f9cf892e"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2007,8 +2007,8 @@
           "model": {
             "step": "parts/iso4032.M3/visual/model.step",
             "stl": "parts/iso4032.M3/visual/model.stl",
-            "stepSha256": "9af9f2e388ad1ab515497a3a0d7799a5a52910ff962af37cf678da49a689d632",
-            "stlSha256": "c470f5cbf4ab2cc6e88ec7e27c35bb463845a998d656a30996d1b15cdacc85b2"
+            "stepSha256": "d623da61894416b58787cf0e8f6ef7b15f3c35a283a16f58744d733a5106ef27",
+            "stlSha256": "8be7b88fcdeb0ab086f061fcc190bd5e65f721a74bc269a9b2bf8c674b4c57da"
           },
           "mode": "distinct"
         }
@@ -2062,8 +2062,8 @@
           "model": {
             "step": "parts/iso4032.M4/visual/model.step",
             "stl": "parts/iso4032.M4/visual/model.stl",
-            "stepSha256": "b71d1fc09d9ea63d061c6cd397b75cb82c2817b18c50af5a16e90c8a4874b0ea",
-            "stlSha256": "b9ee2586bb84570acabfb3d24dcb381c25a7d9b94a4274817ab37d651e933227"
+            "stepSha256": "340a9d91ee880870933c9f59dfe53a53722d2303407a9a2e04b22dfcf335b287",
+            "stlSha256": "fda0dd9b0ab8f0e4c8a841c1ab696056209c4f289fb29ac8c3112d5973823e31"
           },
           "mode": "distinct"
         }
@@ -2117,8 +2117,8 @@
           "model": {
             "step": "parts/iso4032.M5/visual/model.step",
             "stl": "parts/iso4032.M5/visual/model.stl",
-            "stepSha256": "bc51c1f220c019ac577ab2b66f075afecac9d1e2414e4f97c5e4c8769a4d8a67",
-            "stlSha256": "6ad3bab2e63a8c3dbf771b88d97562989f3697f0a34c9b823c20e8e5d7dc439f"
+            "stepSha256": "a28a90afcae3bd5510db6eb0837295b1122df92bc1ea8dfc1e8c68c26516b5e9",
+            "stlSha256": "b04eb2f3e04d2f051bff55bea26fd90b7229497e0fbee3b5e63e2db438462701"
           },
           "mode": "distinct"
         }
@@ -2172,8 +2172,8 @@
           "model": {
             "step": "parts/iso4032.M6/visual/model.step",
             "stl": "parts/iso4032.M6/visual/model.stl",
-            "stepSha256": "5baa71cd8eb05ccf161a00822136362cdff61456d9f6dcf9a101f6a1c50c18f0",
-            "stlSha256": "bfb0acc3e0e19a195343b6ff3d583527ca121df0cefecfa2bc0e77e11bf9e4f6"
+            "stepSha256": "aaa0ff93ef61d5ef91945336c5e7a4671e2be51ca201de212a5424d9561c12e9",
+            "stlSha256": "bef431890b559018da8d235bb539b2f860caa2bd7f0a5a88692251d12823343f"
           },
           "mode": "distinct"
         }
@@ -2227,8 +2227,8 @@
           "model": {
             "step": "parts/iso4032.M8/visual/model.step",
             "stl": "parts/iso4032.M8/visual/model.stl",
-            "stepSha256": "cc26f59fad8b4c8b5717e776472368b6e989ca59d246d9909f045c3d71bb52a3",
-            "stlSha256": "848261c9d21168565be4b64426f93e88fb5ab9ed825fe304c55ef694305da262"
+            "stepSha256": "01afa1e1ae5db3cb8045517ce30a82bcacba141d26c486b23456f7b4df1866f3",
+            "stlSha256": "cc1ac6abb0747d0edebeeb03ad536bf646f5e10bbcd5bc5dfa753e40bfc736c2"
           },
           "mode": "distinct"
         }
@@ -2282,8 +2282,8 @@
           "model": {
             "step": "parts/iso4032.M10/visual/model.step",
             "stl": "parts/iso4032.M10/visual/model.stl",
-            "stepSha256": "b3774728a928f12af4d33a7504f3738e74bd4ab23fbcc0607dd0f8194cd384ea",
-            "stlSha256": "b5f38b4c345323f03e2475f310637f0b21ad7593ad4b72e18bf1848fbd2db22e"
+            "stepSha256": "237131b2fb5f6ac8a64981b2738aa130f77fd4b67e45f2ebb63daeffa4d8db58",
+            "stlSha256": "950f0ab2e654bcd7daad9339e242df6bb085428a5cb311e1a406c9e5e763d3d9"
           },
           "mode": "distinct"
         }
@@ -2337,8 +2337,8 @@
           "model": {
             "step": "parts/iso4032.M12/visual/model.step",
             "stl": "parts/iso4032.M12/visual/model.stl",
-            "stepSha256": "1295c846e73249831a5972b1b88c690628465528990a6ce2c758a7dce5142ccc",
-            "stlSha256": "16d0d57a3465181c86ad26b9a65fbd78d67ba3d8ab3656c89ce1d73841947806"
+            "stepSha256": "60249aae2ee64dddd0e7a6107f29c6a4fc993f01c1ec72e7e04a703ecf752564",
+            "stlSha256": "a1ca28275c6d674d680eb721c9c9fc03437bb343580e468b28aad30dd0b74eb9"
           },
           "mode": "distinct"
         }
@@ -2392,8 +2392,8 @@
           "model": {
             "step": "parts/iso4032.M16/visual/model.step",
             "stl": "parts/iso4032.M16/visual/model.stl",
-            "stepSha256": "195587f626c105a97764e32fa92c5196f4c9cfa918f6140d10cefda69fe5d8f3",
-            "stlSha256": "390b3559bb7d95fb54efabf52245d34aec2f62e6af0450c7585cb07e06a7b40d"
+            "stepSha256": "f5ade1a23423bf82d45fa81eb913ba0bf9936f5ae728869d516b5ec6ced59a33",
+            "stlSha256": "a82da7cf84e3bbe8be2bb40ebea38b9773e3b515ad0085007325a853efd0f276"
           },
           "mode": "distinct"
         }
@@ -2447,8 +2447,8 @@
           "model": {
             "step": "parts/iso7040.M8/visual/model.step",
             "stl": "parts/iso7040.M8/visual/model.stl",
-            "stepSha256": "1908cc67d1335b069bf32a8fcb0f149f1afa4de6d7958dba5f75ef838e111fe6",
-            "stlSha256": "7e1b97d9d8f24631402fc01d7758eab89aa10c8241ad0838e814b59ad0eadaa5"
+            "stepSha256": "db4e754b8786e58ebecbca8570b56eaed06908ed8c7318708c01ceea2782db15",
+            "stlSha256": "2aa9ec41acdad5ff2f48bdcc7190964df5ccc7fafec43225b780e74ee750a020"
           },
           "mode": "distinct"
         }
@@ -2500,12 +2500,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M3/fit/model.step",
-            "stl": "parts/iso7089.M3/fit/model.stl",
-            "stepSha256": "9debdaa5b98db1a1f56b7149ed932c21d765ef9f40e77d8c9252219c3dbd3165",
-            "stlSha256": "fbe23a693d99a14d09a5ea24ad774dcbd711e3e56a88c475f94c1af35cbbb2e6"
+            "step": "parts/iso7089.M3/visual/model.step",
+            "stl": "parts/iso7089.M3/visual/model.stl",
+            "stepSha256": "285472f7095b8e4e828fd56eee6a3c77c14c7cc98125538cd5815df4436e9d1d",
+            "stlSha256": "03e5d9f0b7d02cd1ad56b574330b7b8b955f1c52553e82b810c3df0fffeee4eb"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2554,12 +2554,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M4/fit/model.step",
-            "stl": "parts/iso7089.M4/fit/model.stl",
-            "stepSha256": "2faeeabe4045a0a5b092fb54014b11f7037e004e75297c107c29a966503ca2a6",
-            "stlSha256": "706a3b4dcda210905509d460704be06c3967a0a519dccc098ca46b264244433a"
+            "step": "parts/iso7089.M4/visual/model.step",
+            "stl": "parts/iso7089.M4/visual/model.stl",
+            "stepSha256": "89639b38a758c4d8d89bc507aab299c54bfe5a0f156d4aee352a80adbdba3cf1",
+            "stlSha256": "55eb89222dec952b416e44801f16b4d0e3ea9da53d49506892fbd992be57836d"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2608,12 +2608,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M5/fit/model.step",
-            "stl": "parts/iso7089.M5/fit/model.stl",
-            "stepSha256": "6d35f0bdbf14a3a492fc28471ddec97460dc6eb906a00919184bd8f046a3e4d2",
-            "stlSha256": "67d3418e7890e4e6f38d9eeaac9c27a495143c76ff4473b80fc04acc079463f5"
+            "step": "parts/iso7089.M5/visual/model.step",
+            "stl": "parts/iso7089.M5/visual/model.stl",
+            "stepSha256": "09c60be5606379dcb98f82b1fd3ccd79367364fd339062425fcccafde39c9172",
+            "stlSha256": "2d4c848253d82bc3e305a44f9211ad1300e2cec35e6922802d8be85e6214b68d"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2662,12 +2662,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M6/fit/model.step",
-            "stl": "parts/iso7089.M6/fit/model.stl",
-            "stepSha256": "f338d4c1ec949cf8af801fdf05d789d02aeac83e4cdf96468e0165fd991e65c5",
-            "stlSha256": "38f85bf156b3376c0c355ae77f5b8b7ac3f30a16adb95d856199aeb4e7094440"
+            "step": "parts/iso7089.M6/visual/model.step",
+            "stl": "parts/iso7089.M6/visual/model.stl",
+            "stepSha256": "06e24373e6f1129683f59d43a23846aed108d2149b082c0807960664e2cc5a64",
+            "stlSha256": "01c2832629ec503fce6fdde801263171f92f5f54f9821fc26ef3d7d2c0cbc810"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2716,12 +2716,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M8/fit/model.step",
-            "stl": "parts/iso7089.M8/fit/model.stl",
-            "stepSha256": "79c38d81c1d5a73f23efff80e446c51807d7ccf15c577e74bbcf6557198ce857",
-            "stlSha256": "61b67bfb6b915989bed5ab72d45ef456c00497ba309bed9d3b69cea15a75715f"
+            "step": "parts/iso7089.M8/visual/model.step",
+            "stl": "parts/iso7089.M8/visual/model.stl",
+            "stepSha256": "2a24b4325d70fb235d97a528e136610f35175f9452db402f67c0535865671ac4",
+            "stlSha256": "ad2a01204e7f9819ea392e14232e83b7e40b1aba5646ffff076512cbc1338cde"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2770,12 +2770,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M10/fit/model.step",
-            "stl": "parts/iso7089.M10/fit/model.stl",
-            "stepSha256": "9db8f4aa02e9d03eab344f824a02c78f6aa9e44187ce44eb76fd735fcefd2cf9",
-            "stlSha256": "8588aed31bafd06ce6f41980924c83db74e650273aa9d5060f2d1fa865c321b2"
+            "step": "parts/iso7089.M10/visual/model.step",
+            "stl": "parts/iso7089.M10/visual/model.stl",
+            "stepSha256": "6219f48318743fc1c614b8db8cbbf83825679f7e72f0d63c482c14ae4d0cbbe7",
+            "stlSha256": "d6cc39abc8618db09c63cd764c037dac59ba3190d2eeb60c23fec5386e1ed780"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2824,12 +2824,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M12/fit/model.step",
-            "stl": "parts/iso7089.M12/fit/model.stl",
-            "stepSha256": "1208f8ab4c93389a827fc5f98f9e9aa68732c8a5a39f4b2c8c77dd3464bde972",
-            "stlSha256": "baf8c179359885cb787b71807d28034fa19833a2adfd4a978bde263c6b7b8938"
+            "step": "parts/iso7089.M12/visual/model.step",
+            "stl": "parts/iso7089.M12/visual/model.stl",
+            "stepSha256": "08ebd90fc40dbcc38c159a93e52d49d558d485865e0d5006db1a9e91ccf72277",
+            "stlSha256": "043c55d55e23186b025d3f0324424d8020b94e5229572bc7305a4e74b774aa11"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2878,12 +2878,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso7089.M16/fit/model.step",
-            "stl": "parts/iso7089.M16/fit/model.stl",
-            "stepSha256": "1672d9c52f56f0ae9e24cfb90a076a345a60b38d7c2c45de1bd73274d888cb8c",
-            "stlSha256": "9c165538c1b8ccae213cf2bd5518cb205d281335efb413dd4bf5a4b73ca8582a"
+            "step": "parts/iso7089.M16/visual/model.step",
+            "stl": "parts/iso7089.M16/visual/model.stl",
+            "stepSha256": "899ae6e8c36a99b07a754f1e9ea53224becccf90fcc5fc1947d07c050018bc35",
+            "stlSha256": "ac93006553b4753c9de1576f18674d36f3c140960f0ec23c2192c4500d84d526"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2932,12 +2932,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din127.M3/fit/model.step",
-            "stl": "parts/din127.M3/fit/model.stl",
-            "stepSha256": "c5fdf4c584457d7cbb4cb8267894d28f413b0171541c6ce6c290e623528366bb",
-            "stlSha256": "07ec24b2b9aee7408dcbc39067d514f0d1e75f2060a69c06140af75de34f7166"
+            "step": "parts/din127.M3/visual/model.step",
+            "stl": "parts/din127.M3/visual/model.stl",
+            "stepSha256": "5e7e1395a7b78351bb7ad41d7b2d81c984ad64964713c7f5ee9775ef61823fe8",
+            "stlSha256": "415043c5bc101224db685decb5bd3cd4866192e1a8007fd6aaeecc2a93db91d1"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -2985,12 +2985,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din127.M4/fit/model.step",
-            "stl": "parts/din127.M4/fit/model.stl",
-            "stepSha256": "d99c220e2279773f8d0f6f36810e9af7ac1853c792db78ab10141cbbb09d947b",
-            "stlSha256": "14c242db8bf423cee729e48340a68c241f6f454df30655048bc00ecffeea5979"
+            "step": "parts/din127.M4/visual/model.step",
+            "stl": "parts/din127.M4/visual/model.stl",
+            "stepSha256": "ae9c48b02af8e65ce9e7670f5e4fcd2470a946b5ed68b3a8bd2212f4c7825e32",
+            "stlSha256": "99ce6abc306ee848b7855860d246203f776e699ec5d7bb85c8bfda914bb3dfd3"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -3038,12 +3038,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din127.M5/fit/model.step",
-            "stl": "parts/din127.M5/fit/model.stl",
-            "stepSha256": "bcf6a140f37d8010a435e551946ac896366133f5bd7b830fc89a75ec7023ef80",
-            "stlSha256": "a60f044618837cc8ba626a7df608ef909942ad6959e5e1e91ffc2d369e202ea9"
+            "step": "parts/din127.M5/visual/model.step",
+            "stl": "parts/din127.M5/visual/model.stl",
+            "stepSha256": "46741a194a532485e293716dcf9662b3a825dac3d038bd3b513b13630eb2c7c7",
+            "stlSha256": "29c332b4f6a200c2a50b3dfb367c55f70bdc515c020f6caf86521cca856d1dfb"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -3091,12 +3091,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din127.M6/fit/model.step",
-            "stl": "parts/din127.M6/fit/model.stl",
-            "stepSha256": "2f913890a6a6b1208bf433d838a291f2be30dd904dec568811451bb5ee17090b",
-            "stlSha256": "3e1b1ad6bea397d5e71d9337596ad8d01f793c960642775f08e4c7b1949d7378"
+            "step": "parts/din127.M6/visual/model.step",
+            "stl": "parts/din127.M6/visual/model.stl",
+            "stepSha256": "80473083403909603f653fb4852e3c86ab93bf22e804848627ff305084ab2535",
+            "stlSha256": "2b330bf967d5dc9a8514967403a9d5dcad58d4e565c90dd357440f1c5e0134f4"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -3144,12 +3144,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din127.M8/fit/model.step",
-            "stl": "parts/din127.M8/fit/model.stl",
-            "stepSha256": "e3dfe1e94c0ff3482374a43aa5ab4acb5370b47e21aa905b4f71f3545e6760f1",
-            "stlSha256": "310481621fb9f15a79e097351c08ef4f1a5b12d109f612e5096942b4a3d7a515"
+            "step": "parts/din127.M8/visual/model.step",
+            "stl": "parts/din127.M8/visual/model.stl",
+            "stepSha256": "d462adbdc11a5bf44279aab3655ccb14699fec1d4f599424c43b3bf6df728fa2",
+            "stlSha256": "19e21b99233244c6b1a6096b3c3f1b0ccf6f0182e5ee1d0a988c3675232b6266"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -3197,12 +3197,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din127.M10/fit/model.step",
-            "stl": "parts/din127.M10/fit/model.stl",
-            "stepSha256": "2655d3e362ddd3f58dc7d927b8fbddbe774fb982f6637a8d998696a81bf5e27b",
-            "stlSha256": "e2a04019ce255db89588de15a0e8fdb922d54d909c1a403781298519a40c63fc"
+            "step": "parts/din127.M10/visual/model.step",
+            "stl": "parts/din127.M10/visual/model.stl",
+            "stepSha256": "38474da89edc6456211c5a88befbd73aa5cd30b64c3f422a3715b1f1f9c84d1e",
+            "stlSha256": "e306a843daf6219350a29b85044bc65bddbdc3fc2091be203967185b922d9f24"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -3250,12 +3250,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din127.M12/fit/model.step",
-            "stl": "parts/din127.M12/fit/model.stl",
-            "stepSha256": "fe8e6a428ce80f149d6cdfca534bc4b03616ef9ca49956c3e33374b92754ac8d",
-            "stlSha256": "a7e8517c9c17286db207a4d00b2b6c731bd2837bd1429db9d9d4c1c9b5d6f27d"
+            "step": "parts/din127.M12/visual/model.step",
+            "stl": "parts/din127.M12/visual/model.stl",
+            "stepSha256": "28733eb14cd48b0fdb84f69b6a239570aba0fc81a7f0918ba945219abff7f9f9",
+            "stlSha256": "e69f106ce942977d15bcae112f4fffc0e63a7aa3ed5e1cd2a728ec8e7877c3c6"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4159,12 +4159,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.10/fit/model.step",
-            "stl": "parts/din471.10/fit/model.stl",
-            "stepSha256": "c68cdba21f5598aa8736771086c3139095cd95e8f9c8fcdda5b4ad1b1c54c94c",
-            "stlSha256": "1455f317d010e17e0e915dc4241b92030a7f69bbfb89e040decbcf0355d17c92"
+            "step": "parts/din471.10/visual/model.step",
+            "stl": "parts/din471.10/visual/model.stl",
+            "stepSha256": "92641f60b11fd1fd28fd02863a52c77880834f5c8d5cb5b29c3884f72b02f8b1",
+            "stlSha256": "9973c1068ad6eabc07f63eb08d2982627d9b32c42bfcb1c9a05e6be14fd495c4"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4211,12 +4211,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.12/fit/model.step",
-            "stl": "parts/din471.12/fit/model.stl",
-            "stepSha256": "f42a33b92a6b3da45f721263471a76cd5eb4ea5fca96c44812ad31d79ec6b76d",
-            "stlSha256": "0dc1c771833723a3b3a534ecd237d9b56b64b0471acca84757bbc5a7659aa725"
+            "step": "parts/din471.12/visual/model.step",
+            "stl": "parts/din471.12/visual/model.stl",
+            "stepSha256": "5e8c90f0087329a7b109e6ccbfd08d9de8b27581900940ef750d0c5cd7328d2e",
+            "stlSha256": "de368f3f4d282d584d96fea47f245385e043a697a20508dc7536ff8be769c3a3"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4263,12 +4263,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.15/fit/model.step",
-            "stl": "parts/din471.15/fit/model.stl",
-            "stepSha256": "bab2bded50ecb28870304956009346c20b5241ef07f52b88828e3301c2c9492c",
-            "stlSha256": "1499f25b034335309c30cbb5300bf796094ac775b27f8fd855e7a5710f22fe63"
+            "step": "parts/din471.15/visual/model.step",
+            "stl": "parts/din471.15/visual/model.stl",
+            "stepSha256": "08db439a1e295e2ed8c399735a039a79fdae2aa7113895dd4da62b71b4abefb4",
+            "stlSha256": "ebd3c5eec83bfaf6b4ee43102c01aa749fc5c93793060e44f7020fbf043023fb"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4315,12 +4315,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.20/fit/model.step",
-            "stl": "parts/din471.20/fit/model.stl",
-            "stepSha256": "f9a2424e4b3ca82446a6005db7a96625f6d3051a3124d645609af84881a91600",
-            "stlSha256": "9ba311655b2e13ca638ccf3569020ccd7d2e9d922ea70b297f8faaef1f03365b"
+            "step": "parts/din471.20/visual/model.step",
+            "stl": "parts/din471.20/visual/model.stl",
+            "stepSha256": "5f109f00b8a69646886a3768e698c90281025fddbef35c222da8d84dec435d19",
+            "stlSha256": "4ff435fff5d1825e2fb9d500d12cdee78c56a8b5efc133775ed2f344184872ae"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4367,12 +4367,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.25/fit/model.step",
-            "stl": "parts/din471.25/fit/model.stl",
-            "stepSha256": "56d279212d097389223dbde8eb51eb9e1f3fea7a12fd4b10a4fb414b6f551566",
-            "stlSha256": "aea1916b424b8c15e841029dc4b8c992100e48152fdc993bbc13cecd8ca2a161"
+            "step": "parts/din471.25/visual/model.step",
+            "stl": "parts/din471.25/visual/model.stl",
+            "stepSha256": "a54c9e492d23c9d23fd038ae73e670bfb1845565dd4c9fc316d3d5c5ac8f3b62",
+            "stlSha256": "8817210746ea2b54f83cbc03840f80c8f75ac687c15751c36e774c4813aa4fe2"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4419,12 +4419,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.30/fit/model.step",
-            "stl": "parts/din471.30/fit/model.stl",
-            "stepSha256": "cd4fc1417848555d249e05d52f1caccd80649b5d9b6a6c4c4d57239885fedcad",
-            "stlSha256": "3e029cfc674b13a1ba301aa2b8f21bbeb7a4b276d523ef6f203737af3fa048ee"
+            "step": "parts/din471.30/visual/model.step",
+            "stl": "parts/din471.30/visual/model.stl",
+            "stepSha256": "e20ab5f5b201b6306cb3d25501e47568c564ca255bfe062a795a0f6c5a25627c",
+            "stlSha256": "4c7e8f472c68794086a55dbf6ff582da17b2bf185c4d583fcbf9697741037b8f"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4471,12 +4471,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.40/fit/model.step",
-            "stl": "parts/din471.40/fit/model.stl",
-            "stepSha256": "b4138d7a481fe500e211f878b3e7ac2f5831fcf98d55e040f7eafc3a7fcd18b6",
-            "stlSha256": "8b08aa820ed0305fbf7e79473727a5b0cb4b289c6f85594d8e7a56a6c6f876bd"
+            "step": "parts/din471.40/visual/model.step",
+            "stl": "parts/din471.40/visual/model.stl",
+            "stepSha256": "f20253a9e4ba31b8d80d77d0c081bd27c75e513fdac8ccab6f7109ef006a36bf",
+            "stlSha256": "859b29c61a75335ab3048dcb3df59bdb05f883c71bac5d329beef9e276f959be"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4523,12 +4523,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din471.50/fit/model.step",
-            "stl": "parts/din471.50/fit/model.stl",
-            "stepSha256": "4ca91275bef7ae6cad4c7318c39265a68daa4ce5df3b22561552f67848412e16",
-            "stlSha256": "840c52b74adbc80a6616e92dbab9eb1cd3224196b80462dc05347393a9b95f11"
+            "step": "parts/din471.50/visual/model.step",
+            "stl": "parts/din471.50/visual/model.stl",
+            "stepSha256": "d77ffe1b919d2d0985b84a3b4d93ffdb5c97cac9aca26ccec5fd6cc8b3af3ae3",
+            "stlSha256": "62bbd521cb0e9c9ddd64299bd02b7dd24f528ea7fee51af631ee6a759e1af9b5"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4575,12 +4575,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din6885.4x4x20/fit/model.step",
-            "stl": "parts/din6885.4x4x20/fit/model.stl",
-            "stepSha256": "f7657356312ab610b9b678b9a4bd1ebd99fefc96254aa0a072838060b55f18d7",
-            "stlSha256": "93e3efe1be3203819109dcc47eab47d8d2c8f61e939ba45b103b810904d42206"
+            "step": "parts/din6885.4x4x20/visual/model.step",
+            "stl": "parts/din6885.4x4x20/visual/model.stl",
+            "stepSha256": "d900f21081dadce9e41ac86de40537a8381ba9d3d14262218467c7f8218936c9",
+            "stlSha256": "dd2f2726c2a9d7649e4e3fd78089824e630a74773b12bcc3cdb5bd5a0754162f"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4627,12 +4627,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din6885.5x5x25/fit/model.step",
-            "stl": "parts/din6885.5x5x25/fit/model.stl",
-            "stepSha256": "1a07730550c3140f182cbe78bd059604f242447be3022fd93d95face15b6eec6",
-            "stlSha256": "ee8bd886a6c5789a5dacdd04fe5d9a67d319557c97f029f97367531dbc979e45"
+            "step": "parts/din6885.5x5x25/visual/model.step",
+            "stl": "parts/din6885.5x5x25/visual/model.stl",
+            "stepSha256": "a2d67b08a6fdf5d318570572989632ebb939696eb2dc0b259263a5015fe3a18f",
+            "stlSha256": "26e75786ca141a52f7deef911ba5e99a5a50b58af2cfc384d8320b77bd2cfbb0"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4679,12 +4679,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din6885.6x6x30/fit/model.step",
-            "stl": "parts/din6885.6x6x30/fit/model.stl",
-            "stepSha256": "8b22cfaecfee0b6e8a9d73331a04ae1c00834a38cb5bee7dba0b282e98cd0a52",
-            "stlSha256": "83e6c5927aaf426432c44d6aa71dc8f1ae0787d3e6cdfb20351a91215a9edd00"
+            "step": "parts/din6885.6x6x30/visual/model.step",
+            "stl": "parts/din6885.6x6x30/visual/model.stl",
+            "stepSha256": "761f07044b9bf0af3c1bd5a941a1930474ed0e96fc9cde6d52fe148b902c2462",
+            "stlSha256": "851c275fb0b9b11b056aeeab3148b33ed7f6b2765ef201ed6a8ad00ac8027380"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4731,12 +4731,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din6885.8x7x40/fit/model.step",
-            "stl": "parts/din6885.8x7x40/fit/model.stl",
-            "stepSha256": "043a1f13266ddbf4a0a1d84477e04cf5a023faaf234cbf66d78468af5f8b0f5a",
-            "stlSha256": "a235edf8798d0f16b9b700cc27c97aa125d9a36c84bee563068fe360fd1941f1"
+            "step": "parts/din6885.8x7x40/visual/model.step",
+            "stl": "parts/din6885.8x7x40/visual/model.stl",
+            "stepSha256": "41e6bc5fd2ee45b7aee47fc04f098fa75235a52f405d0af57b72bb609ebcf21d",
+            "stlSha256": "451123fddc6c503bde1d7a4399b8b58326f52c58838f0318bc1d043b20d9855a"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4783,12 +4783,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din6885.10x8x50/fit/model.step",
-            "stl": "parts/din6885.10x8x50/fit/model.stl",
-            "stepSha256": "6c3b957c2f3005d1aa2b4eaae2be7975a02a3a67d395c37cf96b3f92134489e4",
-            "stlSha256": "45cf310cfaa3ba74ff2ae52cfea5b06aed41ecedfaba7e0aaa2854a01aeb499a"
+            "step": "parts/din6885.10x8x50/visual/model.step",
+            "stl": "parts/din6885.10x8x50/visual/model.stl",
+            "stepSha256": "3e234b9655a0be69e15c6b38866898880d61d9643af1995fc863b4c9a9ab0760",
+            "stlSha256": "53bb41b6f43d3e2e5f317a873234ffd02536d9fab9e11c071b6c72835bbb72be"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4835,12 +4835,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din6885.12x8x60/fit/model.step",
-            "stl": "parts/din6885.12x8x60/fit/model.stl",
-            "stepSha256": "52fe26090ddc1311526e7a48bb8a156cacac433ef124974e1b2f11643bbd1bb4",
-            "stlSha256": "932988e19ffa7dbd2beb3d3e0650674a0f53860e33d5a8d45172d14b9a0ee3bf"
+            "step": "parts/din6885.12x8x60/visual/model.step",
+            "stl": "parts/din6885.12x8x60/visual/model.stl",
+            "stepSha256": "50f4a85489380bb33a7a91ca1219573a34f6974e8eff675ea8b307cde8f03a9f",
+            "stlSha256": "74dae7943b5dca01eace584b511f48e600f3b98c9139fcf77c7d0aab2e3d1674"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4887,12 +4887,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/din6885.14x9x70/fit/model.step",
-            "stl": "parts/din6885.14x9x70/fit/model.stl",
-            "stepSha256": "7353e1c5b6be83f39b678a3020840a8d033e5f0b2239369b2cba7945f22a843d",
-            "stlSha256": "e077c30222999bbdc11c32d2032a0e512c11d5dbd05bb8d1c485a5d2886a7a73"
+            "step": "parts/din6885.14x9x70/visual/model.step",
+            "stl": "parts/din6885.14x9x70/visual/model.stl",
+            "stepSha256": "fe41851edebfbf9d38457778f093e7473b62d7966731116b9792e85bfa7584fe",
+            "stlSha256": "267eec7889673dfd50f92aa25ab812491147f6a2b727c15867a7713b4b06f031"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4939,12 +4939,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso2338.4x20/fit/model.step",
-            "stl": "parts/iso2338.4x20/fit/model.stl",
-            "stepSha256": "2defb5d4e97a5c6f54dea1b729f19f0568b8042daa7d580a89abf43a5fbe37e2",
-            "stlSha256": "821b8a83ac79644c04ec15be5ea8cc762971d58a9e57b57fb408599b08eb314f"
+            "step": "parts/iso2338.4x20/visual/model.step",
+            "stl": "parts/iso2338.4x20/visual/model.stl",
+            "stepSha256": "76b1522d02e9af201a5e8445a3a41489186d43f662705c3ab86765cd31ae2bb0",
+            "stlSha256": "f02d838d06c8cf2b5637f1fb3e4169813364a842a7f13a2af1d2ca6e1f0d1788"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -4990,12 +4990,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso2338.5x25/fit/model.step",
-            "stl": "parts/iso2338.5x25/fit/model.stl",
-            "stepSha256": "20a56c8879b5a634c37fc674438605d760abfd3c5ed409a927b9be6d1225fd30",
-            "stlSha256": "db074578547e7dfb41116f8dd62e513ad795bc3305d3b0dafe41505c31d71a7d"
+            "step": "parts/iso2338.5x25/visual/model.step",
+            "stl": "parts/iso2338.5x25/visual/model.stl",
+            "stepSha256": "93a8e2db982dd05ecac41d0a66b00a472a770dba2e1b7e69f23f0bd6a42e01d8",
+            "stlSha256": "b122219d2c1d72ec13abc427fa4c527377504b278a23a9ed683646423a0441ee"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5041,12 +5041,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso2338.6x30/fit/model.step",
-            "stl": "parts/iso2338.6x30/fit/model.stl",
-            "stepSha256": "c59a1c01f325990bd43f437e459c6f15dd4cabb74e241eea2cf7f02d731aa336",
-            "stlSha256": "e07d4585b617d63f24e45d1b93ab57df8d0477b685034078fec1e08506f103d2"
+            "step": "parts/iso2338.6x30/visual/model.step",
+            "stl": "parts/iso2338.6x30/visual/model.stl",
+            "stepSha256": "7915bfc9d922d3237b2804870b16a435433fda166d8d210e08a6cfa72018bfa3",
+            "stlSha256": "183056b9897ad4640601dba33d56b3fe8d12a32a637cbc95736c09e72fbdc17f"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5092,12 +5092,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso2338.8x40/fit/model.step",
-            "stl": "parts/iso2338.8x40/fit/model.stl",
-            "stepSha256": "ce256347abde267974ef147599dc0d365180a77a5c58eb2ad09214e8bfaf7b50",
-            "stlSha256": "36b0a611f7f291c2026eb8f2dc0fd83123f6bf40037893894f8803cf7a1ccc21"
+            "step": "parts/iso2338.8x40/visual/model.step",
+            "stl": "parts/iso2338.8x40/visual/model.stl",
+            "stepSha256": "e62f898d69ab16d4bdc975356fe3a2367dd8d9a39b11969fa8368aad8b2d0495",
+            "stlSha256": "a0470dd09bfe82031c3873efaf851828d1028ac92f59236fc5b2ecd904b1d261"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5143,12 +5143,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/iso2338.10x50/fit/model.step",
-            "stl": "parts/iso2338.10x50/fit/model.stl",
-            "stepSha256": "b2f0185d82a63773cc3ad351192ccac56f712690f0f293c0594f8c398210b1fa",
-            "stlSha256": "77339e0100754405e6c873a97fa8f5590efc9c66f6ada044cf51dd4fb75a8187"
+            "step": "parts/iso2338.10x50/visual/model.step",
+            "stl": "parts/iso2338.10x50/visual/model.stl",
+            "stepSha256": "bfa49aa14f4c3880e298709e069046064cbcc17a69cebaa45537ede34ff43ee6",
+            "stlSha256": "e1ed6cfe8efe7d6ef37729d11d5a82c8a7da7e992137133bb527397a3a1d3d85"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5506,12 +5506,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/shaft-collar.6/fit/model.step",
-            "stl": "parts/shaft-collar.6/fit/model.stl",
-            "stepSha256": "d622f3c59587d7967f6b1b9bcfc5b3cde3ca2f7a0095d878a7c38e7171357b25",
-            "stlSha256": "1468f7673de567cb8f25413dc26d03970d958446f850fc91dba1e5ac3b358948"
+            "step": "parts/shaft-collar.6/visual/model.step",
+            "stl": "parts/shaft-collar.6/visual/model.stl",
+            "stepSha256": "6b3db33721589707107ce3cee67701850be2c6d2e2b5604f3b3668281f42a9b2",
+            "stlSha256": "7b1fa33df298d609bd91c67b59b9984680441dee24920db06afb9515f6d0af55"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5558,12 +5558,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/shaft-collar.8/fit/model.step",
-            "stl": "parts/shaft-collar.8/fit/model.stl",
-            "stepSha256": "230677f5a8a51c26631f2ed9852d23f31c82e7d32a56a1515bbc2e8eccc0e2a8",
-            "stlSha256": "fb94aaf96d212efb499a264f42135e660306478fb4d9686c557d97f94edb0565"
+            "step": "parts/shaft-collar.8/visual/model.step",
+            "stl": "parts/shaft-collar.8/visual/model.stl",
+            "stepSha256": "67b9eee5e104d98928e2b544ad1f192b0168a14d94f3d204cdc96471c81df41a",
+            "stlSha256": "ae3fd21006061c5fa006772ce91acbfb34000605c00b54ab08cc3e4be7291917"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5610,12 +5610,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/shaft-collar.10/fit/model.step",
-            "stl": "parts/shaft-collar.10/fit/model.stl",
-            "stepSha256": "6eccda4779415eacb350a5a3a38c70ecbd4ba448d3e5ec78adf576e7d443783a",
-            "stlSha256": "ae4f71b442c65d58a42375e7f6508625ed9470136d96c7c78dc28d72f056eb6e"
+            "step": "parts/shaft-collar.10/visual/model.step",
+            "stl": "parts/shaft-collar.10/visual/model.stl",
+            "stepSha256": "d39adc965a7d5d7a6b679820d96a738135e40674aa695f8facf7f781223e3bc4",
+            "stlSha256": "da7d4c0d32fae963aa7690f9c86d609eae66fc8fda9ee3eeacad3bfd1f497969"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5662,12 +5662,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/shaft-collar.12/fit/model.step",
-            "stl": "parts/shaft-collar.12/fit/model.stl",
-            "stepSha256": "28f1da3d57552cc8b4ce71d952ffc7058a01c87ed2f1e2305f40028639d9abcc",
-            "stlSha256": "89c1298e068f10c71cd56d3eeb01dbfe376df8f36b5f80d8b73834c563d0a925"
+            "step": "parts/shaft-collar.12/visual/model.step",
+            "stl": "parts/shaft-collar.12/visual/model.stl",
+            "stepSha256": "91537357276488f26d30a90e3262a7cc6d4973f79eddf29d845d359f6fac3c14",
+            "stlSha256": "3397fe34e1d61e875f3046547c2ffc8ff415c381204eca9cba00d8f7f38a04a0"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {
@@ -5714,12 +5714,12 @@
           "role": "render",
           "status": "generated",
           "model": {
-            "step": "parts/shaft-collar.16/fit/model.step",
-            "stl": "parts/shaft-collar.16/fit/model.stl",
-            "stepSha256": "4996e7b26376cfb73bdda7011981a705f8f5d77e096d5cc3f20b96352dfe38b5",
-            "stlSha256": "cc062cd1c707ed25d2c96c60dfb9eacc41473b8f10642dd437a89b84a94f4a31"
+            "step": "parts/shaft-collar.16/visual/model.step",
+            "stl": "parts/shaft-collar.16/visual/model.stl",
+            "stepSha256": "d125a839c9158ae6d23cfddf1f471dd4ac8a931bec91556785dfd2f4afa2f833",
+            "stlSha256": "d57db4e6b89614eea3f78a5120fbaa1b9cdf7615b89e3316cda32dd491d6ce06"
           },
-          "mode": "alias-fit"
+          "mode": "distinct"
         }
       },
       "params": {

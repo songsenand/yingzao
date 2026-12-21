@@ -25,10 +25,14 @@ reproducibility.
 - writes `library/parts/<id>/fit/{model.step,model.stl}`, optional
   `visual/`, and `part.json`;
 - updates catalog `status` / `lod.*.model` with relative paths + hashes;
-- keeps the `visual` bbox inside the `fit` envelope (and fails otherwise).
+- keeps the `visual` bbox inside the `fit` envelope (and fails otherwise);
+- adds display-only geometry to distinct visuals: thread relief (external helix
+  grooves on bolts/screws/set screws, internal helix ridges on nuts), edge
+  chamfers on washers/pins/keys/collars, lug holes on retaining rings, a split
+  helical ribbon on spring washers, and a radial set-screw hole on shaft collars.
 
 `dimensions.py` is the nominal v0 dimension table. It is **not** a standard
 compliance certificate; each `part.json` records `dimensionSource`.
 
-Expected v0 output: 99 specs, 55 `alias-fit` visuals, 44 distinct visuals;
-286 geometry files (143 STEP + 143 STL) + 99 `part.json` = 385 files.
+Expected v0 output: 99 specs, 10 `alias-fit` visuals (O-rings), 89 distinct
+visuals; 376 geometry files (188 STEP + 188 STL) + 99 `part.json` = 475 files.

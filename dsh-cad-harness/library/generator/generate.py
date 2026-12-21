@@ -72,7 +72,44 @@ def socket_cap(d: float, length: float, head_d: float, k: float):
     return head.union(shank)
 
 
-def socket_cap_visual(d: float, length: float, head_d: float, k: float):
+def external_thread_cut(part, d: float, length: float, pitch: float, thread_length: float | None = None):
+    """Display-only helical groove relief on a nominal shank (visual LOD)."""
+    margin = 0.4 * pitch
+    half_width = 0.35 * pitch
+    thread_length = length if thread_length is None else min(length, thread_length)
+    height = thread_length - 2 * margin - 2 * half_width
+    if height <= pitch * 0.5:
+        return part
+    depth = min(0.6 * pitch, d * 0.16)
+    radius = d / 2 - depth / 2
+    inner = radius - depth / 2
+    outer = radius + depth / 2 + 0.05
+    profile = cq.Workplane("XZ").polyline([(inner, 0.0), (outer, -half_width), (outer, half_width)]).close()
+    helix = cq.Wire.makeHelix(pitch=pitch, height=height, radius=radius)
+    z0 = -length + margin + half_width
+    groove = profile.sweep(helix, isFrenet=True).translate((0, 0, z0))
+    return part.cut(groove)
+
+
+def internal_thread_relief(part, d: float, m: float, pitch: float, bore_d: float):
+    """Display-only helical ridge inside a nut bore (visual LOD)."""
+    half_width = 0.35 * pitch
+    margin = 0.25 * pitch
+    height = m - 2 * (margin + half_width)
+    if height <= pitch * 0.5:
+        return part
+    depth = min(0.6 * pitch, d * 0.16)
+    bore_r = bore_d / 2
+    radius = bore_r - depth / 2
+    inner = radius - depth / 2
+    outer = bore_r + 0.1
+    profile = cq.Workplane("XZ").polyline([(inner, 0.0), (outer, -half_width), (outer, half_width)]).close()
+    helix = cq.Wire.makeHelix(pitch=pitch, height=height, radius=radius)
+    ridge = profile.sweep(helix, isFrenet=True).translate((0, 0, margin + half_width))
+    return part.union(ridge)
+
+
+def socket_cap_visual(d: float, length: float, head_d: float, k: float, pitch: float):
     part = socket_cap(d, length, head_d, k)
     socket = (
         cq.Workplane("XY")
@@ -80,7 +117,7 @@ def socket_cap_visual(d: float, length: float, head_d: float, k: float):
         .extrude(k * 0.6)
         .translate((0, 0, k * 0.4))
     )
-    return part.cut(socket)
+    return external_thread_cut(part.cut(socket), d, length, pitch)
 
 
 def nut(d: float, af: float, m: float):
@@ -95,6 +132,115 @@ def flat_washer(id_mm: float, od_mm: float, t: float):
 
 def spring_washer(id_mm: float, od_mm: float, t: float):
     return c_ring(id_mm, od_mm, t, max(0.5, t * 1.2))
+
+
+def _chamfer_faces(part, c: float, faces=(">Z", "<Z")):
+    """Display-only edge chamfer; keep the nominal fit body untouched."""
+    try:
+        for face in faces:
+            part = part.faces(face).edges().chamfer(c)
+        return part
+    except Exception:
+        return part
+
+
+def set_screw_visual(d: float, length: float, pitch: float):
+    part = cq.Workplane("XY").circle(d / 2).extrude(length).translate((0, 0, -length))
+    part = external_thread_cut(part, d, length, pitch)
+    af_map = {3: 1.5, 4: 2.0, 5: 2.5, 6: 3.0, 8: 4.0}
+    af = af_map.get(int(round(d)), d * 0.5)
+    depth = min(max(1.0, 0.55 * d), length * 0.5)
+    socket = (
+        cq.Workplane("XY")
+        .polygon(6, af / math.cos(math.pi / 6))
+        .extrude(depth + 0.1)
+        .translate((0, 0, -depth))
+    )
+    return part.cut(socket).translate((0, 0, length))
+
+
+def flat_washer_visual(id_mm: float, od_mm: float, t: float):
+    part = flat_washer(id_mm, od_mm, t)
+    c = min(0.18 * t, 0.15 * (od_mm - id_mm) / 2)
+    return _chamfer_faces(part, c)
+
+
+def spring_washer_visual(id_mm: float, od_mm: float, t: float):
+    # Display-only offset split spring washer: a 0.9-turn rectangular ribbon
+    # inside the fit envelope (radial span id..od, axial span 0..t).
+    radius = (id_mm + od_mm) / 4
+    radial = (od_mm - id_mm) / 2
+    axial = 0.68 * t
+    rise = t - axial
+    pitch = rise / 0.90
+    helix = cq.Wire.makeHelix(pitch=pitch, height=rise, radius=radius)
+    profile = cq.Workplane("XZ").center(radius, 0).rect(radial, axial)
+    return profile.sweep(helix, isFrenet=True).translate((0, 0, axial / 2))
+
+
+def retaining_ring_visual(id_mm: float, od_mm: float, t: float, gap: float):
+    part = c_ring(id_mm, od_mm, t, gap)
+    c = min(0.15 * t, 0.12 * (od_mm - id_mm) / 2)
+    part = _chamfer_faces(part, c)
+    radius = (id_mm + od_mm) / 4
+    wall = (od_mm - id_mm) / 2
+    hole_r = min(max(0.35, 0.35 * t), wall * 0.22, gap * 0.4)
+    y = gap / 2 + hole_r + 0.12 * t
+    if y < radius - hole_r and hole_r > 0.05:
+        x = math.sqrt(max(0.0, radius * radius - y * y))
+        if x - hole_r > id_mm / 2 + 0.02 and x + hole_r < od_mm / 2 - 0.02:
+            for sign in (1, -1):
+                hole = (
+                    cq.Workplane("XY")
+                    .circle(hole_r)
+                    .extrude(t + 2)
+                    .translate((x, sign * y, -1))
+                )
+                part = part.cut(hole)
+    return part
+
+
+def key_visual(length: float, width: float, height: float, form: str = "A"):
+    if form != "A":
+        part = cq.Workplane("XY").box(length, width, height)
+    else:
+        straight = max(0.0, length - width)
+        if straight <= 0.01:
+            part = cq.Workplane("XY").circle(width / 2).extrude(height).translate((0, 0, -height / 2))
+        else:
+            part = cq.Workplane("XY").box(straight, width, height)
+            for sign in (-1, 1):
+                end = (
+                    cq.Workplane("XY")
+                    .circle(width / 2)
+                    .extrude(height)
+                    .translate((sign * straight / 2, 0, -height / 2))
+                )
+                part = part.union(end)
+    c = min(0.16 * width, 0.16 * height)
+    return _chamfer_faces(part, c)
+
+
+def pin_visual(d: float, length: float):
+    part = cq.Workplane("XY").circle(d / 2).extrude(length)
+    c = min(0.15 * d, 0.5)
+    return _chamfer_faces(part, c)
+
+
+def shaft_collar_visual(bore: float, od: float, width: float, locking: str = "set-screw"):
+    part = cq.Workplane("XY").circle(od / 2).circle(bore / 2).extrude(width)
+    c = min(0.16 * width, 0.12 * (od - bore) / 2)
+    part = _chamfer_faces(part, c)
+    if locking == "set-screw":
+        d_map = {6: 3.0, 8: 3.0, 10: 3.0, 12: 4.0, 16: 5.0}
+        set_d = d_map.get(int(round(bore)), max(2.5, bore * 0.35))
+        hole_r = set_d * 0.42
+        start = cq.Vector(od / 2 + 0.05, 0, width / 2)
+        hole = cq.Workplane("XY").add(
+            cq.Solid.makeCylinder(hole_r, (od - bore) / 2 + 0.2, start, cq.Vector(-1, 0, 0))
+        )
+        part = part.cut(hole)
+    return part
 
 
 def bearing_fit(bore: float, od: float, width: float):
@@ -148,38 +294,54 @@ def build(family: str, spec: dict, lod: str):
         part = bolt(d, float(p["lengthMm"]), data["af"], data["k"])
         if lod == "visual":
             try:
-                return part.edges("|Z").chamfer(0.25)
+                part = part.edges("|Z").chamfer(0.25)
             except Exception:
-                return part
+                pass
+            # ISO 4014 b = 2d + 6 for bolts up to 125 mm; partial-thread hex bolts
+            # keep visual threads short and the boolean robust.
+            return external_thread_cut(
+                part, d, float(p["lengthMm"]), float(p["pitchMm"]), 2 * d + 6
+            )
         return part
     if family == "iso4762":
         d = float(p["thread"][1:])
         data = SOCKET_CAP[p["thread"]]
-        return socket_cap_visual(d, float(p["lengthMm"]), data["head_d"], data["k"]) if lod == "visual" else socket_cap(d, float(p["lengthMm"]), data["head_d"], data["k"])
+        if lod == "visual":
+            return socket_cap_visual(d, float(p["lengthMm"]), data["head_d"], data["k"], float(p["pitchMm"]))
+        return socket_cap(d, float(p["lengthMm"]), data["head_d"], data["k"])
     if family == "iso4026":
         d = float(p["thread"][1:])
+        if lod == "visual":
+            return set_screw_visual(d, float(p["lengthMm"]), float(p["pitchMm"]))
         return cq.Workplane("XY").circle(d / 2).extrude(float(p["lengthMm"]))
     if family == "iso4032":
         data = HEX_NUT[p["thread"]]
-        part = nut(float(p["thread"][1:]), data["af"], data["m"])
+        d = float(p["thread"][1:])
+        part = nut(d, data["af"], data["m"])
         if lod == "visual":
             try:
-                return part.edges("|Z").chamfer(0.3)
+                part = part.edges("|Z").chamfer(0.3)
             except Exception:
-                return part
+                pass
+            return internal_thread_relief(part, d, data["m"], float(p["pitchMm"]), d + 0.2)
         return part
     if family == "iso7040":
         data = HEX_NUT["M8"]
         part = nut(8.0, data["af"], data["m"])
         if lod == "visual":
             insert = cq.Workplane("XY").circle(data["af"] / 2 - 0.6).circle(4.2).extrude(1.2).translate((0, 0, data["m"] - 1.2))
-            return part.union(insert)
+            part = part.union(insert)
+            return internal_thread_relief(part, 8.0, data["m"], float(p["pitchMm"]), 8.2)
         return part
     if family == "iso7089":
         data = FLAT_WASHER[p["thread"]]
+        if lod == "visual":
+            return flat_washer_visual(data["id"], data["od"], data["t"])
         return flat_washer(data["id"], data["od"], data["t"])
     if family == "din127":
         data = SPRING_WASHER[p["thread"]]
+        if lod == "visual":
+            return spring_washer_visual(data["id"], data["od"], data["t"])
         return spring_washer(data["id"], data["od"], data["t"])
     if family == "iso15":
         data = BEARING[spec["spec"]]
@@ -188,15 +350,23 @@ def build(family: str, spec: dict, lod: str):
         return oring(float(p["innerDiameterMm"]), float(p["crossSectionMm"]))
     if family == "din471":
         data = RETAINING_RING[int(p["shaftDiameterMm"])]
+        if lod == "visual":
+            return retaining_ring_visual(data["id"], data["od"], data["t"], max(0.6, data["t"] * 1.2))
         return c_ring(data["id"], data["od"], data["t"], max(0.6, data["t"] * 1.2))
     if family == "din6885":
-        part = cq.Workplane("XY").box(float(p["lengthMm"]), float(p["widthMm"]), float(p["heightMm"]))
+        length, width, height = float(p["lengthMm"]), float(p["widthMm"]), float(p["heightMm"])
+        if lod == "visual":
+            return key_visual(length, width, height, p.get("form", "A"))
+        part = cq.Workplane("XY").box(length, width, height)
         try:
             return part.edges("|X").chamfer(0.4)
         except Exception:
             return part
     if family == "iso2338":
-        return cq.Workplane("XY").circle(float(p["diameterMm"]) / 2).extrude(float(p["lengthMm"]))
+        d, length = float(p["diameterMm"]), float(p["lengthMm"])
+        if lod == "visual":
+            return pin_visual(d, length)
+        return cq.Workplane("XY").circle(d / 2).extrude(length)
     if family == "din2098":
         wire = float(p["wireDiameterMm"])
         od = float(p["outerDiameterMm"])
@@ -204,7 +374,10 @@ def build(family: str, spec: dict, lod: str):
         return spring_visual(wire, od, free) if lod == "visual" else spring_fit(wire, od, free)
     if family == "shaft-collar":
         data = SHAFT_COLLAR[int(p["boreMm"])]
-        return cq.Workplane("XY").circle(data["od"] / 2).circle(float(p["boreMm"]) / 2).extrude(data["w"])
+        bore = float(p["boreMm"])
+        if lod == "visual":
+            return shaft_collar_visual(bore, data["od"], data["w"], p.get("locking", "set-screw"))
+        return cq.Workplane("XY").circle(data["od"] / 2).circle(bore / 2).extrude(data["w"])
     raise KeyError(f"no builder for family {family}")
 
 

@@ -4,7 +4,7 @@
   "family": "din127",
   "spec": "M8",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:20.977761+00:00",
+  "generatedAt": "2026-12-16T14:29:56.249862+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -65,25 +65,25 @@
     "triangles": 316
   },
   "visual": {
-    "step": "parts/din127.M8/fit/model.step",
-    "stl": "parts/din127.M8/fit/model.stl",
-    "stepSha256": "e3dfe1e94c0ff3482374a43aa5ab4acb5370b47e21aa905b4f71f3545e6760f1",
-    "stlSha256": "310481621fb9f15a79e097351c08ef4f1a5b12d109f612e5096942b4a3d7a515",
-    "mode": "alias-fit",
-    "triangles": 316,
+    "step": "parts/din127.M8/visual/model.step",
+    "stl": "parts/din127.M8/visual/model.stl",
+    "stepSha256": "d462adbdc11a5bf44279aab3655ccb14699fec1d4f599424c43b3bf6df728fa2",
+    "stlSha256": "19e21b99233244c6b1a6096b3c3f1b0ccf6f0182e5ee1d0a988c3675232b6266",
+    "mode": "distinct",
+    "triangles": 340,
     "bboxMm": {
       "min": [
         -7.4,
         -7.4,
-        0.0
+        -0.0
       ],
       "max": [
-        7.3021,
         7.4,
+        7.4001,
         2.0
       ],
       "size": [
-        14.7021,
+        14.8,
         14.8,
         2.0
       ]

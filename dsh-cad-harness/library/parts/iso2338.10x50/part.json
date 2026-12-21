@@ -4,7 +4,7 @@
   "family": "iso2338",
   "spec": "Ø10×50",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:22.042347+00:00",
+  "generatedAt": "2026-12-16T14:29:57.234768+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -65,12 +65,12 @@
     "triangles": 164
   },
   "visual": {
-    "step": "parts/iso2338.10x50/fit/model.step",
-    "stl": "parts/iso2338.10x50/fit/model.stl",
-    "stepSha256": "b2f0185d82a63773cc3ad351192ccac56f712690f0f293c0594f8c398210b1fa",
-    "stlSha256": "77339e0100754405e6c873a97fa8f5590efc9c66f6ada044cf51dd4fb75a8187",
-    "mode": "alias-fit",
-    "triangles": 164,
+    "step": "parts/iso2338.10x50/visual/model.step",
+    "stl": "parts/iso2338.10x50/visual/model.stl",
+    "stepSha256": "bfa49aa14f4c3880e298709e069046064cbcc17a69cebaa45537ede34ff43ee6",
+    "stlSha256": "e1ed6cfe8efe7d6ef37729d11d5a82c8a7da7e992137133bb527397a3a1d3d85",
+    "mode": "distinct",
+    "triangles": 332,
     "bboxMm": {
       "min": [
         -5.0,

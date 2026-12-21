@@ -121,11 +121,11 @@ Agent 会写几何代码、编译、渲染四视图，并**先自己看图**；�
 
 - `op: "list"` 按 family / 关键词查（例：`iso4762`、`M5`）；
 - `op: "get"` 看一个 spec 的尺寸、datums、bbox 与两档 LOD；
-- `op: "import"` 把 **fit** 档导入成项目里的一个 `stock` 版本，catalog datums 会一起带上。
+- `op: "import"` 永远把 **fit** 档导入成项目里的一个 `stock` 版本，catalog datums 会一起带上；import 不接受 `lod` 选择。
 
 规则：
 
-- **fit 是装配/检查用的名义几何**；`visual` 只用于显示（导入时会标记并警告），不要拿它做接口或检查。
+- **角色由插件强制**：`fit` 是装配/检查用的名义几何，`visual` 只用于显示；面板和渲染自动用 `visual`，契约/检查只接受 `fit` 并拒绝历史 visual 版本。不要再手动导入 visual 版本。
 - 同一个 spec 再导入会**迭代同一个零件**（新增版本），不会重复建零件。
 - 目录件是 **nominal** 尺寸、`source: purchased`，不是合规认证；需要强度/寿命就按你的检查流程走。
 - 这不是 BOSL2：BOSL2 是可选建模库（螺纹/齿轮），目录是预生成的 99 个件。

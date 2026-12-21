@@ -4,7 +4,7 @@
   "family": "iso4014",
   "spec": "M12×40",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:20.320940+00:00",
+  "generatedAt": "2026-12-16T08:49:25.084074+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -79,10 +79,10 @@
   "visual": {
     "step": "parts/iso4014.M12x40/visual/model.step",
     "stl": "parts/iso4014.M12x40/visual/model.stl",
-    "stepSha256": "12a891fc1f224fb56936d9f721cbca3f51d1d8e4e1666075455c3d698cd1c14d",
-    "stlSha256": "f6a0c8a2a8a58f634375d5d6d0e3cb88341ab8820a8e49e6be0c8a85711ddf83",
+    "stepSha256": "c162e81b7a118190db63d482467edf25fe97f58c2d857c8ce2c9f45fbbef652a",
+    "stlSha256": "ede05140e5da6dfe7341c9ad710ec3a1119468c885d612300a437cc71f2ded95",
     "mode": "distinct",
-    "triangles": 212,
+    "triangles": 4610,
     "bboxMm": {
       "min": [
         -10.2673,

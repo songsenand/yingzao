@@ -11,8 +11,9 @@
 // trick as `manifestSchemaPath`), and a missing catalogue is a named error, not
 // an empty list.
 //
-// WHAT IT DOES NOT CLAIM: `visual` is display geometry. It may be imported for a
-// screenshot, but it is not the contract/assembly representation — `fit` is.
+// WHAT IT DOES NOT CLAIM: `visual` is display geometry. Library import creates a
+// `fit` version only; panels/renderers substitute the visual artifact
+// automatically, and contracts/checks accept only `fit` (no LOD choice).
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -297,6 +298,27 @@ export function resolveLibraryModel(
 }
 
 /** Convert `part.json` datums to the import shape. */
+/**
+ * The display model for a library version. Rendering never chooses a LOD:
+ * library versions are fit/contract records, and every visual consumer resolves
+ * the catalogue's `visual` artifact for the same spec here. Returns null when
+ * the version is not a library part (or the visual artifact is unavailable).
+ */
+export function libraryVisualModelPath(
+  ref: Pick<LibraryRef, 'specId'> | null | undefined,
+  format: 'stl' | 'step' = 'stl',
+): string | null {
+  if (!ref?.specId) return null;
+  try {
+    const root = libraryRoot();
+    const catalog = readLibraryCatalog(root);
+    if (!findLibrarySpec(catalog, ref.specId)) return null;
+    return resolveLibraryModel(catalog, root, ref.specId, 'visual', format).path;
+  } catch {
+    return null;
+  }
+}
+
 export function libraryDatums(detail: LibrarySpecDetail): { name: string; point: [number, number, number]; dir?: [number, number, number]; normal?: [number, number, number]; radius?: number }[] {
   return Object.entries(detail.datums)
     .filter(([, d]) => Array.isArray(d.point))

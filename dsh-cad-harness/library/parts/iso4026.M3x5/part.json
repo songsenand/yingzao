@@ -4,7 +4,7 @@
   "family": "iso4026",
   "spec": "M3×5",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:20.583442+00:00",
+  "generatedAt": "2026-12-16T14:29:54.359413+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -65,17 +65,17 @@
     "triangles": 164
   },
   "visual": {
-    "step": "parts/iso4026.M3x5/fit/model.step",
-    "stl": "parts/iso4026.M3x5/fit/model.stl",
-    "stepSha256": "4caa15f98956934e9463f3e60e46a43494c9a668fdd5785b0c0105036617fb3c",
-    "stlSha256": "b08a1582e6639f41c37d1775e773c43e3f086d20c987fac89811d11f510cc17b",
-    "mode": "alias-fit",
-    "triangles": 164,
+    "step": "parts/iso4026.M3x5/visual/model.step",
+    "stl": "parts/iso4026.M3x5/visual/model.stl",
+    "stepSha256": "ed3811a99cd4b201bc950ee2cec8704f123cf7ac061d590650f8860fbd9b5060",
+    "stlSha256": "ca8ad2703fe679a69e0aefb36183fec47669385d1cab3bb1079ea6f7f18937b4",
+    "mode": "distinct",
+    "triangles": 2670,
     "bboxMm": {
       "min": [
         -1.5,
         -1.5,
-        0.0
+        -0.0
       ],
       "max": [
         1.5,

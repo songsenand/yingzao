@@ -25,7 +25,8 @@ import { validateVersionGeometry } from './geometry-validate.ts';
 import { weldToSolid } from './solidify.ts';
 import { writeAssemblyContract, type ContractWriteInput } from './assembly-contract.ts';
 import { withFileLock } from './file-lock.ts';
-import { defaultLibraryPartName, libraryDatums, libraryRoot, librarySpecDetail, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
+import { defaultLibraryPartName, libraryDatums, libraryRoot, librarySpecDetail, libraryVisualModelPath, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
+import { assertFitLibraryVersion, displayStlPath, libraryVisualStlPath } from './display-geometry.ts';
 import { persistDeliveryAudit } from './delivery-audit.ts';
 import { assemblyFrameDir, renderAssemblyViews } from './assembly-render.ts';
 import { formatSnapFitChecks, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
@@ -809,6 +810,9 @@ export function registerCadTools(
   }> {
     const { store } = project;
     if (p.versionId) {
+      // Contract/check/simulation geometry is fit-only. A legacy visual-LOD
+      // version is refused here, before any bytes are read or measured.
+      await assertFitLibraryVersion(store, p.versionId);
       try {
         return {
           stl: new Uint8Array(await readFile(join(store.root, 'versions', p.versionId, 'model.stl'))),
@@ -2030,6 +2034,12 @@ export function registerCadTools(
     wallScreen?: boolean;
     /** Standard-parts identity; recorded on the version (see library.ts). */
     libraryRef?: LibraryRef;
+    /**
+     * Internal only: preview renders read this STL instead of the imported
+     * bytes. Library import passes the catalogue `visual` artifact here while
+     * storing the `fit` version — display and contract never choose at runtime.
+     */
+    renderFile?: string;
   }
 
   interface ImportPartResult {
@@ -2127,7 +2137,7 @@ export function registerCadTools(
       const tmp = await mkdtemp(join(tmpdir(), 'cad-import-'));
       try {
         const stlPath = join(tmp, 'model.stl');
-        await writeFile(stlPath, g.stl);
+        await writeFile(stlPath, a.renderFile ? await readFile(a.renderFile) : g.stl);
         renders = await renderStlViews(stlPath);
       } catch (e) {
         warnings.push(`render failed: ${String((e as Error).message)}`);
@@ -2397,21 +2407,20 @@ export function registerCadTools(
   // WHY ONE OP, THREE SUB-OPERATIONS: listing, inspecting and importing a
   // standard part are one decision ("which M5 screw, and give it to me"), and
   // three top-level actions would grow the frozen surface for one workflow.
-  // `fit` is the contract/assembly LOD; `visual` exists for a screenshot and is
-  // marked as such on the version, never silently treated as fit.
+  // LOD is forced, not chosen: import creates only `fit`; display consumers
+  // substitute `visual` automatically; contracts/checks accept only `fit`.
   registerTool(defineTool({
     name: 'library_part',
     description:
       'The bundled standard-parts catalogue: 99 pre-generated specs / 14 families (fit + visual LOD), shipped with the plugin. '
-      + 'op="list" filters by family/package/query and returns ids; op="get" returns one spec (params, datums, bbox, LOD paths and hashes); '
-      + 'op="import" turns one LOD into a stock version of this project, with the catalogue datums attached and a structured libraryRef '
-      + '(specId + lod + catalogVersion) recorded on the version. '
-      + 'fit is the contract/assembly representation; visual is display geometry and is warned about at import. '
+      + 'op="list" filters by family/package/query (no lod argument) and returns ids; op="get" returns one spec (params, datums, bbox, both LOD paths and hashes); '
+      + 'op="import" always creates the stock version from the fit LOD, with the catalogue datums attached and a structured libraryRef '
+      + '(specId + lod=fit + catalogVersion) recorded on the version; there is NO LOD argument to choose — panels and render tools '
+      + 'automatically substitute the same spec\'s visual LOD for display, and assembly/contract/check tools accept only fit. '
       + 'This is NOT BOSL2 and NOT the spring `standardId` seed used by check_assembly — different things.',
     parameters: {
       op: { type: 'string', required: true, description: 'list | get | import' },
       specId: { type: 'string', description: 'Catalogue id, e.g. "iso4762.M5x16"; required for get/import.' },
-      lod: { type: 'string', description: '"fit" (default; contract/assembly) or "visual" (display only).' },
       package: { type: 'string', description: 'list filter: catalogue package (currently "core").' },
       family: { type: 'string', description: 'list filter: family id, e.g. "iso4762".' },
       query: { type: 'string', description: 'list filter: substring of id/spec/standard/tags.' },
@@ -2443,6 +2452,11 @@ export function registerCadTools(
         throw argError('library_part', 'op', 'must be list | get | import', 'list to discover ids, get for one spec, import to create a version',
           { example: 'library_part({ op: "list", family: "iso4762" })', received: a.op });
       }
+      if (a.lod !== undefined) {
+        throw argError('library_part', 'lod', 'is not an option — no LOD choice: import always creates fit, display uses visual automatically',
+          'omit lod; op:"list"/"get" return both LODs as information only.',
+          { example: 'library_part({ op: "import", specId: "iso4762.M5x16" })', received: a.lod });
+      }
       const root = libraryRoot();
       const catalog = readLibraryCatalog(root);
       if (op === 'list') {
@@ -2450,7 +2464,6 @@ export function registerCadTools(
           ...(a.family ? { family: a.family } : {}),
           ...(a.package ? { package: a.package } : {}),
           ...(a.query ? { query: a.query } : {}),
-          ...(a.lod === 'fit' || a.lod === 'visual' ? { lod: a.lod } : {}),
           ...(a.limit !== undefined ? { limit: a.limit } : {}),
         }) as never;
       }
@@ -2462,7 +2475,8 @@ export function registerCadTools(
       const detail = librarySpecDetail(catalog, root, specId);
       if (op === 'get') return detail as never;
 
-      const lod = a.lod === 'visual' ? 'visual' : 'fit';
+      // Forced contract geometry: every library import is the fit version.
+      const lod: LibraryRef['lod'] = 'fit';
       const model = resolveLibraryModel(catalog, root, specId, lod, 'stl');
       if (model.expectedSha256 && model.expectedSha256 !== model.sha256) {
         throw new Error(
@@ -2471,6 +2485,9 @@ export function registerCadTools(
         );
       }
       const lodModel = detail.lods[lod]?.model;
+      // Preview renders show the catalogue visual form (threads, chamfers, ...)
+      // while the version stores fit. Never a caller choice.
+      const previewFile = libraryVisualModelPath({ specId }, 'stl') ?? model.path;
       const ref: LibraryRef = {
         specId,
         lod,
@@ -2492,12 +2509,10 @@ export function registerCadTools(
         scale: 1,
         datums: libraryDatums(detail),
         render: a.render !== false,
-        userIntent: a.userIntent?.trim() || `标准件 ${specId} (${lod}, catalogue ${catalog.catalogVersion})`,
+        renderFile: previewFile,
+        userIntent: a.userIntent?.trim() || `标准件 ${specId} (fit, catalogue ${catalog.catalogVersion})`,
         libraryRef: ref,
       }, project);
-      if (lod === 'visual') {
-        result.warnings.push('visual LOD is display-only: do not use this version as a contract/assembly/check subject; import lod:"fit" for that');
-      }
       return { ...result, libraryRef: ref, catalogVersion: catalog.catalogVersion } as never;
     },
   }), { id: 'cad_part', action: 'library' });
@@ -3566,10 +3581,16 @@ export function registerCadTools(
       const inputs: AssemblyPartInput[] = [];
       const usedVersions: (string | null)[] = [];
       const geometries: { name: string; stl: Uint8Array; translate?: number[]; rotate?: number[] }[] = [];
+      const renderStlByPart = new Map<string, string>();
       for (const p of a.parts) {
         const g = await resolvePartGeometry(p, project);
         usedVersions.push(g.versionId);
         geometries.push({ name: p.name, stl: g.stl, translate: p.translate, rotate: p.rotate });
+        // The picture uses the library visual LOD; the pair check above used fit.
+        if (g.versionId) {
+          const visual = await libraryVisualStlPath(store, g.versionId);
+          if (visual) renderStlByPart.set(p.name, visual);
+        }
         // Assembly pose: rotate about a datum axis of the part itself. Resolved
         // from the version's datums.json; the same affine is applied to the
         // mesh (as a leading 3×3) — datums are not re-exported here, but the
@@ -3629,7 +3650,7 @@ export function registerCadTools(
       const pngs = await renderAssemblyViews(
         geometries.map((g) => ({
           name: g.name,
-          stlPath: join(run.dir, 'parts', `${g.name}.stl`),
+          stlPath: renderStlByPart.get(g.name) ?? join(run.dir, 'parts', `${g.name}.stl`),
           translate: g.translate,
           rotate: g.rotate,
         })),
@@ -13774,12 +13795,16 @@ export function registerCadTools(
         // fallback ("newest") must not be: it changes when a new version lands.
         const explicit = Boolean(wanted && versions.some((v) => v.id === wanted));
         try {
-          const stl = await readFile(join(store.root, 'versions', target.id, 'model.stl'));
+          // The panel is a visual consumer: library versions display their
+          // catalogue visual LOD, never a runtime LOD choice by the agent.
+          const stl = await readFile(await displayStlPath(store, target.id));
           return new Response(stl as unknown as BodyInit, {
             status: 200,
             headers: {
               'content-type': 'model/stl',
-              'cache-control': explicit ? 'public, max-age=31536000, immutable' : 'no-cache',
+              // Visual mapping can change with a catalogue update, so only
+              // non-library version files get the immutable cache.
+              'cache-control': explicit && !target.libraryRef ? 'public, max-age=31536000, immutable' : 'no-cache',
             },
           });
         } catch {

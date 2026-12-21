@@ -4,7 +4,7 @@
   "family": "din471",
   "spec": "Ø30",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:21.942197+00:00",
+  "generatedAt": "2026-12-16T14:29:56.709388+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -65,17 +65,17 @@
     "triangles": 340
   },
   "visual": {
-    "step": "parts/din471.30/fit/model.step",
-    "stl": "parts/din471.30/fit/model.stl",
-    "stepSha256": "cd4fc1417848555d249e05d52f1caccd80649b5d9b6a6c4c4d57239885fedcad",
-    "stlSha256": "3e029cfc674b13a1ba301aa2b8f21bbeb7a4b276d523ef6f203737af3fa048ee",
-    "mode": "alias-fit",
-    "triangles": 340,
+    "step": "parts/din471.30/visual/model.step",
+    "stl": "parts/din471.30/visual/model.stl",
+    "stepSha256": "e20ab5f5b201b6306cb3d25501e47568c564ca255bfe062a795a0f6c5a25627c",
+    "stlSha256": "4c7e8f472c68794086a55dbf6ff582da17b2bf185c4d583fcbf9697741037b8f",
+    "mode": "distinct",
+    "triangles": 1108,
     "bboxMm": {
       "min": [
         -16.25,
         -16.25,
-        0.0
+        -0.0
       ],
       "max": [
         16.2251,

@@ -5,7 +5,7 @@
 //   * stable IDs and package metadata;
 //   * fit + visual models exist, hashes match, visual bbox stays in fit;
 //   * alias-fit visuals reuse the fit files (no duplicate geometry);
-//   * 286 geometry files + 99 part.json = 385 files.
+//   * 376 geometry files + 99 part.json = 475 files.
 //
 //   node scripts/accept-library-catalog.mjs
 import { createHash } from 'node:crypto';
@@ -130,10 +130,10 @@ for (const spec of specs) {
   check(Array.isArray(spec.tags) && spec.tags.length > 0, `spec has tags: ${spec.id}`);
 }
 
-check(aliasCount === 55, '55 specs use alias-fit visual (no duplicate geometry)', String(aliasCount));
-check(distinctCount === 44, '44 specs have distinct visual geometry', String(distinctCount));
-check(geometryFiles.size === 286, '286 geometry files (143 STEP + 143 STL)', String(geometryFiles.size));
-check(geometryFiles.size + specs.length === 385, '385 total files including part.json', String(geometryFiles.size + specs.length));
+check(aliasCount === 10, '10 O-ring specs use alias-fit visual (complete torus, no duplicate geometry)', String(aliasCount));
+check(distinctCount === 89, '89 specs have distinct visual geometry', String(distinctCount));
+check(geometryFiles.size === 376, '376 geometry files (188 STEP + 188 STL)', String(geometryFiles.size));
+check(geometryFiles.size + specs.length === 475, '475 total files including part.json', String(geometryFiles.size + specs.length));
 
 const familyCounts = Object.fromEntries(familyIds.map((id) => [id, specs.filter((s) => s.family === id).length]));
 for (const id of familyIds) {

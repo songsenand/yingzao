@@ -4,7 +4,7 @@
   "family": "shaft-collar",
   "spec": "Ø10",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:25.989488+00:00",
+  "generatedAt": "2026-12-16T14:29:57.345607+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -65,12 +65,12 @@
     "triangles": 336
   },
   "visual": {
-    "step": "parts/shaft-collar.10/fit/model.step",
-    "stl": "parts/shaft-collar.10/fit/model.stl",
-    "stepSha256": "6eccda4779415eacb350a5a3a38c70ecbd4ba448d3e5ec78adf576e7d443783a",
-    "stlSha256": "ae4f71b442c65d58a42375e7f6508625ed9470136d96c7c78dc28d72f056eb6e",
-    "mode": "alias-fit",
-    "triangles": 336,
+    "step": "parts/shaft-collar.10/visual/model.step",
+    "stl": "parts/shaft-collar.10/visual/model.stl",
+    "stepSha256": "d39adc965a7d5d7a6b679820d96a738135e40674aa695f8facf7f781223e3bc4",
+    "stlSha256": "da7d4c0d32fae963aa7690f9c86d609eae66fc8fda9ee3eeacad3bfd1f497969",
+    "mode": "distinct",
+    "triangles": 880,
     "bboxMm": {
       "min": [
         -10.0,

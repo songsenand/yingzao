@@ -7,7 +7,9 @@
 //   get returns params + datums + bbox + both LOD paths
 //   import fit writes the catalogue datums and records libraryRef
 //   re-import iterates the SAME part (parentVersion chain)
-//   import visual is allowed but warns, and libraryRef.lod says visual
+//   import always creates fit; any lod argument is refused (no LOD choice)
+//   display geometry resolves the same spec's visual LOD automatically
+//   a legacy visual-LOD library version is refused by the fit contract guard
 //   unknown ids refuse with suggestions, not an empty result
 //
 //   node scripts/accept-library-tool.mjs
@@ -29,7 +31,8 @@ mkdirSync(workspace, { recursive: true });
 const { registerCadTools } = await import('../src/host/tools.ts');
 const { defaultLibraryPartName } = await import('../src/host/library.ts');
 const { projectStores } = await import('../src/host/project.ts');
-const { readVersionEntry } = await import('../src/host/version.ts');
+const { readVersionEntry, saveVersion } = await import('../src/host/version.ts');
+const { assertFitLibraryVersion, displayStlPath } = await import('../src/host/display-geometry.ts');
 const { libraryRoot, readLibraryCatalog } = await import('../src/host/library.ts');
 
 let failures = 0;
@@ -76,15 +79,13 @@ const bolts = await call({ op: 'list', family: 'iso4762', limit: 100 });
 const boltTotal = catalog.specs.filter((s) => s.family === 'iso4762').length;
 check(bolts.matched === boltTotal && bolts.specs.every((r) => r.family === 'iso4762'),
   'list filters by family', `${bolts.matched} vs ${boltTotal}`);
-check(bolts.specs.every((r) => r.lods.includes('fit') && r.datums.includes('axis')),
-  'list rows carry LODs and datums');
+check(bolts.specs.every((r) => r.lods.includes('fit') && r.lods.includes('visual') && r.datums.includes('axis')),
+  'list rows carry both LODs and datums');
 
 const m5 = await call({ op: 'list', query: 'M5', limit: 2 });
 check(m5.specs.length === 2 && m5.specs.every((r) => /M5/.test(r.id + r.spec)), 'list filters by query and honours limit', String(m5.specs.length));
 check(m5.matched > m5.shown && /more spec/.test(m5.note ?? ''), 'a truncated list says how many were omitted', m5.note ?? '');
 
-const visualOnly = await call({ op: 'list', lod: 'visual', limit: 100 });
-check(visualOnly.specs.every((r) => r.lods.includes('visual')), 'lod filter only returns specs with that LOD');
 
 // ---------------------------------------------------------------- get
 const detail = await call({ op: 'get', specId: 'iso4762.M5x16' });
@@ -128,12 +129,45 @@ const second = await readVersionEntry(stores.store, again.versionId);
 check(again.part === imported.part && second?.parentVersion === imported.versionId,
   're-import iterates the same part (parent chain)', `${again.versionId} <- ${second?.parentVersion}`);
 
-// ---------------------------------------------------------------- visual
-const visual = await call({ op: 'import', specId: 'iso4762.M5x16', lod: 'visual', render: false });
-check(visual.libraryRef?.lod === 'visual', 'visual import records lod=visual', JSON.stringify(visual.libraryRef));
-check(visual.warnings.some((w) => /display-only/.test(w)), 'visual import warns that it is not contract geometry', visual.warnings.join(' | ').slice(0, 120));
-const visualEntry = await readVersionEntry(stores.store, visual.versionId);
-check(visualEntry?.libraryRef?.lod === 'visual', 'the manifest keeps the visual mark');
+// ---------------------------------------------------------------- forced LOD roles
+const m5spec = catalog.specs.find((s) => s.id === 'iso4762.M5x16');
+const visualRel = m5spec?.lod?.visual?.model?.stl;
+const fitRel = m5spec?.lod?.fit?.model?.stl;
+const display = await displayStlPath(stores.store, imported.versionId);
+check(Boolean(visualRel) && display === join(root, visualRel), 'display geometry is forced to the catalogue visual LOD',
+  `${display} vs ${join(root, String(visualRel))}`);
+check(Boolean(fitRel) && Buffer.compare(readFileSync(display), readFileSync(join(root, String(fitRel)))) !== 0,
+  'display visual bytes differ from the fit bytes (threaded preview)');
+
+const visualTry = await attempt({ op: 'import', specId: 'iso4762.M5x16', lod: 'visual', render: false });
+check(!visualTry.ok && /not an option|no LOD choice|always fit/i.test(visualTry.error),
+  'import refuses lod:"visual" — no LOD choice', visualTry.error?.slice(0, 140));
+const fitLodTry = await attempt({ op: 'import', specId: 'iso4762.M5x16', lod: 'fit', render: false });
+check(!fitLodTry.ok && /not an option|no LOD choice|always fit/i.test(fitLodTry.error),
+  'import refuses any lod argument (no LOD choice)', fitLodTry.error?.slice(0, 140));
+
+// A legacy visual-LOD library version cannot enter contract/assembly checks or
+// fit-consuming geometry resolution. Create one directly (bypassing the tool, as
+// an old project could have) and assert the guard rejects it by name.
+const visualBytes = readFileSync(join(root, String(visualRel)));
+const legacyVisualId = await saveVersion(stores.store, {
+  stl: new Uint8Array(visualBytes),
+  userIntent: 'legacy visual LOD fixture',
+  parentVersion: imported.versionId,
+  ...(first?.partId ? { partId: first.partId } : {}),
+  libraryRef: { ...imported.libraryRef, lod: 'visual' },
+});
+const guard = await assertFitLibraryVersion(stores.store, legacyVisualId).then(() => null, (e) => String(e?.message ?? e));
+check(Boolean(guard && /visual/i.test(guard) && /fit/i.test(guard)), 'fit-contract guard rejects a legacy visual version', guard?.slice(0, 140));
+const legacyWrite = await tools.get('write_assembly').execute({
+  manifestPath: 'assembly/legacy-visual.json', mode: 'create', expectedRevision: 0, dryRun: true,
+  reason: 'acceptance: visual LOD must be refused in a contract',
+  root: {
+    id: 'root', kind: 'assembly', name: 'legacy-visual',
+    children: [{ id: 'legacy', name: 'legacy', kind: 'part', version: legacyVisualId, source: 'stock' }],
+  },
+}, exec).then(() => null, (e) => String(e?.message ?? e));
+check(Boolean(legacyWrite && /fit/i.test(legacyWrite)), 'write_assembly refuses a node citing a visual library version', legacyWrite?.slice(0, 140));
 
 // ---------------------------------------------------------------- refusals
 check(!(await attempt({ op: 'import', specId: 'no.such.part' })).ok, 'importing an unknown id refuses');

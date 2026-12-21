@@ -4,7 +4,7 @@
   "family": "iso4032",
   "spec": "M4",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:20.657273+00:00",
+  "generatedAt": "2026-12-16T08:49:32.315400+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -79,15 +79,15 @@
   "visual": {
     "step": "parts/iso4032.M4/visual/model.step",
     "stl": "parts/iso4032.M4/visual/model.stl",
-    "stepSha256": "b71d1fc09d9ea63d061c6cd397b75cb82c2817b18c50af5a16e90c8a4874b0ea",
-    "stlSha256": "b9ee2586bb84570acabfb3d24dcb381c25a7d9b94a4274817ab37d651e933227",
+    "stepSha256": "340a9d91ee880870933c9f59dfe53a53722d2303407a9a2e04b22dfcf335b287",
+    "stlSha256": "fda0dd9b0ab8f0e4c8a841c1ab696056209c4f289fb29ac8c3112d5973823e31",
     "mode": "distinct",
-    "triangles": 216,
+    "triangles": 1260,
     "bboxMm": {
       "min": [
         -3.8915,
         -3.5,
-        0.0
+        -0.0
       ],
       "max": [
         3.8915,

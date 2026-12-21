@@ -4,7 +4,7 @@
   "family": "iso7089",
   "spec": "M5",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:20.881584+00:00",
+  "generatedAt": "2026-12-16T14:29:56.035178+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -77,12 +77,12 @@
     "triangles": 336
   },
   "visual": {
-    "step": "parts/iso7089.M5/fit/model.step",
-    "stl": "parts/iso7089.M5/fit/model.stl",
-    "stepSha256": "6d35f0bdbf14a3a492fc28471ddec97460dc6eb906a00919184bd8f046a3e4d2",
-    "stlSha256": "67d3418e7890e4e6f38d9eeaac9c27a495143c76ff4473b80fc04acc079463f5",
-    "mode": "alias-fit",
-    "triangles": 336,
+    "step": "parts/iso7089.M5/visual/model.step",
+    "stl": "parts/iso7089.M5/visual/model.stl",
+    "stepSha256": "09c60be5606379dcb98f82b1fd3ccd79367364fd339062425fcccafde39c9172",
+    "stlSha256": "2d4c848253d82bc3e305a44f9211ad1300e2cec35e6922802d8be85e6214b68d",
+    "mode": "distinct",
+    "triangles": 672,
     "bboxMm": {
       "min": [
         -5.0,

@@ -4,7 +4,7 @@
   "family": "iso4762",
   "spec": "M5×16",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:20.473689+00:00",
+  "generatedAt": "2026-12-16T08:49:28.632198+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -79,10 +79,10 @@
   "visual": {
     "step": "parts/iso4762.M5x16/visual/model.step",
     "stl": "parts/iso4762.M5x16/visual/model.stl",
-    "stepSha256": "46e96f3502eb58815cfdbd205dfc4f154e1a81653ec72210f0997aeaa0ccbdee",
-    "stlSha256": "9a3721a8c250f197c86fe269edb749c78180aafe7d9e7970c05ac80b416ffc9a",
+    "stepSha256": "0e8181a0f738b3547f627e72dbb41de8455e7e16157f6f131c8230969582dbe9",
+    "stlSha256": "79f0a64f00489ecca1514ac3768de6d48058d80ea59a20048d38d6a0943c8c21",
     "mode": "distinct",
-    "triangles": 356,
+    "triangles": 5440,
     "bboxMm": {
       "min": [
         -4.25,

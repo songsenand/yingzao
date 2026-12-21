@@ -4,7 +4,7 @@
   "family": "din127",
   "spec": "M3",
   "package": "core",
-  "generatedAt": "2026-11-17T08:07:20.923424+00:00",
+  "generatedAt": "2026-12-16T14:29:56.148043+00:00",
   "generator": {
     "name": "cadquery",
     "version": "2.8.0",
@@ -65,25 +65,25 @@
     "triangles": 316
   },
   "visual": {
-    "step": "parts/din127.M3/fit/model.step",
-    "stl": "parts/din127.M3/fit/model.stl",
-    "stepSha256": "c5fdf4c584457d7cbb4cb8267894d28f413b0171541c6ce6c290e623528366bb",
-    "stlSha256": "07ec24b2b9aee7408dcbc39067d514f0d1e75f2060a69c06140af75de34f7166",
-    "mode": "alias-fit",
-    "triangles": 316,
+    "step": "parts/din127.M3/visual/model.step",
+    "stl": "parts/din127.M3/visual/model.stl",
+    "stepSha256": "5e7e1395a7b78351bb7ad41d7b2d81c984ad64964713c7f5ee9775ef61823fe8",
+    "stlSha256": "415043c5bc101224db685decb5bd3cd4866192e1a8007fd6aaeecc2a93db91d1",
+    "mode": "distinct",
+    "triangles": 332,
     "bboxMm": {
       "min": [
         -3.1,
         -3.1,
-        0.0
+        -0.0
       ],
       "max": [
-        3.0626,
+        3.1,
         3.1,
         0.8
       ],
       "size": [
-        6.1626,
+        6.2,
         6.2,
         0.8
       ]

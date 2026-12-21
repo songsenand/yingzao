@@ -7,24 +7,26 @@ Geometry is generated and committed; the files are self-contained (STEP/STL +
 ## Access status (2026-12-02)
 
 The catalogue **ships** and has a first-class entry: `cad_part` (`action: "library"`)
-with `op: "list" | "get" | "import"`. Import writes a stock version with the
-catalogue datums and a structured `libraryRef` (`specId` + `lod` +
-`catalogVersion`); `fit` is the contract/assembly LOD, `visual` is display-only
-and is warned about. There is still no `library.lock`; `stockRef` in the
-assembly manifest remains free text. See `docs/llm/library.md` for the calls.
+with `op: "list" | "get" | "import"`. Import writes a `fit` stock version (no LOD
+choice) with the catalogue datums and a structured `libraryRef` (`specId` +
+`lod: "fit"` + `catalogVersion`); every display consumer automatically reads the
+same spec's `visual` artifact, and contracts/checks refuse legacy visual-LOD
+versions. There is still no `library.lock`; `stockRef` in the assembly manifest
+remains free text. See `docs/llm/library.md` for the calls.
 
 ## File count
 
 - 99 specs × 2 formats = **198 files** if only one LOD is shipped.
 - 99 specs × 2 LODs × 2 formats = **396 files** if every visual is distinct.
-- Actual v0: **286 geometry files + 99 `part.json` = 385 files**
-  - 55 specs use `visual.mode: "alias-fit"` (washers/keys/pins/O-rings/retaining
-    rings/collars/set screws): visual points at the fit files, no duplicate.
-  - 44 specs have distinct visual geometry (threaded fasteners, bearings,
-    springs).
-  - 286 = 143 STEP + 143 STL; 143 = 99 fit + 44 distinct visual.
+- Actual v0: **376 geometry files + 99 `part.json` = 475 files**
+  - 10 specs use `visual.mode: "alias-fit"` (O-rings; the torus is already the
+    complete shape): visual points at the fit files, no duplicate.
+  - 89 specs have distinct visual geometry (threaded fasteners 37, washers 8,
+    spring washers 7, retaining rings 8, keys 7, dowel pins 5, shaft collars 5,
+    bearings 6, springs 6).
+  - 376 = 188 STEP + 188 STL; 188 = 99 fit + 89 distinct visual.
 
-Total size: about **22 MB** in `library/parts`.
+Total size: about **47 MB** in `library/parts` (refined visual LODs add geometry to display files; fit LODs are unchanged).
 
 ## Layout
 
@@ -52,8 +54,13 @@ the datums and measured bbox/volume.
 - **Core = 99 specs**, under the `core.maxSpecs: 100` budget.
 - **fit** is the assembly/contract representation: simplified, nominal
   dimensions, no helical threads, no bearing balls, spring envelope.
-- **visual** is display-only: thread relief/chamfers, bearing balls, real spring
-  coils; a visual bbox must stay inside the fit envelope.
+- **visual** is display-only: full display geometry with thread relief
+  (external helical grooves for bolts/screws/set screws, internal helical ridges
+  for nuts), hex sockets/ends, chamfers, collar set-screw holes, retaining-ring
+  lug holes, offset split spring washers, bearing balls and real spring coils;
+  a visual bbox must stay inside the fit envelope. Fastener `fit` models stay
+  smooth by design, so renders that need threads must use the `visual` LOD;
+  checks and contracts always use `fit`.
 - **LOD is intended to be chosen by the agent at use time**, not by package membership. That is
   a design target for the future catalogue action, not a capability of 0.1.2-preview.1. When the
   action lands, checks default to fit, rendering to visual; explicit selection wins; a missing
@@ -118,7 +125,7 @@ node scripts/accept-library-catalog.mjs
 
 Checks: 99/14 counts, core budget, stable IDs, package disjointness,
 assumed-frequency labelling, generated fit+visual models, file existence and
-SHA-256, visual bbox containment, alias-fit reuse, and the 286 + 99 = 385 file
+SHA-256, visual bbox containment, alias-fit reuse, and the 376 + 99 = 475 file
 count.
 
 Optional JSON Schema check:
