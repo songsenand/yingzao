@@ -221,7 +221,7 @@ v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三
 声明合法即 `declared`；未声明则由检查器按已验证的拆卸 `sequence` 反转得到并标 `check`；声明被拒时
 带 `issues`（判定 fail）。旧报告没有该字段时面板才回退推导并注明。
 
-**爆炸图用哪条路径？** 整机预览会读最新的 assembly check 报告：声明了 `insertions` 且
+**爆炸图用哪条路径？** 整机演示会读最新的 assembly check 报告：声明了 `insertions` 且
 `free` / `blocked-until` 的件，按出向（`removalDirection`，缺省用 `axisWorld` 与 `entrySides`）和
 `max(clearedAt, 自身沿向外尺寸)` 飞出；`openedBy` 的服务位姿随爆炸滑块从 0 转到声明角度；
 `printInPlace` 的件保持不动（和谁一起打印就一起留在原位）。爆炸视图与装配视图（面板机器栏的

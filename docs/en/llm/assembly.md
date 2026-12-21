@@ -278,7 +278,7 @@ is `declared`; when omitted the check reverses the validated removal sequence an
 rejected declaration keeps its `issues` and fails. Only older reports without the field fall back in the
 panel, labelled as legacy.
 
-**Which path does the exploded view use?** The machine preview reads the latest assembly-check report:
+**Which path does the exploded view use?** The machine demo reads the latest assembly-check report:
 a declared `insertions` entry that is `free` / `blocked-until` flies out along its outward direction
 (`removalDirection`, else `axisWorld` signed by `entrySides`) by `max(clearedAt, its own extent along
 that direction)`; `openedBy` service poses turn with the explode slider from 0 to the declared angle;
