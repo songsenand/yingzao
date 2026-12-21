@@ -45,6 +45,9 @@ export type InsertionSide = '+' | '-';
 export interface InsertionResult {
   /** Manifest node id of the part that travels. */
   part: string;
+  /** Assembly node id of the level whose direct child this path belongs to
+   *  (the manifest root id for top-level paths). Legacy reports omit it. */
+  levelId?: string;
   version: string | null;
   /** The declared datum name (absent when the path uses a world axis). */
   along?: string;
@@ -141,10 +144,24 @@ export interface AssemblySequenceReport {
   issues?: string[];
 }
 
+/** One assembly level in the manifest tree (root or a nested assembly unit). */
+export interface AssemblyLevelReport {
+  /** Node id of this level: the manifest root or a subassembly node id. */
+  id: string;
+  /** Parent assembly node id; absent for the root level. */
+  parent?: string;
+  /** Direct child node ids at this level (parts and subassembly nodes). */
+  children: string[];
+  /** Installation order for the direct children of this level. */
+  assemblySequence?: AssemblySequenceReport;
+}
+
 export interface InsertionCheck {
   results: InsertionResult[];
   coverage: InsertionCoverage;
   assemblySequence?: AssemblySequenceReport;
+  /** Levels at or below this check's root (root first, then DFS). */
+  assemblyLevels?: AssemblyLevelReport[];
 }
 
 /**
@@ -242,6 +259,7 @@ export function applyInsertionResults(
     insertions?: InsertionResult[];
     insertionCoverage?: InsertionCoverage;
     assemblySequence?: AssemblySequenceReport;
+    assemblyLevels?: AssemblyLevelReport[];
     insertionScope?: string;
     overallStatus: 'pass' | 'check' | 'fail';
     summary: {
@@ -254,12 +272,14 @@ export function applyInsertionResults(
   results: InsertionResult[],
   coverage?: InsertionCoverage,
   assemblySequence?: AssemblySequenceReport,
+  assemblyLevels?: AssemblyLevelReport[],
 ): void {
   // Without coverage this is the geometry-only helper the older tests call; with
   // coverage it is the contract gate (a part nobody accounted for is not a pass).
   if (results.length === 0 && coverage === undefined) return;
   if (results.length > 0) report.insertions = results;
   if (coverage) report.insertionCoverage = coverage;
+  if (assemblyLevels) report.assemblyLevels = assemblyLevels;
   report.insertionScope = INSERTION_SCOPE;
   const count = (v: InsertionVerdict): number => results.filter((r) => r.verdict === v).length;
   report.summary.insertions = {
@@ -1473,12 +1493,13 @@ async function checkUnitLevel(
   store: VersionStore,
   manifest: AssemblyManifest,
   unit: ManifestNode,
+  parentId: string,
 ): Promise<InsertionCheck> {
   const root = { ...unit, insertions: undefined, insertionWaived: undefined, attachedTo: undefined, transform: undefined };
   const synthetic = { ...manifest, root };
   const path = join(await workerScratchDir(), `internal-${unit.id}-${randomUUID()}.json`);
   await writeFile(path, JSON.stringify(synthetic, null, 2));
-  return checkManifestInsertionsDetailed(store, path);
+  return checkManifestInsertionsDetailed(store, path, parentId);
 }
 
 /**
@@ -1490,14 +1511,24 @@ async function checkUnitLevel(
 export async function checkManifestInsertionsDetailed(
   store: VersionStore,
   manifestPath: string,
+  parentId?: string,
 ): Promise<InsertionCheck> {
   const level = await checkOneLevel(store, manifestPath);
   const manifest = await loadAssemblyManifest(manifestPath);
-  const results = [...level.results];
+  const rootId = manifest.root.id;
+  const rootLevel: AssemblyLevelReport = {
+    id: rootId,
+    ...(parentId ? { parent: parentId } : {}),
+    children: (manifest.root.children ?? []).map((child) => child.id),
+    ...(level.assemblySequence ? { assemblySequence: level.assemblySequence } : {}),
+  };
+  const assemblyLevels: AssemblyLevelReport[] = [rootLevel];
+  const results: InsertionResult[] = level.results.map((row) => ({ ...row, levelId: row.levelId ?? rootId }));
   const issues = [...(level.assemblySequence?.issues ?? [])];
   for (const unit of assemblyUnits(manifest.root)) {
-    const child = await checkUnitLevel(store, manifest, unit);
+    const child = await checkUnitLevel(store, manifest, unit, rootId);
     results.push(...child.results);
+    if (child.assemblyLevels) assemblyLevels.push(...child.assemblyLevels);
     mergeCoverage(level.coverage, child.coverage);
     if (child.assemblySequence?.issues?.length) {
       issues.push(...child.assemblySequence.issues.map((s) => `${unit.id}: ${s}`));
@@ -1505,10 +1536,12 @@ export async function checkManifestInsertionsDetailed(
   }
   if (level.assemblySequence && issues.length > 0) {
     level.assemblySequence = { ...level.assemblySequence, issues };
+    rootLevel.assemblySequence = level.assemblySequence;
   }
   return {
     results,
     coverage: level.coverage,
     ...(level.assemblySequence ? { assemblySequence: level.assemblySequence } : {}),
+    assemblyLevels,
   };
 }

@@ -50,6 +50,17 @@ export interface MachineNode {
    */
   translate?: [number, number, number];
   rotate?: [number, number, number];
+  /** Assembly level node id that directly owns this part (root id for top-level parts). */
+  levelId?: string;
+}
+
+/** One assembly tree level read from the manifest (root or a subassembly node). */
+export interface MachineLevel {
+  id: string;
+  parent?: string;
+  name?: string;
+  /** Direct children ids (parts and subassembly nodes). */
+  children: string[];
 }
 
 export interface MachineInterface {
@@ -69,6 +80,8 @@ export interface Machine {
   name: string;
   /** Part nodes in manifest order (duplicates kept: two hangers are two nodes). */
   nodes: MachineNode[];
+  /** Assembly tree levels (root first, then nested assemblies in manifest order). */
+  levels: MachineLevel[];
   /** Distinct part names — what the navigator's "16 零件" line counts. */
   distinctParts: number;
   /**
@@ -95,8 +108,31 @@ export function parseMachine(raw: unknown): Machine | null {
   if (!doc || !root) return null;
 
   const nodes: MachineNode[] = [];
-  const walk = (n: { kind?: unknown; id?: unknown; part?: unknown; name?: unknown; version?: unknown; children?: unknown }): void => {
+  const levels: MachineLevel[] = [];
+  const walk = (
+    n: { kind?: unknown; id?: unknown; part?: unknown; name?: unknown; version?: unknown; children?: unknown },
+    parentLevelId?: string,
+    isRoot = false,
+  ): void => {
     if (!n) return;
+    let levelId = parentLevelId;
+    if (n.kind === 'assembly' || isRoot) {
+      const ownId = typeof n.id === 'string' && n.id ? n.id : isRoot ? 'root' : parentLevelId;
+      if (ownId) {
+        levelId = ownId;
+        const children = Array.isArray(n.children)
+          ? n.children.map((c) => (c && typeof (c as { id?: unknown }).id === 'string' ? (c as { id: string }).id : '')).filter(Boolean)
+          : [];
+        if (!levels.some((l) => l.id === ownId)) {
+          levels.push({
+            id: ownId,
+            ...(parentLevelId ? { parent: parentLevelId } : {}),
+            ...(typeof n.name === 'string' && n.name.trim() ? { name: n.name.trim() } : {}),
+            children,
+          });
+        }
+      }
+    }
     // Two node shapes exist in the corpus: `part` (toy-balance) and `name`
     // (microscope5). The schema allows both, so the reader must too — reading only
     // `part` silently produced "no machine" for a perfectly good manifest.
@@ -108,6 +144,7 @@ export function parseMachine(raw: unknown): Machine | null {
         id: typeof n.id === 'string' && n.id ? n.id : String(nodes.length + 1),
         part: ref,
         version: typeof n.version === 'string' && n.version ? n.version : null,
+        ...(levelId ? { levelId } : {}),
       };
       const with0 = n as { qty?: unknown; color?: unknown; material?: unknown; source?: unknown; stockRef?: unknown; attachedTo?: unknown };
       if (typeof with0.attachedTo === 'string' && with0.attachedTo) node.attachedTo = with0.attachedTo;
@@ -135,9 +172,9 @@ export function parseMachine(raw: unknown): Machine | null {
       if (rotate) node.rotate = rotate;
       nodes.push(node);
     }
-    if (Array.isArray(n.children)) for (const child of n.children) walk(child as typeof n);
+    if (Array.isArray(n.children)) for (const child of n.children) walk(child as typeof n, levelId);
   };
-  walk(root);
+  walk(root, undefined, true);
   if (nodes.length === 0) return null;
 
   const name = [doc.name, root.name, root.id]
@@ -182,6 +219,7 @@ export function parseMachine(raw: unknown): Machine | null {
   return {
     name: name.trim(),
     nodes,
+    levels,
     distinctParts: new Set(nodes.map((n) => n.part)).size,
     contract: { interfaces: interfaces.length, withTolerance },
     interfaces,

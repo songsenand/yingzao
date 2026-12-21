@@ -544,6 +544,8 @@ export interface AssemblyCheckReport {
   insertionCoverage?: import('./insertions.ts').InsertionCoverage;
   /** Installation order: declared in the manifest or derived from the removal sequence. */
   assemblySequence?: import('./insertions.ts').AssemblySequenceReport;
+  /** Per-level hierarchy (root + subassembly units), each with its own order. */
+  assemblyLevels?: import('./insertions.ts').AssemblyLevelReport[];
   /** What those verdicts do and do not promise (straight/pose-only/not twist). */
   insertionScope?: string;
   /** Gap below which a pair counts as "near" in the undeclared-adjacency pass. */

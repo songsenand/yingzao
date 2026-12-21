@@ -10985,3 +10985,27 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-21 四项选择；`scripts/accept-whole-machine-sim.mjs`（纯 coverage 节点计数、子机构 run 不能顶替 brief.verify motion、全量 run 满足、audit exact claim 范围：错版本不过、恰等版本过、额外版本不过）；手摇发电机 r041 实测覆盖 4/26 归入功能仿真；`accept-delivery-audit`、`accept-evidence-core` 通过（`accept-verify` 的例外夹具补记 roberval 的整机 motion 缺口，因该例现在确有该 blocked finding）。
 
 **影响：** `src/shared/sim-coverage.ts`（新）、`src/host/delivery-audit.ts`（`scope:motion` 全量覆盖、`claim.versionIds` exact、finding 文案）、`scripts/accept-whole-machine-sim.mjs`（新并接入 `accept`）、`scripts/accept-verify.mjs`（roberval 例外夹具）、`src/client/panel.ts`（机器视图/导航/证据过滤/覆盖比）、`src/client/i18n.ts`（功能仿真/整机仿真与覆盖文案）、`sandbox/preview/entry.tsx` 与 `scripts/accept-ui.mjs`（`sim-split` 场景、导航断言）、文档同步。无 schema 变更；旧项目没有全量 motion run 时会显示整机 motion 缺口，这是新口径的预期结果。
+
+## 2026-12-21：分层装配：组件内独立装配 + 组件间总装（ASM-01）
+
+**触发条件：** 第 1 条（用户 2026-12-21 对 ASM-01 展示方向的逐项拍板）+ 第 4 条（影响装配检查报告、装配路径解析、零件台与装配播放器）。
+
+**要解决的问题：** `assembly-check` 报告把 root 与子装配层的插入结果合并成扁平 `insertions[]`，只保留 root 的 `assemblySequence`。客户端 `resolveAssemblyPlan` 只能读取平面步骤：turbofan 的 `r031` 有 55 个几何零件，root 报告只有 6 个安装步骤（engine/stand 宿主整体各一步 + 4 颗螺钉，49 个成员随宿主）；零件台显示 55 件、装配演示只有 6 步且没有分层信息。缺少的插件能力是：组件层（子装配）内可独立装配，再在 root / 父层做组件间装配并展示真实层级。
+
+**决策内容：**
+
+1. **层级范围**：先支持 root + root 直接子组件（`kind:"assembly"` 子节点）的两层模型；报告数据结构按树设计（带 `parent` / 层级 id），后续加深嵌套不需要推倒。历史示例不在本轮重写：turbofan 等旧数据继续作为旧报告 / 平面回退语料，能力用合成夹具验证（历史示例用于发现缺口，不作为改动障碍）。
+2. **检查器与报告职责**：检查器继续校验每一层的插入路径、`assemblySequence` 及 `blocked-until` 约束，**不改变交付门 / 覆盖规则 / motion 规则**。报告保留层级：每个层级有自己的顺序与插入行归属，同时保留向后兼容的 root 字段；缺少层级信息的旧报告标为 legacy，仍可按原有平面回退播放，不假装有子装配层级。
+3. **播放方式**：同时提供两种：
+   - **独立作用域播放**：装配页可在 `整机` 与每个子装配组件作用域之间切换，单独播放该作用域的内部顺序；
+   - **连续总装**：一条总时间轴先播放各组件内部装配（在组件自己的局部台面 / 坐标系内完成），再把装配好的组件搬到总装位执行组件间装配。
+   步骤列表按树显示：父步骤可展开组件内部的真实步骤 / 成员，步骤文案标清所属层级与来源（声明 / 检查推导 / 旧报告回退）。
+4. **零件台粒度**：契约零件台按装配步骤组分显示（可展开到全部几何零件节点），并标总数（如 `6 组 / 55 件`）；展开组内显示宿主与随宿主件 / 组件成员。不再把“平铺 55 件”与“6 个步骤”当作同一粒度而不解释。
+5. **旧报告（如 r031）**：继续允许播放 root 平面回退顺序，但步骤区域显著标 `顺序：旧报告回退（由拆卸顺序反推）`，提示重跑 `check_assembly` 才能得到逐层 `assemblySequence` 与组件内装配；没有层级字段时组件下钻禁用，不伪造组件内部步骤。
+6. **不修改历史示例**：`examples-next/turbofan-cutaway` 等保持当前内容；用合成嵌套契约夹具（两个组件 + root 零件）验证报告层级、独立作用域、连续总装与旧报告降级。示例以后统一重跑时会自然产生带层级的报告。
+
+**理由：** 用户明确倾向“每个组件（装配体）内可独立装配，然后组件和组件之间进行装配”，并选择“独立播放 + 连续总装都要”，连续总装时内部装配要在组件自己的局部台面完成后再搬到总装位；用户同时确认组件内部若仍按 `attachedTo` 分组就只表达整组装配，不应由 UI 编造内部零件步骤。组件内独立 + 组件间总装必须在数据上保留层级，否则客户端只能继续把 49 个随宿主件压进宿主步骤或伪造路径。交付门不改可避免把展示能力误当作新的证据义务。
+
+**依据：** 用户 2026-12-21 对 ASM-01 的四项答复；`docs/dev/ISSUES-2026-12-19.md` ASM-01 已核实事实（r031：55 parts / 6 declared / 49 grouped；无 `assemblySequence`）；`docs/dev/ASSEMBLY-VIEW-SPEC.md` §2 契约与报告顺序语义；`dsh-cad-harness/src/host/insertions.ts`（`checkManifestInsertionsDetailed` 原先合并子层结果）、`src/client/assembly-path.ts` / `playback.ts`（原先只读 root 顺序 + 扁平插入行）；验收：`accept-assembly-plan.mjs`（`resolveAssemblyTree` 层级/组件步骤/legacy/分组）、`accept-insert-path.mjs`（`assemblyLevels` + 行 `levelId` + tool 输出）、`accept-ui-assembly-hierarchy.mjs`（合成夹具：4 组/7 件、连续 8 步、组件 2 步、整机 4 步、步骤树折叠、时间轴终点回位）、`accept-ui-assembly-hierarchy` 与 `machine-contract`（旧语料 r031 分组/平面回退）。
+
+**影响：** `src/host/insertions.ts` / `assembly-check.ts` / `tools.ts` 与 `docs/TOOL-CONTRACTS.md`（`assemblyLevels` + `levelId`）、`src/client/assembly-path.ts`（层级计划与 legacy 回退）、`src/client/assembly-groups.ts`（新，步骤组）、`src/client/assembly.ts`（`levels` / 节点 `levelId`）、`src/client/playback.ts`（作用域切换、连续总装、组件局部台面、步骤树）、`src/client/bench-view.tsx` / `panel.ts`（零件台分组展开、装配页状态）、i18n、验收与文档。历史示例不改；交付门、覆盖规则、motion 规则不变。

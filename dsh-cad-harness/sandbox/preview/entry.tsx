@@ -2862,7 +2862,12 @@ if (q.get('assert') === 'machine-contract') {
       ? Math.round(sideChip.getBoundingClientRect().top - bgEl.getBoundingClientRect().bottom) : NaN;
     const sameRail = Boolean(viewEl && bgEl && /视图/.test(viewEl.textContent ?? '') && /背景/.test(bgEl.textContent ?? ''));
     (sideChip as HTMLElement | null)?.click();
-    const sideOpened = await waitFor(() => document.querySelectorAll('[data-bench-row]').length > 0, 4000);
+    const sideOpened = await waitFor(() => document.querySelectorAll('[data-bench-row]').length > 0
+      || document.querySelectorAll('[data-bench-group]').length > 0, 4000);
+    if (document.querySelectorAll('[data-bench-row]').length === 0) {
+      (document.querySelector('[data-bench-group]') as HTMLElement | null)?.click();
+      await waitFor(() => document.querySelectorAll('[data-bench-row]').length > 0, 3000);
+    }
     const sideRows = document.querySelectorAll('[data-bench-row]').length;
     const sidePanel = document.querySelector('[data-bench-side]') as HTMLElement | null;
     const openGap = sidePanel && bgEl
@@ -3075,6 +3080,180 @@ if (q.get('assert') === 'machine-contract') {
     const stage = document.getElementById('stage');
     if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
     pre.textContent = lines.join('\n');
+  })();
+}
+
+// ?assert=assembly-hierarchy — the composite fixture's two components
+// (engine/stand) expose grouped bench rows plus continuous and per-component
+// assembly scopes. The latest check report carries assemblyLevels.
+if (q.get('assert') === 'assembly-hierarchy') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`assembly hierarchy (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    const setSelect = async (sel: HTMLSelectElement, value: string): Promise<void> => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(sel, value);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 150));
+    };
+    const optionTexts = (): string[] => {
+      const sel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+      return sel ? Array.from(sel.options).map((o) => (o.textContent ?? '').trim()) : [];
+    };
+    const asmHook = () => {
+      const mount = Array.from(document.querySelectorAll('[data-playback-viewport] div'))
+        .find((d) => Boolean((d as any).__assembly)) as HTMLElement | undefined;
+      return (mount as any)?.__assembly;
+    };
+    await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="contract"]')), 12000);
+    (document.querySelector('[data-nav-id="contract"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-bench-mount]')), 15000);
+    await waitFor(() => Boolean(document.querySelector('[data-bench-side-toggle]')), 12000);
+    (document.querySelector('[data-bench-side-toggle]') as HTMLElement | null)?.click();
+    const groupsReady = await waitFor(() => document.querySelectorAll('[data-bench-group]').length > 0, 6000);
+    const groupEls = Array.from(document.querySelectorAll('[data-bench-group]')) as HTMLElement[];
+    const sideText = (document.querySelector('[data-bench-side]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    lines.push(`${groupsReady && groupEls.length === 4 ? 'PASS' : 'FAIL'}  bench shows 4 assembly step groups (${groupEls.length})`);
+    lines.push(`${/4 组 \/ 7 件/.test(sideText) ? 'PASS' : 'FAIL'}  bench summary reads 4 组 / 7 件: ${sideText.slice(0, 120)}`);
+    const firstGroup = groupEls[0];
+    (firstGroup as HTMLElement | null)?.click();
+    const groupExpanded = await waitFor(() => document.querySelectorAll('[data-bench-row]').length > 0, 4000);
+    const members = document.querySelectorAll('[data-bench-row]').length;
+    lines.push(`${groupExpanded && members === 2 ? 'PASS' : 'FAIL'}  expanding the engine group shows its 2 members (${members})`);
+    const assemblyBtn = document.querySelector('[data-bench-assembly]') as HTMLElement | null;
+    (assemblyBtn as HTMLElement | null)?.click();
+    const ready = await waitFor(() => Boolean(document.querySelector('[data-assembly-scope]'))
+      && (Boolean(document.querySelector('[data-assembly-hint]'))
+        || ((document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null)?.options.length ?? 0) === 8), 20000);
+    const hint = (document.querySelector('[data-assembly-hint]')?.textContent ?? '').trim();
+    const scopeSel = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
+    lines.push(`${ready && scopeSel ? 'PASS' : 'FAIL'}  assembly player exposes a scope selector${hint ? ` (hint: ${hint})` : ''}`);
+    const continuousOptions = optionTexts();
+    lines.push(`${continuousOptions.length === 8 ? 'PASS' : 'FAIL'}  continuous assembly lists 8 steps (${continuousOptions.length}: ${continuousOptions.slice(0, 2).join(' | ')})`);
+    lines.push(`${continuousOptions.some((t) => t.includes('机芯') && t.includes('转子')) ? 'PASS' : 'FAIL'}  continuous steps include engine internals`);
+    const stepsToggle = document.querySelector('[data-assembly-steps-toggle]') as HTMLElement | null;
+    (stepsToggle as HTMLElement | null)?.click();
+    const treeOpen = await waitFor(() => Boolean(document.querySelector('[data-assembly-tree]')), 4000);
+    const treeStepCount = document.querySelectorAll('[data-assembly-tree-step]').length;
+    const branches = Array.from(document.querySelectorAll('[data-assembly-tree-branch] [data-assembly-tree-toggle]')) as HTMLElement[];
+    lines.push(`${treeOpen && treeStepCount === 8 && branches.length === 2 ? 'PASS' : 'FAIL'}  step tree shows 8 steps with 2 expandable component branches (${treeStepCount} steps, ${branches.length} branches)`);
+    const firstBranch = branches[0];
+    (firstBranch as HTMLElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 100));
+    const collapsed = firstBranch?.getAttribute('aria-expanded') === 'false';
+    const treeStepCountAfter = document.querySelectorAll('[data-assembly-tree-step]').length;
+    lines.push(`${collapsed && treeStepCountAfter === 6 ? 'PASS' : 'FAIL'}  collapsing the engine branch hides its 2 internal steps (${treeStepCountAfter} remain)`);
+    (firstBranch as HTMLElement | null)?.click();
+    (document.querySelector('[data-assembly-tree-close]') as HTMLElement | null)?.click();
+    const hookBefore = asmHook();
+    const positionsBefore = hookBefore?.positions?.() ?? [];
+    const range = document.querySelector('[data-assembly-timeline]') as HTMLInputElement | null;
+    if (range) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(range, range.max);
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    const positionsAfter = hookBefore?.positions?.() ?? [];
+    const seated = hookBefore?.seatedPositions?.() ?? [];
+    const bySeated = new Map(seated.map((p: any) => [p.id, p.pos]));
+    let maxErr = 0;
+    let moved = false;
+    for (const p of positionsAfter) {
+      const target = bySeated.get(p.id);
+      if (!target) { maxErr = Infinity; continue; }
+      const err = Math.hypot(p.pos[0] - target[0], p.pos[1] - target[1], p.pos[2] - target[2]);
+      maxErr = Math.max(maxErr, err);
+      const before = positionsBefore.find((x: any) => x.id === p.id);
+      if (before && Math.hypot(before.pos[0] - p.pos[0], before.pos[1] - p.pos[1], before.pos[2] - p.pos[2]) > 1) moved = true;
+    }
+    lines.push(`${positionsAfter.length === 7 && maxErr < 0.5 && moved ? 'PASS' : 'FAIL'}  continuous timeline ends at the seated root poses (${positionsAfter.length} parts, max error ${maxErr.toFixed(2)}mm, moved ${moved})`);
+    if (scopeSel) {
+      await setSelect(scopeSel, 'unit:engine');
+      const engineReady = await waitFor(() => {
+        const s = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
+        const step = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+        return Boolean(s && s.value === 'unit:engine' && step && !step.disabled && step.options.length === 2);
+      }, 15000);
+      const engineOptions = optionTexts();
+      lines.push(`${engineReady && engineOptions.length === 2 && engineOptions.every((t) => t.includes('机芯'))
+        ? 'PASS' : 'FAIL'}  component scope plays only its own 2 internal steps (${engineOptions.join(' | ')})`);
+      const scopeNow = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
+      if (scopeNow) await setSelect(scopeNow, 'root');
+      const rootReady = await waitFor(() => {
+        const s = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
+        const step = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+        return Boolean(s && s.value === 'root' && step && !step.disabled && step.options.length === 4);
+      }, 15000);
+      const rootOptions = optionTexts();
+      lines.push(`${rootReady && rootOptions.length === 4 && rootOptions.some((t) => t.includes('机芯') && t.includes('组件'))
+        ? 'PASS' : 'FAIL'}  machine scope plays the 4 root steps with component labels (${rootOptions.join(' | ')})`);
+      const rootPositions = (asmHook() as any)?.positions?.() ?? [];
+      const distinct = new Set(rootPositions.map((p: any) => p.pos.map((v: number) => v.toFixed(1)).join(',')));
+      lines.push(`${rootPositions.length === 7 && distinct.size >= 5 ? 'PASS' : 'FAIL'}  machine scope separates components/stations and leaf start cells (${distinct.size} distinct part poses)`);
+    }
+    show();
+  })();
+}
+
+// ?assert=assembly-legacy — a flat report (no assemblyLevels/assemblySequence)
+// remains playable, says so prominently, and does not invent component scopes.
+if (q.get('assert') === 'assembly-legacy') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`assembly legacy fallback (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 12000);
+    (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-nav-id="contract"]')), 12000);
+    (document.querySelector('[data-nav-id="contract"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-bench-assembly]')), 15000);
+    (document.querySelector('[data-bench-assembly]') as HTMLElement | null)?.click();
+    const ready = await waitFor(() => Boolean(document.querySelector('[data-assembly-hint]'))
+      || ((document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null)?.options.length ?? 0) > 1, 20000);
+    const hint = (document.querySelector('[data-assembly-hint]')?.textContent ?? '').trim();
+    const stepSel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+    const options = stepSel ? stepSel.options.length : 0;
+    const legacy = document.querySelector('[data-assembly-legacy]') as HTMLElement | null;
+    const legacyText = (legacy?.textContent ?? '').trim();
+    const scope = document.querySelector('[data-assembly-scope]');
+    lines.push(`${ready && !hint && options > 1 ? 'PASS' : 'FAIL'}  flat report still plays (${options} steps${hint ? `; hint: ${hint}` : ''})`);
+    lines.push(`${legacy && /旧报告回退/.test(legacyText) ? 'PASS' : 'FAIL'}  legacy report is prominently labelled (${legacyText || 'missing'})`);
+    lines.push(`${!scope ? 'PASS' : 'FAIL'}  flat report exposes no invented component scope selector`);
+    const source = document.querySelector('[data-assembly-source]')?.getAttribute('data-assembly-source');
+    lines.push(`${source === 'legacy' ? 'PASS' : 'FAIL'}  active step source is legacy (${String(source)})`);
+    show();
   })();
 }
 

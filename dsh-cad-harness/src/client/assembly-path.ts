@@ -8,6 +8,8 @@ import * as THREE from 'three';
 /** One `insertions[]` row of the assembly check report (fields the client reads). */
 export interface ReportInsertion {
   part: string;
+  /** Assembly level whose direct child this step is (absent in legacy reports). */
+  levelId?: string;
   verdict: string;
   axis?: number[];
   axisWorld?: number[];
@@ -32,10 +34,19 @@ export interface ReportAssemblySequence {
   issues?: string[];
 }
 
+/** One level in the report's assembly hierarchy (root or a nested assembly unit). */
+export interface ReportAssemblyLevel {
+  id: string;
+  parent?: string;
+  children: string[];
+  assemblySequence?: ReportAssemblySequence;
+}
+
 export interface AssemblyCheckReportLike {
   insertions?: ReportInsertion[];
   printInPlace?: { a: string; b: string }[];
   assemblySequence?: ReportAssemblySequence;
+  assemblyLevels?: ReportAssemblyLevel[];
   overallStatus?: string;
 }
 
@@ -127,27 +138,44 @@ export interface AssemblyPlan {
   issues: string[];
 }
 
-/**
- * Resolve the installation order and per-part motions.
- * The report's `assemblySequence` (declared or check-derived) is authoritative;
- * only a report that predates that field falls back to the removal-order
- * relation in `insertions[]` (marked `legacy` so the UI can say so).
- */
-export function resolveAssemblyPlan(
-  report: AssemblyCheckReportLike,
-  nodeIds: readonly string[],
-  boxes?: ReadonlyMap<string, THREE.Box3>,
+/** A level's plan plus the tree needed to play component-internal assembly. */
+export interface AssemblyLevelPlan extends AssemblyPlan {
+  /** Manifest root id or the subassembly node id of this level. */
+  id: string;
+  parent?: string;
+  /** Direct child node ids (parts and subassembly units) at this level. */
+  children: string[];
+  /** Direct leaf-part children at this level. */
+  parts: string[];
+  /** All leaf part node ids under this level (including nested units). */
+  leafIds: string[];
+  /** Child levels keyed by the subassembly node id (tree-ready). */
+  units: Record<string, AssemblyLevelPlan>;
+  /** True when this plan came from the report's per-level metadata. */
+  hierarchical: boolean;
+}
+
+export interface AssemblyTreePlan {
+  root: AssemblyLevelPlan;
+  /** True when the report carried per-level metadata and rows assigned to levels. */
+  hierarchical: boolean;
+  /** Every level in DFS order (root first). */
+  levels: AssemblyLevelPlan[];
+}
+
+function resolveRows(
+  rows: ReportInsertion[],
+  sequence: ReportAssemblySequence | undefined,
+  boxOf: (id: string) => THREE.Box3 | undefined,
 ): AssemblyPlan {
-  const known = new Set(nodeIds);
-  const rows = (report.insertions ?? []).filter((r) => known.has(r.part));
   const motionById = new Map<string, MotionPath>();
   const unavailable: AssemblyPlan['unavailable'] = [];
   for (const r of rows) {
-    const motion = motionFromInsertion(r, boxes?.get(r.part));
+    const motion = motionFromInsertion(r, boxOf(r.part));
     if (motion) motionById.set(r.part, motion);
     else unavailable.push({ nodeId: r.part, verdict: r.verdict, ...(r.reason ? { reason: r.reason } : {}) });
   }
-  const seq = report.assemblySequence;
+  const seq = sequence;
   const issues = Array.isArray(seq?.issues) ? seq.issues.slice() : [];
   let source: AssemblyPlan['source'];
   let order: string[] = [];
@@ -182,4 +210,137 @@ export function resolveAssemblyPlan(
     steps.push({ nodeId: id, motion });
   }
   return { source, steps, unavailable, issues };
+}
+
+/**
+ * Resolve the assembly plan as a tree.
+ *
+ * New reports carry `assemblyLevels[]` and assign every insertion row to a
+ * level with `levelId`. Each level gets its own sequence/motions; a component
+ * node's own insertion row is one step at the parent level while its children
+ * are steps at its own level. Old reports without level metadata fall back to
+ * a single legacy root level (same behavior as `resolveAssemblyPlan`).
+ */
+export function resolveAssemblyTree(
+  report: AssemblyCheckReportLike,
+  nodeIds: readonly string[],
+  boxes?: ReadonlyMap<string, THREE.Box3>,
+): AssemblyTreePlan {
+  const allLevels = Array.isArray(report.assemblyLevels) ? report.assemblyLevels : [];
+  const levelMap = new Map(allLevels.filter((l) => l && typeof l.id === 'string').map((l) => [l.id, l]));
+  const rows = report.insertions ?? [];
+  const leafKnown = new Set(nodeIds);
+  const hasLevelRows = allLevels.length > 0 && (rows.length === 0 || rows.some((r) => typeof r.levelId === 'string'));
+  const rootMeta = allLevels.find((l) => !l.parent) ?? allLevels[0];
+
+  if (!hasLevelRows || !rootMeta) {
+    const plan = resolveRows(
+      rows.filter((r) => leafKnown.has(r.part)),
+      report.assemblySequence,
+      (id) => boxes?.get(id),
+    );
+    const root: AssemblyLevelPlan = {
+      ...plan,
+      id: rootMeta?.id ?? 'root',
+      children: [...nodeIds],
+      parts: [...nodeIds],
+      leafIds: [...nodeIds],
+      units: {},
+      hierarchical: false,
+    };
+    return { root, hierarchical: false, levels: [root] };
+  }
+
+  const boxMemo = new Map<string, THREE.Box3 | undefined>();
+  const boxOf = (id: string, stack: Set<string> = new Set()): THREE.Box3 | undefined => {
+    if (boxMemo.has(id)) return boxMemo.get(id);
+    const direct = boxes?.get(id);
+    if (direct) {
+      boxMemo.set(id, direct);
+      return direct;
+    }
+    const meta = levelMap.get(id);
+    if (!meta || stack.has(id)) return undefined;
+    stack.add(id);
+    let union: THREE.Box3 | undefined;
+    for (const child of Array.isArray(meta.children) ? meta.children : []) {
+      const b = boxOf(child, stack);
+      if (b) union = union ? union.union(b) : b.clone();
+    }
+    stack.delete(id);
+    boxMemo.set(id, union);
+    return union;
+  };
+
+  const visited = new Set<string>();
+  const build = (meta: ReportAssemblyLevel, parent: string | undefined): AssemblyLevelPlan => {
+    const id = meta.id;
+    visited.add(id);
+    const levelRows = rows
+      .filter((r) => r.levelId === id || (parent === undefined && r.levelId === undefined))
+      .filter((r) => leafKnown.has(r.part) || (levelMap.has(r.part) && r.part !== rootMeta.id));
+    const plan = resolveRows(
+      levelRows,
+      meta.assemblySequence ?? (parent === undefined ? report.assemblySequence : undefined),
+      (partId) => boxOf(partId),
+    );
+    const children = Array.isArray(meta.children) ? meta.children : [];
+    const units: Record<string, AssemblyLevelPlan> = {};
+    const parts: string[] = [];
+    const leafIds: string[] = [];
+    const addLeaf = (leaf: string): void => {
+      if (!leafIds.includes(leaf)) leafIds.push(leaf);
+    };
+    for (const child of children) {
+      const subMeta = levelMap.get(child);
+      if (subMeta && child !== id && !visited.has(child)) {
+        const sub = build(subMeta, id);
+        units[child] = sub;
+        for (const leaf of sub.leafIds) addLeaf(leaf);
+      } else {
+        parts.push(child);
+        addLeaf(child);
+      }
+    }
+    const level: AssemblyLevelPlan = {
+      ...plan,
+      id,
+      ...(parent !== undefined ? { parent } : {}),
+      children,
+      parts,
+      leafIds,
+      units,
+      hierarchical: true,
+    };
+    return level;
+  };
+
+  const root = build(rootMeta, undefined);
+  const levels: AssemblyLevelPlan[] = [];
+  const collect = (level: AssemblyLevelPlan): void => {
+    levels.push(level);
+    for (const child of Object.values(level.units)) collect(child);
+  };
+  collect(root);
+  return { root, hierarchical: true, levels };
+}
+
+/**
+ * Resolve the installation order and per-part motions.
+ * The report's `assemblySequence` (declared or check-derived) is authoritative;
+ * only a report that predates that field falls back to the removal-order
+ * relation in `insertions[]` (marked `legacy` so the UI can say so).
+ */
+export function resolveAssemblyPlan(
+  report: AssemblyCheckReportLike,
+  nodeIds: readonly string[],
+  boxes?: ReadonlyMap<string, THREE.Box3>,
+): AssemblyPlan {
+  const { root } = resolveAssemblyTree(report, nodeIds, boxes);
+  return {
+    source: root.source,
+    steps: root.steps,
+    unavailable: root.unavailable,
+    issues: root.issues,
+  };
 }

@@ -4914,3 +4914,15 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 - **交付门**：`delivery-audit` 的 `scope:motion`（来自 `brief.verify: motion` 或运动接口派生）要求一条 PASS motion/physics run 覆盖全部几何节点版本（`versionMode: 'all'`）；部分覆盖不能消除 `verify-required-motion`。显式 `claim.versionIds` 在 `verify` 与 `delivery-audit` 都按 `exact` 范围求值；audit 仅在 claim 未写 `versionIds` 时回退到 `newestVersions + any`。`claim-without-evidence` 文案点明 claim 范围。
 - **机器页**：顶部导航机器条目 = 整机演示 / 契约和装配 / 功能仿真 / 整机仿真（有 sim run 时两者都出现）。`machineView` 共 `overview / contract / replay / wholeSim`；`replay` 只列未覆盖全部几何节点的 sim run（功能仿真，标 `功能 n/N`），`wholeSim` 只列覆盖全部节点的 sim run（整机仿真，标 `整机 n/N`）；无整机 run 时显示覆盖要求的空态。证据页签过滤 chip 也拆为功能仿真/整机仿真，sim 证据行带 `data-sim-coverage` 与可见 `n/N` 标签。下方列表仍是说明列表，只由顶部 `data-machine-sim-run` 选择器或导航选择 run；`machineReplayRun` 只在对应视图的列表内解析。
 - **验收**：`accept-whole-machine-sim.mjs`（覆盖纯函数、子机构不能顶替整机 motion、全量 run 满足、audit 的 exact claim 范围四种情形）；`accept-ui.mjs sim-split`（导航拆分、两处 `n/N`、证据过滤 chip 与覆盖面）；既有 `machine / machine-tabs / replay-selector` 导航断言同步接受整机仿真。
+
+## 44. 分层装配：组件内独立装配 + 组件间总装（2026-12-21，ASM-01）
+
+**数据与报告。** `assembly-check` 报告新增 `assemblyLevels[]`：每一层（root 或子装配节点）记录 `id`、可选 `parent`、`children`（直接子节点 id）和该层自己的 `assemblySequence`；每条 `insertions[]` 行带 `levelId`（该步骤属于哪个层的直接子节点）。root 的 `assemblySequence` 字段保留以兼容旧消费者；旧报告没有层级字段时，`resolveAssemblyTree` / `resolveAssemblyPlan` 回退为单一 root 平面计划并标 `legacy`。检查器继续校验每一层的路径/顺序/覆盖与 `blocked-until` 约束；交付门、覆盖与 motion 规则不变。
+
+**客户端计划。** `src/client/assembly-path.ts` 的 `resolveAssemblyTree` 返回 `AssemblyLevelPlan` 树：每层保留自己的 `source / steps / unavailable / issues`，组件节点在父层是一条 `group` 步骤、在子层有内部步骤；组件步骤的 motion 以所有叶子的联合包围盒计算。`assembly-groups.ts` 从同一树生成契约零件台的步骤组（组件组包含全部后代零件；host 组包含 `attachedTo` 成员；未落在任何步骤的节点归“其他”），标签和计数由 UI 格式化。
+
+**装配视图（`AssemblyPlaybackView`）。** 有层级报告时提供范围选择 `data-assembly-scope`：`连续总装`（先所有组件内部步骤，再 root 组件间步骤）/ `整机（组件间）`（只播 root 步骤，组件按预装体）/ 每个组件（只显示并播放该组件的内部步骤）。连续总装与整机范围给 root 和各组件建立局部装配台（`makeAssemblyTable`）；组件内部在自己的局部台面上从局部起步网格装配，完成后整体沿父层路径搬到主装配台。`data-assembly-steps-toggle` 打开步骤树 `data-assembly-tree`，组件分支 `data-assembly-tree-toggle` 可展开/收起真实的内部步骤，点击步骤跳转时间轴。旧报告仍按原平面/时间轴播放，并在数据行显示 `data-assembly-legacy` 的旧报告回退说明与原有 `顺序：旧报告回退`。
+
+**契约零件台。** `ContractBench` 侧栏接收步骤组：标题显示 `N 组 / M 件`，每组 `data-bench-group` 可展开到组内零件行（`data-bench-row`），组件/宿主/其他分组标签区分；3D 台面继续显示全部几何节点，不伪造未声明的路径。
+
+**验收。** `accept-assembly-plan.mjs`（层级解析、组件内部顺序/叶子集合、组件 motion 使用联合盒、legacy 回退、步骤分组）；`accept-insert-path.mjs`（`assemblyLevels` 与行 `levelId`、tool 输出）；`accept-ui-assembly-hierarchy.mjs` + `accept-ui.mjs assembly-hierarchy`（4 组 / 7 件、展开 2 件、连续 8 步、组件内部 2 步、整机 4 步、步骤树折叠、连续时间轴终点回到整机就位）；`accept-machine.mjs`（`parseMachine` 的层级读取）。

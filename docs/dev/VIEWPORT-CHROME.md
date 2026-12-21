@@ -206,3 +206,19 @@
   可见覆盖标签。
 - 这与 `brief.verify: motion` 的交付要求一致：整机 motion 必须由全量覆盖的 PASS motion/physics
   run 满足，子机构 motion claim 不能顶替整机 scope（见 `docs/DECISION-LOG.md` 2026-12-21 EVID-01）。
+
+### 11.6 装配视图的分层与步骤组（2026-12-21，ASM-01）
+
+- **契约零件台**：当检查报告有可播放装配步骤时，右侧零件列表按装配步骤组分显示，标题显示
+  `N 组 / M 件`；点击组行展开到组内零件行。3D 台面仍画出全部几何节点，不隐藏未声明的路径；
+  步骤组只改变列表的阅读粒度。
+- **装配视图**：有 `assemblyLevels` 的检查报告提供 `data-assembly-scope` 范围选择：连续总装 /
+  整机（组件间）/ 每个组件内部。连续总装先把每个组件在其局部装配台完成内部步骤，再把组件搬到
+  主装配台完成组件间步骤；组件范围只显示并播放该组件的内部步骤。步骤树
+  （`data-assembly-steps-toggle` → `data-assembly-tree`）按层展开真实内部步骤，点击步骤跳到对应
+  时间轴位置；不编造报告里没有的步骤。
+- **旧报告**：没有 `assemblyLevels` / 行级 `levelId` 时继续按 root 平面回退播放，并在数据行用
+  `data-assembly-legacy` 显著提示“旧报告回退；重跑检查可获得组件内装配”，不提供伪层级。
+- **验收**：`accept-ui-assembly-hierarchy.mjs`（生成 root + engine/stand 夹具，验证 `4 组 / 7 件`、
+  展开组、连续 8 步、组件内部 2 步、整机 4 步、步骤树折叠，以及连续总装终点回到整机就位）；
+  既有 `machine-contract` 在旧语料 r031 上验证分组/平面回退不回归。

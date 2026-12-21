@@ -40,6 +40,19 @@ check(m?.name === 'toy-pan-balance 玩具托盘天平', 'the machine keeps the m
 check(m?.nodes.length === 4, 'nested assemblies contribute their nodes (4)', String(m?.nodes.length));
 check(m?.distinctParts === 3, 'duplicate instances count once in distinctParts (3)', String(m?.distinctParts));
 check(m?.nodes.filter((n) => n.part === '吊架').length === 2, 'two hanger INSTANCES stay two nodes');
+check(m?.levels.length === 3 &&
+  m.levels[0]?.id === 'machine' && !m.levels[0]?.parent &&
+  m.levels[0]?.children.join(',') === 'base,beamGroup,emptyGroup' &&
+  m.levels[1]?.id === 'beamGroup' && m.levels[1]?.parent === 'machine' &&
+  m.levels[1]?.children.join(',') === 'beam,stirrupL,stirrupR' &&
+  m.levels[2]?.id === 'emptyGroup' && m.levels[2]?.children.length === 0,
+  'the manifest assembly levels are kept as a tree (root + nested + empty)',
+  JSON.stringify(m?.levels));
+check(m?.nodes[0]?.levelId === 'machine' &&
+  m?.nodes.find((n) => n.id === 'beam')?.levelId === 'beamGroup' &&
+  m?.nodes.find((n) => n.id === 'stirrupL')?.levelId === 'beamGroup',
+  'each part node says which assembly level directly owns it',
+  JSON.stringify(m?.nodes.map((n) => [n.id, n.levelId])));
 check(m?.nodes[0]?.version === 'v001', 'a node keeps its pinned version', String(m?.nodes[0]?.version));
 // The whole-machine 3D preview needs the authored placement, not just the name.
 const beam = m?.nodes.find((n) => n.part === '横梁');

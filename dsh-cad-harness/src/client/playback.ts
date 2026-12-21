@@ -29,7 +29,11 @@ import {
 import { withProject } from './project';
 import { placementEuler } from './placement';
 import { hintsFromCheck, planExplosion } from './explode';
-import { resolveAssemblyPlan, type AssemblyPlan, type AssemblyCheckReportLike, type MotionPath } from './assembly-path.ts';
+import {
+  resolveAssemblyPlan, resolveAssemblyTree,
+  type AssemblyPlan, type AssemblyCheckReportLike, type AssemblyLevelPlan, type AssemblyTreePlan, type MotionPath,
+  type ReportAssemblyLevel,
+} from './assembly-path.ts';
 import { groundPadding, type BenchGroundLayout, type BenchTable } from './contract-bench';
 import { disposeAssemblyTable, makeAssemblyTable } from './assembly-table';
 import { sharedMeshCache } from './mesh-cache';
@@ -2255,6 +2259,8 @@ export interface PartSpec {
   name: string;
   /** Manifest / report node id when it differs from the display name (path rows key on it). */
   nodeId?: string;
+  /** Assembly level node id that directly owns this part. */
+  levelId?: string;
   /** Host node id when this part is a group member (moves with the host). */
   attachedTo?: string;
   /** Absolute URL (already `withProject`-wrapped by the caller). */
@@ -2838,6 +2844,8 @@ type AssemblyRecord = {
   localCenter: THREE.Vector3;
 };
 
+type AssemblyMotionRecord = Omit<AssemblyRecord, 'mesh'>;
+
 interface InsertLens {
   travelLen: number;
   twistLen: number;
@@ -2871,6 +2879,19 @@ interface AssemblyTimeline {
   total: number;
   benchScale: number;
   targetScale: number;
+  /** Present for reports with assemblyLevels: per-leaf pose drivers in timeline order. */
+  leafEntries?: Map<string, HierLeafEntry[]>;
+  hierarchical?: boolean;
+}
+
+interface HierLeafEntry {
+  stepIndex: number;
+  /** Final-pose frame the driver/body was resolved in. */
+  driver: AssemblyMotionRecord;
+  /** Body member's final pose in that same frame. */
+  memberBasePos: THREE.Vector3;
+  memberBaseQuat: THREE.Quaternion;
+  timing: AssemblyStepTiming;
 }
 
 function assemblyPoseCenter(localCenter: THREE.Vector3, pose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number }): THREE.Vector3 {
@@ -2895,7 +2916,7 @@ function assemblyBoxAtPose(
   return rawBox.clone().applyMatrix4(m);
 }
 
-function insertLensFor(rec: AssemblyRecord, m: MotionPath, targetScale: number): InsertLens {
+function insertLensFor(rec: AssemblyMotionRecord, m: MotionPath, targetScale: number): InsertLens {
   const travelLen = Math.abs(m.span);
   const twistRadius = rec.rawBox.getSize(new THREE.Vector3()).length() / 2 * targetScale;
   const twistLen = m.twist ? Math.abs(THREE.MathUtils.degToRad(m.twist.angleDeg)) * twistRadius : 0;
@@ -2912,7 +2933,7 @@ function insertLensFor(rec: AssemblyRecord, m: MotionPath, targetScale: number):
  * bounding-sphere arc length so a rotation is not instantaneous.
  */
 function insertPoseAt(
-  rec: AssemblyRecord,
+  rec: AssemblyMotionRecord,
   m: MotionPath,
   lens: InsertLens,
   q: number,
@@ -2958,7 +2979,7 @@ function insertPoseAt(
 }
 
 function poseAtStepLocal(
-  rec: AssemblyRecord,
+  rec: AssemblyMotionRecord,
   timing: AssemblyStepTiming,
   local: number,
 ): { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } {
@@ -2983,6 +3004,47 @@ function poseAtStepLocal(
   return insertPoseAt(rec, timing.motion, timing.lens, q, timing.targetScale);
 }
 
+/** Build one step's display timing from its driver's final pose and start pose. */
+function buildAssemblyStepTiming(
+  host: AssemblyMotionRecord,
+  m: MotionPath,
+  groundPose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } | null,
+  opts: { targetScale: number; flightScale: number; assemblyDiag: number; cursor: number; stepKey?: string },
+): { timing: AssemblyStepTiming; cursor: number } {
+  const lens = insertLensFor(host, m, opts.targetScale);
+  const pPose = insertPoseAt(host, m, lens, 0, opts.targetScale);
+  const pCenter = assemblyPoseCenter(host.localCenter, pPose);
+  const seatCenter = assemblyPoseCenter(host.localCenter, {
+    pos: host.basePos, quat: host.baseQuat, scale: opts.targetScale,
+  });
+  const rotatedSize = host.rawBox.clone()
+    .applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(host.baseQuat))
+    .getSize(new THREE.Vector3());
+  const extentAlongDir = Math.abs(m.dir.x) * rotatedSize.x
+    + Math.abs(m.dir.y) * rotatedSize.y
+    + Math.abs(m.dir.z) * rotatedSize.z;
+  const minStart = Math.max(
+    opts.targetScale * m.span,
+    1.5 * opts.flightScale * extentAlongDir,
+    0.25 * opts.assemblyDiag,
+  );
+  const pAlong = pCenter.clone().sub(seatCenter).dot(m.dir);
+  let leadLen = Math.max(0, minStart - pAlong);
+  if (opts.targetScale < 1) leadLen = Math.max(leadLen, minStart * 0.25);
+  const fCenter = pCenter.clone().addScaledVector(m.dir, leadLen);
+  const fQuat = pPose.quat.clone();
+  const groundCenter = groundPose ? assemblyPoseCenter(host.localCenter, groundPose) : null;
+  const flyLen = groundCenter ? groundCenter.distanceTo(fCenter) : 0;
+  const totalLen = Math.max(flyLen + leadLen + lens.insertLen, 1e-6);
+  const timing: AssemblyStepTiming = {
+    nodeId: opts.stepKey ?? host.nodeId,
+    start: opts.cursor, end: opts.cursor + totalLen, flyLen, leadLen, insertLen: lens.insertLen,
+    lens, motion: m, flightScale: opts.flightScale, targetScale: opts.targetScale,
+    fCenter, fQuat, pCenter, groundPose, groundCenter,
+  };
+  return { timing, cursor: opts.cursor + totalLen };
+}
+
 function assemblyFollowerPose(
   rec: AssemblyRecord,
   host: AssemblyRecord,
@@ -2992,6 +3054,513 @@ function assemblyFollowerPose(
   const quat = deltaQ.clone().multiply(rec.baseQuat);
   const pos = hostPose.pos.clone().add(rec.basePos.clone().sub(host.basePos).applyQuaternion(deltaQ));
   return { pos, quat, scale: hostPose.scale };
+}
+
+interface StationGridShape {
+  cols: number;
+  cellW: number;
+  cellD: number;
+  width: number;
+  depth: number;
+}
+
+function stationGridShape(
+  ids: readonly string[],
+  byId: ReadonlyMap<string, AssemblyRecord>,
+  scale: number,
+): StationGridShape {
+  const n = Math.max(ids.length, 1);
+  const gap = 12 * scale;
+  let maxW = 16 * scale;
+  let maxD = 16 * scale;
+  for (const id of ids) {
+    const rec = byId.get(id);
+    if (!rec) continue;
+    const sz = rec.rawBox.getSize(new THREE.Vector3());
+    maxW = Math.max(maxW, sz.x * scale);
+    maxD = Math.max(maxD, sz.y * scale);
+  }
+  const cols = Math.max(1, Math.min(ids.length || 1, Math.ceil(Math.sqrt(n * 1.6))));
+  const cellW = maxW + gap;
+  const cellD = maxD + gap;
+  return {
+    cols,
+    cellW,
+    cellD,
+    width: cols * cellW,
+    depth: Math.ceil(n / cols) * cellD,
+  };
+}
+
+/** Lay a component/root leaf grid above (main bench) or below (local station) an anchor. */
+function layoutStationCells(
+  ids: readonly string[],
+  byId: ReadonlyMap<string, AssemblyRecord>,
+  scale: number,
+  centerX: number,
+  anchorY: number,
+  side: 'above' | 'below',
+): { cells: Map<string, { x: number; y: number }>; box: THREE.Box3 } {
+  if (ids.length === 0) {
+    return {
+      cells: new Map(),
+      box: new THREE.Box3(new THREE.Vector3(centerX, anchorY, 0), new THREE.Vector3(centerX, anchorY, 0)),
+    };
+  }
+  const shape = stationGridShape(ids, byId, scale);
+  const cells = new Map<string, { x: number; y: number }>();
+  ids.forEach((id, i) => {
+    const col = i % shape.cols;
+    const row = Math.floor(i / shape.cols);
+    const x = centerX - shape.width / 2 + (col + 0.5) * shape.cellW;
+    const y = side === 'above'
+      ? anchorY + (row + 0.5) * shape.cellD
+      : anchorY - (row + 0.5) * shape.cellD;
+    cells.set(id, { x, y });
+  });
+  const minX = centerX - shape.width / 2;
+  const maxX = centerX + shape.width / 2;
+  const minY = side === 'above' ? anchorY : anchorY - shape.depth;
+  const maxY = side === 'above' ? anchorY + shape.depth : anchorY;
+  return {
+    cells,
+    box: new THREE.Box3(new THREE.Vector3(minX, minY, 0), new THREE.Vector3(maxX, maxY, 0)),
+  };
+}
+
+interface AssemblyStation {
+  levelId: string;
+  table: BenchTable;
+  /** Root-display translation that puts this component on its own local table. */
+  shift: THREE.Vector3;
+  cells: Map<string, { x: number; y: number }>;
+  /** Table + start-cell footprint, for framing/visibility. */
+  box: THREE.Box3;
+  tableGroup: THREE.Group | null;
+}
+
+interface HierarchyStepInfo {
+  levelId: string;
+  levelLabel: string;
+  levelStep: number;
+  levelTotal: number;
+  nodeId: string;
+  name: string;
+  kind: 'leaf' | 'group';
+  groupCount?: number;
+  source: AssemblyPlan['source'];
+  motion: MotionPath;
+}
+
+interface HierarchyBuildResult {
+  plan: AssemblyPlan;
+  timeline: AssemblyTimeline;
+  meta: HierarchyStepInfo[];
+  tables: THREE.Group[];
+  frame: THREE.Box3;
+  groundBounds: { minX: number; maxX: number; minY: number; maxY: number };
+}
+
+function buildHierarchyAnimation(opts: {
+  scene: THREE.Scene;
+  records: AssemblyRecord[];
+  tree: AssemblyTreePlan;
+  targetScale: number;
+  offset: THREE.Vector3;
+  ground: BenchGroundLayout | null;
+  mode: string;
+  levelName: (id: string) => string;
+  rootLabel: string;
+  attached: ReadonlyMap<string, string>;
+}): HierarchyBuildResult | null {
+  const { records, tree, targetScale, mode } = opts;
+  const byId = new Map(records.map((r) => [r.nodeId, r]));
+  const rootPlan = tree.root;
+  const rootOffset = opts.offset.clone();
+  const s = opts.ground?.scale && opts.ground.scale > 0 ? opts.ground.scale : 1;
+  const flightScale = Math.max(1, targetScale);
+  const tableBox = (t: BenchTable): THREE.Box3 => new THREE.Box3(
+    new THREE.Vector3(t.x - t.side / 2, t.y - t.side / 2, 0),
+    new THREE.Vector3(t.x + t.side / 2, t.y + t.side / 2, 0),
+  );
+  const unionRecords = (list: AssemblyRecord[]): THREE.Box3 => {
+    const b = new THREE.Box3();
+    for (const r of list) b.union(r.box);
+    return b;
+  };
+
+  const rootBoxNow = unionRecords(records);
+  if (rootBoxNow.isEmpty()) return null;
+  let mainTable: BenchTable;
+  if (opts.ground?.table) mainTable = opts.ground.table;
+  else {
+    const size = rootBoxNow.getSize(new THREE.Vector3());
+    const side = Math.max(120, Math.max(size.x, size.y) * 1.2);
+    mainTable = { x: 0, y: 0, side };
+    const c = rootBoxNow.getCenter(new THREE.Vector3());
+    const fix = new THREE.Vector3(-c.x, -c.y, -rootBoxNow.min.z);
+    rootOffset.add(fix);
+    for (const rec of records) {
+      rec.basePos.add(fix);
+      rec.box.translate(fix);
+      rec.mesh.position.copy(rec.basePos);
+    }
+    rootBoxNow.translate(fix);
+  }
+
+  const followersByRoot = new Map<string, AssemblyRecord[]>();
+  for (const rec of records) {
+    let driver = rec.nodeId;
+    for (let guard = 0; guard < 16 && opts.attached.get(driver); guard++) driver = opts.attached.get(driver)!;
+    const list = followersByRoot.get(driver) ?? [];
+    list.push(rec);
+    followersByRoot.set(driver, list);
+  }
+
+  const componentLeafIds = new Set<string>();
+  for (const plan of Object.values(rootPlan.units)) for (const id of plan.leafIds) componentLeafIds.add(id);
+  const rootLeafRecs = records.filter((r) => !componentLeafIds.has(r.nodeId));
+
+  interface StationInfo {
+    id: string;
+    plan: AssemblyLevelPlan;
+    leaves: AssemblyRecord[];
+    box: THREE.Box3;
+    side: number;
+    shape: StationGridShape;
+    table: BenchTable;
+    shift: THREE.Vector3;
+    cells: Map<string, { x: number; y: number }>;
+    stationBox: THREE.Box3;
+    tableGroup: THREE.Group | null;
+  }
+  const gap = 64;
+  const infos: StationInfo[] = [];
+  for (const [id, plan] of Object.entries(rootPlan.units)) {
+    const leaves = plan.leafIds.map((leaf) => byId.get(leaf)).filter((r): r is AssemblyRecord => Boolean(r));
+    if (leaves.length === 0) continue;
+    const box = unionRecords(leaves);
+    const size = box.getSize(new THREE.Vector3());
+    const side = Math.max(80, 1.18 * Math.max(size.x, size.y));
+    const shape = stationGridShape(leaves.map((r) => r.nodeId), byId, s);
+    infos.push({
+      id, plan, leaves, box, side, shape,
+      table: { x: 0, y: 0, side },
+      shift: new THREE.Vector3(),
+      cells: new Map(),
+      stationBox: new THREE.Box3(),
+      tableGroup: null,
+    });
+  }
+  const totalW = infos.reduce((sum, info) => sum + Math.max(info.side, info.shape.width), 0)
+    + gap * Math.max(0, infos.length - 1);
+  let cursorX = mainTable.x - totalW / 2;
+  const rowTop = mainTable.y - mainTable.side / 2 - gap;
+  for (const info of infos) {
+    const workW = Math.max(info.side, info.shape.width);
+    const cx = cursorX + workW / 2;
+    const table: BenchTable = { x: cx, y: rowTop - info.side / 2, side: info.side };
+    const c = info.box.getCenter(new THREE.Vector3());
+    const shift = new THREE.Vector3(cx - c.x, table.y - c.y, -info.box.min.z);
+    const layout = layoutStationCells(info.leaves.map((r) => r.nodeId), byId, s, cx, table.y - info.side / 2 - 36, 'below');
+    const sb = tableBox(table);
+    sb.union(layout.box);
+    for (const leaf of info.leaves) sb.union(leaf.box.clone().translate(shift));
+    info.table = table;
+    info.shift = shift;
+    info.cells = layout.cells;
+    info.stationBox = sb;
+    cursorX += workW + gap;
+  }
+  const rootLayout = layoutStationCells(
+    rootLeafRecs.map((r) => r.nodeId), byId, s, mainTable.x, mainTable.y + mainTable.side / 2 + 36, 'above',
+  );
+  const workspaceBox = tableBox(mainTable);
+  workspaceBox.union(rootLayout.box);
+  for (const info of infos) workspaceBox.union(info.stationBox);
+
+  const tables: THREE.Group[] = [];
+  const addTable = (table: BenchTable, label: string): THREE.Group => {
+    const g = makeAssemblyTable(table, label);
+    opts.scene.add(g);
+    tables.push(g);
+    return g;
+  };
+  const modeUnit = mode.startsWith('unit:') ? mode.slice('unit:'.length) : null;
+  const mainTableGroup = addTable(mainTable, tr('bench.assemblyTable'));
+  mainTableGroup.visible = !modeUnit;
+  for (const info of infos) {
+    const g = addTable(info.table, tr('ui.assembly.localTable', { name: opts.levelName(info.id) }));
+    g.visible = !modeUnit || modeUnit === info.id;
+    info.tableGroup = g;
+  }
+  const visibleLeafIds = modeUnit
+    ? new Set(infos.find((info) => info.id === modeUnit)?.plan.leafIds ?? [])
+    : null;
+  for (const rec of records) rec.mesh.visible = !visibleLeafIds || visibleLeafIds.has(rec.nodeId);
+
+  const stationByLevel = new Map<string, StationInfo>();
+  const registerNested = (plan: AssemblyLevelPlan, rootInfo: StationInfo): void => {
+    stationByLevel.set(plan.id, rootInfo);
+    for (const child of Object.values(plan.units)) registerNested(child, rootInfo);
+  };
+  for (const info of infos) registerNested(info.plan, info);
+
+  const rootDisplayBox = unionRecords(records);
+  interface LevelCtx {
+    levelId: string;
+    shift: THREE.Vector3;
+    cells: Map<string, { x: number; y: number }>;
+    diag: number;
+    station: StationInfo | null;
+  }
+  const rootCtx: LevelCtx = {
+    levelId: rootPlan.id,
+    shift: new THREE.Vector3(),
+    cells: rootLayout.cells,
+    diag: rootDisplayBox.getSize(new THREE.Vector3()).length(),
+    station: null,
+  };
+  const ctxForLevel = (levelId: string): LevelCtx => {
+    const station = stationByLevel.get(levelId);
+    if (!station) return rootCtx;
+    return {
+      levelId,
+      shift: station.shift,
+      cells: station.cells,
+      diag: station.box.getSize(new THREE.Vector3()).length(),
+      station,
+    };
+  };
+
+  const timings: (AssemblyStepTiming | null)[] = [];
+  const drivers: (AssemblyMotionRecord | null)[] = [];
+  const meta: HierarchyStepInfo[] = [];
+  const leafEntries = new Map<string, HierLeafEntry[]>();
+  let cursor = 0;
+  const addLeafEntry = (
+    member: AssemblyRecord,
+    stepIndex: number,
+    driver: AssemblyMotionRecord,
+    timing: AssemblyStepTiming,
+    memberBasePos: THREE.Vector3,
+    memberBaseQuat: THREE.Quaternion,
+  ): void => {
+    const list = leafEntries.get(member.nodeId) ?? [];
+    list.push({ stepIndex, driver, timing, memberBasePos, memberBaseQuat });
+    leafEntries.set(member.nodeId, list);
+  };
+  const pushStep = (
+    driver: AssemblyMotionRecord,
+    timing: AssemblyStepTiming,
+    info: HierarchyStepInfo,
+    members: { rec: AssemblyRecord; basePos: THREE.Vector3; baseQuat: THREE.Quaternion }[],
+  ): void => {
+    const stepIndex = timings.length;
+    timings.push(timing);
+    drivers.push(driver);
+    meta.push(info);
+    for (const m of members) addLeafEntry(m.rec, stepIndex, driver, timing, m.basePos, m.baseQuat);
+    cursor = timing.end;
+  };
+  const leafStep = (
+    level: AssemblyLevelPlan,
+    step: AssemblyLevelPlan['steps'][number],
+    ctx: LevelCtx,
+    levelLabel: string,
+    levelStep: number,
+    levelTotal: number,
+  ): void => {
+    const rec = byId.get(step.nodeId);
+    if (!rec) return;
+    const { mesh: _mesh, ...base } = rec;
+    const driver: AssemblyMotionRecord = {
+      ...base,
+      basePos: rec.basePos.clone().add(ctx.shift),
+      baseQuat: rec.baseQuat.clone(),
+      box: rec.box.clone().translate(ctx.shift),
+    };
+    const motion = decorateMotionPath(step.motion, targetScale, rootOffset.clone().add(ctx.shift));
+    let groundPose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } | null = null;
+    const cell = ctx.cells.get(step.nodeId);
+    if (cell) {
+      const rawCenter = rec.rawBox.getCenter(new THREE.Vector3());
+      groundPose = {
+        pos: new THREE.Vector3(cell.x - rawCenter.x * s, cell.y - rawCenter.y * s, -rec.rawBox.min.z * s),
+        quat: new THREE.Quaternion(),
+        scale: s,
+      };
+    }
+    const { timing } = buildAssemblyStepTiming(driver, motion, groundPose, {
+      targetScale, flightScale, assemblyDiag: ctx.diag, cursor,
+    });
+    cursor = timing.end;
+    const memberRecs = (followersByRoot.get(step.nodeId) ?? [rec])
+      .filter((m) => m.nodeId === rec.nodeId || level.leafIds.includes(m.nodeId));
+    if (!memberRecs.some((m) => m.nodeId === rec.nodeId)) memberRecs.unshift(rec);
+    const members = memberRecs.map((m) => ({
+      rec: m, basePos: m.basePos.clone().add(ctx.shift), baseQuat: m.baseQuat.clone(),
+    }));
+    pushStep(driver, timing, {
+      levelId: level.id,
+      levelLabel,
+      levelStep,
+      levelTotal,
+      nodeId: step.nodeId,
+      name: rec.name,
+      kind: 'leaf',
+      groupCount: memberRecs.length,
+      source: level.source,
+      motion: step.motion,
+    }, members);
+  };
+  const groupStep = (
+    parentLevel: AssemblyLevelPlan,
+    step: AssemblyLevelPlan['steps'][number],
+    component: AssemblyLevelPlan,
+    parentCtx: LevelCtx,
+    levelLabel: string,
+    levelStep: number,
+    levelTotal: number,
+  ): void => {
+    const leaves = component.leafIds.map((id) => byId.get(id)).filter((r): r is AssemblyRecord => Boolean(r));
+    if (leaves.length === 0) return;
+    const parentShift = parentCtx.shift;
+    const parentBox = new THREE.Box3();
+    const rootBox = new THREE.Box3();
+    for (const r of leaves) {
+      parentBox.union(r.box.clone().translate(parentShift));
+      rootBox.union(r.box);
+    }
+    const pivotFinal = parentBox.getCenter(new THREE.Vector3());
+    const rootCenter = rootBox.getCenter(new THREE.Vector3());
+    const station = stationByLevel.get(step.nodeId) ?? stationByLevel.get(component.id) ?? parentCtx.station;
+    const ownShift = station?.shift ?? new THREE.Vector3();
+    const pivotLocal = rootCenter.clone().add(ownShift);
+    const size = rootBox.getSize(new THREE.Vector3());
+    const rawSize = size.clone().divideScalar(Math.max(targetScale, 1e-6));
+    const driver: AssemblyMotionRecord = {
+      nodeId: step.nodeId,
+      name: opts.levelName(step.nodeId),
+      basePos: pivotFinal.clone(),
+      baseQuat: new THREE.Quaternion(),
+      box: parentBox.clone(),
+      rawBox: new THREE.Box3(rawSize.clone().multiplyScalar(-0.5), rawSize.clone().multiplyScalar(0.5)),
+      localCenter: new THREE.Vector3(),
+    };
+    const motion = decorateMotionPath(step.motion, targetScale, rootOffset.clone().add(parentShift));
+    const groundPose = { pos: pivotLocal, quat: new THREE.Quaternion(), scale: targetScale };
+    const { timing } = buildAssemblyStepTiming(driver, motion, groundPose, {
+      targetScale, flightScale, assemblyDiag: parentCtx.diag, cursor,
+    });
+    cursor = timing.end;
+    const members = leaves.map((r) => ({
+      rec: r, basePos: r.basePos.clone().add(parentShift), baseQuat: r.baseQuat.clone(),
+    }));
+    pushStep(driver, timing, {
+      levelId: parentLevel.id,
+      levelLabel,
+      levelStep,
+      levelTotal,
+      nodeId: step.nodeId,
+      name: opts.levelName(step.nodeId),
+      kind: 'group',
+      groupCount: leaves.length,
+      source: parentLevel.source,
+      motion: step.motion,
+    }, members);
+  };
+  const appendLevelSteps = (level: AssemblyLevelPlan, ctx: LevelCtx, label: string): void => {
+    const total = level.steps.length;
+    level.steps.forEach((step, i) => {
+      const comp = level.units[step.nodeId];
+      if (comp) groupStep(level, step, comp, ctx, label, i + 1, total);
+      else leafStep(level, step, ctx, label, i + 1, total);
+    });
+  };
+  const emitSubtreeInternals = (level: AssemblyLevelPlan, ctx: LevelCtx, label: string): void => {
+    for (const step of level.steps) {
+      const sub = level.units[step.nodeId];
+      if (sub) emitSubtreeInternals(sub, ctxForLevel(sub.id), opts.levelName(sub.id));
+    }
+    appendLevelSteps(level, ctx, label);
+  };
+
+  if (mode.startsWith('unit:')) {
+    const want = mode.slice('unit:'.length);
+    const direct = infos.find((info) => info.id === want || info.plan.leafIds.includes(want))
+      ?? (() => {
+        for (const info of infos) {
+          const stack: AssemblyLevelPlan[] = [info.plan];
+          while (stack.length) {
+            const cur = stack.pop()!;
+            if (cur.id === want) return info;
+            for (const child of Object.values(cur.units)) stack.push(child);
+          }
+        }
+        return undefined;
+      })();
+    let targetPlan: AssemblyLevelPlan | undefined;
+    if (direct) {
+      const stack: AssemblyLevelPlan[] = [direct.plan];
+      while (stack.length) {
+        const cur = stack.pop()!;
+        if (cur.id === want) { targetPlan = cur; break; }
+        for (const child of Object.values(cur.units)) stack.push(child);
+      }
+    }
+    if (targetPlan) emitSubtreeInternals(targetPlan, ctxForLevel(targetPlan.id), opts.levelName(targetPlan.id));
+  } else if (mode === 'root') {
+    appendLevelSteps(rootPlan, rootCtx, opts.rootLabel);
+  } else {
+    // Continuous total assembly: every component's internal steps first, then root steps.
+    for (const info of infos) emitSubtreeInternals(info.plan, ctxForLevel(info.id), opts.levelName(info.id));
+    appendLevelSteps(rootPlan, rootCtx, opts.rootLabel);
+  }
+
+  const unavailableAll = tree.levels.flatMap((level) => level.unavailable);
+  const plan: AssemblyPlan = {
+    source: rootPlan.source,
+    steps: meta.map((m) => ({ nodeId: m.nodeId, motion: m.motion })),
+    unavailable: unavailableAll,
+    issues: rootPlan.issues,
+  };
+  const timeline: AssemblyTimeline = {
+    steps: timings,
+    total: cursor,
+    benchScale: s,
+    targetScale,
+    leafEntries,
+    hierarchical: true,
+  };
+
+  const frame = new THREE.Box3();
+  const selectedStation = modeUnit ? infos.find((info) => info.id === modeUnit) : undefined;
+  if (selectedStation) {
+    frame.union(selectedStation.stationBox);
+  } else {
+    frame.union(workspaceBox);
+    frame.union(rootDisplayBox);
+    for (const info of infos) frame.union(info.box.clone().translate(info.shift));
+  }
+  for (let i = 0; i < timings.length; i++) {
+    const timing = timings[i];
+    const driver = drivers[i];
+    if (!timing || !driver) continue;
+    const len = timing.end - timing.start;
+    for (let k = 0; k <= 4; k++) {
+      const hp = poseAtStepLocal(driver, timing, (len * k) / 4);
+      frame.union(assemblyBoxAtPose(driver.rawBox, hp));
+    }
+  }
+  frame.min.z = 0;
+  const groundBounds = {
+    minX: workspaceBox.min.x,
+    maxX: workspaceBox.max.x,
+    minY: workspaceBox.min.y,
+    maxY: workspaceBox.max.y,
+  };
+  return { plan, timeline, meta, tables, frame, groundBounds };
 }
 
 /**
@@ -3004,6 +3573,8 @@ function assemblyFollowerPose(
  */
 export function AssemblyPlaybackView(props: {
   parts: PartSpec[];
+  /** Display names for assembly component levels (keyed by manifest node id). */
+  levelNames?: Record<string, string>;
   /** Latest assembly-check run id (report carries insertions + assemblySequence). */
   runId: string | null;
   background?: string;
@@ -3030,7 +3601,11 @@ export function AssemblyPlaybackView(props: {
   const [load, setLoad] = useState<{ done: number; total: number } | null>(null);
   const [partsOpen, setPartsOpen] = useState(false);
   const [partsHot, setPartsHot] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [collapsedLevels, setCollapsedLevels] = useState<Set<string>>(new Set());
   const [timelineTotal, setTimelineTotal] = useState(0);
+  const [hierarchyMeta, setHierarchyMeta] = useState<HierarchyStepInfo[]>([]);
+  const [hierMode, setHierMode] = useState<string>('continuous');
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneHandle | null>(null);
   const recordsRef = useRef<AssemblyRecord[]>([]);
@@ -3065,6 +3640,8 @@ export function AssemblyPlaybackView(props: {
     setPos(0); setPlaying(false); setReady(0);
     setClipSteps({}); clipStepsRef.current = [];
     setTimelineTotal(0); timelineRef.current = null;
+    setHierarchyMeta([]); setHierMode('continuous');
+    setStepsOpen(false); setCollapsedLevels(new Set()); setPartsOpen(false);
     groundInfoRef.current = null;
     startedRef.current = false;
     if (!props.runId) { setLoadErr(tr('ui.assembly.noRun')); return; }
@@ -3093,6 +3670,7 @@ export function AssemblyPlaybackView(props: {
     attachedRef.current = attached;
     let dead = false;
     let tableGroup: THREE.Group | null = null;
+    let hierarchyTables: THREE.Group[] = [];
     setLoad({ done: 0, total: props.parts.length });
     setErr(null);
 
@@ -3141,9 +3719,7 @@ export function AssemblyPlaybackView(props: {
       // Resolve the plan on REAL boxes first: the check's spans and part extents
       // are measured in mm. Display scaling comes afterwards.
       const realBoxes = new Map(records.map((r) => [r.nodeId, r.box]));
-      const nextPlan = resolveAssemblyPlan(report, records.map((r) => r.nodeId), realBoxes);
-      planRef.current = nextPlan;
-      setPlan(nextPlan);
+      const tree = resolveAssemblyTree(report, records.map((r) => r.nodeId), realBoxes);
 
       // Scale story: the bench shows parts at its display scale `s`. The
       // assembled product is fitted to the square table, so its footprint
@@ -3176,6 +3752,52 @@ export function AssemblyPlaybackView(props: {
         rec.mesh.position.copy(rec.basePos);
         rec.mesh.quaternion.copy(rec.baseQuat);
       }
+      if (tree.hierarchical && tree.levels.length > 1) {
+        let built: ReturnType<typeof buildHierarchyAnimation> = null;
+        try {
+          built = buildHierarchyAnimation({
+            scene: handle.scene,
+            records,
+            tree,
+            targetScale,
+            offset,
+            ground: props.ground ?? null,
+            mode: hierMode,
+            levelName: (id) => props.levelNames?.[id] ?? id,
+            rootLabel: tr('ui.assembly.scopeMachine'),
+            attached,
+          });
+        } catch (e) {
+          console.error('assembly hierarchy build failed', e);
+          setErr(String((e as Error)?.message ?? e));
+          return;
+        }
+        if (built) {
+          hierarchyTables = built.tables;
+          tableSpecRef.current = props.ground?.table ?? null;
+          floorZRef.current = 0;
+          planRef.current = built.plan;
+          setPlan(built.plan);
+          timelineRef.current = built.timeline;
+          setTimelineTotal(built.timeline.total);
+          setHierarchyMeta(built.meta);
+          const site = built.groundBounds;
+          const pad = groundPadding(site.maxX - site.minX, site.maxY - site.minY);
+          groundInfoRef.current = {
+            bounds: site, padding: pad,
+            minX: site.minX - pad, maxX: site.maxX + pad,
+            minY: site.minY - pad, maxY: site.maxY + pad,
+          };
+          handle.setBounds(built.frame, { ground: { ...site, padding: pad } });
+          handle.frameBox(built.frame, true);
+          setReady((v) => v + 1);
+          return;
+        }
+      }
+      setHierarchyMeta([]);
+      const nextPlan = resolveAssemblyPlan(report, records.map((r) => r.nodeId), realBoxes);
+      planRef.current = nextPlan;
+      setPlan(nextPlan);
       const dispMotions = new Map<string, MotionPath>();
       for (const st of nextPlan.steps) dispMotions.set(st.nodeId, decorateMotionPath(st.motion, targetScale, offset));
 
@@ -3334,17 +3956,49 @@ export function AssemblyPlaybackView(props: {
     return () => {
       dead = true;
       if (tableGroup) { disposeAssemblyTable(tableGroup); tableGroup = null; }
+      for (const g of hierarchyTables) disposeAssemblyTable(g);
+      hierarchyTables = [];
       handle.dispose();
       sceneRef.current = null;
       recordsRef.current = [];
     };
-  }, [report, partsKey]);
+  }, [report, partsKey, hierMode]);
 
   const applyPose = (position: number) => {
     const cur = planRef.current;
     const timeline = timelineRef.current;
     const records = recordsRef.current;
     if (!cur || !timeline || records.length === 0) return;
+    if (timeline.hierarchical && timeline.leafEntries) {
+      const scale = timeline.targetScale;
+      for (const rec of records) {
+        const entries = [...(timeline.leafEntries.get(rec.nodeId) ?? [])]
+          .sort((a, b) => a.timing.start - b.timing.start);
+        if (entries.length === 0) {
+          rec.mesh.position.copy(rec.basePos);
+          rec.mesh.quaternion.copy(rec.baseQuat);
+          rec.mesh.scale.setScalar(scale);
+          continue;
+        }
+        let entry = entries[0]!;
+        for (const candidate of entries) {
+          if (candidate.timing.start <= position + 1e-9) entry = candidate;
+          else break;
+        }
+        const timing = entry.timing;
+        const local = Math.max(0, Math.min(position - timing.start, timing.end - timing.start));
+        const driverPose = poseAtStepLocal(entry.driver, timing, local);
+        const deltaQ = driverPose.quat.clone().multiply(entry.driver.baseQuat.clone().invert());
+        const quat = deltaQ.clone().multiply(entry.memberBaseQuat);
+        const pos = driverPose.pos.clone().add(
+          entry.memberBasePos.clone().sub(entry.driver.basePos).applyQuaternion(deltaQ),
+        );
+        rec.mesh.position.copy(pos);
+        rec.mesh.quaternion.copy(quat);
+        rec.mesh.scale.setScalar(driverPose.scale);
+      }
+      return;
+    }
     const byId = new Map(records.map((r) => [r.nodeId, r]));
     const stepIdx = new Map(cur.steps.map((s, i) => [s.nodeId, i]));
     const attached = attachedRef.current;
@@ -3411,6 +4065,11 @@ export function AssemblyPlaybackView(props: {
     if (!ready || !plan) return;
     const timeline = timelineRef.current;
     if (!timeline) return;
+    if (timeline.hierarchical) {
+      clipStepsRef.current = [];
+      setClipSteps({});
+      return;
+    }
     const byId = new Map(recordsRef.current.map((r) => [r.nodeId, r]));
     const fz = floorZRef.current;
     const clipped: { [step: number]: number } = {};
@@ -3452,6 +4111,9 @@ export function AssemblyPlaybackView(props: {
       steps: () => (planRef.current?.steps ?? []).map((s) => s.nodeId),
       positions: () => recordsRef.current.map((r) => ({
         id: r.nodeId, pos: r.mesh.position.toArray(), scale: r.mesh.scale.x,
+      })),
+      seatedPositions: () => recordsRef.current.map((r) => ({
+        id: r.nodeId, pos: r.basePos.toArray(),
       })),
       position: () => posRef.current,
       scale: () => timelineRef.current?.targetScale ?? 1,
@@ -3577,6 +4239,27 @@ export function AssemblyPlaybackView(props: {
   if (!report) return hintBox(tr('ui.assembly.loading'));
   if (ready > 0 && plan && plan.steps.length === 0) return hintBox(tr('ui.assembly.noPath'));
 
+  const levels = report?.assemblyLevels ?? [];
+  const rootLevel = levels.find((level) => !level.parent);
+  const componentLevels = levels.filter((level) => Boolean(rootLevel) && level.parent === rootLevel!.id);
+  const hasHierarchyScopes = componentLevels.length > 0;
+  const scopeOptions = componentLevels.map((level) => {
+    let depth = 0;
+    let cur = level;
+    const seen = new Set<string>();
+    while (cur.parent && depth < 8 && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      depth++;
+      const parent = levels.find((x) => x.id === cur.parent);
+      if (!parent) break;
+      cur = parent;
+    }
+    return {
+      id: level.id,
+      label: `${depth > 0 ? '　'.repeat(depth) : ''}${props.levelNames?.[level.id] ?? level.id}`,
+      depth,
+    };
+  });
   const tl = timelineRef.current;
   const done = total > 0 && timelineTotal > 0 && pos >= timelineTotal - 1e-6;
   let activeIdx = -1;
@@ -3590,14 +4273,28 @@ export function AssemblyPlaybackView(props: {
     }
   }
   const active = activeIdx >= 0 && plan ? plan.steps[activeIdx] : null;
+  const activeMeta = activeIdx >= 0 ? hierarchyMeta[activeIdx] : undefined;
+  const stepDisplayName = (m: HierarchyStepInfo, rawName: string): string => {
+    if (m.kind === 'group') return tr('ui.assembly.componentStepName', { name: rawName, count: m.groupCount ?? 0 });
+    if ((m.groupCount ?? 1) > 1) return tr('ui.assembly.groupStepName', { name: rawName, count: m.groupCount ?? 1 });
+    return rawName;
+  };
   const stepText = done
     ? tr('ui.assembly.done', { total })
-    : active
-      ? tr('ui.assembly.stepLabel', { step: activeIdx + 1, total, name: nameOf(active.nodeId) })
-      : '';
+    : active && activeMeta
+      ? tr('ui.assembly.stepLevel', {
+          level: activeMeta.levelLabel,
+          step: activeMeta.levelStep,
+          total: activeMeta.levelTotal,
+          name: stepDisplayName(activeMeta, activeMeta.name),
+        })
+      : active
+        ? tr('ui.assembly.stepLabel', { step: activeIdx + 1, total, name: nameOf(active.nodeId) })
+        : '';
+  const activeSource = activeMeta?.source ?? plan?.source;
   const sourceText = plan
-    ? tr(plan.source === 'declared' ? 'ui.assembly.sourceDeclared'
-      : plan.source === 'check' ? 'ui.assembly.sourceCheck' : 'ui.assembly.sourceLegacy')
+    ? tr(activeSource === 'declared' ? 'ui.assembly.sourceDeclared'
+      : activeSource === 'check' ? 'ui.assembly.sourceCheck' : 'ui.assembly.sourceLegacy')
     : '';
   const issues = plan?.issues ?? [];
   const unavailable = plan?.unavailable.length ?? 0;
@@ -3616,7 +4313,15 @@ export function AssemblyPlaybackView(props: {
     active && React.createElement('span', { style: { flex: 'none' } }, motionText(active.motion)),
     tl && React.createElement('span', { 'data-assembly-target-scale': '1', style: { color: T.muted, flex: 'none' } },
       tr('ui.assembly.targetScale', { scale: targetScale.toFixed(2) })),
-    plan && React.createElement('span', { 'data-assembly-source': plan.source, style: { color: T.muted, flex: 'none' } }, sourceText),
+    plan && React.createElement('span', {
+      'data-assembly-source': activeSource,
+      ...(activeMeta ? { 'data-assembly-level': activeMeta.levelId } : {}),
+      style: { color: T.muted, flex: 'none' },
+    }, sourceText),
+    plan && activeSource === 'legacy' && React.createElement('span', {
+      'data-assembly-legacy': '1',
+      style: { color: T.warnInk, fontWeight: 600, flex: '1 1 100%' },
+    }, tr('ui.assembly.legacyNotice')),
     unavailable > 0 && React.createElement('span', { style: { color: T.muted, flex: 'none' } },
       tr('ui.assembly.unavailable', { count: unavailable })),
     clipDepth !== undefined
@@ -3634,6 +4339,37 @@ export function AssemblyPlaybackView(props: {
 
   const locked = total === 0 || timelineTotal <= 0;
   const controls: React.ReactNode[] = [
+    ...(hasHierarchyScopes ? [
+      React.createElement('label', {
+        key: 'scope',
+        style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, color: T.soft, flex: 'none' },
+      },
+        tr('ui.assembly.scope'),
+        React.createElement('select', {
+          'data-assembly-scope': '1',
+          value: hierMode,
+          disabled: !report || Boolean(loadErr),
+          title: tr('ui.assembly.scopeTitle'),
+          onChange: (e: any) => {
+            const value = String(e.target.value);
+            setPlaying(false);
+            setPos(0);
+            setReady(0);
+            setPlan(null);
+            setTimelineTotal(0);
+            setHierarchyMeta([]);
+            setCollapsedLevels(new Set());
+            startedRef.current = true;
+            setHierMode(value);
+          },
+          style: { fontSize: 11, padding: '2px 4px', maxWidth: 150 },
+        },
+          React.createElement('option', { value: 'continuous' }, tr('ui.assembly.scopeContinuous')),
+          React.createElement('option', { value: 'root' }, tr('ui.assembly.scopeRoot')),
+          ...scopeOptions.map((scope) => React.createElement('option', { key: scope.id, value: `unit:${scope.id}` },
+            tr('ui.assembly.scopeUnit', { name: scope.label })))),
+      ),
+    ] : []),
     React.createElement('button', {
       key: 'prev', type: 'button', title: tr('ui.assembly.prev'), disabled: locked,
       onClick: () => goStep(-1),
@@ -3683,7 +4419,11 @@ export function AssemblyPlaybackView(props: {
       style: { fontSize: 11, padding: '2px 4px', flex: '0 0 150px', width: 150, minWidth: 0 },
     }, ...(total > 0
       ? [...Array(total).keys()].map((i) => React.createElement('option', { key: i, value: i },
-          `${i + 1}. ${nameOf(plan!.steps[i]!.nodeId)}`))
+          (() => {
+            const m = hierarchyMeta[i];
+            if (m) return `${i + 1}. ${m.levelLabel} · ${m.levelStep}/${m.levelTotal} · ${stepDisplayName(m, m.name)}`;
+            return `${i + 1}. ${nameOf(plan!.steps[i]!.nodeId)}`;
+          })()))
       : [React.createElement('option', { key: 'empty', value: 0 }, '—')])),
     React.createElement('select', {
       key: 'speed', value: speed, title: tr('playback.speed'),
@@ -3693,13 +4433,118 @@ export function AssemblyPlaybackView(props: {
     }, ...[0.5, 1, 2, 4].map((v) => React.createElement('option', { key: v, value: v }, `${v}×`))),
   ];
 
+  const levelsById = new Map(levels.map((level) => [level.id, level]));
+  const metaByLevel = new Map<string, { m: HierarchyStepInfo; i: number }[]>();
+  hierarchyMeta.forEach((m, i) => {
+    const list = metaByLevel.get(m.levelId) ?? [];
+    list.push({ m, i });
+    metaByLevel.set(m.levelId, list);
+  });
+  const shownLevelIds = new Set(metaByLevel.keys());
+  const topLevels = levels.filter((level) => shownLevelIds.has(level.id)
+    && !(level.parent && shownLevelIds.has(level.parent)));
+  const renderTreeRows = (level: ReportAssemblyLevel, depth: number): React.ReactNode[] => {
+    const out: React.ReactNode[] = [];
+    for (const item of metaByLevel.get(level.id) ?? []) {
+      const { m, i } = item;
+      const lvl = levelsById.get(m.nodeId);
+      const child = lvl && lvl.parent === level.id && shownLevelIds.has(lvl.id) ? lvl : null;
+      const collapsed = child ? collapsedLevels.has(child.id) : false;
+      const jump = (): void => {
+        setPlaying(false);
+        const tm = timelineRef.current?.steps[i];
+        setPos(tm ? tm.start : 0);
+      };
+      const text = `${m.levelLabel} · ${m.levelStep}/${m.levelTotal} · ${stepDisplayName(m, m.name)}`;
+      const rowStyle: React.CSSProperties = {
+        display: 'flex', alignItems: 'center', gap: 3, paddingLeft: 2 + depth * 10,
+        minHeight: 20,
+      };
+      if (child) {
+        out.push(React.createElement('div', { key: `tree-${level.id}-${i}`, 'data-assembly-tree-branch': child.id, style: rowStyle },
+          React.createElement('button', {
+            type: 'button',
+            'data-assembly-tree-toggle': child.id,
+            'aria-expanded': !collapsed,
+            title: tr('ui.assembly.stepTreeToggle'),
+            onClick: () => setCollapsedLevels((cur) => {
+              const next = new Set(cur);
+              if (next.has(child.id)) next.delete(child.id); else next.add(child.id);
+              return next;
+            }),
+            style: {
+              flex: 'none', width: 14, padding: 0, border: 'none', background: 'transparent',
+              color: T.muted, cursor: 'pointer', fontSize: 10,
+            },
+          }, collapsed ? '▸' : '▾'),
+          React.createElement('button', {
+            type: 'button',
+            'data-assembly-tree-step': i,
+            onClick: jump,
+            title: text,
+            style: {
+              flex: '1 1 auto', minWidth: 0, textAlign: 'left', border: 'none', background: 'transparent',
+              color: T.ink, cursor: 'pointer', font: 'inherit', fontSize: 10, lineHeight: '15px',
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            },
+          }, text)));
+        if (!collapsed) out.push(...renderTreeRows(child, depth + 1));
+      } else {
+        out.push(React.createElement('div', { key: `tree-${level.id}-${i}`, style: rowStyle },
+          React.createElement('span', { style: { width: 14, flex: 'none' } }),
+          React.createElement('button', {
+            type: 'button',
+            'data-assembly-tree-step': i,
+            onClick: jump,
+            title: text,
+            style: {
+              flex: '1 1 auto', minWidth: 0, textAlign: 'left', border: 'none', background: 'transparent',
+              color: T.ink, cursor: 'pointer', font: 'inherit', fontSize: 10, lineHeight: '15px',
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            },
+          }, text)));
+      }
+    }
+    return out;
+  };
+  const stepsChip = hasHierarchyScopes && !stepsOpen && React.createElement('button', {
+    type: 'button', 'data-assembly-steps-toggle': '1', 'aria-expanded': false,
+    title: tr('ui.assembly.stepTreeTitle'),
+    onClick: () => { setStepsOpen(true); setPartsOpen(false); },
+    ...prim({ variant: 'chip', size: 'xs' }, { pointerEvents: 'auto' }),
+  }, tr('ui.assembly.steps'));
+  const stepsPanel = stepsOpen && hasHierarchyScopes && React.createElement('div', {
+    'data-assembly-tree': '1',
+    style: {
+      position: 'absolute', top: 100, right: 8, zIndex: 4, width: 270,
+      maxHeight: '68%', overflowY: 'auto', padding: '3px 4px 8px',
+      fontSize: 10, lineHeight: '15px', borderRadius: 6, border: `1px solid ${T.line}`,
+      background: T.plate, boxShadow: T.shadowSm, backdropFilter: 'blur(3px)',
+    },
+  },
+    React.createElement('div', {
+      style: { display: 'flex', alignItems: 'center', gap: 4, padding: '0 2px 3px', borderBottom: `1px solid ${T.divider}` },
+    },
+      React.createElement('span', { style: { flex: '1 1 auto', fontSize: 10, color: T.muted, fontWeight: 600 } },
+        tr('ui.assembly.stepTreeTitle')),
+      React.createElement('button', {
+        type: 'button', 'data-assembly-tree-close': '1',
+        title: tr('ui.assembly.stepTreeClose'),
+        onClick: () => setStepsOpen(false),
+        style: {
+          border: 'none', background: 'transparent', color: T.muted, cursor: 'pointer',
+          font: 'inherit', fontSize: 12, padding: '0 2px',
+        },
+      }, '×')),
+    ...topLevels.flatMap((level) => renderTreeRows(level, 0)));
+
   // The assembly view keeps the same 零件 chip/list as 整机 and the bench: it
   // must not disappear just because the playback mode changed.
   const partsChip = !partsOpen && React.createElement('button', {
     type: 'button', 'data-assembly-parts': '1', 'data-assembly-parts-toggle': '1',
     'aria-expanded': false,
     title: tr('ui.parts.expandTitle'),
-    onClick: () => setPartsOpen(true),
+    onClick: () => { setPartsOpen(true); setStepsOpen(false); },
     ...prim({ variant: 'chip', size: 'xs' }, { pointerEvents: 'auto' }),
   }, tr('ui.parts.label'));
   const partsPanel = partsOpen && React.createElement('div', {
@@ -3708,7 +4553,7 @@ export function AssemblyPlaybackView(props: {
     onMouseEnter: () => setPartsHot(true),
     onMouseLeave: () => setPartsHot(false),
     style: {
-      position: 'absolute', top: 69, right: 8, zIndex: 4, width: 190,
+      position: 'absolute', top: hasHierarchyScopes ? 100 : 69, right: 8, zIndex: 4, width: 190,
       maxHeight: '62%', overflowY: 'auto', padding: '3px 4px 8px',
       fontSize: 10, lineHeight: '15px', borderRadius: 6, border: `1px solid ${T.line}`,
       background: T.plate, boxShadow: T.shadowSm, backdropFilter: 'blur(3px)',
@@ -3754,9 +4599,10 @@ export function AssemblyPlaybackView(props: {
       : null),
     onReset: () => sceneRef.current?.refit(),
     onLook: (view) => sceneRef.current?.look(view),
-    railExtra: partsChip,
+    railExtra: React.createElement(React.Fragment, null, stepsChip, partsChip),
     overlay: React.createElement(React.Fragment, null,
       rail,
+      stepsPanel,
       partsPanel,
       load && React.createElement('div', {
         style: {

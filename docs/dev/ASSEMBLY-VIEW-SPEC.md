@@ -6,6 +6,12 @@
 
 > 2026-12-18 修订：装配仍从「契约和装配」页进入；零件台保留名称，零件排布区为原 1000×capD 占地，正方形装配台按“占整个场地面积的 1/7（可调 1/6–1/8）”倒推加入：场地 = 零件排布区 + 方台（`A_site=A_parts/(1-f)`、`A_table=A_parts×f/(1-f)`，等比例放大；1000×640 → ≈1080×691，方台 ≈327mm），零件用 MaxRects 排进方台外 L 形区域，极端拥挤时场地与方台按同比例逐级扩大，没有“占地外方台”回退。地面/网格按场地 bounds 外加 `max(24mm, 4%×max(siteW,siteD))` 的 padding 画成矩形，不再用 6r / 1.35×span。装配目标按 `t = 方台边长 / (1.14 × 装配体真实占地)` 显示（不再截到 ≤1；成品最长边约占方台 87.7%，方形包围盒面积约 77%，小装配放大、大装配缩小）；零件先飞到远端起点 F 并渐变到 `flightScale = max(1, t)`，再在接近段渐变到 t（`t < 1` 时经过 1:1，`t ≥ 1` 时 F 起即 t），最后按 t 播放验证过的插入路径。地面/台面固定为基准，低于台面的路径在显示上贴台面并标注裁切。
 
+> 2026-12-21 修订（ASM-01）：装配报告保留逐层结构 `assemblyLevels[]` 和行级 `levelId`；装配视图支持
+> 连续总装（组件内在各自局部装配台先装，再搬到主装配台做组件间装配）、整机（组件间）和单组件
+> 内部范围；步骤树可展开组件的真实内部步骤。契约零件台按装配步骤组显示（可展开到组内零件），标
+> `N 组 / M 件`。旧报告没有逐层信息时继续按平面 root 回退，并显示旧报告回退提示。下面第 1、3、4
+> 节中“v1 整机动画以平面装配为主 / 只有 root assemblySequence”的描述以本条和 `DESIGN.md` §44 为准。
+
 ## 1. 已对齐的决定
 
 1. **机器栏固定 5 项**：`整机预览` / `爆炸视图` / `装配视图` / `契约` / `功能仿真`。
@@ -21,7 +27,7 @@
    - `snap` / 压装只在步骤说明里提示，不编造形变；
    - `blocked` / `skipped` 的件不进动画，在步骤/状态栏标原因；
    - `printInPlace`、`insertionWaived`、`attachedTo` 成员不单独成步；`attachedTo` 成员跟随宿主移动；
-   - 嵌套子装配作为父层一步（其内部顺序由该子装配层自己的 `assemblySequence` 校验；v1 整机动画以平面装配为主）。
+   - 嵌套子装配作为父层一步（其内部顺序由该子装配层自己的 `assemblySequence` 校验）；装配视图另可独立播放其内部步骤，或在连续总装里先播放组件内部步骤再搬到总装位。
 6. 静态整机预览不再把唯一动作「存图」藏进「更多（导出 / 显示 / 分析）」；直接放传输条。
 
 ## 2. 数据：装配顺序（contract + report）
@@ -71,10 +77,12 @@ assemblySequence: {
   `twist`、`unseatMm`、`retract`、`order`、`verdict`、`reason`。
   - 方向：`removalDirection` 优先；否则 `axisWorld` 按 `entrySides[0]` 取号（与 explode 现规则一致）。
   - 行程：`max(clearedAt, 零件沿 dir 的自身投影长度)`（与 explode 现规则一致）。
-- `resolveAssemblyPlan(report, nodeIds)`：
-  - 步骤顺序用报告的 `assemblySequence.steps`；旧报告缺该字段时才回退推导并标 `legacy`（UI 注明）；
-  - 把每个步骤映射到 `motionFromInsertion`；只保留报告里 `free`/`blocked-until` 且有几何的节点；
-  - `blocked`/`skipped`、无路径行进入 `unavailable` 列表供说明。
+- `resolveAssemblyPlan(report, nodeIds)` / `resolveAssemblyTree(report, nodeIds, boxes)`：
+  - 步骤顺序优先用每层自己的 `assemblySequence.steps`；旧报告缺该字段时才回退推导并标 `legacy`（UI 注明）；
+  - `resolveAssemblyTree` 按 `assemblyLevels[]` 返回每层计划（root 或子装配节点），每条 `insertions[]` 由 `levelId` 归属；
+  - 组件步骤的 motion 用全部叶子的联合包围盒；每层只保留报告里 `free`/`blocked-until` 且有几何的节点；
+  - `blocked`/`skipped`、无路径行进入该层的 `unavailable` 列表供说明。
+- `buildAssemblyGroups(report, nodes, opts)` 用同一棵树为契约零件台生成步骤组（组件组=全部后代零件，host 组=attachedTo 成员，剩余节点归“其他”）。
 - 爆炸视图（`explode.ts`）复用 `motionFromInsertion`；`PartsPreview` 修一个已存在的错配：
   报告 `insertions[].part` 是节点 `id`，而 `PartSpec.name` 是显示名——`PartSpec` 增加 `nodeId`，
   匹配用 `nodeId`（`printInPlace`、`openedBy` 同理）。
@@ -88,6 +96,7 @@ assemblySequence: {
 - 载入各件 STL，记录 base position / base quaternion / world box；场景包围盒取“座装位 + 每步 8 个采样姿态（含起飞、F、P、验证路径与携行成员）”的并集，固定取景不随播放跳动。
 - 地面/网格：与零件台共用 `props.ground.bounds`（场地），外扩 `groundPadding`（4% 长边，最小 24mm），用 `buildGroundGridRect` 画矩形网格；地面平面与网格尺寸一致，`createScene.setBounds` 的 `ground` 选项显式指定，不再按取景半径 `6r` 或 `1.35×span`。
 - 时间轴：`pos` 以显示 mm 为单位连续推进；每步长度 = 飞行中心距离 + 接近段距离 + 验证插入的平移距离与旋转换算弧长。基准播放速度固定（500 显示 mm/s），速度倍率 0.5/1/2/4× 只乘倍率；支持暂停、上一步、下一步、拖动时间轴、跳步下拉、速度。
+- 分层播放：范围选择 `data-assembly-scope` 提供连续总装 / 整机（组件间）/ 每个组件独立范围；`data-assembly-steps-toggle` 打开步骤树，组件分支 `data-assembly-tree-toggle` 展开/收起内部步骤。连续总装先在组件各自局部装配台完成内部步骤，再搬到主装配台执行父层步骤；旧报告无层级时仍按上面的平面回退播放，并显示 `data-assembly-legacy` 提示。
 - 单步姿态（按逆序装配）：
   0. 基准缩放：零件台显示比例 `s`；目标显示比例 `t = 方台边长 / (1.14 × 装配体真实占地)`（不再截到 ≤1；无方台时 `t = 1`）；`flightScale = max(1, t)`；
   1. 起飞+放大：从零件台 cell（比例 `s`）到远端起点 F（比例 `flightScale`），几何中心线性插值、姿态 slerp 到验证前姿态；F 距座装位至少 `max(t×span, 1.5×flightScale×零件出向尺寸, 0.25×装配体对角线×t)` 沿 `dir` 方向（多出的距离是显示接近段）；

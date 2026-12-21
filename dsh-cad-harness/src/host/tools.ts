@@ -11898,6 +11898,7 @@ export function registerCadTools(
       insertionCheck.results,
       insertionCheck.coverage,
       insertionCheck.assemblySequence,
+      insertionCheck.assemblyLevels,
     );
 
     // Provenance: manifest part nodes name their version, so the check is tied
@@ -12127,6 +12128,7 @@ export function registerCadTools(
               type: 'object', additionalProperties: true,
               properties: {
                 part: { type: 'string', required: true },
+                levelId: { type: 'string', description: 'Assembly level node id whose direct-child step this row belongs to (root id for top-level rows). Absent in legacy reports.' },
                 along: { type: 'string' },
                 axis: { type: 'array', items: { type: 'number' } },
                 by: { type: 'string' },
@@ -12178,6 +12180,35 @@ export function registerCadTools(
                 },
               },
               issues: { type: 'array', items: { type: 'string' } },
+            },
+          },
+          assemblyLevels: {
+            type: 'array',
+            description: 'Per-level assembly hierarchy (root first, then nested assembly units in DFS order). Every level has its direct children and its own order; insertions[].levelId names the level id that owns a row. Old reports without this field are legacy root-level fallback.',
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                id: { type: 'string', required: true },
+                parent: { type: 'string' },
+                children: { type: 'array', required: true, items: { type: 'string' } },
+                assemblySequence: {
+                  type: 'object', additionalProperties: false,
+                  properties: {
+                    source: { type: 'string', required: true },
+                    steps: {
+                      type: 'array', required: true,
+                      items: {
+                        type: 'object', additionalProperties: false,
+                        properties: {
+                          step: { type: 'integer', required: true },
+                          part: { type: 'string', required: true },
+                        },
+                      },
+                    },
+                    issues: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
             },
           },
           hardViolations: {
@@ -12280,6 +12311,7 @@ export function registerCadTools(
         ...(report.insertions ? { insertions: report.insertions as unknown as never } : {}),
         ...(report.insertionCoverage ? { insertionCoverage: report.insertionCoverage as unknown as never } : {}),
         ...(report.assemblySequence ? { assemblySequence: report.assemblySequence as unknown as never } : {}),
+        ...(report.assemblyLevels ? { assemblyLevels: report.assemblyLevels as unknown as never } : {}),
         ...(report.insertionScope ? { insertionScope: report.insertionScope } : {}),
         hardViolations: report.results.filter((r) => r.verdict === 'hard-violation').map(trim),
         intentFlags: report.results.filter((r) => r.verdict === 'intent-flag').map(trim),

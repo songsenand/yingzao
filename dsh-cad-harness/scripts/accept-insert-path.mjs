@@ -736,6 +736,19 @@ check(unitCov.results.length === 4 && unitCov.results.some((r) => r.part === 'su
   unitCov.results.filter((r) => r.part === 'pin' || r.part === 'lid').every((r) => r.verdict === 'free'),
   'the unit has one external result and its leaves have one internal result each',
   JSON.stringify(unitCov.results));
+check(unitCov.assemblyLevels?.length === 2 &&
+  unitCov.assemblyLevels[0]?.id === 'cov' && !unitCov.assemblyLevels[0]?.parent &&
+  unitCov.assemblyLevels[0]?.children.includes('sub') &&
+  unitCov.assemblyLevels[0]?.assemblySequence?.steps.some((s) => s.part === 'sub') &&
+  unitCov.assemblyLevels[1]?.id === 'sub' && unitCov.assemblyLevels[1]?.parent === 'cov' &&
+  unitCov.assemblyLevels[1]?.children.join(',') === 'pin,lid' &&
+  unitCov.assemblyLevels[1]?.assemblySequence?.steps.length === 2,
+  'the detailed check preserves root + component levels with their own sequences',
+  JSON.stringify(unitCov.assemblyLevels));
+check(unitCov.results.every((r) =>
+  (r.part === 'base' || r.part === 'sub' ? r.levelId === 'cov' : r.levelId === 'sub')),
+  'each insertion row names the level whose direct child it installs',
+  JSON.stringify(unitCov.results.map((r) => [r.part, r.levelId])));
 
 const unitOnlyPath = covPath('cov-unit-only.json', [
   {
@@ -939,6 +952,11 @@ const covTool = await call('check_assembly', { manifestPath: 'assembly/cov-tool.
 check(covTool?.overallStatus === 'fail' && covTool?.insertionCoverage?.missing === 1 &&
   covTool?.summary?.insertions?.missing === 1,
   'the tool path reports coverage and fails a missing part', JSON.stringify({ status: covTool?.overallStatus, coverage: covTool?.insertionCoverage, summary: covTool?.summary?.insertions }));
+const unitTool = await call('check_assembly', { manifestPath: 'assembly/cov-unit.json' });
+check(unitTool?.assemblyLevels?.length === 2 &&
+  unitTool.assemblyLevels[0]?.id === 'cov' && unitTool.assemblyLevels[1]?.parent === 'cov' &&
+  unitTool.insertions?.some((r) => r.part === 'pin' && r.levelId === 'sub'),
+  'check_assembly carries the hierarchical levels and row level ids', JSON.stringify(unitTool?.assemblyLevels));
 const pipTool = await call('check_assembly', { manifestPath: 'assembly/q1.json' });
 check(pipTool?.printInPlace?.[0]?.verdict === 'pass' && pipTool?.summary?.printInPlace?.total === 1,
   'check_assembly carries report.printInPlace (and its summary)', JSON.stringify(pipTool?.printInPlace));

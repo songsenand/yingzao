@@ -68,6 +68,14 @@ export interface BenchSideItem {
   onBench: boolean;
 }
 
+/** One assembly-step group for the side list (buildAssemblyGroups output). */
+export interface BenchSideGroup {
+  id: string;
+  kind: 'component' | 'host' | 'other';
+  name: string;
+  memberIds: string[];
+}
+
 const TONE_INK: Record<BenchTone, string> = {
   ok: SCENE.benchOk,
   bad: SCENE.benchBad,
@@ -166,6 +174,10 @@ export function ContractBench(props: {
   parts: BenchPartView[];
   /** Every manifest node, for the persistent side list. */
   side: BenchSideItem[];
+  /** Assembly-step groups; omitted when the report has no installable steps. */
+  groups?: BenchSideGroup[];
+  /** Number of installable assembly steps (excludes an "other" bucket). */
+  groupStepCount?: number;
   selected: string | null;
   onPick: (id: string | null) => void;
   background?: string;
@@ -191,6 +203,7 @@ export function ContractBench(props: {
   // The side list floats over the bench; collapsing it gives the model back and
   // is the first thing a narrow stage needs (it used to cover the view buttons).
   const [sideOpen, setSideOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const viewRef = useRef<{ top: () => void; iso: () => void; look: (v: StandardView | AxisSnap) => void } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -672,6 +685,56 @@ export function ContractBench(props: {
   const sideTitle = props.side.length > sideShown
     ? tr('ui.parts.titleOf', { shown: sideShown, total: props.side.length })
     : tr('ui.parts.title', { count: sideShown });
+  const groups = props.groups ?? [];
+  const sideById = new Map(props.side.map((it) => [it.id, it]));
+  const groupedIds = new Set(groups.flatMap((g) => g.memberIds));
+  const ungrouped = props.side.filter((it) => !groupedIds.has(it.id));
+  const groupedSideTitle = groups.length > 0
+    ? tr('bench.groupSummary', { groups: props.groupStepCount ?? groups.length, total: props.side.length })
+    : sideTitle;
+  const toggleGroup = (id: string): void => {
+    setExpandedGroups((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+  const groupLabel = (g: BenchSideGroup, count: number): string => {
+    if (g.kind === 'component') return tr('bench.groupComponent', { name: g.name || g.id, count });
+    if (g.kind === 'host') return tr('bench.groupHost', { name: g.name || g.id, count });
+    return tr('bench.groupOther');
+  };
+  const sideRow = (it: BenchSideItem, indented: boolean, keyPrefix = '') => {
+    const on = it.id === props.selected;
+    return (
+      <button
+        key={`${keyPrefix}${it.id}`}
+        type="button"
+        data-bench-row={it.id}
+        data-on-bench={it.onBench ? '1' : '0'}
+        onClick={() => props.onPick(it.id)}
+        title={it.onBench ? it.name : tr('bench.sideOffBench')}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 5,
+          width: '100%', textAlign: 'left',
+          paddingLeft: indented ? 14 : 4, paddingRight: 4,
+          background: on ? T.activeSoft : 'transparent', border: 'none', borderRadius: 5,
+          cursor: 'pointer', color: it.onBench ? T.ink : T.muted,
+          opacity: it.onBench ? 1 : 0.75, fontSize: 11, lineHeight: 1.5,
+        }}
+      >
+        <span style={{
+          flex: 'none', width: 6, height: 6, borderRadius: 3,
+          background: it.tone === 'ok' ? T.ok : it.tone === 'bad' ? T.danger
+            : it.tone === 'warn' ? T.warn : T.muted,
+        }} />
+        <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {it.name}
+        </span>
+        {it.badge && <span style={{ flex: 'none', fontSize: 10, color: it.tone === 'bad' ? T.danger : T.muted }}>{it.badge}</span>}
+      </button>
+    );
+  };
 
   return (
     <div style={{ position: 'absolute', inset: 0, background: 'transparent' }}>
@@ -787,38 +850,38 @@ export function ContractBench(props: {
                 font: 'inherit', fontSize: 10, color: T.muted, fontWeight: 600,
               }}
             >
-              {sideTitle} ▾
+              {groupedSideTitle} ▾
             </button>
           </div>
-          {props.side.map((it) => {
-            const on = it.id === props.selected;
+          {groups.map((g) => {
+            const members = g.memberIds.map((id) => sideById.get(id)).filter((it): it is BenchSideItem => Boolean(it));
+            const open = expandedGroups.has(g.id);
             return (
-              <button
-                key={it.id}
-                type="button"
-                data-bench-row={it.id}
-                data-on-bench={it.onBench ? '1' : '0'}
-                onClick={() => props.onPick(it.id)}
-                title={it.onBench ? it.name : tr('bench.sideOffBench')}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 5, width: '100%', textAlign: 'left',
-                  background: on ? T.activeSoft : 'transparent', border: 'none', borderRadius: 5,
-                  padding: '1px 4px', cursor: 'pointer', color: it.onBench ? T.ink : T.muted,
-                  opacity: it.onBench ? 1 : 0.75, fontSize: 11, lineHeight: 1.5,
-                }}
-              >
-                <span style={{
-                  flex: 'none', width: 6, height: 6, borderRadius: 3,
-                  background: it.tone === 'ok' ? T.ok : it.tone === 'bad' ? T.danger
-                    : it.tone === 'warn' ? T.warn : T.muted,
-                }} />
-                <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {it.name}
-                </span>
-                {it.badge && <span style={{ flex: 'none', fontSize: 10, color: it.tone === 'bad' ? T.danger : T.muted }}>{it.badge}</span>}
-              </button>
+              <React.Fragment key={g.id}>
+                <button
+                  type="button"
+                  data-bench-group={g.id}
+                  data-bench-group-kind={g.kind}
+                  aria-expanded={open}
+                  onClick={() => toggleGroup(g.id)}
+                  title={tr('bench.groupExpandTitle')}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left',
+                    background: 'transparent', border: 'none', borderRadius: 5,
+                    padding: '3px 4px', cursor: 'pointer', color: T.ink,
+                    fontSize: 11, lineHeight: 1.5, fontWeight: 600,
+                  }}
+                >
+                  <span style={{ flex: 'none', width: 10, color: T.muted }}>{open ? '▾' : '▸'}</span>
+                  <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {groupLabel(g, members.length)}
+                  </span>
+                </button>
+                {open && members.map((it) => sideRow(it, true, `${g.id}:`))}
+              </React.Fragment>
             );
           })}
+          {ungrouped.map((it) => sideRow(it, groups.length > 0))}
         </div>
       )}
     </div>

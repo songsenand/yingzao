@@ -277,6 +277,14 @@ must install B before R); an invalid declaration fails the check. The report alw
 is `declared`; when omitted the check reverses the validated removal sequence and marks it `check`; a
 rejected declaration keeps its `issues` and fails. Only older reports without the field fall back in the
 panel, labelled as legacy.
+The report also preserves the hierarchy as `assemblyLevels: [{ id, parent?, children, assemblySequence? }]`
+(root first, subassemblies in tree order; each level carries its own order and direct children), and
+every `insertions[]` row carries `levelId` (the level id whose direct child it installs; the root id for
+top-level rows). Reports without these fields still fall back to a flat root plan and are labelled
+legacy in the panel. The assembly view can play one component independently or the continuous
+component-inside-then-component-to-component sequence; the contract bench lists assembly step groups
+that expand to their parts. These are presentation layers and do not change check or delivery-gate
+evidence rules.
 
 **Which path does the exploded view use?** The machine demo reads the latest assembly-check report:
 a declared `insertions` entry that is `free` / `blocked-until` flies out along its outward direction

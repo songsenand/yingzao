@@ -75,6 +75,7 @@
     "sync:root-version": "node scripts/sync-root-version.mjs",
     "watch": "node esbuild.mjs --watch",
     "accept:ui": "node scripts/accept-ui.mjs",
+    "accept:ui-assembly-hierarchy": "node scripts/accept-ui-assembly-hierarchy.mjs",
     "accept:versions-index": "node scripts/accept-versions-index.mjs",
     "accept:return-shape": "node scripts/accept-return-shape.mjs",
     "audit:return-volume": "node scripts/audit-return-volume.mjs",

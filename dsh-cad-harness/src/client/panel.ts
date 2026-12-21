@@ -69,6 +69,7 @@ import { loadRecent, pushRecent, RECENT_MAX } from './recent';
 import { approveReviewItem, refreshReviewQueue, setReviewItemStatus, subscribeReviewQueue, type ReviewItem } from './review-store';
 import { parseMachine, type Machine } from './assembly';
 import { benchParts, endpointOwner, type BenchGroundLayout } from './contract-bench';
+import { buildAssemblyGroups } from './assembly-groups.ts';
 import { ContractBench, type BenchPartView } from './bench-view';
 import { ViewportToolRail } from './viewport-tool-rail.tsx';
 import { ViewportRightRail } from './viewport-rail.tsx';
@@ -4463,6 +4464,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     .map((n) => ({
       name: n.part,
       nodeId: n.id,
+      ...(n.levelId ? { levelId: n.levelId } : {}),
       ...(n.attachedTo ? { attachedTo: n.attachedTo } : {}),
       url: withProject(`/api/cad/stl?v=${encodeURIComponent(n.version!)}`),
       translate: n.translate,
@@ -4470,6 +4472,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       color: n.color,
     }));
   const machineUnpinned = (machine?.nodes ?? []).length - machineSpecs.length - machineRetired;
+  const machineLevelNames: Record<string, string> = Object.fromEntries(
+    (machine?.levels ?? []).map((level) => [level.id, level.name || level.id]),
+  );
 
   // Default object (2026-12-20): a project whose machine has a usable preview
   // opens on 整机演示, not on its first part. A project with no preview keeps
@@ -4597,7 +4602,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         onBench: onBench.has(id),
       };
     });
-    return { parts: list, views, side, rowsFor, allRows, notInRun: nodes.length - nodes.filter((n) => benchOrder.includes(n.id)).length };
+    const grouping = buildAssemblyGroups(
+      runReport as any,
+      nodes.map((n) => ({
+        id: n.id,
+        name: n.part,
+        ...(n.attachedTo ? { attachedTo: n.attachedTo } : {}),
+      })),
+      { levelNames: machineLevelNames },
+    );
+    return {
+      parts: list, views, side, rowsFor, allRows,
+      notInRun: nodes.length - nodes.filter((n) => benchOrder.includes(n.id)).length,
+      groups: grouping.stepCount > 0 ? grouping.groups : undefined,
+      groupStepCount: grouping.stepCount,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [benchRun?.id, runReport, machine, parts]);
 
@@ -4628,6 +4647,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           key: `bench-${r.id}`,
           parts: b.views,
           side: b.side,
+          groups: b.groups,
+          groupStepCount: b.groupStepCount,
           selected: benchSel,
           onPick: (id: string | null) => setBenchSel(id),
           background: bg.hex,
@@ -6778,6 +6799,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         key: `assembly-${contractRuns[0]?.id ?? 'none'}`,
         runId: contractRuns[0]?.id ?? null,
         parts: machineSpecs,
+        levelNames: machineLevelNames,
         background: bg.hex,
         backgroundId: bgChoice,
         onPickBackground: (id: string | null) => {
