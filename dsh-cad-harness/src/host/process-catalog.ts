@@ -45,6 +45,10 @@ export interface ProcessCapability {
   note: string;
 }
 
+// REFERENCE-ONLY entries (2026-12-21 decision): 'fdm-petg', 'cnc-5axis', and
+// 'stock' are kept so projects that declare them resolve to existing
+// evaluators or the stock exemption. They are usable when encountered, but are
+// not the standard process matrix and must not drive new checker/tool work.
 export const PROCESS_CATALOG: Record<string, ProcessCapability> = {
   'fdm-pla-0.4': {
     id: 'fdm-pla-0.4', label: 'FDM PLA 0.4 mm', family: 'additive', support: 'supported',

@@ -33,6 +33,7 @@
 ## Site principle: common checks built in, special needs generated on site
 
 - Built-in checks cover only common processes: `printability`, `sheet2d`, `turning`, `machinability`, `edm`. Do not add a dedicated checker for every specialised process.
+- The catalogue entries `fdm-petg`, `cnc-5axis`, and `stock` are **reference entries** (2026-12-21): a project that declares them can resolve to existing evaluators or the stock exemption, but they are **not the standard process matrix**; do not add checkers or tools for them, and do not require other projects to adopt them.
 - A process may name several built-in evaluators (primary plus `additional`); its evidence obligation accepts **any** of their runs, not all of them. Criteria that were not run belong in the claim's `statement` or `handoff`, and the site decides whether to accept them.
 - A process outside the catalogue or with an unbuilt evaluator is an explicit handoff, never a printability fallback. When genuinely needed, the agent generates a project `checker/v1` check (`checks/` + registration) and points a claim at its `checkId`; no plugin source change is needed.
 - A manufacturing claim may scope itself with `versionIds`; when absent it keeps the historical "every fabricated part" scope.

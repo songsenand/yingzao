@@ -34,6 +34,7 @@
 ## 场地口径：常用内置，特殊现场生成
 
 - 内置检查只覆盖常用工艺：`printability` `sheet2d` `turning` `machinability` `edm`。不再为每一种专用工艺新增检查器。
+- 目录中的 `fdm-petg`、`cnc-5axis`、`stock` 是**参考条目**（2026-12-21）：遇到声明它们的项目可作为已有评估器或 stock 豁免的入口，但**不是标准工艺矩阵**，不据此新增检查器或工具，也不要求其他项目采用。
 - 一个工艺可以声明多个内置 evaluator（主 evaluator + `additional`）；证据义务接受其中**任一个** run，不要求全部运行。没有跑到的附加判据写在 claim 的 `statement` 或 `handoff` 里，由场地决定是否接受。
 - 目录外或未实现 evaluator 的工艺是显式 handoff，不会 fallback 到 printability。确有必要时，agent 在项目里生成 `checker/v1` 自定义检查（`checks/` + 注册），并把 claim 指向 `checkId`；这不需要改插件源码。
 - manufacturing claim 可以用 `versionIds` 显式限定范围；不写时沿用“全部 fabricated part”的旧口径。

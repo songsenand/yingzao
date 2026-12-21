@@ -10930,3 +10930,21 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-21 对话确认；`accept-library-tool.mjs` 通过（list/get 拒绝 lod、import 默认 fit、显式 visual 记录 libraryRef、未知 lod 拒绝、显示始终取 visual、`write_assembly` 接受 visual 版本、用 visual+fit 两件做 `check_assembly` 偏移判定、`validate_assembly` 接受 visual 版本）；`accept-library-catalog`、`accept-tool-contracts`、`accept-docs-consistency`、`accept-docs-parity`、`tsc --noEmit`、`node esbuild.mjs` 通过。
 
 **影响：** `src/host/{display-geometry,tools,inspect,geometry-validate,assembly-check,write-assembly,library}.ts`、`scripts/accept-library-tool.mjs`、`docs/llm/library.md` 与英文镜像、`docs/user/{workflow,preview}.md` 与英文镜像、`docs/TOOL-CONTRACTS.md`、`skills/cad-toolbox/SKILL.md`、`docs/DECISION-LOG.md`。无 schema/数据迁移；旧 visual 库版本重新可作为仿真/交付对象。
+
+## 2026-12-21：工艺目录三条项目条目保留为参考项，不作为标准实现
+
+**触发条件：** 第 1 条（用户明确 `2cc890c` 已提交、不撤回；`fdm-petg`、`cnc-5axis`、`stock` 作为参考项放在目录里，遇到可用，但不作为标准实现）+ 第 4 条（影响工艺目录口径与中英文文档）。
+
+**要解决的问题：** 这三条是工作树里原有的示例支撑改动，提交后容易被读成“标准工艺矩阵”或“应当继续新增的交付门工具”，与 2026-12-16“常用内置、特殊现场生成”的原则混淆。
+
+**决策内容：**
+
+1. **保留提交不撤回**：`PROCESS_CATALOG` 中的 `fdm-petg`、`cnc-5axis`、`stock` 保留为参考条目；遇到确实声明它们的项目可作为入口使用。
+2. **不新增工具/检查器，也不构成标准矩阵**：`fdm-petg` 复用已有 `check_printability`；`cnc-5axis` 复用已有 `check_printability`，可选附加已有 `check_cnc_access`；`stock` 的 `evaluator` 为 `null`，只保留既有 stock 豁免口径。没有新 action、没有新 checker；其他项目不要求采用，未内置的工艺仍按 2026-12-16 现场生成 `checker/v1` 或显式 handoff。
+3. 在代码注释和 `docs/llm/processes.md` 中明确标注这三条是参考条目。
+
+**理由：** 用户希望保留已经提交的参考实现以免丢失，但明确反对把它提升成标准承诺；保留可用入口、同时禁止据此推导新增工具或矩阵，既保存上下文又维持“常用内置、特殊现场生成”的边界。
+
+**依据：** 用户 2026-12-21 指示；提交 `2cc890c`；`accept-evidence-core`、`accept-verify`、`accept-delivery-audit`、`accept-plan-verdict`、`accept-tool-surface`、`accept-tool-contracts`、`accept-docs-consistency`、`accept-docs-parity` 通过（本次仅改注释与文档，行为相对 `2cc890c` 未变）。
+
+**影响：** 仅 `src/host/process-catalog.ts` 注释、`docs/llm/processes.md` 与英文镜像、本记录；无运行时行为变化，无 schema/数据迁移。
