@@ -10966,3 +10966,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-21 指示；`docs/dev/TODO.md` 2026-12-08 冻结说明、`FLUID-SUMMARY-2026-12-09.md`、`FLUID-REPORT-2026-12-07.md`；`accept-docs-consistency`、`accept-docs-parity` 通过。
 
 **影响：** 新增跟踪 `docs/dev/FLUID-ROADMAP-2026-12-08.md`、`docs/dev/XLB-PLUGIN-ASSESSMENT.md` 的冻结期状态注记、本记录；无代码/数据模型变更。
+
+## 2026-12-21：整机运动证据全量覆盖；机器页拆分功能仿真 / 整机仿真（EVID-01）
+
+**触发条件：** 第 1 条（用户拍板四项口径：整机运动按清单全部几何件；子机构 run 不能顶替 `brief.verify` 的 motion；verify 与 delivery-audit 的 claim 都用 `claim.versionIds`；机器页把仿真拆为功能仿真与整机仿真并标 `n/N` 覆盖比）+ 第 4 条（影响 Evidence Core 范围、交付审计、机器页导航/证据表与验收）。
+
+**要解决的问题：** 只覆盖 4/26 几何零件的子机构 motion run 被列在机器页并可能满足整机 motion 范围；机器页只有一个“功能仿真”把部分覆盖和整机覆盖混在一起；同时 `delivery-audit` 的 claim 义务固定用 `newestVersions + any`，与 verify/Evidence Core 按 `claim.versionIds` 的 `exact` 范围不一致。
+
+**决策内容：**
+
+1. **整机运动证据的定义**：分母 = 清单里带 `version` 的几何 part 节点数（按节点计数，同一版本被多个节点引用时各计一次；手摇发电机为 26）。覆盖全部节点版本才算整机运动证据；只有部分节点的 run 是功能/子机构仿真，永远标 `n/N`，不当作整机证据。
+2. **整机 motion 范围不可由子机构顶替**：`brief.verify` 声明 motion，或契约含运动接口而派生 motion 时，`scope:motion` 义务要求一条 PASS 的 motion/physics run 覆盖全部几何节点版本（`versionMode: 'all'`）；子机构 motion claim 仍可按自身 `versionIds` 存在并被检查，但不能消除整机 motion 缺口（`verify-required-motion` blocked）。
+3. **claim 范围统一**：`verify` 与 `delivery-audit` 对显式 `claim.versionIds` 都按 `exact` 范围求值（run 引用的版本集合必须等于 claim 范围）；未写 `versionIds` 时 audit 保持原有的最新版本 + `any` 回退。审计的 `claim-without-evidence` 文案指出 claim 范围而不是笼统写“最新版本”。
+4. **机器页拆分**：机器导航把仿真拆为 **功能仿真**（未覆盖全部几何节点的 sim run，标 `功能 n/N`）和 **整机仿真**（覆盖全部几何节点的 run，标 `整机 n/N`）；证据表页签的过滤 chip 同步拆为两枚，sim 证据行显示覆盖比；进入整机仿真但无合格 run 时显示“整机仿真必须覆盖全部几何零件”的空态。部分覆盖的 run 仍可见（不丢弃），但不再与整机证据混在一起。
+
+**理由：** 用户反馈“仿真装配体、不仿真整机，却被当作整机证据”；机器页必须先把范围说清再谈证据。用清单几何节点作为唯一分母，避免“功能运动件由谁定义”的隐含假设；把子机构与整机的导航/过滤/标签拆开，既保留子机构证据的可达性，也让整机范围缺口显式可见。claim 范围双方统一，避免 verify 按显式范围通过而 audit 用最新版本给出不同结论。
+
+**依据：** 用户 2026-12-21 四项选择；`scripts/accept-whole-machine-sim.mjs`（纯 coverage 节点计数、子机构 run 不能顶替 brief.verify motion、全量 run 满足、audit exact claim 范围：错版本不过、恰等版本过、额外版本不过）；手摇发电机 r041 实测覆盖 4/26 归入功能仿真；`accept-delivery-audit`、`accept-evidence-core` 通过（`accept-verify` 的例外夹具补记 roberval 的整机 motion 缺口，因该例现在确有该 blocked finding）。
+
+**影响：** `src/shared/sim-coverage.ts`（新）、`src/host/delivery-audit.ts`（`scope:motion` 全量覆盖、`claim.versionIds` exact、finding 文案）、`scripts/accept-whole-machine-sim.mjs`（新并接入 `accept`）、`scripts/accept-verify.mjs`（roberval 例外夹具）、`src/client/panel.ts`（机器视图/导航/证据过滤/覆盖比）、`src/client/i18n.ts`（功能仿真/整机仿真与覆盖文案）、`sandbox/preview/entry.tsx` 与 `scripts/accept-ui.mjs`（`sim-split` 场景、导航断言）、文档同步。无 schema 变更；旧项目没有全量 motion run 时会显示整机 motion 缺口，这是新口径的预期结果。

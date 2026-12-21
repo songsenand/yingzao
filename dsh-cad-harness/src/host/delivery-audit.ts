@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { writeJsonAtomic } from './file-lock.ts';
-import { loadAssemblyManifest, resolveAssemblyManifestPath, type AssemblyManifest } from './manifest.ts';
+import { flattenParts, loadAssemblyManifest, resolveAssemblyManifestPath, type AssemblyManifest } from './manifest.ts';
 import { listParts, normalizeName, partRoleOf } from './parts.ts';
 import { listRuns, type RunEntry } from './runs.ts';
 import { datumNames, listVersions, readVersionDatums, type VersionManifestEntry } from './version.ts';
@@ -423,6 +423,8 @@ export async function auditDelivery(
   let brief: DeliveryAudit['brief'] = { manifest: false, present: false, processes: [], verify: [], assumed: [] };
   let manifestClaims: NonNullable<import('./manifest.ts').AssemblyManifest['claims']> = [];
   let assemblyManifest: AssemblyManifest | null = null;
+  /** Every geometry part node's pinned version (duplicates count as nodes). */
+  let manifestGeometryVersionIds: string[] = [];
   try {
     const resolved = await resolveAssemblyManifestPath(opts.manifestPath, {
       workspace: opts.workspace ?? project.cwd,
@@ -431,6 +433,9 @@ export async function auditDelivery(
     contractPath = resolved.path;
     const manifest = await loadAssemblyManifest(resolved.path);
     assemblyManifest = manifest;
+    manifestGeometryVersionIds = flattenParts(manifest.root)
+      .map((p) => p.node.version)
+      .filter((v): v is string => typeof v === 'string' && v.length > 0);
     manifestClaims = manifest.claims ?? [];
     contract.name = manifest.name ?? null;
     contract.revision = manifest.contractRevision ?? 0;
@@ -849,6 +854,10 @@ export async function auditDelivery(
   for (const kind of verifyScopeKinds) {
     const spec = CLAIM_EVIDENCE[kind as keyof typeof CLAIM_EVIDENCE];
     if (!spec) continue; // unknown kinds are surfaced by the claims loop
+    // Whole-machine motion must cover every geometry part node in the manifest
+    // (2026-12-21 EVID-01 decision). A subassembly run cannot satisfy the
+    // machine-level motion scope, even when its own claim scope is explicit.
+    const wholeMachineMotion = kind === 'motion' && manifestGeometryVersionIds.length > 0;
     verifyScopeObligations.push({
       id: `scope:${kind}`,
       kind: 'claim',
@@ -856,8 +865,8 @@ export async function auditDelivery(
       target: `verify scope ${kind}`,
       required: true,
       checkKinds: spec.kinds,
-      versionIds: [...newestVersions],
-      versionMode: 'any',
+      versionIds: wholeMachineMotion ? [...new Set(manifestGeometryVersionIds)] : [...newestVersions],
+      versionMode: wholeMachineMotion ? 'all' : 'any',
       requiresPass: true,
     });
   }
@@ -887,7 +896,7 @@ export async function auditDelivery(
   // An explicit per-call claim list wins; otherwise read the claims persisted with
   // the contract. Before this, no-claims-declared was unfixable: the writer had no
   // claims field, so the next audit always forgot the previous call's list.
-  const claims = opts.claims ?? manifestClaims;
+  const claims: DeliveryClaim[] = opts.claims ?? manifestClaims;
   // A declared single-part delivery has no interference/interface obligations,
   // but the part still has an insertion path, and check_assembly is what
   // evaluates it. Without a check run there is no insertion evidence at all;
@@ -934,6 +943,10 @@ export async function auditDelivery(
       if (claim.kind === 'manufacturability') continue;
       const spec = CLAIM_EVIDENCE[claim.kind];
       if (!spec) continue;
+      // Explicit claim scope is authoritative in the audit exactly as it is in
+      // verify/Evidence Core: an explicit versionIds list is an `exact` scope;
+      // only a claim without one falls back to the newest versions / `any`.
+      const scoped = Boolean(claim.versionIds?.length);
       claimObligations.push({
         id: `claim:${i + 1}`,
         kind: 'claim',
@@ -941,8 +954,8 @@ export async function auditDelivery(
         target: claim.statement,
         required: true,
         checkKinds: spec.kinds,
-        versionIds: [...newestVersions],
-        versionMode: 'any',
+        versionIds: scoped ? [...claim.versionIds!] : [...newestVersions],
+        versionMode: scoped ? 'exact' : 'any',
         claimKind: claim.kind,
         claimIndex: i + 1,
         ...(claim.kind === 'motion' ? { requiresPass: true } : {}),
@@ -1036,10 +1049,17 @@ export async function auditDelivery(
     const any = freshOfKind(spec.kinds);
     const coverageNote = any.length > 0 && kind === 'motion'
       ? ` ${any.length} fresh motion run(s) exist but none is a PASS with complete joint-pair coverage ` +
-        '(excludedJointPairs empty, jointFitsUnresolved 0); re-run with scanJointPairs and declared envelopes/fits.'
-      : '';
+        '(excludedJointPairs empty, jointFitsUnresolved 0)' +
+        (manifestGeometryVersionIds.length > 0
+          ? ` and whole-machine coverage of all ${manifestGeometryVersionIds.length} geometry node(s)`
+          : '') +
+        '; re-run with scanJointPairs and declared envelopes/fits.'
+      : kind === 'motion' && manifestGeometryVersionIds.length > 0
+        ? ` Whole-machine motion must cover all ${manifestGeometryVersionIds.length} geometry part node(s) in the manifest.`
+        : '';
+    const resolvedWhy = resolved?.why ? ` ${resolved.why}.` : '';
     push('blocked', `verify-required-${kind}`,
-      `${why}, but no FRESH PASS run of the right kind exists (${spec.label}).${coverageNote} ` +
+      `${why}, but no FRESH PASS run of the right kind exists (${spec.label}).${coverageNote}${resolvedWhy} ` +
       `Run it, or narrow the scope explicitly in assembly.json \`brief.verify\` — ${tail}`);
   }
 
@@ -1076,8 +1096,11 @@ export async function auditDelivery(
       const coverageNote = claim.kind === 'motion'
         ? ' (a motion claim needs a PASS with complete joint-pair coverage, not a check or a legacy run)'
         : '';
+      const scopeText = claim.versionIds?.length
+        ? `the claimed versions (${claim.versionIds.join(', ')})`
+        : 'the newest version of any part';
       push('blocked', 'claim-without-evidence',
-        `claim "${claim.statement}" needs ${spec.label}, and no such run cites the newest version of any part${coverageNote}`);
+        `claim "${claim.statement}" needs ${spec.label}, and no such run cites ${scopeText}${coverageNote}`);
     }
   }
   if (claims.length === 0) {

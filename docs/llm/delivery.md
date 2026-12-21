@@ -119,6 +119,8 @@ is no N setting and no polling.
    the machine", check the run's part list — if it is not the full delivered
    set, the claim is about a fragment, and you say so or you re-run it over
    everything.
+   **整机运动证据**的分母是清单里带 `version` 的几何 part 节点（节点计数，不是任意挑选的“运动件”或库里的版本数）；只有覆盖全部这些节点的 motion/physics run 才算整机运动证据。部分覆盖的 run（例如手摇发电机的 4/26）是功能/子机构仿真，在机器页标为功能仿真并显示 `n/N`，不能消除 `brief.verify: motion`（或由运动接口派生的 motion）的 `verify-required-motion` 缺口。`claims.json` 的 motion claim 仍可显式写 `versionIds` 限定子机构范围，按 exact 范围检查；它证明的是该范围，不是整机。
+   `verify` 与 `delivery-audit` 对该显式 `claim.versionIds` 使用同一口径（exact；只有未写 `versionIds` 时 audit 才回退到最新版本 + any）。
 6. **A mechanism must be able to fail the contract.** If parts move relative to
    each other (gear/rack, slide, hinge, cam), the manifest declares `转动副` /
    `滑动副` interfaces with `check: "motion-clearance"` citing a motion run.

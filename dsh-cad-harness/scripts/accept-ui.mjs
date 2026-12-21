@@ -90,6 +90,9 @@ const SCENARIOS = [
   // The 功能仿真 page has one subject selector above the viewport; the list
   // below describes runs and must not become a second selector.
   { name: 'replay-selector', query: 'w=520&h=900&assert=replay-selector&debug=0&slow=20000&t=v030' },
+  // Simulation is split on the machine page: Functional (partial coverage,
+  // labeled n/N) vs Whole-machine (must cover every geometry part node).
+  { name: 'sim-split', query: 'w=520&h=900&assert=sim-split&debug=0&slow=20000&freeze=0' },
   // The same comprehension surface at the narrow dock width: the data strip,
   // transport and timeline must not squeeze the 3D viewport out.
   { name: 'playback-380', query: 'w=380&h=900&assert=playback&debug=0', resolve: 'motion' },

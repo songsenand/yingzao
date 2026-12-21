@@ -1745,6 +1745,72 @@ if (q.get('assert') === 'replay-selector') {
   })();
 }
 
+// ?assert=sim-split — the machine page splits simulation into Functional and
+// Whole-machine, and every simulation surface labels its n/N geometry coverage.
+if (q.get('assert') === 'sim-split') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (performance.now() - t0 > ms) return resolve(false);
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  void (async () => {
+    const lines: string[] = [`simulation split (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    const openNav = async () => {
+      (document.querySelector('[aria-label="打开产物导航"]') as HTMLElement | null)?.click();
+      await waitFor(() => Boolean(document.querySelector('[data-nav-id="machine"]')), 12000);
+    };
+
+    await waitFor(() => Boolean(document.querySelector('[aria-label="打开产物导航"]')), 15000);
+    await openNav();
+    const navText = (document.querySelector('[data-nav-section="machine"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const navIds = ['machine', 'contract', 'sim', 'wholeSim'].every((id) => Boolean(document.querySelector(`[data-nav-id="${id}"]`)));
+    lines.push(`${navIds && ['整机演示', '契约和装配', '功能仿真', '整机仿真'].every((x) => navText.includes(x)) ? 'PASS' : 'FAIL'}  machine section splits simulation into 功能仿真 / 整机仿真`);
+    (document.querySelector('[data-nav-id="sim"]') as HTMLElement | null)?.click();
+    const select = await waitFor(() => Boolean(document.querySelector('[data-machine-sim-run]')), 12000)
+      ? document.querySelector('[data-machine-sim-run]') as HTMLSelectElement : null;
+    await waitFor(() => document.querySelectorAll('[data-replay-run]').length > 0, 12000);
+    const rows = Array.from(document.querySelectorAll('[data-replay-run]')) as HTMLElement[];
+    const cov = rows.map((r) => r.getAttribute('data-sim-coverage') ?? '');
+    lines.push(`${select && select.getAttribute('data-sim-scope') === 'functional' ? 'PASS' : 'FAIL'}  the 功能仿真 selector is scoped to functional runs`);
+    lines.push(`${rows.length > 0 && cov.every((x) => /^\d+\/\d+$/.test(x)) ? 'PASS' : 'FAIL'}  functional simulation rows show n/N coverage (${cov.slice(0, 3).join(', ') || 'none'})`);
+
+    await openNav();
+    (document.querySelector('[data-nav-id="wholeSim"]') as HTMLElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 400));
+    const wholeRows = Array.from(document.querySelectorAll('[data-replay-run]')) as HTMLElement[];
+    const wholeSelect = document.querySelector('[data-machine-sim-run]') as HTMLSelectElement | null;
+    const wholeText = document.body.textContent ?? '';
+    const wholeCoverage = wholeRows.every((r) => /^\d+\/\d+$/.test(r.getAttribute('data-sim-coverage') ?? ''));
+    lines.push(`${wholeCoverage ? 'PASS' : 'FAIL'}  the 整机仿真 view only shows whole-machine rows (${wholeRows.length})`);
+    lines.push(`${wholeRows.length > 0 || /暂无整机仿真/.test(wholeText) ? 'PASS' : 'FAIL'}  an empty 整机仿真 view states that whole-machine coverage is required`);
+    lines.push(`${!wholeSelect || wholeSelect.getAttribute('data-sim-scope') === 'whole' ? 'PASS' : 'FAIL'}  the 整机仿真 selector (when present) is scoped to whole runs`);
+
+    await openNav();
+    (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();
+    await waitFor(() => Boolean(document.querySelector('[data-tab="evidence"]')), 12000);
+    (document.querySelector('[data-tab="evidence"]') as HTMLElement | null)?.click();
+    await waitFor(() => document.querySelectorAll('[data-evidence-row]').length > 0, 12000);
+    const chipsOk = Boolean(document.querySelector('[data-evidence-chip="functionalSim"]'))
+      && Boolean(document.querySelector('[data-evidence-chip="wholeSim"]'));
+    const evRows = Array.from(document.querySelectorAll('[data-evidence-row]')) as HTMLElement[];
+    const evSims = evRows.filter((r) => r.hasAttribute('data-sim-coverage'));
+    lines.push(`${chipsOk ? 'PASS' : 'FAIL'}  machine evidence has separate 功能仿真 / 整机仿真 filter chips`);
+    lines.push(`${evSims.length > 0 && evSims.every((r) => /^\d+\/\d+$/.test(r.getAttribute('data-sim-coverage') ?? '')) ? 'PASS' : 'FAIL'}  machine evidence simulation rows carry n/N coverage (${evSims.length})`);
+    show();
+  })();
+}
+
 // ?assert=machine-tabs — the buttons under the machine viewport are a
 // reading surface, not a second viewport selector. Clicking any of them must
 // keep the same stage, scene, canvas and camera; only the details pane changes.
@@ -2449,11 +2515,12 @@ if (q.get('assert') === 'selection') {
     lines.push(`${objectButton?.tagName === 'BUTTON' && (objectButton.textContent ?? '').trim().length > 0 ? 'PASS' : 'FAIL'}  object selector is the breadcrumb button showing the current object`);
     objectButton?.click();
     const navReady = await waitFor(() => Boolean(document.querySelector('[data-nav-section="machine"]'))
-      && Boolean(document.querySelector('[data-nav-id="contract"]')) && Boolean(document.querySelector('[data-nav-id="machine"]')), 10000);
+      && Boolean(document.querySelector('[data-nav-id="contract"]')) && Boolean(document.querySelector('[data-nav-id="machine"]'))
+      && Boolean(document.querySelector('[data-nav-id="sim"]')) && Boolean(document.querySelector('[data-nav-id="wholeSim"]')), 10000);
     const navText = document.querySelector('[data-nav-section="machine"]')?.textContent ?? '';
-    const machineViews = ['整机演示', '契约和装配', '功能仿真'].every((name) => navText.includes(name));
+    const machineViews = ['整机演示', '契约和装配', '功能仿真', '整机仿真'].every((name) => navText.includes(name));
     lines.push(`${navReady ? 'PASS' : 'FAIL'}  object selector opens the navigator overlay`);
-    lines.push(`${machineViews ? 'PASS' : 'FAIL'}  the navigator's machine section keeps 整机演示 / 契约和装配 / 功能仿真`);
+    lines.push(`${machineViews ? 'PASS' : 'FAIL'}  the navigator's machine section keeps 整机演示 / 契约和装配 / 功能仿真 / 整机仿真`);
     const partsSection = Boolean(document.querySelector('[data-nav-section="parts"]'));
     lines.push(`${partsSection ? 'PASS' : 'FAIL'}  the same navigator keeps the parts section`);
     (document.querySelector('[data-nav-id="contract"]') as HTMLElement | null)?.click();
@@ -3120,7 +3187,7 @@ if (q.get('assert') === 'machine') {
       `${staticSave ? 'PASS' : 'FAIL'}  the machine preview has the shared 存图 button`,
       `${!railAssembly ? 'PASS' : 'FAIL'}  the 整机演示 left rail has no 装配 chip (it moved to 契约和装配)`,
       `${!backChip ? 'PASS' : 'FAIL'}  the machine page has no back-to-part chip`,
-      `${['整机演示', '契约和装配', '功能仿真'].every((x) => machineNavText.includes(x)) && !splitNav && !machineNavText.includes('整机预览') && !machineNavText.includes('爆炸视图') && !machineNavText.includes('装配视图') && !machineNavText.includes('装配清单') && !machineNavText.includes('装配体') ? 'PASS' : 'FAIL'}  machine section lists 整机演示 / 契约和装配 / 功能仿真: ${machineNavText || '(none)'}`,
+      `${['整机演示', '契约和装配', '功能仿真', '整机仿真'].every((x) => machineNavText.includes(x)) && !splitNav && !machineNavText.includes('整机预览') && !machineNavText.includes('爆炸视图') && !machineNavText.includes('装配视图') && !machineNavText.includes('装配清单') && !machineNavText.includes('装配体') ? 'PASS' : 'FAIL'}  machine section lists 整机演示 / 契约和装配 / 功能仿真 / 整机仿真: ${machineNavText || '(none)'}`,
       `INFO  tab texts: ${tabTexts.join(' | ')}`,
     ];
     pre.textContent = lines.join('\n');

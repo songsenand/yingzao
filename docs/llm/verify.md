@@ -146,6 +146,14 @@ For a subsystem run (`motion`/`physics`), set `versionIds` to that run's
 `sourceVersionIds`. Without it, the claim defaults to the current assembly set and a
 subsystem run (e.g. rotor + rear + cap + clip) is marked stale. `motion` still does
 not prove the functional claim by itself; a custom check should read its witness.
+An explicit `versionIds` is checked as an **exact** claim scope in both `verify` and
+`delivery-audit` (when absent, audit keeps its newest-version + `any` fallback). A
+scoped motion claim proves only that scope: machine-level motion (`brief.verify`
+declaring `motion`, or motion derived from kinematic interfaces) still requires a
+PASS motion/physics run covering **all** geometry part nodes in the manifest
+(`verify-required-motion` otherwise). The machine page shows partially covering runs
+under **Functional simulation** with their `n/N` coverage, and fully covering runs
+under **Whole-machine simulation**.
 
 - With `runId`: the run must exist, have the right kind, and be fresh for the claimed
   versions.

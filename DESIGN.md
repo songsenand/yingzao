@@ -4905,3 +4905,12 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 **门（`src/host/tools.ts` 的 `generate_part`）：** 项目里已有至少一个生成件类型时，创建**第二个不同生成件类型**要求 agreement 为 `ready`；同一零件的新版本不触发；`dryRun`/`preflight` 不触发；`DSH_CAD_AGREEMENT_GATE=off` 关闭。单零件项目永远不触发。选择第二个生成件类型而不是第一个，是为了让单件任务不为表单付一次调用，同时让多件任务在出现第一个自由形状之后、接口还没冻结之前停下来。
 
 **分工与边界。** `assembly.json` 的 `brief` 仍记 processes / verify / buyVsMake / limits；agreement 记空间、装配、范围与随之而来的决定；`assembly.json` 的 interfaces 是封存后的契约；`cad_deliver.plan` 只记证据缺口。agreement 不产生版本、run、几何，不自动生成；不做 work item/parallelGroups（旧 G1 草案的 phases/workItems 方向由本工件取代）；不替代 brief 或交付门。用户可见说明见 `docs/llm/agreement.md`、`docs/user/workflow.md`，验收见 `scripts/accept-agreement.mjs`。
+
+## 43. 整机仿真与功能仿真的分层（2026-12-21，EVID-01）
+
+**当前口径（取代此前把全部可播放 sim run 混称“机器级证据/功能仿真”的描述）。**
+
+- **覆盖定义**：`src/shared/sim-coverage.ts` 的 `simulationCoverage(sourceVersionIds, geometryNodeVersionIds)` 以清单里带 `version` 的几何 part **节点**为分母；同一版本被多个节点引用按节点各计一次（手摇发电机 26 个节点）。覆盖全部节点才是整机仿真证据；部分覆盖是功能/子机构仿真。
+- **交付门**：`delivery-audit` 的 `scope:motion`（来自 `brief.verify: motion` 或运动接口派生）要求一条 PASS motion/physics run 覆盖全部几何节点版本（`versionMode: 'all'`）；部分覆盖不能消除 `verify-required-motion`。显式 `claim.versionIds` 在 `verify` 与 `delivery-audit` 都按 `exact` 范围求值；audit 仅在 claim 未写 `versionIds` 时回退到 `newestVersions + any`。`claim-without-evidence` 文案点明 claim 范围。
+- **机器页**：顶部导航机器条目 = 整机演示 / 契约和装配 / 功能仿真 / 整机仿真（有 sim run 时两者都出现）。`machineView` 共 `overview / contract / replay / wholeSim`；`replay` 只列未覆盖全部几何节点的 sim run（功能仿真，标 `功能 n/N`），`wholeSim` 只列覆盖全部节点的 sim run（整机仿真，标 `整机 n/N`）；无整机 run 时显示覆盖要求的空态。证据页签过滤 chip 也拆为功能仿真/整机仿真，sim 证据行带 `data-sim-coverage` 与可见 `n/N` 标签。下方列表仍是说明列表，只由顶部 `data-machine-sim-run` 选择器或导航选择 run；`machineReplayRun` 只在对应视图的列表内解析。
+- **验收**：`accept-whole-machine-sim.mjs`（覆盖纯函数、子机构不能顶替整机 motion、全量 run 满足、audit 的 exact claim 范围四种情形）；`accept-ui.mjs sim-split`（导航拆分、两处 `n/N`、证据过滤 chip 与覆盖面）；既有 `machine / machine-tabs / replay-selector` 导航断言同步接受整机仿真。

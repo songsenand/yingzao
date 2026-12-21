@@ -119,6 +119,8 @@ is no N setting and no polling.
    runs, while the 16-part assembly never once passed. Before saying “the whole machine”, check the run's part list — if it is not the full delivered
    set, the claim is about a fragment, and you say so or you re-run it over
    everything.
+   **Whole-machine motion evidence** uses the manifest's geometry part NODES (nodes carrying a `version`) as its denominator (node count, not a hand-picked “moving parts” list or the number of versions in the store); only a motion/physics run covering every one of those nodes counts as whole-machine motion evidence. A partially covering run (e.g. the hand-crank generator's 4/26) is functional/subassembly simulation: the machine page lists it under Functional simulation with `n/N` and it cannot clear the `verify-required-motion` gap from `brief.verify: motion` (or motion derived from kinematic interfaces). A motion claim in `claims.json` may still scope itself with explicit `versionIds` (checked as exact); it proves that scope, not the whole machine.
+   `verify` and `delivery-audit` use the same rule for explicit `claim.versionIds` (exact; audit falls back to newest versions + any only when `versionIds` is absent).
 6. **A mechanism must be able to fail the contract.** If parts move relative to
    each other (gear/rack, slide, hinge, cam), the manifest declares revolute /
    prismatic interfaces with `check: "motion-clearance"` citing a motion run.

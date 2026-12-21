@@ -23,6 +23,7 @@ import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec, type PlaybackExportApi } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
 import { downloadName } from '../shared/download-name';
+import { simulationCoverage } from '../shared/sim-coverage';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
 import { subscribeAttention, attentionSnapshot, spendAttentionNow, type AttentionPinView } from './attention-store';
 import { subscribePanelTarget, takePanelTarget } from './panel-target';
@@ -1071,10 +1072,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * What the machine page's viewport shows. This is deliberately NOT `tab`:
    * the five tabs below the viewport are a reading surface, so clicking one may
    * change the details but must never remount, hide, refit or switch the stage.
-   * Top-level navigation (整机演示 / 契约和装配 / 功能仿真) and explicit viewport
+   * Top-level navigation (整机演示 / 契约和装配 / 功能仿真 / 整机仿真) and explicit viewport
    * controls are the only things that move this pointer.
    */
-  const [machineView, setMachineView] = useState<'overview' | 'contract' | 'replay'>('overview');
+  const [machineView, setMachineView] = useState<'overview' | 'contract' | 'replay' | 'wholeSim'>('overview');
   const [sheet, setSheet] = useState<string | null>(null);
   // The navigator overlay: one searchable list instead of a 类别 dropdown you had
   // to answer before you could see anything.
@@ -1100,7 +1101,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // and what the panel restores on reopen.
   const [recent, setRecent] = useState<string[]>(() => loadRecent());
   // The evidence table's filter: the old 类别 list, demoted to a column filter.
-  type EvidenceFilter = 'all' | 'current' | 'sim' | 'check' | 'assembly' | 'contract';
+  type EvidenceFilter = 'all' | 'current' | 'functionalSim' | 'wholeSim' | 'check' | 'assembly' | 'contract';
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('all');
   /** Bounding box / triangle count of the loaded version, for the 概览 tab. */
   const [spec, setSpec] = useState<{ size: [number, number, number]; triangles: number } | null>(null);
@@ -1381,6 +1382,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // cite one body — see `isMachineEvidence` for why the old ≥2-parts rule hid
   // the pitcher pump's fluid run from this page.
   const machineRuns = allRuns.filter((r) => isMachineEvidence(r, ownersOfRun(r).size));
+  // Whole-machine simulation coverage counts the manifest's geometry part NODES
+  // (nodes with a pinned version). The same denominator drives the machine page
+  // split, the evidence badges and the host's brief.verify motion obligation.
+  const geometryVersionIds = (machine?.nodes ?? [])
+    .map((n) => n.version)
+    .filter((v): v is string => typeof v === 'string' && v.length > 0);
+  const simCoverageOf = (r: RunProduct) => simulationCoverage(r.sourceVersionIds, geometryVersionIds);
+  const wholeMachineSimRuns = simRuns.filter((r) => simCoverageOf(r).complete);
+  const functionalSimRuns = simRuns.filter((r) => !simCoverageOf(r).complete);
+  const coverageLabel = (r: RunProduct): string => {
+    const c = simCoverageOf(r);
+    return c.complete
+      ? tr('ui.sim.wholeBadge', { covered: c.covered, total: c.total })
+      : tr('ui.sim.functionalBadge', { covered: c.covered, total: c.total });
+  };
   // Material / process facts are declared on the machine's part nodes; the
   // overview shows them for the selected part when a manifest is present.
   const currentPartNodes = currentPart ? (machine?.nodes ?? []).filter((n) => n.part === currentPart.name) : [];
@@ -1428,14 +1444,17 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    */
   const contractRun: RunProduct | null = kind === 'machine' && machineView === 'contract'
     ? (contractRuns[0] ?? null) : null;
+  const machineSimRuns = machineView === 'wholeSim' ? wholeMachineSimRuns
+    : machineView === 'replay' ? functionalSimRuns : [];
   /**
-   * 功能仿真 is the machine's TIME-DOMAIN information: the simulation run
+   * 功能仿真 / 整机仿真 are the machine's TIME-DOMAIN views: the simulation run
    * chosen by the top-bar selector plays in the viewport with its
    * transport/timeline. The list below describes the same runs and never
    * selects one (no row click, no auto-selection from the page tab).
    */
-  const machineReplayRun: RunProduct | null = kind === 'machine' && machineView === 'replay' && recordId
-    ? (simRuns.find((r) => r.id === recordId) ?? null)
+  const machineReplayRun: RunProduct | null = kind === 'machine'
+    && (machineView === 'replay' || machineView === 'wholeSim') && recordId
+    ? (machineSimRuns.find((r) => r.id === recordId) ?? null)
     : null;
   /** What the viewport actually shows: the picked run, the replay run, or nothing. */
   const stageRun = machineReplayRun ?? run;
@@ -4279,7 +4298,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const all = scope === 'machine' ? machineRuns : (currentPart?.runs ?? []);
     const groups: { id: EvidenceFilter; label: string; test: (r: RunProduct) => boolean }[] = [
       { id: 'all', label: tr('ui.review.filter.all'), test: () => true },
-      { id: 'sim', label: tr('ui.review.filter.sim'), test: (r) => browseKindOf(r) === 'sim' },
+      { id: 'functionalSim', label: tr('ui.review.filter.functionalSim'), test: (r) => browseKindOf(r) === 'sim' && !simCoverageOf(r).complete },
+      { id: 'wholeSim', label: tr('ui.review.filter.wholeSim'), test: (r) => browseKindOf(r) === 'sim' && simCoverageOf(r).complete },
       // NOT "检查": the runs are titled "装配清单检查 …", so a chip called 检查
       // made people look for the contract report there and find zero.
       { id: 'check', label: tr('ui.review.filter.parts'), test: (r) => browseKindOf(r) === 'check' },
@@ -4310,6 +4330,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       // way to check "rows are distinguishable" without eyeballing a screenshot.
       'data-evidence-row': '',
       'data-evidence-id': r.id,
+      ...(browseKindOf(r) === 'sim'
+        ? { 'data-sim-coverage': `${simCoverageOf(r).covered}/${simCoverageOf(r).total}` }
+        : {}),
       // The two visible lines are the scannable part; the tooltip is the full
       // manifest of the row (ids, versions, summary) for when it is not enough.
       title: `${r.id} · ${runTitle(r)}\n${r.sourceVersionIds.join(' · ')}`
@@ -4331,6 +4354,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           'data-evidence-title': '',
           style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12, color: T.ink },
         }, runTitle(r)),
+        browseKindOf(r) === 'sim'
+          ? badge(coverageLabel(r), simCoverageOf(r).complete ? T.okInk : T.infoInk)
+          : null,
         r.staleVersionIds?.length ? badge(tr('ui.badge.old'), T.warn) : null,
         r.supersededBy ? badge(tr('ui.badge.superseded'), T.muted) : null,
       ),
@@ -5078,31 +5104,39 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    * the viewport subject. The top bar owns the one simulation-run selector;
    * the navigator's 仿真 section opens the same runs as pages.
    */
-  const replayBody = () => React.createElement(
+  const replayBody = (list: RunProduct[], whole: boolean) => React.createElement(
     'div',
     { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-    React.createElement('div', { style: S.hint }, tr('ui.replay.note', { count: simRuns.length })),
-    ...simRuns.map((r) => React.createElement('div', {
-      key: r.id,
-      'data-replay-run': r.id,
-      'data-on': recordId === r.id ? '1' : undefined,
-      title: r.summary,
-      style: {
-        display: 'flex', alignItems: 'baseline', gap: 6, width: '100%',
-        boxSizing: 'border-box', minHeight: 25, padding: '4px 8px',
-        border: `1px solid ${T.line}`, borderRadius: 6,
-        background: recordId === r.id ? T.accentSoft : T.plate,
-        color: T.ink, fontSize: 12,
+    React.createElement('div', { style: S.hint }, tr('ui.replay.note', { count: list.length })),
+    React.createElement('div', { style: S.hint }, tr('ui.sim.rule', { total: geometryVersionIds.length })),
+    list.length === 0
+      ? React.createElement('div', { style: S.hint },
+        tr(whole ? 'ui.sim.emptyWhole' : 'ui.sim.emptyFunctional', { total: geometryVersionIds.length }))
+      : list.map((r) => React.createElement('div', {
+        key: r.id,
+        'data-replay-run': r.id,
+        'data-sim-coverage': `${simCoverageOf(r).covered}/${simCoverageOf(r).total}`,
+        'data-on': recordId === r.id ? '1' : undefined,
+        title: r.summary,
+        style: {
+          display: 'flex', alignItems: 'baseline', gap: 6, width: '100%',
+          boxSizing: 'border-box', minHeight: 25, padding: '4px 8px',
+          border: `1px solid ${T.line}`, borderRadius: 6,
+          background: recordId === r.id ? T.accentSoft : T.plate,
+          color: T.ink, fontSize: 12,
+        },
       },
-    },
-      statusGlyph(r.status),
-      React.createElement('span', {
-        style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      }, `${r.id} · ${runTitle(r)}`),
-      React.createElement('span', {
-        style: { flex: 'none', maxWidth: '45%', color: T.muted, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      }, r.summary),
-    )),
+        statusGlyph(r.status),
+        React.createElement('span', {
+          style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        }, `${r.id} · ${runTitle(r)}`),
+        React.createElement('span', {
+          style: { flex: 'none', color: simCoverageOf(r).complete ? T.okInk : T.infoInk, fontSize: 11, fontWeight: 600 },
+        }, coverageLabel(r)),
+        React.createElement('span', {
+          style: { flex: 'none', maxWidth: '35%', color: T.muted, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        }, r.summary),
+      )),
   );
 
   /** A compact key/value row shared by the relation views. */
@@ -5273,8 +5307,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // which would otherwise render the selected run's card as "the machine".
     if (kind === 'machine' && id === 'overview') return machineOverview();
     if (kind === 'machine' && (id === 'relations' || id === 'contract')) return machineRelations();
-    if (kind === 'machine' && id === 'evidence') return machineView === 'replay' ? replayBody() : evidenceBody('machine');
-    if (kind === 'machine' && id === 'replay') return replayBody();
+    if (kind === 'machine' && id === 'evidence') {
+      if (machineView === 'replay') return replayBody(functionalSimRuns, false);
+      if (machineView === 'wholeSim') return replayBody(wholeMachineSimRuns, true);
+      return evidenceBody('machine');
+    }
+    if (kind === 'machine' && id === 'replay') {
+      return machineView === 'wholeSim' ? replayBody(wholeMachineSimRuns, true) : replayBody(functionalSimRuns, false);
+    }
     if (kind === 'machine' && id === 'export') return machineExportSection();
     if (id === 'tray') return trayBody();
     if (id === 'help') return helpBody();
@@ -5587,14 +5627,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   };
   const navPickVersion = (partId: string, vid: string) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(vid)); setKind('part'); setSubjectId(partId); setRecordId(vid); navClose(); };
   const navPickRun = (r: RunProduct) => { muteAttention(); setMachineStage(false); setRecent(pushRecent(r.id)); setKind(browseKindOf(r)); setRecordId(r.id); navClose(); };
-  const navPickMachineView = (view: 'overview' | 'contract' | 'replay') => {
+  const navPickMachineView = (view: 'overview' | 'contract' | 'replay' | 'wholeSim') => {
     muteAttention();
     setMachineStage(false);
     setKind('machine');
-    const replayRun = view === 'replay'
-      ? (recordId && simRuns.some((r) => r.id === recordId)
+    const simViewRuns = view === 'replay' ? functionalSimRuns : view === 'wholeSim' ? wholeMachineSimRuns : [];
+    const replayRun = (view === 'replay' || view === 'wholeSim')
+      ? (recordId && simViewRuns.some((r) => r.id === recordId)
         ? recordId
-        : (simRuns.find((r) => r.hasGeometry)?.id ?? simRuns[0]?.id ?? null))
+        : (simViewRuns.find((r) => r.hasGeometry)?.id ?? simViewRuns[0]?.id ?? null))
       : null;
     setRecordId(replayRun);
     setMachineView(view);
@@ -5902,8 +5943,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // target; the section shows only the rows the project actually has. Order is
     // fixed: missing rows disappear, they never change meaning.
     const machineRows: React.ReactNode[] = [];
-    const openMachine = (nextTab: string, opts: { evidence?: EvidenceFilter } = {}) => {
-      navPickMachineView(nextTab === 'contract' ? 'contract' : nextTab === 'replay' ? 'replay' : 'overview');
+    const openMachine = (nextView: 'overview' | 'contract' | 'replay' | 'wholeSim', opts: { evidence?: EvidenceFilter } = {}) => {
+      navPickMachineView(nextView);
       if (opts.evidence) { setEvidenceFilter(opts.evidence); }
     };
     if (machine) {
@@ -5924,8 +5965,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     }
     if (simRuns.length > 0) {
       machineRows.push(navRow('machine:sim', t('ui.nav.machineSim'),
-        tr('ui.nav.countMeta', { count: simRuns.length }),
+        tr('ui.nav.countMeta', { count: functionalSimRuns.length }),
         () => openMachine('replay'), kind === 'machine' && machineView === 'replay'));
+      machineRows.push(navRow('machine:wholeSim', t('ui.nav.machineWholeSim'),
+        tr('ui.nav.countMeta', { count: wholeMachineSimRuns.length }),
+        () => openMachine('wholeSim'), kind === 'machine' && machineView === 'wholeSim'));
     }
 
     const body = q
@@ -6172,17 +6216,18 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
   // The functional-simulation run selector is a playback control inside the
   // viewport, not a third selector in the selection bar.
-  const replayRunSelect = kind === 'machine' && machineView === 'replay' && simRuns.length > 0
+  const replayRunSelect = kind === 'machine' && (machineView === 'replay' || machineView === 'wholeSim') && machineSimRuns.length > 0
     ? React.createElement('select', {
         key: 'machine-sim-run',
         'data-machine-sim-run': '1',
-        value: simRuns.some((r) => r.id === recordId) ? recordId ?? '' : '',
+        'data-sim-scope': machineView === 'wholeSim' ? 'whole' : 'functional',
+        value: machineSimRuns.some((r) => r.id === recordId) ? recordId ?? '' : '',
         title: tr('ui.replay.selectTitle'),
         'aria-label': tr('ui.replay.selectTitle'),
         onChange: (e: any) => {
           muteAttention();
           setRecordId(e.target.value || null);
-          setMachineView('replay');
+          setMachineView(machineView);
         },
         style: {
           ...S.select, position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
@@ -6190,8 +6235,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         },
       },
         React.createElement('option', { value: '' }, tr('ui.replay.selectPlaceholder')),
-        ...simRuns.map((r) => React.createElement('option', { key: r.id, value: r.id },
-          `${r.id} · ${runTitle(r)}`)),
+        ...machineSimRuns.map((r) => React.createElement('option', { key: r.id, value: r.id },
+          `${r.id} · ${runTitle(r)} · ${coverageLabel(r)}`)),
       )
     : null;
 

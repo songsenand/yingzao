@@ -477,7 +477,17 @@ try {
   const validPolicy = join(tmp, 'policy-valid.json');
   const validExceptions = join(tmp, 'exceptions-valid.json');
   await writeFile(validPolicy, json({ schemaVersion: 1, mode: 'blocking', exceptions: 'exceptions-valid.json' }));
-  await writeFile(validExceptions, json({ schemaVersion: 1, exceptions: [{ id: 'X2', finding: 'visual-review-missing', reason: 'research body', expiresAt: '2030-01-01' }] }));
+  // roberval has no whole-machine motion run covering all 13 geometry parts, so
+  // its derived motion obligation is also blocked under EVID-01; the exception
+  // fixture explicitly accepts that known gap so the expiry mechanism can be
+  // tested on its own (visual-review-missing + verify-required-motion -> warn).
+  await writeFile(validExceptions, json({
+    schemaVersion: 1,
+    exceptions: [
+      { id: 'X2', finding: 'visual-review-missing', reason: 'research body', expiresAt: '2030-01-01' },
+      { id: 'X3', finding: 'verify-required-motion', reason: 'fixture accepts the known motion gap', expiresAt: '2030-01-01' },
+    ],
+  }));
   const valid = await verify({ projectRoot: examples.roberval, policyPath: validPolicy });
   check(valid.report.verdict === 'warn', 'valid exception: warn', valid.report.verdict);
   check(valid.report.exceptions.some((e) => e.id === 'X2'), 'valid exception: recorded');
