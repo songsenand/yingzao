@@ -3219,7 +3219,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'write_assembly',
     description:
-      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, the external size limit `limits`, and every assumption) — delivery_audit prints the assumed ones. A brief is written WHOLE: `merge` replaces the object, so a partial `brief` is refused instead of silently dropping fields. Insertion paths are a required disposition: every part needs exactly one `insertions` entry or a human-signed `insertionWaived`; a missing path makes `check_assembly` fail. Every non-root `kind:"assembly"` is a subassembly unit at its parent level: it needs one axis-only `insertions` path, and its DIRECT children (parts or deeper assemblies) each need their own path/waiver at that unit level. The check and plan_paths recurse per level. Search alternatives with `plan_paths`, then write the chosen one. A real write also creates `assembly/budget.json` next to the manifest when it is missing (groups from the manifest, exposure mixed, envelope derived from `brief.limits`); it never overwrites one, and `info` carries non-finding notes such as a printed part with no group. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
+      'Write or update the assembly contract. This is the ONLY write entry: the contract is sealed (assembly/assembly.seal) and every change appends a record under assembly/changes/ with a reason, actor, diff and revision. A generic write/edit to assembly.json is not a contract change and will be rejected by the seal check. The tool validates the manifest schema, every child version, every interface endpoint against that version\'s datums, and direct-child ownership, then writes atomically. Modes: create (file must not exist; expectedRevision 0), merge (upsert children/interfaces by id; explicit remove; requires expectedRevision), replace (full root; requires expectedRevision). `reason` is required for every mode. Use `dryRun` to preview the diff without writing. It does not create datums, compute distances, or judge fit. Give each part a `color` (#rrggbb) when the project is discussed with a human: the panel renders assembly and playback with it, so the agent and the human name the same part. It is a communication label, not a material or a spec, and it is only used where colour already exists (assembly + playback) — never to decorate reports or tables. Record the kickoff alignment in the root `brief` field (buy-vs-make with `by: user|assumed`, the ALLOWED process set, what "working" means, the external size limit `limits`, and every assumption) — delivery_audit prints the assumed ones. A brief is written WHOLE: `merge` replaces the object, so a partial `brief` is refused instead of silently dropping fields. Insertion paths are a required disposition: every part needs exactly one `insertions` entry or a human-signed `insertionWaived`; a missing path makes `check_assembly` fail. Every non-root `kind:"assembly"` is a subassembly unit at its parent level: it needs one axis-only `insertions` path, and its DIRECT children (parts or deeper assemblies) each need their own path/waiver at that unit level. The check and plan_paths recurse per level. Search alternatives with `plan_paths`, then write the chosen one. `operatorAccess[]` is OPTIONAL (declare it whenever a manual control must be hand-operated): each entry names one part, a grip datum/cylinder, user-declared hand/forearm clearance, and a declared revolute/prismatic sweep; check_assembly tests it separately from simulate_motion. A hand/forearm size is never defaulted. A real write also creates `assembly/budget.json` next to the manifest when it is missing (groups from the manifest, exposure mixed, envelope derived from `brief.limits`); it never overwrites one, and `info` carries non-finding notes such as a printed part with no group. It REFUSES new nodes that point at a retired part: un-retire it first (retire_part undo), or give the design a new part name.',
     parameters: {
       manifestPath: { type: 'string', description: 'Workspace-relative manifest path; default assembly/assembly.json. Must stay inside the project workspace.' },
       mode: { type: 'string', enum: ['create', 'merge', 'replace'], description: 'Default merge. merge/replace require expectedRevision (from the last write/check).' },
@@ -3253,6 +3253,11 @@ export function registerCadTools(
             statement: { type: 'string', required: true, description: 'The claim in words.' },
           },
         },
+      },
+      operatorAccess: {
+        type: 'array',
+        description: 'Declared manual controls and hand/forearm clearance gauges (MOT-01). Each item: {id, part, grip:{datum, axis?, radiusMm, lengthMm, offsetMm?}, hand:{radialClearanceMm, lengthMm}, forearm:{direction, radiusMm}, sweep:{type:"revolute"|"prismatic", anchorMm, axis, from, to}, samples?, note?}. Lives beside root and is validated by check_assembly; omitted preserves the existing declaration.',
+        items: { type: 'object', additionalProperties: true },
       },
       remove: {
         type: 'object', additionalProperties: false,
@@ -3332,6 +3337,7 @@ export function registerCadTools(
       'root.children[]: part/assembly node { id*, name?, kind: "part"|"assembly", version?, part?, source?, role?, process?, transform?, insertions?, ... }.',
       'root.interfaces[]: { id*, a*: "part.datum", b*: "part.datum", type*, check*, severity*, nominal?: { quantity, value }, tolerance?: { min, max }, params?, evidence?, note? }.',
       'check values: distance | diameter-match | coaxial | motion-clearance | spring-preload | spring-behaviour | snap-fit | ...; tolerance is required for a checkable interface; an unknown check or missing tolerance is reported in skipped, not passed.',
+      'top-level operatorAccess[]: manual-control hand/forearm clearance; each entry references a part node, a grip datum, user-declared hand/forearm sizes, and a revolute/prismatic sweep. check_assembly reports pass/fail/skipped separately from motion.',
       'root.brief: { processes: string[], verify: string[], buyVsMake: string[], limits: { source: "none", note } | {...} } is replaced WHOLE by merge; partial brief is refused.',
       'Full manifest schema: schemas/assembly-manifest.schema.json; examples: docs/llm/assembly.md.',
     ],
@@ -11925,12 +11931,13 @@ export function registerCadTools(
       sourceVersionIds,
       // The canonical judgement (same derivation as the tool's reply): a hard violation
       // is a witness; a skipped/intent interface is "nobody evaluated it" -> difficult.
-      judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') || (report.insertions ?? []).some((i) => i.verdict === 'blocked') || (report.assemblySequence?.issues?.length ?? 0) > 0 || report.results.some((r) => r.verdict === 'hard-violation'))
+      judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') || (report.insertions ?? []).some((i) => i.verdict === 'blocked') || (report.assemblySequence?.issues?.length ?? 0) > 0 || report.results.some((r) => r.verdict === 'hard-violation') || (report.operatorAccess ?? []).some((r) => r.verdict === 'fail'))
         ? 'excluded'
         : (report.results.length === 0 ||
            report.results.some((r) => r.verdict === 'skipped' || r.verdict === 'intent-flag') ||
            (report.features ?? []).some((f) => f.verdict === 'skipped') ||
            (report.insertions ?? []).some((i) => i.verdict === 'skipped') ||
+           (report.operatorAccess ?? []).some((r) => r.verdict === 'skipped') ||
            (report.insertionCoverage?.missing ?? 0) > 0 ||
            (report.insertionCoverage?.waived ?? 0) > 0)
           ? 'difficult'
@@ -11953,6 +11960,11 @@ export function registerCadTools(
             (report.summary.insertions.units ? ` / ${report.summary.insertions.units} 子装配` : '') +
             (report.summary.insertions.missing ? ` / ${report.summary.insertions.missing} 缺路径` : '') +
             (report.summary.printInPlace ? ` / 套打 ${report.summary.printInPlace.pass}过 ${report.summary.printInPlace.fail}败` : '')
+          : '') +
+        (report.summary.operatorAccess
+          ? ` · 操控可达 ${report.summary.operatorAccess.pass}/${report.summary.operatorAccess.total}` +
+            (report.summary.operatorAccess.fail ? `（阻挡 ${report.summary.operatorAccess.fail}）` : '') +
+            (report.summary.operatorAccess.skipped ? `（跳过 ${report.summary.operatorAccess.skipped}）` : '')
           : ''),
       // The manifest IS the subject of a contract check: re-running it after a
       // design change replaces the previous verdict, while a negative control
@@ -11988,7 +12000,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'check_assembly',
     description:
-      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Insertion paths are a REQUIRED disposition (2026-12-11): every part node needs EXACTLY ONE `insertions` entry (a part-local datum `along`, or a world `axis` for a version without an axis/cylinder datum) or an `insertionWaived` exception. A part with neither makes the check `fail`; more than one path is a structural error (search alternatives with plan_paths, then write the chosen one). Each declared path is swept from outside to the assembled pose and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part). Printed-in-place parts are covered automatically and cannot declare a path. `attachedTo` groups a member onto a host: the check unions host+members into one rigid body and counts the member as `grouped` (no top-level path). `by` says who asserted a path (absent = assumed; the audit lists assumed/agent paths). A `twistDeg` rotates the part about the same axis (8 sampled angles, the turn itself is checked) before the pull; `unseatMm` moves it along the axis first; `retract` moves it along a SECOND direction first (two-phase: e.g. a radial detent pulled out before the axial pull; mutually exclusive with unseatMm, the retract pose itself is checked, and the main sweep starts there); `snapFit` tolerates a declared transient interference during the turn (strain not verified). The verdict is a NECESSARY condition only (rigid, static): order optimality, tolerances, flex, force and gravity are not tested. Use plan_paths to batch-search candidates before declaring one. The removal sequence itself uses the DECLARED path of each part (twist/unseat/snap/press), so a part behind a twist-open door becomes blocked-until instead of blocked. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
+      'Validate the assembly manifest (BOM + interface contracts): distance (datum-kind aware: plane/plane → perpendicular distance, plane/point → point-to-plane, otherwise point-to-point), diameter-match and coaxial (axis-to-axis offset between datum_axis/datum_cyl endpoints) checks, motion-clearance (static distance plus the motion run you cite in params.runId), spring-preload (stiffness × deflection from the measured installed length), spring-behaviour (axial spring: installed/free/deflection/force with an order-of-magnitude band, direction, solid-height, travel, force at the travel endpoint, buckling attention, optional standardId from the seed catalog, and a USER-DECLARED forceBudgetN/tolerance comparison; no built-in product thresholds), snap-fit (卡扣: lobe beam model → radial force, wedge-model insertion, root strain, self-lock; L1 headline + worst + nextLook, L2 via detail: "checks"; all limits user-declared), plus a discovery pass for undeclared near-touching pairs. Declared `features` (v1: hole-pattern) are CHECKED against the version mesh — never generated from the declaration; a missing/off-PCD/wrong-diameter hole is a feature failure, and the feature of a BOM-only stock part is skipped (not a pass). Insertion paths are a REQUIRED disposition (2026-12-11): every part node needs EXACTLY ONE `insertions` entry (a part-local datum `along`, or a world `axis` for a version without an axis/cylinder datum) or an `insertionWaived` exception. A part with neither makes the check `fail`; more than one path is a structural error (search alternatives with plan_paths, then write the chosen one). Each declared path is swept from outside to the assembled pose and comes back free / blocked-until (clear only at a later removal step, i.e. a valid order exists) / blocked (the design must change) / skipped (no version, pose, missing datum, travel shorter than the part). Printed-in-place parts are covered automatically and cannot declare a path. `attachedTo` groups a member onto a host: the check unions host+members into one rigid body and counts the member as `grouped` (no top-level path). `by` says who asserted a path (absent = assumed; the audit lists assumed/agent paths). A `twistDeg` rotates the part about the same axis (8 sampled angles, the turn itself is checked) before the pull; `unseatMm` moves it along the axis first; `retract` moves it along a SECOND direction first (two-phase: e.g. a radial detent pulled out before the axial pull; mutually exclusive with unseatMm, the retract pose itself is checked, and the main sweep starts there); `snapFit` tolerates a declared transient interference during the turn (strain not verified). The verdict is a NECESSARY condition only (rigid, static): order optimality, tolerances, flex, force and gravity are not tested. Use plan_paths to batch-search candidates before declaring one. The removal sequence itself uses the DECLARED path of each part (twist/unseat/snap/press), so a part behind a twist-open door becomes blocked-until instead of blocked. Nodes accept transform.pose {datum, angleDeg} to rotate a part about its own datum axis (assembly/meshing pose) with the datums following. Interfaces with no implementable operator OR no declared tolerance come back in `skipped` with what would make them checkable — a missing criterion is not a pass. Top-level `operatorAccess[]` declares manual controls (part, grip datum/cylinder, hand radial/axial clearance, forearm direction/radius, revolute/prismatic sweep). Each is checked by exact Manifold boolean over sampled poses: the hand annulus and the outside-reaching forearm corridor, both minus the declared grip cylinder, must not intersect any placed part; pass/fail/skipped is reported per control and is a NECESSARY condition only (no finger/force/comfort/body-size model). It is separate from simulate_motion. A structurally invalid manifest is rejected with path-addressed issues and a minimal example (schema: schemas/assembly-manifest.schema.json). mm, z-up. A relative manifestPath resolves against the session workspace first, then the plugin data root.',
     parameters: {
       manifestPath: {
         type: 'string',
@@ -12085,6 +12097,16 @@ export function registerCadTools(
                   grouped: { type: 'integer' },
                   units: { type: 'integer' },
                   missing: { type: 'integer' },
+                },
+              },
+              operatorAccess: {
+                type: 'object', additionalProperties: false,
+                description: 'Declared manual-control accessibility results (MOT-01): hand/forearm clearance over the declared sweep. A skipped result is unevaluable, not a pass.',
+                properties: {
+                  total: { type: 'integer', required: true },
+                  pass: { type: 'integer', required: true },
+                  fail: { type: 'integer', required: true },
+                  skipped: { type: 'integer', required: true },
                 },
               },
             },
@@ -12211,6 +12233,23 @@ export function registerCadTools(
               },
             },
           },
+          operatorAccess: {
+            type: 'array',
+            description: 'Declared manual controls (operatorAccess[]) checked geometrically: grip cylinder + hand/forearm clearance swept over the declared motion. pass = the declared rigid clearance gauge did not intersect any part at any sampled pose; fail = blocked (firstCollision); skipped = missing geometry/datum, never a pass. This is separate from simulate_motion and is a NECESSARY condition only.',
+            items: {
+              type: 'object', additionalProperties: true,
+              properties: {
+                id: { type: 'string', required: true },
+                part: { type: 'string', required: true },
+                verdict: { type: 'string', required: true },
+                detail: { type: 'string', required: true },
+                samples: { type: 'integer' },
+                maxStep: { type: 'number' },
+                firstCollision: { type: 'object', additionalProperties: true },
+                collisionCount: { type: 'integer' },
+              },
+            },
+          },
           hardViolations: {
             type: 'array', required: true,
             items: {
@@ -12312,6 +12351,7 @@ export function registerCadTools(
         ...(report.insertionCoverage ? { insertionCoverage: report.insertionCoverage as unknown as never } : {}),
         ...(report.assemblySequence ? { assemblySequence: report.assemblySequence as unknown as never } : {}),
         ...(report.assemblyLevels ? { assemblyLevels: report.assemblyLevels as unknown as never } : {}),
+        ...(report.operatorAccess ? { operatorAccess: report.operatorAccess as unknown as never } : {}),
         ...(report.insertionScope ? { insertionScope: report.insertionScope } : {}),
         hardViolations: report.results.filter((r) => r.verdict === 'hard-violation').map(trim),
         intentFlags: report.results.filter((r) => r.verdict === 'intent-flag').map(trim),
@@ -12324,12 +12364,14 @@ export function registerCadTools(
         judgement: ((report.features ?? []).some((f) => f.verdict === 'fail') ||
           (report.insertions ?? []).some((i) => i.verdict === 'blocked') ||
           (report.assemblySequence?.issues?.length ?? 0) > 0 ||
+          (report.operatorAccess ?? []).some((r) => r.verdict === 'fail') ||
           report.results.some((r) => r.verdict === 'hard-violation'))
           ? 'excluded'
           : (report.results.length === 0 ||
              report.results.some((r) => r.verdict === 'skipped' || r.verdict === 'intent-flag') ||
              (report.features ?? []).some((f) => f.verdict === 'skipped') ||
              (report.insertions ?? []).some((i) => i.verdict === 'skipped') ||
+             (report.operatorAccess ?? []).some((r) => r.verdict === 'skipped') ||
              (report.insertionCoverage?.missing ?? 0) > 0 ||
              (report.insertionCoverage?.waived ?? 0) > 0)
             ? 'difficult'   // an EMPTY contract is an unevaluated one, not a satisfied one
@@ -12341,6 +12383,7 @@ export function registerCadTools(
           undeclared: (report.undeclared ?? []).length,
           ...(report.summary.features ? { features: report.summary.features } : {}),
           ...(report.summary.insertions ? { insertions: report.summary.insertions } : {}),
+          ...(report.summary.operatorAccess ? { operatorAccess: report.summary.operatorAccess } : {}),
         },
         // The skips carry the instructions for how to make them checkable; a
         // bare count let "overallStatus: pass" read as "everything was verified"

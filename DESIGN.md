@@ -4926,3 +4926,15 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 **契约零件台。** `ContractBench` 侧栏接收步骤组：标题显示 `N 组 / M 件`，每组 `data-bench-group` 可展开到组内零件行（`data-bench-row`），组件/宿主/其他分组标签区分；3D 台面继续显示全部几何节点，不伪造未声明的路径。
 
 **验收。** `accept-assembly-plan.mjs`（层级解析、组件内部顺序/叶子集合、组件 motion 使用联合盒、legacy 回退、步骤分组）；`accept-insert-path.mjs`（`assemblyLevels` 与行 `levelId`、tool 输出）；`accept-ui-assembly-hierarchy.mjs` + `accept-ui.mjs assembly-hierarchy`（4 组 / 7 件、展开 2 件、连续 8 步、组件内部 2 步、整机 4 步、步骤树折叠、连续时间轴终点回到整机就位）；`accept-machine.mjs`（`parseMachine` 的层级读取）。
+
+## 45. 操控可达性：手部/前臂净空 + 外部通道（2026-12-21，MOT-01）
+
+**边界。** `simulate_motion` 回答机构零件在运动时是否互相穿透；它不回答手能否握住操控件、手部和前臂能否从整机外部进入。MOT-01 新增的是一个**独立的声明式几何检查**：不把操控可达性塞进 motion run，也不引入火柴人、人体骨架、逆运动学、握力或舒适度模型。`check_assembly` 在运动干涉之外单独报告 `operatorAccess[]`；通过只代表声明的手/前臂刚体净空规在声明行程内没有与整机几何相交，是必要条件，不是充分条件。
+
+**清单声明。** `assembly.json` 顶层可选 `operatorAccess[]`；每项引用一个带几何的 `part` 节点，声明 `grip`（datum、可选世界 `axis`、`radiusMm`、`lengthMm`、可选 `offsetMm`）、`hand`（`radialClearanceMm`、`lengthMm`）、`forearm`（从握柄指向外部/操作者的世界 `direction`、`radiusMm`）和 `sweep`（`revolute` 度数或 `prismatic` 毫米，`anchorMm`、`axis`、`from`、`to`）。`samples` 可选，24–240，默认 36。所有尺寸、方向和行程必须显式声明，没有默认手尺寸；结构错误在清单校验阶段拒绝，未知 datum/无版本/BOM-only 在检查中返回 `skipped`（不是 `pass`）。datum 为点时必须给世界 `grip.axis`；axis/cylinder/plane datum 可直接给轴向。`operatorAccess` 由 `write_assembly` 保存，`check_assembly` 校验/运行；`brief.limits` 仍是所有几何的整机硬上限，不因操控件自动豁免。
+
+**几何判据（Python worker `operator_access`）。** 握柄是声明轴线上的圆柱（`grip.radiusMm`、`grip.lengthMm`）。手部净空是同轴外圆柱（半径 `grip.radiusMm + hand.radialClearanceMm`、轴向 `hand.lengthMm`）减去握柄圆柱后的环形体积。前臂/进入通道是从当前握持中心沿声明世界方向延伸到整机（含被扫掠操控件）AABB 之外、半径为 `forearm.radiusMm` 的圆柱，同样减去握柄圆柱。对 `sweep` 的每个采样姿态：操控零件及其 `attachedTo` 成员随 sweep 作刚体变换，其余零件保持清单位姿；对净空体积与所有放置零件做精确 Manifold 布尔相交（先做 AABB 粗筛），交集体积 > `1e-3 mm³` 即 `fail` 并记录首次碰撞的相位、零件与体积。操控件自身握柄用略放大的排除体（最大 0.05mm 或半径 0.2%）吸收网格多面体误差，避免把手柄自身离散面报成阻挡。
+
+**报告与门。** `AssemblyCheckReport` 增加 `operatorAccess?: OperatorAccessResult[]` 与 `summary.operatorAccess = {total, pass, fail, skipped}`；结果进入 `report.json`、run 的 `summary`/`judgement` 和 `check_assembly` 工具输出。`fail` 使检查 `overallStatus: fail` / `judgement: excluded`；`skipped` 使检查保持 `check`/`difficult`，不读作通过。它沿用现有 `assembly` 证据与交付门，不新增 claim 类型，也不改变 `motion` 覆盖/规则。契约页和运行报告会显示 `operatorAccess` 的计数与逐项结果（`data-operator-access`）。电气“能发电/LED/USB”仍是台架项，不由本检查或任何 CAD 运动证据承担。
+
+**验收。** `scripts/accept-operator-access.mjs`：开放前侧外壳内的手柄（未伸出外壳但前臂通道畅通）通过；加前壁后前臂通道被挡失败；手部环形体被近邻零件阻挡失败；只在后续扫掠相位发生的碰撞会在该相位被找到；缺 datum、BOM-only 返回 skipped 并让整体为 check；prismatic 扫掠也通过；清单结构错误（缺 hand、采样不足、零行程、part 引用 assembly/未知 id、零前臂方向、重复 id）被拒绝；`write_assembly` 保存声明并拒绝未知 datum。历史示例不改；合成夹具在临时目录生成并清理。

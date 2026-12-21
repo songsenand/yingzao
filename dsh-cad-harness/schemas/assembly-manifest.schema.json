@@ -25,6 +25,11 @@
       }
     },
     "root": { "$ref": "#/$defs/node" },
+    "operatorAccess": {
+      "type": "array",
+      "description": "Declared manual controls and the hand/forearm clearance gauge needed to operate them. Checked geometrically by check_assembly (separate from simulate_motion). Every size and direction is user-declared; a missing declaration is never defaulted. The verdict is a necessary condition for the declared rigid gauge over the declared sweep, not a model of fingers, force, friction or comfort.",
+      "items": { "$ref": "#/$defs/operatorAccess" }
+    },
     "manufacturing": {
       "type": "object",
       "description": "Project-level manufacturing policy: the user-approved set of available/acceptable processes. The agent assigns each part a process from `allowed` (delegated); per-part confirmation is not required. One policy decision replaces N part questions.",
@@ -54,6 +59,59 @@
     }
   },
   "$defs": {
+    "operatorAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "part", "grip", "hand", "forearm", "sweep"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Stable id, unique within operatorAccess." },
+        "part": { "type": "string", "minLength": 1, "description": "Part node id whose geometry is swept. Other parts stay in their assembled poses." },
+        "grip": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["datum", "radiusMm", "lengthMm"],
+          "properties": {
+            "datum": { "type": "string", "minLength": 1, "description": "Datum name in the part version's datums.json; the grip centre and/or axis come from it." },
+            "axis": { "$ref": "#/$defs/vec3", "description": "Optional WORLD axis direction; required when datum is a point. Overrides the datum axis." },
+            "radiusMm": { "type": "number", "exclusiveMinimum": 0, "description": "Outer radius of the handle/grip, mm." },
+            "lengthMm": { "type": "number", "exclusiveMinimum": 0, "description": "Full axial length of the grip, mm." },
+            "offsetMm": { "type": "number", "description": "Optional shift of the grip centre along its axis from the datum point, mm." }
+          }
+        },
+        "hand": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["radialClearanceMm", "lengthMm"],
+          "properties": {
+            "radialClearanceMm": { "type": "number", "exclusiveMinimum": 0, "description": "Radial clearance OUTSIDE the grip radius that the hand needs, mm." },
+            "lengthMm": { "type": "number", "exclusiveMinimum": 0, "description": "Axial extent of the hand clearance around the grip, mm." }
+          }
+        },
+        "forearm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["direction", "radiusMm"],
+          "properties": {
+            "direction": { "$ref": "#/$defs/vec3", "description": "WORLD direction from the grip out toward the operator/outside." },
+            "radiusMm": { "type": "number", "exclusiveMinimum": 0, "description": "Cross-section radius of the forearm/access corridor, mm. The corridor extends from the grip to beyond the assembled envelope." }
+          }
+        },
+        "sweep": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "anchorMm", "axis", "from", "to"],
+          "properties": {
+            "type": { "enum": ["revolute", "prismatic"] },
+            "anchorMm": { "$ref": "#/$defs/vec3", "description": "World point on the rotation axis / start point of the slide, mm." },
+            "axis": { "$ref": "#/$defs/vec3", "description": "World rotation/slide axis direction." },
+            "from": { "type": "number", "description": "Start parameter: degrees for revolute, mm for prismatic." },
+            "to": { "type": "number", "description": "End parameter: degrees for revolute, mm for prismatic." }
+          }
+        },
+        "samples": { "type": "integer", "minimum": 24, "maximum": 240, "description": "Sampled poses over the sweep; default 36." },
+        "note": { "type": "string" }
+      }
+    },
     "vec3": {
       "type": "array",
       "items": { "type": "number" },

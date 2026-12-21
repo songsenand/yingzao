@@ -3741,6 +3741,31 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
    *   fixed header  identity + verdict
    *   scrolling body: 清单本身的缺口 → 一句话结论 → 契约表(全部) → 未声明(全部) → 边界
    */
+  /** MOT-01 operator accessibility rows (pass / blocked / skipped). */
+  const operatorAccessSection = (rep: any): React.ReactNode => {
+    const items = (rep?.operatorAccess ?? []) as { id?: string; part?: string; verdict?: string; detail?: string }[];
+    if (items.length === 0) return null;
+    const count = (v: string) => items.filter((it) => it.verdict === v).length;
+    const label = (v?: string) => v === 'pass' ? t('ui.contract.operatorAccess.pass')
+      : v === 'fail' ? t('ui.contract.operatorAccess.fail') : t('ui.contract.operatorAccess.skipped');
+    return React.createElement('div', {
+      'data-operator-access': '1',
+      style: { display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 },
+    },
+    React.createElement('div', { style: { fontSize: 11, fontWeight: 600, color: T.ink } },
+      t('ui.contract.operatorAccess.title', {
+        total: items.length, pass: count('pass'), fail: count('fail'), skipped: count('skipped'),
+      })),
+    ...items.map((it, i) => React.createElement('div', {
+      key: `oa-${i}`,
+      'data-operator-access-row': it.id ?? String(i),
+      style: {
+        fontSize: 10, lineHeight: 1.5,
+        color: it.verdict === 'fail' ? T.danger : it.verdict === 'skipped' ? T.warn : T.soft,
+      },
+    }, `${it.id ?? '?'} · ${it.part ?? '?'} · ${label(it.verdict)} — ${it.detail ?? ''}`)));
+  };
+
   const reportOnlyCard = (r: RunProduct) => {
     const rep: any = runReport;
     const rows = (rep?.results ?? []) as {
@@ -3752,11 +3777,14 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const hard = s.hardViolations ?? 0;
     const skipped = s.skipped ?? 0;
     const intent = s.intentFlags ?? 0;
+    const opAccess = (rep?.operatorAccess ?? []) as { verdict?: string }[];
+    const opFail = opAccess.some((it) => it.verdict === 'fail');
+    const opSkipped = opAccess.some((it) => it.verdict === 'skipped');
     const undeclared = (rep?.undeclared ?? []) as
       { partA: string; partB: string; minDistance: number; intersectionVolume: number }[];
     const verdict = !rep ? { label: t('ui.contract.reading'), color: T.muted }
-      : hard > 0 ? { label: t('ui.contract.conflict'), color: T.danger }
-        : rows.length === 0 || skipped + intent > 0 ? { label: t('ui.contract.undecidable'), color: T.warn }
+      : hard > 0 || opFail ? { label: t('ui.contract.conflict'), color: T.danger }
+        : rows.length === 0 || skipped + intent > 0 || opSkipped ? { label: t('ui.contract.undecidable'), color: T.warn }
           : { label: t('ui.contract.holds'), color: T.ok };
     const opLabel: Record<string, string> = {
       coaxial: t('ui.contract.op.coaxial'), distance: t('ui.contract.op.distance'), 'diameter-match': t('ui.contract.op.diameter'),
@@ -3835,6 +3863,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               cell(reqText(x.expected, x.verdict)),
               cell(String(x.measured ?? '—')),
               cell(x.verdict ?? '—', { strong: true, color: x.verdict === 'pass' ? T.ok : x.verdict === 'intent-flag' ? T.warn : T.danger }))))) : null,
+        operatorAccessSection(rep),
         ...(undeclared.length ? [
           React.createElement('div', { key: 'u-h', style: { height: 1, background: T.divider, margin: '6px 0 2px' } }),
           row(t('ui.contract.incomplete', { count: undeclared.length }), { color: T.warn, fontWeight: 600 }),
@@ -3950,6 +3979,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           line(t('ui.report.noInterfaces', { name: rep.manifestName ?? '—' })),
           line(t('ui.report.adjacencyOnly', { count: undeclared.length }), T.warn),
           line(t('ui.report.addInterfaces'), T.muted),
+          operatorAccessSection(rep),
         );
       }
       const undeclared = (rep.undeclared ?? []) as { partA: string; partB: string; minDistance: number; intersectionVolume: number }[];
@@ -3974,6 +4004,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               cell(String(row.measured ?? '—')),
               cell(row.verdict ?? '—', { strong: true, color: color(row.verdict) }))))),
         ),
+        operatorAccessSection(rep),
         // Undeclared adjacency used to be listed only in a branch that could never
         // run when the table had rows — so the panel showed the COUNT and nothing
         // else, exactly where the action is.

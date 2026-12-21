@@ -91,6 +91,7 @@ OPS = [
     "closest_points",
     "closest_mesh_mesh",
     "closest_mesh_sphere",
+    "operator_access",
     "support_map",
     "connectivity",
     "validate_assembly",
@@ -620,6 +621,286 @@ def op_screen_sweep(params: dict) -> dict:
             "The swept AABB is conservative, so an envelope hit still needs the samples.",
         ],
     }
+
+
+def _operator_axis_basis(axis):
+    """Orthonormal basis whose third column is the (unit) axis."""
+    import numpy as np
+
+    w = np.asarray(axis, dtype=float).reshape(3)
+    length = float(np.linalg.norm(w))
+    if length <= 1e-12:
+        raise ValueError("operator_access: zero axis")
+    w = w / length
+    helper = np.array([1.0, 0.0, 0.0]) if abs(w[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    u = np.cross(w, helper)
+    u = u / float(np.linalg.norm(u))
+    v = np.cross(w, u)
+    return w, u, v
+
+
+def _operator_cylinder(radius, length, center, axis):
+    """A capped cylinder, centred at `center`, with its axis along `axis`."""
+    import numpy as np
+    from manifold3d import Manifold
+
+    w, u, v = _operator_axis_basis(axis)
+    c = np.asarray(center, dtype=float).reshape(3)
+    matrix = np.array(
+        [
+            [u[0], v[0], w[0], c[0]],
+            [u[1], v[1], w[1], c[1]],
+            [u[2], v[2], w[2], c[2]],
+        ],
+        dtype=np.float64,
+    )
+    return Manifold.cylinder(float(length), float(radius), float(radius), 32, center=True).transform(matrix)
+
+
+def _operator_sweep_matrix(sweep, at):
+    """World transform of the controlled part at sweep parameter `at`.
+
+    Revolute rotates rigidly about `anchorMm` by `at` degrees (right-hand rule);
+    prismatic translates by `at` mm along the unit axis. The same transform moves
+    the grip and its hand clearance, so the hand stays attached to the handle.
+    """
+    import numpy as np
+
+    w, _u, _v = _operator_axis_basis(sweep["axis"])
+    anchor = np.asarray(sweep["anchorMm"], dtype=float).reshape(3)
+    matrix = np.zeros((3, 4), dtype=np.float64)
+    if sweep["type"] == "prismatic":
+        matrix[:3, :3] = np.eye(3)
+        matrix[:3, 3] = w * float(at)
+        return matrix
+    th = math.radians(float(at))
+    c, s = math.cos(th), math.sin(th)
+    C = 1.0 - c
+    R = np.array(
+        [
+            [c + w[0] * w[0] * C, w[0] * w[1] * C - w[2] * s, w[0] * w[2] * C + w[1] * s],
+            [w[1] * w[0] * C + w[2] * s, c + w[1] * w[1] * C, w[1] * w[2] * C - w[0] * s],
+            [w[2] * w[0] * C - w[1] * s, w[2] * w[1] * C + w[0] * s, c + w[2] * w[2] * C],
+        ],
+        dtype=np.float64,
+    )
+    matrix[:3, :3] = R
+    matrix[:3, 3] = anchor - R @ anchor
+    return matrix
+
+
+def _operator_point(matrix, point):
+    import numpy as np
+
+    return matrix[:3, :3] @ np.asarray(point, dtype=float).reshape(3) + matrix[:3, 3]
+
+
+def _operator_dir(matrix, direction):
+    import numpy as np
+
+    out = matrix[:3, :3] @ np.asarray(direction, dtype=float).reshape(3)
+    return out / (float(np.linalg.norm(out)) or 1.0)
+
+
+def _operator_box(solid):
+    import numpy as np
+
+    box = [float(x) for x in solid.bounding_box()]
+    return np.asarray(box[0:3], dtype=float), np.asarray(box[3:6], dtype=float)
+
+
+def _operator_box_overlap(a, b, tol=1e-9):
+    import numpy as np
+
+    return bool(np.all(a[0] <= b[1] + tol) and np.all(b[0] <= a[1] + tol))
+
+
+def op_operator_access(params: dict) -> dict:
+    """Declared hand/forearm clearance vs the placed assembly (MOT-01).
+
+    The check is deliberately NOT mechanism motion. For each declaration:
+      * the grip is a declared cylinder (radius, length, world centre/axis);
+      * hand clearance = a coaxial outer cylinder minus the grip cylinder;
+      * forearm/access = a cylinder from the grip centre along the declared
+        world direction, long enough to leave the whole swept assembly box,
+        minus the grip cylinder;
+      * the declared control part (plus its attachedTo members) follows the
+        declared sweep. Every other part stays at its manifest pose.
+    At each sampled pose the remaining clearance volume is boolean-intersected
+    with every placed part (after an AABB broad phase). Any intersection above
+    1e-3 mm3 is a failure and records the pose and blocking part. "0 volume" is
+    the pass; it is a NECESSARY condition for the declared rigid gauge only.
+    """
+    import numpy as np
+
+    parts = []
+    for part in params.get("parts") or []:
+        if not part.get("path"):
+            continue
+        info = _solid_from_stl(part["path"], part.get("transform"))
+        parts.append({"id": part["id"], "solid": info["solid"], "bbox": _operator_box(info["solid"])})
+    by_id = {p["id"]: p for p in parts}
+
+    results = []
+    for check in params.get("checks") or []:
+        cid = check.get("id")
+        part_id = check.get("part")
+        sweep = check["sweep"]
+        grip = check["grip"]
+        hand = check["hand"]
+        forearm = check["forearm"]
+        if part_id not in by_id:
+            results.append({"id": cid, "part": part_id, "verdict": "skipped", "detail": f'part "{part_id}" has no loaded solid'})
+            continue
+        moving_ids = [pid for pid in (check.get("movingIds") or [part_id]) if pid in by_id]
+        if part_id not in moving_ids:
+            moving_ids.append(part_id)
+
+        samples = max(2, min(240, int(check.get("samples") or 36)))
+        start, end = float(sweep["from"]), float(sweep["to"])
+        poses = [start + (end - start) * i / (samples - 1) for i in range(samples)]
+        max_step = abs(end - start) / (samples - 1)
+        block_static = [(p["id"], p["solid"], p["bbox"]) for p in parts if p["id"] not in moving_ids]
+
+        # Precompute the moving solid and grip pose; also the swept AABB used to
+        # choose a corridor length that leaves every part in every sampled pose.
+        pose_data = []
+        swept_min = np.full(3, np.inf)
+        swept_max = np.full(3, -np.inf)
+        for pid in [p["id"] for p in parts]:
+            if pid in moving_ids:
+                continue
+            p = by_id[pid]
+            swept_min = np.minimum(swept_min, p["bbox"][0])
+            swept_max = np.maximum(swept_max, p["bbox"][1])
+        for at in poses:
+            matrix = _operator_sweep_matrix(sweep, at)
+            moved_map = {}
+            for pid in moving_ids:
+                moved = by_id[pid]["solid"].transform(matrix)
+                moved_box = _operator_box(moved)
+                moved_map[pid] = (moved, moved_box)
+                swept_min = np.minimum(swept_min, moved_box[0])
+                swept_max = np.maximum(swept_max, moved_box[1])
+            grip_center = _operator_point(matrix, grip["centerMm"])
+            grip_axis = _operator_dir(matrix, grip["axis"])
+            pose_data.append({
+                "at": at,
+                "moved": moved_map,
+                "gripCenter": grip_center,
+                "gripAxis": grip_axis,
+            })
+        corners = np.array([
+            [swept_min[0] if (i & 1) == 0 else swept_max[0],
+             swept_min[1] if (i & 2) == 0 else swept_max[1],
+             swept_min[2] if (i & 4) == 0 else swept_max[2]]
+            for i in range(8)
+        ], dtype=float)
+
+        first_collision = None
+        checked = 0
+        for pose in pose_data:
+            checked += 1
+            center = pose["gripCenter"]
+            grip_axis = pose["gripAxis"]
+            grip_solid = _operator_cylinder(grip["radiusMm"], grip["lengthMm"], center, grip_axis)
+            # The controlled part's own grip is inside the declared cylinder. Its
+            # tessellation may use more/fewer facets than our gauge, so a nominal
+            # cylinder subtraction leaves sliver overlaps on the grip surface and
+            # would report the handle as blocking the hand that holds it. Remove a
+            # slightly larger grip from the controlled part only; every OTHER part
+            # is still tested against the nominal clearance.
+            tess_tol = max(0.05, float(grip["radiusMm"]) * 0.002)
+            grip_exclusion = _operator_cylinder(
+                float(grip["radiusMm"]) + tess_tol,
+                float(grip["lengthMm"]) + 2.0 * tess_tol,
+                center,
+                grip_axis,
+            )
+            hand_outer = _operator_cylinder(
+                grip["radiusMm"] + hand["radialClearanceMm"],
+                hand["lengthMm"],
+                center,
+                grip_axis,
+            )
+            # Corridor centre must reach the far side of the swept assembly box.
+            # Any point of the box is within max_dist of the grip centre, so
+            # max_dist + one radius + margin puts the end outside the box.
+            direction = np.asarray(forearm["direction"], dtype=float).reshape(3)
+            direction = direction / (float(np.linalg.norm(direction)) or 1.0)
+            max_dist = float(np.max(np.linalg.norm(corners - center, axis=1)))
+            corridor_len = max_dist + max(10.0, float(forearm["radiusMm"]))
+            corridor_center = center + direction * (corridor_len / 2.0)
+            corridor = _operator_cylinder(forearm["radiusMm"], corridor_len, corridor_center, direction)
+            clearance = (hand_outer + corridor) - grip_solid
+            if clearance.is_empty():
+                continue
+            clearance_box = _operator_box(clearance)
+            # Pose order: the controlled part + its attached members first; statics after.
+            candidates = [
+                (pid, pose["moved"][pid][0], pose["moved"][pid][1])
+                for pid in moving_ids
+            ] + block_static
+            for other_id, solid, bbox in candidates:
+                if not _operator_box_overlap(clearance_box, bbox):
+                    continue
+                test_solid = (solid - grip_exclusion) if other_id == part_id else solid
+                if test_solid.is_empty():
+                    continue
+                hit = clearance ^ test_solid
+                volume = 0.0 if hit.is_empty() else max(0.0, float(hit.volume()))
+                if volume > 1e-3:
+                    first_collision = {
+                        "at": round(float(pose["at"]), 4),
+                        "part": other_id,
+                        "volumeMm3": round(volume, 4),
+                    }
+                    break
+            if first_collision is not None:
+                break
+
+        base = {
+            "id": cid,
+            "part": part_id,
+            "samples": samples,
+            "maxStep": round(max_step, 4),
+            "grip": {
+                "centerMm": [round(float(x), 4) for x in grip["centerMm"]],
+                "axis": [round(float(x), 6) for x in grip["axis"]],
+                "radiusMm": grip["radiusMm"],
+                "lengthMm": grip["lengthMm"],
+            },
+            "hand": {
+                "radialClearanceMm": hand["radialClearanceMm"],
+                "lengthMm": hand["lengthMm"],
+                "outerRadiusMm": round(float(grip["radiusMm"]) + float(hand["radialClearanceMm"]), 4),
+            },
+            "forearm": {"direction": [round(float(x), 6) for x in forearm["direction"]], "radiusMm": forearm["radiusMm"]},
+            "sweep": sweep,
+        }
+        unit = "°" if sweep["type"] == "revolute" else "mm"
+        if first_collision is not None:
+            results.append({
+                **base,
+                "verdict": "fail",
+                "detail": (
+                    f'blocked by part "{first_collision["part"]}" at {first_collision["at"]}{unit} '
+                    f'(intersection {first_collision["volumeMm3"]}mm3) — hand/forearm clearance is not free'
+                ),
+                "firstCollision": first_collision,
+                "collisions": [first_collision],
+                "collisionCount": 1,
+            })
+        else:
+            results.append({
+                **base,
+                "verdict": "pass",
+                "detail": (
+                    f"hand/forearm clearance clear at {checked}/{samples} poses "
+                    f"(max step {round(max_step, 4)}{unit})"
+                ),
+            })
+    return {"results": results}
 
 
 def op_closest_mesh_sphere(params: dict) -> dict:
@@ -10428,6 +10709,7 @@ HANDLERS = {
     "screen_sweep": op_screen_sweep,
     "retention": op_retention,
     "closest_mesh_sphere": op_closest_mesh_sphere,
+    "operator_access": op_operator_access,
     "support_map": op_support_map,
     "connectivity": op_connectivity,
     "validate_assembly": op_validate_assembly,

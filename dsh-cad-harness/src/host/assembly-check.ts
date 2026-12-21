@@ -25,7 +25,7 @@ import { type PartTransform } from './assembly.ts';
 import { ensurePythonWorker, workerScratchDir } from './python-worker.ts';
 import {
   loadAssemblyManifest, flattenParts, allInterfaces, findNode,
-  type AssemblyManifest, type ManifestNode, type ManifestInterface, type OwnedInterface,
+  type AssemblyManifest, type ManifestNode, type ManifestInterface, type ManifestOperatorAccess, type OwnedInterface,
 } from './manifest.ts';
 import type { FeatureCheckResult } from './features.ts';
 import type { VersionStore } from './version.ts';
@@ -521,6 +521,42 @@ export interface UndeclaredPair {
   intersectionVolume: number;
 }
 
+/** One collision of the declared hand/forearm clearance with a placed part. */
+export interface OperatorAccessCollision {
+  /** Sweep parameter (degrees for revolute, mm for prismatic). */
+  at: number;
+  /** Part node id that blocks the clearance volume. */
+  part: string;
+  /** Exact Manifold intersection volume, mm³. */
+  volumeMm3: number;
+}
+
+/**
+ * MOT-01: declared operator accessibility. `hand`/`forearm` are checked as
+ * declared rigid clearance gauges over the declared sweep; passing is a
+ * NECESSARY condition, not proof of grip force, comfort or finger articulation.
+ */
+export interface OperatorAccessResult {
+  id: string;
+  part: string;
+  verdict: 'pass' | 'fail' | 'skipped';
+  detail: string;
+  /** Poses actually tested (samples), and the largest parameter step between them. */
+  samples?: number;
+  maxStep?: number;
+  /** Full declared grip, echoed as resolved in world coordinates at the first pose. */
+  grip?: { centerMm: Vec3; axis: Vec3; radiusMm: number; lengthMm: number };
+  hand?: { radialClearanceMm: number; lengthMm: number; outerRadiusMm: number };
+  forearm?: { direction: Vec3; radiusMm: number };
+  sweep?: ManifestOperatorAccess['sweep'];
+  /** First blocker (same object as collisions[0]); absent when clear/skipped. */
+  firstCollision?: OperatorAccessCollision;
+  /** First collision per blocking part at each encountered pose (bounded). */
+  collisions?: OperatorAccessCollision[];
+  collisionCount?: number;
+  note?: string;
+}
+
 export interface AssemblyCheckReport {
   checkedAt: string;
   manifestPath: string;
@@ -546,6 +582,8 @@ export interface AssemblyCheckReport {
   assemblySequence?: import('./insertions.ts').AssemblySequenceReport;
   /** Per-level hierarchy (root + subassembly units), each with its own order. */
   assemblyLevels?: import('./insertions.ts').AssemblyLevelReport[];
+  /** Declared manual controls checked for hand/forearm clearance (MOT-01). */
+  operatorAccess?: OperatorAccessResult[];
   /** What those verdicts do and do not promise (straight/pose-only/not twist). */
   insertionScope?: string;
   /** Gap below which a pair counts as "near" in the undeclared-adjacency pass. */
@@ -558,8 +596,98 @@ export interface AssemblyCheckReport {
       total: number; free: number; blockedUntil: number; blocked: number; skipped: number; warnings: number;
       parts?: number; declared?: number; waived?: number; grouped?: number; units?: number; missing?: number;
     };
+    operatorAccess?: { total: number; pass: number; fail: number; skipped: number };
   };
   overallStatus: 'pass' | 'check' | 'fail';
+}
+
+interface OperatorAccessWireCheck {
+  id: string;
+  part: string;
+  /** The controlled part plus every part transitively attachedTo it. */
+  movingIds: string[];
+  grip: { centerMm: Vec3; axis: Vec3; radiusMm: number; lengthMm: number };
+  hand: { radialClearanceMm: number; lengthMm: number };
+  forearm: { direction: Vec3; radiusMm: number };
+  sweep: ManifestOperatorAccess['sweep'];
+  samples: number;
+}
+
+function normalized(v: Vec3): Vec3 | null {
+  const len = Math.hypot(v[0], v[1], v[2]);
+  if (!(len > 1e-12)) return null;
+  return [v[0] / len, v[1] / len, v[2] / len];
+}
+
+/**
+ * Resolve one declaration from manifest/node coordinates to the WORLD grip and
+ * sweep the Python geometry op consumes. Datum resolution uses the placed part
+ * world (manifest transform/euler/pose already applied), so the grip axis is a
+ * plain world vector for the sweep.
+ */
+function resolveOperatorAccess(
+  entry: ManifestOperatorAccess,
+  parts: Map<string, PartWorld>,
+  attachedTo: Map<string, string>,
+): { check?: OperatorAccessWireCheck; result?: OperatorAccessResult } {
+  const skipped = (detail: string): { result: OperatorAccessResult } => ({
+    result: {
+      id: entry.id, part: entry.part, verdict: 'skipped', detail, sweep: entry.sweep,
+      ...(entry.note !== undefined ? { note: entry.note } : {}),
+    },
+  });
+  const world = parts.get(entry.part);
+  if (!world) return skipped(`part "${entry.part}" has no geometry in this manifest (BOM-only or missing version)`);
+  if (!world.workerMesh) return skipped(`part "${entry.part}" has no usable solid geometry`);
+
+  const pointDatum = world.datums.points.find((d) => d.name === entry.grip.datum);
+  const axisDatum = world.datums.axes.find((d) => d.name === entry.grip.datum);
+  const planeDatum = world.datums.planes.find((d) => d.name === entry.grip.datum);
+  const cylinderDatum = world.datums.cylinders.find((d) => d.name === entry.grip.datum);
+  const anchor = pointDatum?.point ?? axisDatum?.point ?? planeDatum?.point ?? cylinderDatum?.point;
+  if (!anchor) return skipped(`grip datum "${entry.grip.datum}" not found in version ${world.node.version ?? '?'}`);
+
+  let dir: Vec3 | null = null;
+  const override = entry.grip.axis ? normalized(entry.grip.axis) : null;
+  if (entry.grip.axis && !override) return skipped('grip.axis is zero-length');
+  dir = override
+    ?? (axisDatum ? normalized(axisDatum.dir) : null)
+    ?? (cylinderDatum ? normalized(cylinderDatum.dir) : null)
+    ?? (planeDatum ? normalized(planeDatum.normal) : null);
+  if (!dir) return skipped(`grip datum "${entry.grip.datum}" is a point with no direction — declare grip.axis`);
+
+  const offset = entry.grip.offsetMm ?? 0;
+  const centerMm: Vec3 = [
+    anchor[0] + dir[0] * offset,
+    anchor[1] + dir[1] * offset,
+    anchor[2] + dir[2] * offset,
+  ];
+  const forearmDir = normalized(entry.forearm.direction);
+  if (!forearmDir) return skipped('forearm.direction is zero-length');
+  const movingIds: string[] = [];
+  for (const id of parts.keys()) {
+    let cur: string | undefined = id;
+    const seen = new Set<string>();
+    while (cur !== undefined && !seen.has(cur)) {
+      if (cur === entry.part) { movingIds.push(id); break; }
+      seen.add(cur);
+      cur = attachedTo.get(cur);
+    }
+  }
+  if (!movingIds.includes(entry.part)) movingIds.push(entry.part);
+
+  return {
+    check: {
+      id: entry.id,
+      part: entry.part,
+      movingIds,
+      grip: { centerMm, axis: dir, radiusMm: entry.grip.radiusMm, lengthMm: entry.grip.lengthMm },
+      hand: { radialClearanceMm: entry.hand.radialClearanceMm, lengthMm: entry.hand.lengthMm },
+      forearm: { direction: forearmDir, radiusMm: entry.forearm.radiusMm },
+      sweep: entry.sweep,
+      samples: entry.samples ?? 36,
+    },
+  };
 }
 
 /** The requirement of one interface, in the shape the report/panel read. */
@@ -1159,6 +1287,18 @@ export async function runAssemblyCheck(
   }
 
   const adjacencyThresholdMm = opts.adjacencyThresholdMm ?? 0.75;
+  const operatorEntries = manifest.operatorAccess ?? [];
+  const attachedTo = new Map<string, string>();
+  for (const flat of flattenParts(manifest.root)) {
+    if (flat.node.attachedTo) attachedTo.set(flat.id, flat.node.attachedTo);
+  }
+  const operatorWire: { index: number; check: OperatorAccessWireCheck }[] = [];
+  const baseOperatorResults: (OperatorAccessResult | undefined)[] = new Array(operatorEntries.length);
+  for (const [index, entry] of operatorEntries.entries()) {
+    const resolved = resolveOperatorAccess(entry, parts, attachedTo);
+    if (resolved.result) baseOperatorResults[index] = resolved.result;
+    if (resolved.check) operatorWire.push({ index, check: resolved.check });
+  }
   const scratch: string[] = [];
   const payloadParts = [...parts.values()]
     .filter((part) => part.workerMesh !== null)
@@ -1181,6 +1321,36 @@ export async function runAssemblyCheck(
       thresholds: { adjacencyThresholdMm },
     });
 
+    // Operator accessibility is its own geometry question (MOT-01), separate
+    // from mechanism motion. The Python op sweeps the declared hand/forearm
+    // gauge against the placed assembly and returns one result per check.
+    if (operatorEntries.length > 0) {
+      const access = await worker.request<{ results: OperatorAccessResult[] }>('operator_access', {
+        parts: payloadParts,
+        checks: operatorWire.map((w) => w.check),
+      });
+      if (!Array.isArray(access.results) || access.results.length !== operatorWire.length) {
+        throw new Error(`operator_access returned ${access.results?.length ?? 0} result(s) for ${operatorWire.length} check(s)`);
+      }
+      operatorWire.forEach((w, k) => { baseOperatorResults[w.index] = access.results[k]; });
+    }
+    const operatorAccess = operatorEntries.length > 0
+      ? (baseOperatorResults as OperatorAccessResult[])
+      : undefined;
+    const operatorSummary = operatorAccess
+      ? {
+          total: operatorAccess.length,
+          pass: operatorAccess.filter((r) => r.verdict === 'pass').length,
+          fail: operatorAccess.filter((r) => r.verdict === 'fail').length,
+          skipped: operatorAccess.filter((r) => r.verdict === 'skipped').length,
+        }
+      : undefined;
+    const overallStatus: AssemblyCheckReport['overallStatus'] = (operatorSummary?.fail ?? 0) > 0
+      ? 'fail'
+      : (operatorSummary?.skipped ?? 0) > 0 && solved.overallStatus === 'pass'
+        ? 'check'
+        : solved.overallStatus;
+
     // The worker judges geometry, not paperwork: the requirement is attached here,
     // from the interfaces the worker was handed (same list, same ids).
     const reqById = new Map(interfaces.map((it) => [it.id, it]));
@@ -1196,8 +1366,12 @@ export async function runAssemblyCheck(
       undeclared: solved.undeclared,
       partWarnings,
       adjacencyThresholdMm,
-      summary: solved.summary,
-      overallStatus: solved.overallStatus,
+      ...(operatorAccess ? { operatorAccess } : {}),
+      summary: {
+        ...solved.summary,
+        ...(operatorSummary ? { operatorAccess: operatorSummary } : {}),
+      },
+      overallStatus,
     };
   } finally {
     await Promise.all(scratch.map((path) => rm(path, { force: true }).catch(() => {})));

@@ -16,12 +16,14 @@ import {
   validateManifest,
   loadAssemblyManifest,
   flattenParts,
+  findNode,
   briefLimitProblems,
   type AssemblyManifest,
   type ManifestBrief,
   type ManifestClaim,
   type ManifestInterface,
   type ManifestNode,
+  type ManifestOperatorAccess,
   type ManufacturingPolicy,
   type Quantity,
 } from './manifest.ts';
@@ -43,6 +45,11 @@ export interface WriteAssemblyInput {
   manufacturing?: ManufacturingPolicy;
   /** Declared delivery claims, persisted with the contract (audit reads them back). */
   claims?: ManifestClaim[];
+  /**
+   * Declared manual controls and their hand/forearm clearance gauges. Stored
+   * beside root; undefined preserves what the file already has.
+   */
+  operatorAccess?: ManifestOperatorAccess[];
   remove?: { children?: string[]; interfaces?: string[] };
 }
 
@@ -144,6 +151,7 @@ export async function validateEndpoints(
   project: ProjectStores,
   root: ManifestNode,
   warnings: string[] = [],
+  operatorAccess: readonly ManifestOperatorAccess[] = [],
 ): Promise<string[]> {
   const errors: string[] = [];
   const datumCache = new Map<string, Awaited<ReturnType<typeof readVersionDatums>>>();
@@ -206,6 +214,42 @@ export async function validateEndpoints(
     for (const child of owner.children ?? []) await walk(child, [...path, child.id]);
   };
   await walk(root, [root.id]);
+
+  // Operator-access declarations reference a part node and a datum in that
+  // part's version. Catching them here keeps a typo from becoming a silent
+  // "skipped" report after the contract has already been sealed.
+  for (const [i, entry] of operatorAccess.entries()) {
+    const ref = `/operatorAccess/${i}`;
+    const node = findNode(root, entry.part);
+    if (!node || node.kind !== 'part') continue; // validateManifest owns the shape issue
+    if (!node.version) {
+      errors.push(`${ref}: part "${entry.part}" has no version (BOM-only stock cannot be swept as a manual control)`);
+      continue;
+    }
+    if (!(await versionExists(project.store, node.version))) {
+      errors.push(`${ref}: part "${entry.part}" version ${node.version} does not exist`);
+      continue;
+    }
+    const names = await namesOf(node.version);
+    if (!names.includes(entry.grip.datum)) {
+      errors.push(`${ref}/grip: datum "${entry.grip.datum}" not found in ${entry.part} ${node.version}` +
+        (names.length ? ` (available: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''})` : ' (version declares no datums)'));
+      continue;
+    }
+    if (!entry.grip.axis) {
+      const d = await (async () => {
+        if (!datumCache.has(node.version!)) datumCache.set(node.version!, await readVersionDatums(project.store, node.version!));
+        return datumCache.get(node.version!)!;
+      })();
+      const kind = d.points.some((x) => x.name === entry.grip.datum) ? 'point'
+        : d.axes.some((x) => x.name === entry.grip.datum) ? 'axis'
+          : d.planes.some((x) => x.name === entry.grip.datum) ? 'plane'
+            : 'cylinder';
+      if (kind === 'point') {
+        errors.push(`${ref}/grip/axis: a point datum "${entry.grip.datum}" has no direction — declare the world axis`);
+      }
+    }
+  }
   return errors;
 }
 
@@ -288,7 +332,7 @@ export async function inspectAssemblyContract(
     return { manifestPath: target, counts: null, issues: [String(e)], warnings: [] };
   }
   const warnings: string[] = [];
-  const endpointErrors = await validateEndpoints(project, manifest.root, warnings);
+  const endpointErrors = await validateEndpoints(project, manifest.root, warnings, manifest.operatorAccess);
   return {
     manifestPath: target,
     counts: countNodes(manifest.root),
@@ -456,6 +500,9 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
     ...(input.claims !== undefined
       ? { claims: input.claims }
       : top?.claims !== undefined ? { claims: top.claims } : {}),
+    ...(input.operatorAccess !== undefined
+      ? { operatorAccess: input.operatorAccess }
+      : top?.operatorAccess !== undefined ? { operatorAccess: top.operatorAccess } : {}),
   };
   await assertNoNewRetiredNodes(project, existing, next);
   const issues = validateManifest(next);
@@ -480,7 +527,7 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
     );
   }
 
-  const endpointErrors = await validateEndpoints(project, root, warnings);
+  const endpointErrors = await validateEndpoints(project, root, warnings, next.operatorAccess);
   if (endpointErrors.length) throw new Error(`endpoint validation failed:\n${endpointErrors.map((e) => `- ${e}`).join('\n')}`);
 
   const text = textOf(next);

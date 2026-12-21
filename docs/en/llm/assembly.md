@@ -286,6 +286,43 @@ component-inside-then-component-to-component sequence; the contract bench lists 
 that expand to their parts. These are presentation layers and do not change check or delivery-gate
 evidence rules.
 
+**Operator accessibility `operatorAccess` (MOT-01, 2026-12-21).** An optional top-level array,
+independent of `simulate_motion`: zero part interference does not prove that a hand can grip a
+control or reach it from outside. Each manual control declares a grip cylinder, hand clearance,
+forearm corridor and operating sweep; `check_assembly` checks it geometrically per sampled pose
+and reports `operatorAccess[]` plus `summary.operatorAccess` in the assembly-check report. Failure
+makes the assembly check fail; skipped keeps it `check`; no new claim kind is added.
+
+```json
+"operatorAccess": [{
+  "id": "crank",
+  "part": "crank",
+  "grip": { "datum": "握柄中心", "axis": [0, 1, 0], "radiusMm": 6.5, "lengthMm": 20, "offsetMm": 7 },
+  "hand": { "radialClearanceMm": 25, "lengthMm": 40 },
+  "forearm": { "direction": [0, -1, 0], "radiusMm": 35 },
+  "sweep": { "type": "revolute", "anchorMm": [56, 56, 56], "axis": [0, 1, 0], "from": 0, "to": 360 },
+  "samples": 36
+}]
+```
+
+- `grip.datum` is a datum in that part version's `datums.json` (point / axis / plane / cylinder).
+  A point datum requires a WORLD `grip.axis`; an axis/cylinder datum supplies its own direction;
+  a plane uses its normal. `offsetMm` shifts the grip centre along its axis.
+- `hand` is the coaxial annular clearance around the grip: outer radius
+  `grip.radiusMm + radialClearanceMm`, axial length `hand.lengthMm`. `forearm` is a cylinder of
+  radius `radiusMm` from the grip centre along the WORLD `direction`, extended beyond the assembled
+  AABB. Both subtract the grip cylinder. `part` and its `attachedTo` members move with `sweep`;
+  every other part stays at its manifest pose. The first intersection is reported as
+  `firstCollision: { at, part, volumeMm3 }`.
+  `samples` is 24–240 (default 36); fewer are rejected by validation.
+- Passing means the declared rigid gauge was not blocked anywhere in the declared travel. It does
+  not model finger joints, grip force, comfort, other parts moving simultaneously, or operator-size
+  variation. It does **not** require the handle to protrude outside the enclosure (a recessed
+  handle with a clear path can pass), and it does not change `brief.limits`. Electrical output
+  (LED/USB/power generation) remains a bench-test item, never proved by this check or motion
+  evidence. Existing examples are not retroactively given a verdict: declare `operatorAccess` and
+  re-run the check.
+
 **Which path does the exploded view use?** The machine demo reads the latest assembly-check report:
 a declared `insertions` entry that is `free` / `blocked-until` flies out along its outward direction
 (`removalDirection`, else `axisWorld` signed by `entrySides`) by `max(clearedAt, its own extent along

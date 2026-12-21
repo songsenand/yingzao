@@ -226,6 +226,36 @@ v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三
 root 平面回退，面板标为旧报告；新报告的装配视图可按组件独立或连续总装播放，契约零件台按
 装配步骤组分显示（可展开到组内零件）——这些展示不改变检查/交付门的证据规则。
 
+**操控可达性 `operatorAccess`（MOT-01，2026-12-21）。** 顶层可选数组，独立于 `simulate_motion`：
+运动干涉为 0 不代表手能握住或从外部伸进去。每个手动操控件声明一个握柄圆柱、手部净空、前臂
+通道和操控行程；`check_assembly` 用精确几何逐姿态检查，结果进装配检查报告（`operatorAccess[]`
+与 `summary.operatorAccess`），失败让装配检查 fail，跳过让它保持 check，不新增 claim 类型。
+
+```json
+"operatorAccess": [{
+  "id": "crank",
+  "part": "crank",
+  "grip": { "datum": "握柄中心", "axis": [0, 1, 0], "radiusMm": 6.5, "lengthMm": 20, "offsetMm": 7 },
+  "hand": { "radialClearanceMm": 25, "lengthMm": 40 },
+  "forearm": { "direction": [0, -1, 0], "radiusMm": 35 },
+  "sweep": { "type": "revolute", "anchorMm": [56, 56, 56], "axis": [0, 1, 0], "from": 0, "to": 360 },
+  "samples": 36
+}]
+```
+
+- `grip.datum` 是该 part 版本 `datums.json` 里的 datum（point / axis / plane / cylinder）；datum 为
+  point 时必须给世界方向 `grip.axis`，axis/cylinder 可直接取自身轴向，plane 取法向。`offsetMm` 沿
+  握柄轴向平移圆心。
+- `hand` 是握柄圆柱外的同轴环形净空：外半径 `grip.radiusMm + radialClearanceMm`，轴向
+  `hand.lengthMm`；`forearm` 从握持中心沿世界 `direction` 延伸到整机 AABB 之外，半径 `radiusMm`。
+  两者都减去握柄圆柱；检查时 `part` 及其 `attachedTo` 成员随 `sweep` 运动，其余零件固定在清单位姿。首次相交会
+  报 `firstCollision: { at, part, volumeMm3 }`；`samples` 取 24–240（默认 36），低于下限的清单
+  会在校验阶段被拒。
+- 通过只表示声明的刚体净空规在声明行程内没有被挡住；不建模手指关节、握力、舒适度、其他零件
+  同时运动或操作者体型。它**不要求手柄必须伸出外壳**（凹在开口内且手/前臂通道畅通也可 pass），
+  也不改变 `brief.limits` 的整机包络约束。电气/LED/USB 等“能不能发电”仍是台架项，不由本检查或
+  motion 证据证明。旧示例不因新增声明而自动获得结论；需要手动声明并重跑检查。
+
 **爆炸图用哪条路径？** 整机演示会读最新的 assembly check 报告：声明了 `insertions` 且
 `free` / `blocked-until` 的件，按出向（`removalDirection`，缺省用 `axisWorld` 与 `entrySides`）和
 `max(clearedAt, 自身沿向外尺寸)` 飞出；`openedBy` 的服务位姿随爆炸滑块从 0 转到声明角度；

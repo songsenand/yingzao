@@ -11009,3 +11009,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-21 对 ASM-01 的四项答复；`docs/dev/ISSUES-2026-12-19.md` ASM-01 已核实事实（r031：55 parts / 6 declared / 49 grouped；无 `assemblySequence`）；`docs/dev/ASSEMBLY-VIEW-SPEC.md` §2 契约与报告顺序语义；`dsh-cad-harness/src/host/insertions.ts`（`checkManifestInsertionsDetailed` 原先合并子层结果）、`src/client/assembly-path.ts` / `playback.ts`（原先只读 root 顺序 + 扁平插入行）；验收：`accept-assembly-plan.mjs`（`resolveAssemblyTree` 层级/组件步骤/legacy/分组）、`accept-insert-path.mjs`（`assemblyLevels` + 行 `levelId` + tool 输出）、`accept-ui-assembly-hierarchy.mjs`（合成夹具：4 组/7 件、连续 8 步、组件 2 步、整机 4 步、步骤树折叠、时间轴终点回位）、`accept-ui-assembly-hierarchy` 与 `machine-contract`（旧语料 r031 分组/平面回退）。
 
 **影响：** `src/host/insertions.ts` / `assembly-check.ts` / `tools.ts` 与 `docs/TOOL-CONTRACTS.md`（`assemblyLevels` + `levelId`）、`src/client/assembly-path.ts`（层级计划与 legacy 回退）、`src/client/assembly-groups.ts`（新，步骤组）、`src/client/assembly.ts`（`levels` / 节点 `levelId`）、`src/client/playback.ts`（作用域切换、连续总装、组件局部台面、步骤树）、`src/client/bench-view.tsx` / `panel.ts`（零件台分组展开、装配页状态）、i18n、验收与文档。历史示例不改；交付门、覆盖规则、motion 规则不变。
+
+## 2026-12-21：操控可达性独立检查——手部/前臂净空与外部通道（MOT-01）
+
+**触发条件：** 第 1 条（用户确认不用火柴人、不做视觉示意层，采用手部/前臂净空方案实现正式检查）+ 第 4 条（新增清单声明、几何检查、报告分区，并进入既有装配检查证据链）。
+
+**要解决的问题：** `simulate_motion` 只回答机构零件之间的运动干涉，不能回答人手是否能握住操控件、手部和前臂是否能从整机外部进入并跟随操控行程。手摇发电机的曲柄盘及手柄完整落在 160×120×110 整机外包络内，手柄未伸出外壳；即使把所有零件加入运动仿真，零件间“0 干涉”也不能证明手能操作。此前没有声明式的手部/前臂可达性判据，也没有对应的检查报告。
+
+**决策内容：**
+
+1. **独立于 `simulate_motion`。** 不改变运动检查/运动证据的语义，也不把操控可达性塞进 motion run。操控可达性作为 `assembly.json` 顶层的可选 `operatorAccess[]` 声明，由 `check_assembly` 几何检查并写入装配检查报告、运行和既有 `assembly` 证据门；不新增 claim 类型。
+2. **判据是声明的净空规，不是火柴人。** 每条声明引用一个带几何的 `part` 节点、一个该零件版本中的握柄 datum、握柄半径/长度、手部径向净空/轴向长度、前臂方向/半径以及操控行程（revolute 角度或 prismatic 位移）。手部净空是把柄圆柱外的同轴环形体；前臂/进入通道是从握持中心沿声明方向延伸到整机 AABB 之外的圆柱体。两者都减去握柄圆柱；对行程采样姿态做精确布尔相交，任一零件与剩余净空体积相交即 `fail`，记录首次碰撞相位和阻挡零件。
+3. **“可操作”不等于“必须伸出外壳”。** 不设“伸出多少毫米”的单一判据；凹在开口内但手部净空和前臂通道畅通也可以通过。若未来某个项目另有“必须伸出外表面”的硬要求，应另加显式的尺寸判据，不混入本检查。`brief.limits` 仍是所有几何的整机硬上限，不因操控件而自动豁免。
+4. **不把未完成声明算作通过。** 缺少几何/版本/datum 的声明返回 `skipped`（并让装配检查保持 `check`，不是 `pass`）；尺寸、轴向/行程等结构错误在清单校验阶段拒绝；采样不足（低于下限）拒绝。该检查是必要而非充分条件：不建模手指关节、握力、摩擦、舒适度、其他零件同时运动或操作者体型差异；检查结果只证明声明的刚体净空体积在声明行程内没有与整机几何相交。
+5. **不修改历史示例。** 保持 `examples-next/` 不动，用合成夹具验证：封闭壳体内的操控件在运动干涉为 0 时仍因外部通道被挡而失败；前侧开口内、净空足够的手柄通过；手部净空被挡、前臂通道被挡、缺 datum 分别覆盖。电气“能发电”仍只按台架项分开表述，不进入 CAD claim。
+
+**理由：** 操控可达性问的是“手/前臂能否到达并活动”，与“机构零件之间是否互相穿透”不是同一种证据；把两者混在一个 motion 通过/失败里，会让 0 干涉误导为可操作，也会让缺壳体的局部运动 run 顶替整机可达性。手部/前臂净空把关键参数（握柄尺寸、净空、通道方向）显式声明，可用现有 Manifold 布尔几何精确判定，且不引入人体尺寸/姿态/逆运动学这些会制造虚假精度的模型。火柴人只能做视觉示意，用户明确不需要。
+
+**依据：** 用户 2026-12-21 对火柴人评估的答复（“视觉示意层都不用了，就按手部/前臂净空方案实现正式检查”）；`docs/dev/ISSUES-2026-12-19.md` MOT-01（`v056`/`v037` 包围盒、`v059` 手柄 `y≈0.01`、`r041` 仅 4/26 件）；`scripts/accept-operator-access.mjs`（合成夹具：通过、封闭通道失败、手部净空失败、前臂通道失败、缺 datum 跳过、清单结构错误拒绝）；`accept-assembly-plan` / `accept-insert-path` / `accept-whole-machine-sim` 等既有装配与证据回归。
+
+**影响：** `schemas/assembly-manifest.schema.json`、`src/host/manifest.ts`、`src/host/write-assembly.ts`、`src/host/assembly-check.ts`、`src/host/tools.ts`、`python/cad_worker/worker.py`（新 `operator_access` 几何操作）、`docs/TOOL-CONTRACTS.md`、`docs/llm/assembly.md` 及英文镜像、`DESIGN.md`、`README*.md`、`docs/dev/ISSUES-2026-12-19.md`、`scripts/accept-operator-access.mjs`、`package.json`、`src/client/panel.ts` / `i18n.ts`（报告中的结果展示）。历史示例不改；运动/交付门规则不变，也不新增 claim 类型。

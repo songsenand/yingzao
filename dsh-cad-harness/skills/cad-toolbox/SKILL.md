@@ -92,6 +92,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "is it watertight", "do these two parts overlap", "what's the gap" | `cad_assembly` (`validate`) — default: worst 8 pairs + `pairSummary`; `includePairs: true` for every pair |
 | "will it topple", "does it rest stably", "does the hinge hold", "does it sink" | `cad_simulate` (`physics`) |
 | "does the mechanism move correctly", "what's the stroke", "does it jam mid-travel" | `cad_simulate` (`motion`) |
+| "can a hand reach / grip the handle", "is there hand/forearm clearance", "will the housing block the crank" | `cad_assembly` (`check`) with declared `operatorAccess` — hand/forearm clearance, separate from motion |
 | "how strong is it", "where does it break", "stress at this section" | `cad_simulate` (`stress`) |
 | "where is the stress concentrated", "which way up is worst", "any hot spot under gravity" | `cad_simulate` (`hotspots`) — gravity hot-spot DETECTION, no verdict; it picks coordinates, then run `stress` with a declared case |
 | "where should I look", "any sharp internal corner", "is this mesh clean" | `cad_inspect` (`attention`) |

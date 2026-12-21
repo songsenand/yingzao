@@ -268,6 +268,67 @@ export interface ManifestInsertionWaiver {
   note?: string;
 }
 
+/**
+ * Declared operator accessibility (MOT-01, 2026-12-21). One entry describes a
+ * manual control and the hand/forearm clearance gauge needed to operate it.
+ *
+ * This is a DECLARED geometric criterion, not an anatomical hand model:
+ *   grip     = the cylinder the hand wraps around (radius/length, world axis);
+ *   hand     = a coaxial annular clearance around the grip (radial thickness +
+ *              axial length), minus the grip itself;
+ *   forearm  = a straight corridor of the declared radius from the grip outward
+ *              along `direction` to beyond the assembled envelope, minus the grip;
+ *   sweep    = the control's declared motion (revolute degrees or prismatic mm).
+ *
+ * The check samples the sweep; the controlled part moves with it and all other
+ * parts stay in their assembled poses. A collision is a hard failure; missing
+ * geometry/datum is `skipped`, never a pass. It is a NECESSARY condition: no
+ * finger articulation, grip force, friction, comfort, or operator-size spread.
+ */
+export interface ManifestOperatorAccess {
+  id: string;
+  /** Part node id whose geometry moves through the sweep. */
+  part: string;
+  grip: {
+    /** Datum name in the part version's datums.json (point, axis or cylinder). */
+    datum: string;
+    /** Optional world axis; required when the datum is a point. */
+    axis?: [number, number, number];
+    /** Outer radius of the handle/grip, mm. */
+    radiusMm: number;
+    /** Full axial length of the grip, mm. */
+    lengthMm: number;
+    /** Optional shift of the grip centre along its axis from the datum point, mm. */
+    offsetMm?: number;
+  };
+  hand: {
+    /** Radial clearance around the grip needed by the hand, mm. */
+    radialClearanceMm: number;
+    /** Axial extent of the hand clearance around the grip, mm. */
+    lengthMm: number;
+  };
+  forearm: {
+    /** World direction from the grip out toward the operator/outside. */
+    direction: [number, number, number];
+    /** Cross-section radius of the forearm/access corridor, mm. */
+    radiusMm: number;
+  };
+  sweep: {
+    type: 'revolute' | 'prismatic';
+    /** World point on the axis (revolute) / start point (prismatic), mm. */
+    anchorMm: [number, number, number];
+    /** World axis direction. */
+    axis: [number, number, number];
+    /** Start parameter: degrees for revolute, mm for prismatic. */
+    from: number;
+    /** End parameter: degrees for revolute, mm for prismatic. */
+    to: number;
+  };
+  /** Sampled poses over the sweep; default 36, minimum 24, maximum 240. */
+  samples?: number;
+  note?: string;
+}
+
 /** Where a declared size limit comes from. `none` = "there really is no box". */
 export const BRIEF_LIMIT_SOURCES = ['space', 'mating', 'user-spec', 'none'] as const;
 /** The three extent fields. Size, not position — see ManifestBriefLimits. */
@@ -473,6 +534,13 @@ export interface AssemblyManifest {
   unit: 'mm';
   up: 'z';
   root: ManifestNode;
+  /**
+   * Declared manual controls and the hand/forearm clearance needed to operate
+   * them. Checked geometrically by `check_assembly`; separate from mechanism
+   * motion evidence (`simulate_motion`). Optional: a machine with no manual
+   * controls declares nothing.
+   */
+  operatorAccess?: ManifestOperatorAccess[];
   /**
    * Pairs printed already assembled (pin in sleeve, hinge). They are not
    * assembly steps: never removed to clear another part. gapMinMm is the
@@ -1680,6 +1748,7 @@ export function validateManifest(m: unknown): ManifestIssue[] {
     return issues;
   }
   checkNode(m.root, '/root', true, new Set(), issues);
+  checkOperatorAccess(m.operatorAccess, '/operatorAccess', m.root as unknown as ManifestNode, issues);
   checkPrintInPlace(m.printInPlace, '/printInPlace', collectPartIds(m.root), issues);
   checkPrintedPartsHaveNoInsertion(m.printInPlace, m.root, issues);
   checkAttachedTo(m.root, m.printInPlace, issues);
@@ -1735,6 +1804,114 @@ function checkPrintInPlace(value: unknown, ptr: string, partIds: Set<string>, is
     }
     if (entry.note !== undefined && typeof entry.note !== 'string') {
       issues.push({ path: `${ep}/note`, expected: 'a string', got: got(entry.note) });
+    }
+  });
+}
+
+/**
+ * Shape and reference validation for `operatorAccess[]`. Datum existence is a
+ * store question (a version's datums.json), answered by the writer and by
+ * `check_assembly`; here we require the declaration to be complete enough to
+ * judge, so no hand size / direction / sweep can be silently defaulted.
+ */
+function checkOperatorAccess(value: unknown, ptr: string, root: ManifestNode, issues: ManifestIssue[]): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    issues.push({ path: ptr, expected: 'an array of declared manual controls', got: got(value) });
+    return;
+  }
+  const ids = new Set<string>();
+  const vec3 = (v: unknown, key: string, nonZero = false): void => {
+    if (!checkVec3(v)) {
+      issues.push({ path: key, expected: 'an array of 3 finite numbers', got: got(v) });
+    } else if (nonZero && Math.hypot(...(v as number[])) < 1e-9) {
+      issues.push({ path: key, expected: 'a non-zero direction', got: got(v) });
+    }
+  };
+  const positive = (v: unknown, key: string): void => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+      issues.push({ path: key, expected: 'a finite number > 0', got: got(v) });
+    }
+  };
+  value.forEach((raw, i) => {
+    const p = `${ptr}/${i}`;
+    if (!isObj(raw)) {
+      issues.push({ path: p, expected: 'a control object {id, part, grip, hand, forearm, sweep}', got: got(raw) });
+      return;
+    }
+    if (typeof raw.id !== 'string' || !raw.id.trim()) {
+      issues.push({ path: `${p}/id`, expected: 'a unique non-empty string', got: got(raw.id) });
+    } else if (ids.has(raw.id)) {
+      issues.push({ path: `${p}/id`, expected: 'a unique id across operatorAccess', got: got(raw.id) });
+    } else ids.add(raw.id);
+    if (typeof raw.part !== 'string' || !raw.part.trim()) {
+      issues.push({ path: `${p}/part`, expected: 'the id of a part node in this manifest', got: got(raw.part) });
+    } else {
+      const node = findNode(root, raw.part);
+      if (!node) {
+        issues.push({ path: `${p}/part`, expected: 'a part node id in this manifest', got: got(raw.part) });
+      } else if (node.kind !== 'part') {
+        issues.push({
+          path: `${p}/part`,
+          expected: 'a part node (v1 sweeps one part; an assembly control is not implemented)',
+          got: got(raw.part),
+        });
+      }
+    }
+    const grip = raw.grip;
+    if (!isObj(grip)) {
+      issues.push({ path: `${p}/grip`, expected: 'an object {datum, radiusMm, lengthMm}', got: got(grip) });
+    } else {
+      if (typeof grip.datum !== 'string' || !grip.datum.trim()) {
+        issues.push({ path: `${p}/grip/datum`, expected: 'a datum name in the part version', got: got(grip.datum) });
+      }
+      if (grip.axis !== undefined) vec3(grip.axis, `${p}/grip/axis`, true);
+      positive(grip.radiusMm, `${p}/grip/radiusMm`);
+      positive(grip.lengthMm, `${p}/grip/lengthMm`);
+      if (grip.offsetMm !== undefined && (typeof grip.offsetMm !== 'number' || !Number.isFinite(grip.offsetMm))) {
+        issues.push({ path: `${p}/grip/offsetMm`, expected: 'a finite number (mm)', got: got(grip.offsetMm) });
+      }
+    }
+    const hand = raw.hand;
+    if (!isObj(hand)) {
+      issues.push({ path: `${p}/hand`, expected: 'an object {radialClearanceMm, lengthMm}', got: got(hand) });
+    } else {
+      positive(hand.radialClearanceMm, `${p}/hand/radialClearanceMm`);
+      positive(hand.lengthMm, `${p}/hand/lengthMm`);
+    }
+    const forearm = raw.forearm;
+    if (!isObj(forearm)) {
+      issues.push({ path: `${p}/forearm`, expected: 'an object {direction, radiusMm}', got: got(forearm) });
+    } else {
+      vec3(forearm.direction, `${p}/forearm/direction`, true);
+      positive(forearm.radiusMm, `${p}/forearm/radiusMm`);
+    }
+    const sweep = raw.sweep;
+    if (!isObj(sweep)) {
+      issues.push({ path: `${p}/sweep`, expected: 'an object {type, anchorMm, axis, from, to}', got: got(sweep) });
+    } else {
+      if (sweep.type !== 'revolute' && sweep.type !== 'prismatic') {
+        issues.push({ path: `${p}/sweep/type`, expected: '"revolute" or "prismatic"', got: got(sweep.type) });
+      }
+      vec3(sweep.anchorMm, `${p}/sweep/anchorMm`);
+      vec3(sweep.axis, `${p}/sweep/axis`, true);
+      if (typeof sweep.from !== 'number' || !Number.isFinite(sweep.from)) {
+        issues.push({ path: `${p}/sweep/from`, expected: 'a finite number (degrees or mm)', got: got(sweep.from) });
+      }
+      if (typeof sweep.to !== 'number' || !Number.isFinite(sweep.to)) {
+        issues.push({ path: `${p}/sweep/to`, expected: 'a finite number (degrees or mm)', got: got(sweep.to) });
+      }
+      if (typeof sweep.from === 'number' && typeof sweep.to === 'number' && sweep.from === sweep.to) {
+        issues.push({ path: `${p}/sweep`, expected: 'from and to must differ (no sweep = nothing tested)', got: `${sweep.from} = ${sweep.to}` });
+      }
+    }
+    if (raw.samples !== undefined) {
+      if (typeof raw.samples !== 'number' || !Number.isInteger(raw.samples) || raw.samples < 24 || raw.samples > 240) {
+        issues.push({ path: `${p}/samples`, expected: 'an integer 24..240 (sampled poses over the sweep)', got: got(raw.samples) });
+      }
+    }
+    if (raw.note !== undefined && typeof raw.note !== 'string') {
+      issues.push({ path: `${p}/note`, expected: 'a string', got: got(raw.note) });
     }
   });
 }
