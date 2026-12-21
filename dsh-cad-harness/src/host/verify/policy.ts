@@ -56,6 +56,7 @@ export function categoryOf(code: string): FindingCategory {
     code === 'model.contract-invalid' ||
     code === 'missing-assembly' ||
     code === 'missing-contract' ||
+    code === 'insertion-check-missing' ||
     code === 'no-declared-interfaces' ||
     code === 'stale-contract' ||
     code === 'deliver.no-evidence' ||
@@ -268,6 +269,9 @@ export function statusOfOutcomes(outcomes: readonly VerifyOutcome[]): VerifyStat
 
 export function verdictOf(rows: readonly VerifyRow[]): VerifyStatus {
   const statuses = rows.map((r) => r.status);
+  // A row whose obligations are explicitly not applicable (e.g. the fit row
+  // of a declared single-part project) is neither evidence nor a gap. It does
+  // not decide the verdict; every applicable row still does.
   for (const s of ['blocked', 'fail', 'warn', 'unobserved', 'pass'] as VerifyStatus[]) {
     if (statuses.includes(s)) return s;
   }

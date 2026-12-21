@@ -29,12 +29,12 @@ Both commands are also exposed as npm scripts: `npm run verify -- <project-dir> 
 |---|---|---|
 | `requirements` | claims/scenario declared and parseable; PROMPT present | `claims.json`, `PROMPT.md` |
 | `model` | assembly manifest valid; versions/BOM/datum endpoints resolve | `inspectAssemblyContract` |
-| `fit` | interference, interfaces, motion evidence | `observeFit` |
+| `fit` | interference, interfaces, motion evidence; `not-applicable` for a declared single-part scope | `observeFit` |
 | `make` | printability/thickness; wood cutlist/stock; `stock`/`research` roles exempt | `observeMake` |
 | `review` | top+iso+note review for **printed** parts (role-aware) | `auditDelivery.visual` |
 | `delivery` | claims → witness; stale/missing evidence; unregistered geometry | `auditDelivery` + claim checks |
 
-Status is one vocabulary: `pass | warn | fail | blocked | unobserved`.
+Status is one vocabulary: `pass | warn | fail | blocked | unobserved | not-applicable`.
 
 The text report shows the first 8 non-info findings and then names the rest by
 code (`… 5 more: make.printability, stale-evidence, …`); `--json` has every
@@ -58,7 +58,23 @@ so "re-run the motion on the new geometry" is an honest instruction only where i
 - `fail`: a design/declared threshold is violated (e.g. printability excluded).
 - `warn`: weak evidence, `difficult`, or an explained/exception item.
 - `unobserved`: nothing to check, or not run. **Never a pass.**
-- A `not-applicable` case is `unobserved` with a reason; it is not a sixth status.
+- `not-applicable`: the row's obligations are explicitly out of scope by a declared delivery scope. It is neither a pass nor a gap; the other applicable rows still decide the verdict. Today only the `fit` row of a declared single-part delivery uses it; see below.
+
+## Single-part scope
+
+A project is a **declared single-part delivery** only when all of these hold:
+
+- the manifest root has exactly one direct child, and it is a part (no subassembly wrapper);
+- the manifest declares no interfaces anywhere;
+- `brief.verify` and/or `claims.json` contain an explicit scope, and neither asks for `assembly`, `motion` or `retention`.
+
+In that scope the `fit` row is `not-applicable`: there is no pair to interfere and no second child to mate with, so `validate_assembly` and interface evidence are not demanded. This does not make the project evidence-free:
+
+- `check_assembly` is still required, and must be current for the part's version: it is the evaluator for the required insertion path. No current run blocks with `insertion-check-missing`; a missing/blocked path still blocks with `insertion-missing` / the failing check.
+- printability, visual review and the insertion disposition (a path, or a legal human-signed waiver) stay required.
+- adding a second part, a subassembly, any interface, or an `assembly`/`motion`/`retention` declaration removes the scope and restores the normal fit checks.
+
+The portable claim is the manufacturing one; absence of `validate_assembly` is not a hidden pass.
 
 ## Per-interface ledger
 

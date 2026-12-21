@@ -11,6 +11,7 @@ import { checkClaim } from './freshness.ts';
 import { premiseStaleRunIds } from '../evidence/profiles.ts';
 import { loadAgreementScope } from '../evidence/load.ts';
 import { loadEvidenceWaivers } from '../evidence/waivers.ts';
+import { singlePartFitScope } from '../single-part-scope.ts';
 import { listVersions } from '../version.ts';
 import { listRuns } from '../runs.ts';
 import {
@@ -160,7 +161,14 @@ export async function evaluateRows(
     const findings: FindingDraft[] = [];
     const checked: VerifyChecked[] = [];
     const missing: VerifyMissing[] = [];
-    if (!project.hasRuns) {
+    const singlePart = singlePartFitScope(project.assembly, claims.claims);
+    if (singlePart.applicable) {
+      // Fit's obligations are interference and pairwise interfaces. A declared
+      // single-part project has neither; the part's insertion path is still
+      // required and is checked by assembly-check / delivery_audit. Mark the
+      // row N/A rather than inventing evidence or reporting a missing pair.
+      rows.push(makeRow('fit', 'not-applicable', findings, checked, missing, singlePart.reason));
+    } else if (!project.hasRuns) {
       missing.push({ evidence: 'fresh assembly/assembly-check runs', why: 'no run store or no runs', next: ['run validate_assembly and check_assembly'] });
       rows.push(makeRow('fit', 'unobserved', findings, checked, missing, 'no runs'));
     } else {

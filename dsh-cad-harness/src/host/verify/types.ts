@@ -8,7 +8,7 @@
 import type { DeliveryClaim } from '../delivery-audit.ts';
 import type { InterfaceLedger } from './interfaces.ts';
 
-export type VerifyStatus = 'pass' | 'warn' | 'fail' | 'blocked' | 'unobserved';
+export type VerifyStatus = 'pass' | 'warn' | 'fail' | 'blocked' | 'unobserved' | 'not-applicable';
 export type VerifyRowId = 'requirements' | 'model' | 'fit' | 'make' | 'review' | 'delivery';
 export type VerifySeverity = 'info' | 'warn' | 'blocked';
 export type VerifyOutcome = 'info' | 'warn' | 'fail' | 'blocked';

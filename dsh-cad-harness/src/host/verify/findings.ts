@@ -221,6 +221,26 @@ export function whyNext(code: string): WhyNext {
       return { why: ['no assembly run exists'], next: ['run validate_assembly'] };
     case 'missing-contract':
       return { why: ['no assembly-check run exists'], next: ['run check_assembly'] };
+    case 'insertion-check-missing':
+      return {
+        why: ['the delivery is single-part, so fit is N/A, but its insertion path still needs a geometry check', 'no assembly-check run exists'],
+        next: ['run cad_assembly({ action: "check" }) on the declared insertion path'],
+      };
+    case 'insertion-missing':
+      return {
+        why: ['the newest assembly-check found a part with neither an insertion path nor a valid human-signed waiver'],
+        next: ['declare one real insertion path, or get a human to sign a legal insertionWaived'],
+      };
+    case 'insertion-skipped':
+      return {
+        why: ['a declared insertion path could not be evaluated'],
+        next: ['fix the path declaration and re-run check_assembly'],
+      };
+    case 'latest-assembly-check-failing':
+      return {
+        why: ['the newest assembly-check run is not a pass', 'the current manifest has an unresolved blocking result'],
+        next: ['open the newest assembly-check report', 'fix the failing interface/insertion/feature and re-run the check'],
+      };
     case 'model.contract-invalid':
       return {
         why: ['the manifest, a cited version, or a datum endpoint does not resolve'],

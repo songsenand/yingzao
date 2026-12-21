@@ -20,6 +20,7 @@ import { processCapability } from './process-catalog.ts';
 import { manufacturingRoute } from './manufacturing-route.ts';
 import { isRunRetired, listRuns, type RunEntry } from './runs.ts';
 import { readVisualReview, reviewCoversRequiredViews, reviewIsFresh } from './visual-review.ts';
+import { singlePartFitScope } from './single-part-scope.ts';
 import { loadClaims } from './verify/claims.ts';
 import { verify } from './verify/index.ts';
 import { loadVerifyProject } from './verify/project.ts';
@@ -279,6 +280,7 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   const unconfirmedProcesses: string[] = [];
 
   const asmCheck = latestForSet(runs, 'assembly-check', versionSet);
+  const singlePart = singlePartFitScope(assembly, claims.claims);
   const checkPointer = stores
     ? await readJson<{ manifestHash?: string }>(join(project.root, 'assembly', 'assembly-check-report.json'))
     : null;
@@ -784,15 +786,33 @@ export async function buildDeliveryPlan(projectRoot: string, options: PlanOption
   }
 
   // ── assembly interference ────────────────────────────────────────────────
-  rows.push({
-    id: 'A:assembly',
-    target: 'assembly (validate_assembly)',
-    check: 'validate_assembly',
-    why: asmRun ? `interference run ${asmRun.id} (${asmRun.summary ?? ''})` : 'no validate_assembly run for the current version set',
-    status: asmRun ? statusOfRun(asmRun) : 'unobserved',
-    ...(asmRun ? { evidence: { runId: asmRun.id } } : {}),
-    ...(asmRun ? {} : { next: nextOf('validate_assembly', {}) }),
-  });
+  if (singlePart.applicable) {
+    // Interference/interface fit is N/A for one part, but assembly-check is
+    // still the evaluator of the required insertion path. Status comes from the
+    // run's own status, not its judgement: an empty interface contract marks
+    // the judgement `difficult` by design, which must not re-block this scope.
+    rows.push({
+      id: 'A:assembly',
+      target: 'single-part insertion path (check_assembly)',
+      check: 'check_assembly',
+      why: asmCheck
+        ? `insertion check ${asmCheck.id} (${asmCheck.summary ?? ''}); interference and interface obligations are not applicable`
+        : 'no check_assembly run for the current version set: the required insertion path is not verified',
+      status: asmCheck ? (asmCheck.status === 'fail' ? 'fail' : asmCheck.status === 'pass' ? 'pass' : 'warn') : 'unobserved',
+      ...(asmCheck ? { evidence: { runId: asmCheck.id } } : {}),
+      ...(asmCheck ? {} : { next: nextOf('check_assembly', {}) }),
+    });
+  } else {
+    rows.push({
+      id: 'A:assembly',
+      target: 'assembly (validate_assembly)',
+      check: 'validate_assembly',
+      why: asmRun ? `interference run ${asmRun.id} (${asmRun.summary ?? ''})` : 'no validate_assembly run for the current version set',
+      status: asmRun ? statusOfRun(asmRun) : 'unobserved',
+      ...(asmRun ? { evidence: { runId: asmRun.id } } : {}),
+      ...(asmRun ? {} : { next: nextOf('validate_assembly', {}) }),
+    });
+  }
 
   // ── claims ───────────────────────────────────────────────────────────────
   if (claims.claims.length === 0) {

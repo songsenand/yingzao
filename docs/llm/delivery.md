@@ -142,7 +142,8 @@ is no N setting and no polling.
    `profile-premise-stale`; runs citing replaced/retired geometry are history in
    `runs.stale`, not a delivery warning), versions nobody
    checked (`versions-never-cited`, `newest-version-unvalidated`), contract gaps
-   (`contract-without-motion`, `contract-stale-nodes`), **merged bodies built from
+   (`insertion-missing`, `insertion-check-missing`, `latest-assembly-check-failing`,
+   `contract-without-motion`, `contract-stale-nodes`), **merged bodies built from
    versions a part has since replaced** (`merged-stale`), repeated runs
    (`duplicate-runs`), and mesh files no version accounts for
    (`unregistered-geometry`). A
@@ -169,6 +170,11 @@ is no N setting and no polling.
    failure, not a rigorous workflow. An unconfirmed policy/recommendation is
    `unobserved`, and the plan asks **once**. **A plan pass is not a claim:** run
    the named tools, then `verify` / `cad_deliver` (`action: "audit"`).
+
+   The plan's `A:assembly` row is the `validate_assembly` interference row. In a
+   declared single-part scope (one direct part, no interfaces, no
+   assembly/motion/retention in the declared scope) it becomes the `check_assembly`
+   insertion row instead; the fit obligations are N/A and no second part is invented.
 
 **默认回复被裁过（2026-12-01）。** `cad_deliver` (`action: "plan"`) 默认保留**全部 `fail` / `blocked` 行**；`unobserved` / `warn` 按 `(status, check)` 分组，每组给 `count`、`exampleIds` 和（当组内 `next` 一致时）`nextTemplate`，每组 2 个例子；`pass` / `exempt` 不占位置。`rowGroups` 覆盖所有 check 类别，`rowCounts` / `rowsOmitted` 给总数。`includeDetails: true` 回全量，`maxExamples` 可调（1–10）；只有 hard 行的小计划原样返回。
 

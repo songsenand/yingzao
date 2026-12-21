@@ -142,7 +142,8 @@ is no N setting and no polling.
    `profile-premise-stale`; runs citing replaced/retired geometry are history in
    `runs.stale`, not a delivery warning), versions nobody
    checked (`versions-never-cited`, `newest-version-unvalidated`), contract gaps
-   (`contract-without-motion`, `contract-stale-nodes`), **merged bodies built from
+   (`insertion-missing`, `insertion-check-missing`, `latest-assembly-check-failing`,
+   `contract-without-motion`, `contract-stale-nodes`), **merged bodies built from
    versions a part has since replaced** (`merged-stale`), repeated runs
    (`duplicate-runs`), and mesh files no version accounts for
    (`unregistered-geometry`). A
@@ -169,6 +170,11 @@ is no N setting and no polling.
    failure, not a rigorous workflow. An unconfirmed policy/recommendation is
    `unobserved`, and the plan asks **once**. **A plan pass is not a claim:** run
    the named tools, then `verify` / `cad_deliver` (`action: "audit"`).
+
+   The plan's `A:assembly` row is the `validate_assembly` interference row. In a
+   declared single-part scope (one direct part, no interfaces, no
+   assembly/motion/retention in the declared scope) it becomes the `check_assembly`
+   insertion row instead; the fit obligations are N/A and no second part is invented.
 
 **The default reply is trimmed (2026-12-01).** `cad_deliver` (`action: "plan"`) keeps **every `fail` / `blocked` row**; `unobserved` / `warn` are grouped by `(status, check)`, each group carrying `count`, `exampleIds` and (when uniform) `nextTemplate`, with 2 examples per group. `pass` / `exempt` are dropped. `rowGroups` covers every check category, `rowCounts` / `rowsOmitted` keep the totals. `includeDetails: true` returns the full board, `maxExamples` changes the examples per group (1–10); a hard-only plan is returned unchanged.
 

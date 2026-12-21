@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { writeJsonAtomic } from './file-lock.ts';
-import { loadAssemblyManifest, resolveAssemblyManifestPath } from './manifest.ts';
+import { loadAssemblyManifest, resolveAssemblyManifestPath, type AssemblyManifest } from './manifest.ts';
 import { listParts, normalizeName, partRoleOf } from './parts.ts';
 import { listRuns, type RunEntry } from './runs.ts';
 import { datumNames, listVersions, readVersionDatums, type VersionManifestEntry } from './version.ts';
@@ -29,6 +29,7 @@ import { readVisualReview, reviewCoversRequiredViews, reviewIsFresh } from './vi
 import { validateDesignException, type DesignException } from './design-exceptions.ts';
 import { premiseStaleRunIds } from './evidence/profiles.ts';
 import { manufacturingRoute } from './manufacturing-route.ts';
+import { singlePartFitScope } from './single-part-scope.ts';
 import { loadEvidenceWaivers } from './evidence/waivers.ts';
 import type { EvidenceContext, EvidenceObligation, EvidenceResolution } from './evidence/types.ts';
 
@@ -421,6 +422,7 @@ export async function auditDelivery(
   const manifestProcessByVersion = new Map<string, string>();
   let brief: DeliveryAudit['brief'] = { manifest: false, present: false, processes: [], verify: [], assumed: [] };
   let manifestClaims: NonNullable<import('./manifest.ts').AssemblyManifest['claims']> = [];
+  let assemblyManifest: AssemblyManifest | null = null;
   try {
     const resolved = await resolveAssemblyManifestPath(opts.manifestPath, {
       workspace: opts.workspace ?? project.cwd,
@@ -428,6 +430,7 @@ export async function auditDelivery(
     });
     contractPath = resolved.path;
     const manifest = await loadAssemblyManifest(resolved.path);
+    assemblyManifest = manifest;
     manifestClaims = manifest.claims ?? [];
     contract.name = manifest.name ?? null;
     contract.revision = manifest.contractRevision ?? 0;
@@ -885,6 +888,21 @@ export async function auditDelivery(
   // the contract. Before this, no-claims-declared was unfixable: the writer had no
   // claims field, so the next audit always forgot the previous call's list.
   const claims = opts.claims ?? manifestClaims;
+  // A declared single-part delivery has no interference/interface obligations,
+  // but the part still has an insertion path, and check_assembly is what
+  // evaluates it. Without a check run there is no insertion evidence at all;
+  // the fit row is N/A, so this must be blocked here instead of there.
+  const singlePartScope = singlePartFitScope(assemblyManifest, claims);
+  const singlePartCheck = singlePartScope.applicable
+    ? newestOf(runs.filter((r) => r.kind === 'assembly-check'
+      && (!singlePartScope.version || (r.sourceVersionIds ?? []).includes(singlePartScope.version))))
+    : undefined;
+  if (singlePartScope.applicable && !singlePartCheck) {
+    push('blocked', 'insertion-check-missing',
+      'the declared single-part delivery has no current assembly-check run' +
+      `${singlePartScope.version ? ` citing ${singlePartScope.version}` : ''}: the required insertion path is unverified — ` +
+      'run cad_assembly({ action: "check" })');
+  }
   // `brief.verify` is the user's scope; a claim is the caller's promise to back
   // that scope. If verify says flow but no flow claim was declared, the audit
   // would otherwise never look at the fluid evidence. Make the mismatch visible
