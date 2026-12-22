@@ -146,6 +146,14 @@ the scope means YOU record an exemption with a reason (mechanism + load + budget
 prints `verify-waived`: that is a DECISION, never a pass. A must-run item added by the user cannot
 be waived.
 
+**Whole-machine simulation delivery gate for multi-part projects (2026-12-22).** A manifest with two
+or more geometry part nodes carrying a `version` requires at least one fresh PASS whole-machine
+simulation (`motion` / `physics` / `fluid`) covering every geometry node even when `brief.verify`
+does not name `motion`; otherwise the audit emits blocked `whole-machine-simulation-missing`. If
+`motion` is already required (or derived from kinematic interfaces), the stricter whole-machine
+motion/physics obligation wins and the generic finding is not duplicated. The machine page's
+**Functional simulation** / **Whole-machine simulation** rows appear only when that category has a run.
+
 **State (2026-12-04):** the rule is in `skills/cad-assembly/SKILL.md`; `verify-unexplained` and
 structured exemptions (`verifyExcluded` / `verifyMust`) are not implemented yet — today the audit
 checks declared kinds only, and prints `verify-waived` when a kinematic interface has no `motion`.

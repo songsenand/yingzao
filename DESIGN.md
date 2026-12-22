@@ -4933,9 +4933,9 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 **当前口径（取代此前把全部可播放 sim run 混称“机器级证据/功能仿真”的描述）。**
 
 - **覆盖定义**：`src/shared/sim-coverage.ts` 的 `simulationCoverage(sourceVersionIds, geometryNodeVersionIds)` 以清单里带 `version` 的几何 part **节点**为分母；同一版本被多个节点引用按节点各计一次（手摇发电机 26 个节点）。覆盖全部节点才是整机仿真证据；部分覆盖是功能/子机构仿真。
-- **交付门**：`delivery-audit` 的 `scope:motion`（来自 `brief.verify: motion` 或运动接口派生）要求一条 PASS motion/physics run 覆盖全部几何节点版本（`versionMode: 'all'`）；部分覆盖不能消除 `verify-required-motion`。显式 `claim.versionIds` 在 `verify` 与 `delivery-audit` 都按 `exact` 范围求值；audit 仅在 claim 未写 `versionIds` 时回退到 `newestVersions + any`。`claim-without-evidence` 文案点明 claim 范围。
-- **机器页**：顶部导航机器条目 = 整机演示 / 契约和装配 / 功能仿真 / 整机仿真（有 sim run 时两者都出现）。`machineView` 共 `overview / contract / replay / wholeSim`；`replay` 只列未覆盖全部几何节点的 sim run（功能仿真，标 `功能 n/N`），`wholeSim` 只列覆盖全部节点的 sim run（整机仿真，标 `整机 n/N`）；无整机 run 时显示覆盖要求的空态。证据页签过滤 chip 也拆为功能仿真/整机仿真，sim 证据行带 `data-sim-coverage` 与可见 `n/N` 标签。下方列表仍是说明列表，只由顶部 `data-machine-sim-run` 选择器或导航选择 run；`machineReplayRun` 只在对应视图的列表内解析。
-- **验收**：`accept-whole-machine-sim.mjs`（覆盖纯函数、子机构不能顶替整机 motion、全量 run 满足、audit 的 exact claim 范围四种情形）；`accept-ui.mjs sim-split`（导航拆分、两处 `n/N`、证据过滤 chip 与覆盖面）；既有 `machine / machine-tabs / replay-selector` 导航断言同步接受整机仿真。
+- **交付门**：`delivery-audit` 的 `scope:motion`（来自 `brief.verify: motion` 或运动接口派生）要求一条 PASS motion/physics run 覆盖全部几何节点版本（`versionMode: 'all'`）；部分覆盖不能消除 `verify-required-motion`。另外，清单有 **2 个及以上带 `version` 的几何 part 节点**时，交付审计无条件要求一条 fresh PASS 的整机仿真（motion/physics/fluid，全量覆盖），缺失为 blocked `whole-machine-simulation-missing`；已有 motion scope 更严格，不重复生成通用义务。显式 `claim.versionIds` 在 `verify` 与 `delivery-audit` 都按 `exact` 范围求值；audit 仅在 claim 未写 `versionIds` 时回退到 `newestVersions + any`。`claim-without-evidence` 文案点明 claim 范围。
+- **机器页**：顶部导航机器条目 = 整机演示 / 契约和装配 / 功能仿真 / 整机仿真。`machineView` 共 `overview / contract / replay / wholeSim`；`replay` 只列未覆盖全部几何节点的 sim run（功能仿真，标 `功能 n/N`），`wholeSim` 只列覆盖全部节点的 sim run（整机仿真，标 `整机 n/N`）。`功能仿真` / `整机仿真` 行按证据出现：对应类别没有 run 就没有该行；整机预览只属于整机演示。若所选视图因数据刷新失去合格 run，视口保留覆盖空态作为防御。证据页签过滤 chip 也拆为功能仿真/整机仿真，sim 证据行带 `data-sim-coverage` 与可见 `n/N` 标签。下方列表仍是说明列表，只由顶部 `data-machine-sim-run` 选择器或导航选择 run；`machineReplayRun` 只在对应视图的列表内解析。
+- **验收**：`accept-whole-machine-sim.mjs`（纯函数、子机构不能顶替整机 motion、全量 run 满足、多零件缺整机仿真 → blocked、整机 PASS run 清除、audit exact claim 范围）；`accept-ui.mjs sim-split`（导航入口按证据出现/消失、两处 `n/N`、整机 run 在视口播放、证据过滤 chip 与覆盖面）；既有 `machine / machine-tabs / replay-selector` 导航断言同步接受整机仿真。
 
 ## 44. 分层装配：组件内独立装配 + 组件间总装（2026-12-21，ASM-01）
 

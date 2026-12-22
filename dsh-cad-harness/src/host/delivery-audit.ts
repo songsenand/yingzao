@@ -870,6 +870,28 @@ export async function auditDelivery(
       requiresPass: true,
     });
   }
+  /**
+   * A multi-part delivery needs a whole-machine simulation even when the
+   * declared verify scope did not name motion. Motion scope already has its
+   * stricter whole-machine motion/physics obligation above, so this generic
+   * obligation is only the missing complement: any fresh PASS motion, physics
+   * or fluid run covering every geometry part node.
+   */
+  const wholeMachineSimulationRequired = manifestGeometryVersionIds.length >= 2
+    && !verifyScopeKinds.includes('motion');
+  const wholeMachineSimulationObligation: EvidenceObligation | null = wholeMachineSimulationRequired
+    ? {
+      id: 'scope:whole-machine-simulation',
+      kind: 'claim',
+      source: 'manifest',
+      target: `whole-machine simulation over ${manifestGeometryVersionIds.length} geometry part node(s)`,
+      required: true,
+      checkKinds: ['motion', 'physics', 'fluid'],
+      versionIds: [...new Set(manifestGeometryVersionIds)],
+      versionMode: 'all',
+      requiresPass: true,
+    }
+    : null;
   {
     if (!verifyDeclared && verifyDerivedMotion) {
       push('info', 'verify-derived',
@@ -976,7 +998,12 @@ export async function auditDelivery(
         ...(route.kinds.length > 0 ? {} : { handoff: { reason: route.why ?? 'no built evaluator for the declared process' } }),
       };
     });
-    const auditObligations = [...verifyScopeObligations, ...manufacturingObligations, ...claimObligations];
+    const auditObligations = [
+      ...verifyScopeObligations,
+      ...(wholeMachineSimulationObligation ? [wholeMachineSimulationObligation] : []),
+      ...manufacturingObligations,
+      ...claimObligations,
+    ];
     if (auditObligations.length > 0 && newestVersions.size > 0) {
       const evidenceRuns = freshRuns.filter((r) =>
         r.status !== 'fail' &&
@@ -1061,6 +1088,19 @@ export async function auditDelivery(
     push('blocked', `verify-required-${kind}`,
       `${why}, but no FRESH PASS run of the right kind exists (${spec.label}).${coverageNote}${resolvedWhy} ` +
       `Run it, or narrow the scope explicitly in assembly.json \`brief.verify\` — ${tail}`);
+  }
+  if (wholeMachineSimulationObligation) {
+    const resolved = auditEvidenceById.get(wholeMachineSimulationObligation.id);
+    if (!(resolved && resolved.status !== 'missing' && resolved.status !== 'stale')) {
+      const existing = freshOfKind(['motion', 'physics', 'fluid']);
+      const coverageNote = existing.length > 0
+        ? ` ${existing.length} fresh simulation run(s) exist but none is a PASS covering all ${manifestGeometryVersionIds.length} geometry node(s).`
+        : '';
+      const resolvedWhy = resolved?.why ? ` ${resolved.why}.` : '';
+      push('blocked', 'whole-machine-simulation-missing',
+        `the manifest has ${manifestGeometryVersionIds.length} geometry part nodes, so this delivery requires a FRESH PASS whole-machine simulation (motion/physics/fluid) covering all of them; none exists.${coverageNote}${resolvedWhy} ` +
+        'Run a whole-machine simulation before delivery.');
+    }
   }
 
   const missingManufacturabilityFor = (versionIds?: string[]): string[] => {

@@ -115,6 +115,31 @@ const tmp = await mkdtemp(join(tmpdir(), 'whole-machine-sim-'));
   check(!wholeAudit.findings.some((f) => f.code === 'verify-required-motion'),
     'a motion run covering every geometry node satisfies brief.verify motion',
     wholeAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
+  check(!wholeAudit.findings.some((f) => f.code === 'whole-machine-simulation-missing'),
+    'the stricter motion scope does not add the generic whole-simulation finding twice',
+    wholeAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
+}
+
+// ── 2b. a multi-part delivery needs a whole-machine simulation ──────────────
+{
+  const partialRoot = await makeProject('multi-part-partial-sim', {
+    runs: [motionRun('r001', ['v001'])], briefVerify: ['assembly'],
+  });
+  const partialAudit = await auditDelivery(projectStores(partialRoot));
+  const gap = partialAudit.findings.find((f) => f.code === 'whole-machine-simulation-missing');
+  check(Boolean(gap && gap.severity === 'blocked'),
+    'a two-part delivery with only a partial simulation is BLOCKED',
+    partialAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
+  check(/2 geometry part nodes/i.test(gap?.detail ?? ''),
+    'the finding names the geometry-node count', gap?.detail ?? '');
+
+  const wholeRoot = await makeProject('multi-part-whole-sim', {
+    runs: [motionRun('r001', ['v001', 'v002'])], briefVerify: ['assembly'],
+  });
+  const wholeAudit = await auditDelivery(projectStores(wholeRoot));
+  check(!wholeAudit.findings.some((f) => f.code === 'whole-machine-simulation-missing'),
+    'a fresh PASS whole-machine simulation clears the multi-part delivery gate',
+    wholeAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
 }
 
 // ── 3. delivery audit honours claim.versionIds exactly ──────────────────────

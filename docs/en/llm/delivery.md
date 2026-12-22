@@ -120,6 +120,7 @@ is no N setting and no polling.
    set, the claim is about a fragment, and you say so or you re-run it over
    everything.
    **Whole-machine motion evidence** uses the manifest's geometry part NODES (nodes carrying a `version`) as its denominator (node count, not a hand-picked “moving parts” list or the number of versions in the store); only a motion/physics run covering every one of those nodes counts as whole-machine motion evidence. A partially covering run (e.g. the hand-crank generator's 4/26) is functional/subassembly simulation: the machine page lists it under Functional simulation with `n/N` and it cannot clear the `verify-required-motion` gap from `brief.verify: motion` (or motion derived from kinematic interfaces). A motion claim in `claims.json` may still scope itself with explicit `versionIds` (checked as exact); it proves that scope, not the whole machine.
+   In addition, a manifest with **two or more geometry part nodes carrying a `version`** makes whole-machine simulation an unconditional delivery-gate requirement: at least one fresh PASS `motion` / `physics` / `fluid` run must cover every geometry node, or the audit emits blocked `whole-machine-simulation-missing`. If `brief.verify` already requires motion, the stricter whole-machine motion/physics obligation wins and the generic finding is not duplicated. The machine page's **Functional simulation** / **Whole-machine simulation** rows follow the evidence: without a whole-machine run there is no **Whole-machine simulation** row, and an empty entry or the machine preview must not impersonate it.
    `verify` and `delivery-audit` use the same rule for explicit `claim.versionIds` (exact; audit falls back to newest versions + any only when `versionIds` is absent).
 6. **A mechanism must be able to fail the contract.** If parts move relative to
    each other (gear/rack, slide, hinge, cam), the manifest declares revolute /
@@ -145,7 +146,8 @@ is no N setting and no polling.
    `runs.stale`, not a delivery warning), versions nobody
    checked (`versions-never-cited`, `newest-version-unvalidated`), contract gaps
    (`insertion-missing`, `insertion-check-missing`, `latest-assembly-check-failing`,
-   `contract-without-motion`, `contract-stale-nodes`), **merged bodies built from
+   `contract-without-motion`, `contract-stale-nodes`), missing whole-machine simulation
+   over a 2+ part manifest (`whole-machine-simulation-missing`), **merged bodies built from
    versions a part has since replaced** (`merged-stale`), repeated runs
    (`duplicate-runs`), and mesh files no version accounts for
    (`unregistered-geometry`). A

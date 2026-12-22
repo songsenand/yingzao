@@ -46,7 +46,8 @@
   （每行标 `功能 n/N`），整机仿真只列出覆盖全部几何节点的 sim run（标 `整机 n/N`）。行渲染成
   `div`，不响应点击；`recordId` 只由顶部 `data-machine-sim-run` 选择器或导航选择器设置。
   导航进入功能仿真/整机仿真时会自动选该范围内一个可播放 run（保留用户已选中的同范围 run）
-  并开始播放；没有整机 run 时显示“整机仿真必须覆盖全部几何零件”的空态。下方同名页签已删除。
+  并开始播放。导航中的 `功能仿真` / `整机仿真` 行只在对应类别有 run 时出现：没有整机 run
+  就没有 `整机仿真` 行；`整机预览` 只属于 `整机演示`。下方同名页签已删除。
 - 需要播放某个 run 时，用顶部选择器；它的选项和下方列表读取同一份 `simRuns`。
 - 机器页的五个详情页签切换时，`data-stage`、场景、canvas、相机都保持不变；证据表在视口
   下方显示（`data-evidence-row`），不是全高覆盖。
@@ -142,7 +143,7 @@
 - `node scripts/accept-ui.mjs machine-tabs`：机器页五个详情页签逐个点击，`data-stage`、场景、
   canvas、相机都保持同一实例；页签栏无同名功能仿真按钮；证据表在视口下方。
 - `node scripts/accept-ui.mjs replay-selector`：顶部导航的功能仿真自动选可播放 run 并播放、上方选择器可切换 run，下方列表点击不改选。
-- `node scripts/accept-ui.mjs sim-split`：机器导航拆出功能仿真/整机仿真，两处列表都显示 `n/N` 覆盖比；机器证据表有对应的两枚过滤 chip 且 sim 行带覆盖标签。
+- `node scripts/accept-ui.mjs sim-split`：机器导航按证据显示/隐藏功能仿真与整机仿真入口；两处列表都显示 `n/N` 覆盖比；机器证据表有对应的两枚过滤 chip 且 sim 行带覆盖标签。
 - `node scripts/accept-ui.mjs views bgpicker layout-380 layout-320 machine machine-contract`：
   共享 rail、菜单关闭行为、布局稳定性。
 
@@ -161,8 +162,9 @@
 
 1. **选择栏**（固定高度）：只放 **项目选择器 → 对象选择器** 两个选择器。项目选择器是下拉；
    对象选择器是显示当前对象的面包屑按钮，点开既有导航浮层（搜索 / 最近 / 机器 / 零件 / 运行 /
-   已注销 / 未登记 / 版本）。机器段保留 `整机演示` / `契约和装配` / `功能仿真` / `整机仿真` 四个视图入口，
-   版本 / 运行与零件也在同一个浮层里选择，不占选择栏控件；功能仿真与整机仿真的运行选择器放在视口内。
+   已注销 / 未登记 / 版本）。机器段按证据保留 `整机演示` / `契约和装配` / `功能仿真` / `整机仿真`
+   四个视图入口（后两者只在有对应 run 时显示）；版本 / 运行与零件也在同一个浮层里选择，不占选择栏控件；
+   功能仿真与整机仿真的运行选择器放在视口内。
    会话工作区是容器，不出现在选择器里；项目是包含 `cad-data/` 的工程目录。待关注入口作为 chip
    放在选择栏；点击后列表在详情区的“待关注/审核”子区域展开，不悬浮在视口上，也不占第五个
    纵向区域。
@@ -228,12 +230,17 @@
 - **分母** = 清单里带 `version` 的几何 part 节点数（节点计数；同一版本被多个节点引用时各计一次）。
   只有覆盖全部节点的 sim run（motion / physics / fluid）才是**整机仿真**；部分覆盖的 run 是
   **功能仿真**，仍列出但标 `功能 n/N`，不当作整机证据。
-- 机器导航在存在 sim run 时提供 `功能仿真` 与 `整机仿真` 两个入口（分别带各自数量）；机器
-  证据页签的过滤 chip 也为 `功能仿真` / `整机仿真` 两枚，sim 证据行带 `data-sim-coverage` 与
-  可见覆盖标签。
-- 数量为 0 的 `功能仿真` / `整机仿真` 入口仍可进入；视口显示对应的覆盖空态
-  （`data-machine-sim-empty="functional|whole"`），**不**回退到整机演示的预览。整机预览只属于
-  `整机演示`；`整机仿真` 必须显示所选整机 run 的回放，没有任何合格 run 就显示空态。
+- 机器证据页签的过滤 chip 为 `功能仿真` / `整机仿真` 两枚，sim 证据行带 `data-sim-coverage`
+  与可见覆盖标签。
+- 入口按证据出现：`功能仿真` 行只在有未覆盖全部几何节点的 sim run 时出现，`整机仿真` 行只在
+  有覆盖全部几何节点的 sim run 时出现；没有合格 run 时对应入口不存在（不是数量为 0 的入口）。
+  若当前视图因数据刷新失去合格 run，视口保留覆盖空态
+  （`data-machine-sim-empty="functional|whole"`）作为防御；`整机仿真` 视口必须显示所选整机 run
+  的回放，绝不回退到整机演示的预览。
+- **交付门**：清单有 2 个及以上带 `version` 的几何 part 节点时，`delivery-audit` 要求至少一条
+  fresh PASS 的 motion / physics / fluid run 覆盖全部几何节点版本；否则给出 blocked finding
+  `whole-machine-simulation-missing`。`brief.verify` 已声明 motion 或由运动接口派生 motion 时，
+  更严格的 `scope:motion` 全量 motion/physics 义务优先，不重复产生通用整机仿真义务。
 - 这与 `brief.verify: motion` 的交付要求一致：整机 motion 必须由全量覆盖的 PASS motion/physics
   run 满足，子机构 motion claim 不能顶替整机 scope（见 `docs/DECISION-LOG.md` 2026-12-21 EVID-01）。
 

@@ -154,7 +154,10 @@ declaring `motion`, or motion derived from kinematic interfaces) still requires 
 PASS motion/physics run covering **all** geometry part nodes in the manifest
 (`verify-required-motion` otherwise). The machine page shows partially covering runs
 under **Functional simulation** with their `n/N` coverage, and fully covering runs
-under **Whole-machine simulation**.
+under **Whole-machine simulation**; those navigation rows exist only when that
+category has a run. Separately, a manifest with two or more geometry part nodes makes
+whole-machine simulation part of the delivery gate (`whole-machine-simulation-missing`
+when no fresh PASS motion/physics/fluid run covers all geometry nodes).
 
 - With `runId`: the run must exist, have the right kind, and be fresh for the claimed
   versions.

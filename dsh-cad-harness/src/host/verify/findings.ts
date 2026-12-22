@@ -107,6 +107,11 @@ export function whyNext(code: string): WhyNext {
         why: ['the assembly declares interfaces but no motion-clearance interface', 'a multi-part mechanism may need motion evidence'],
         next: ['add a motion-clearance interface with a cited motion run, or explain why motion does not apply'],
       };
+    case 'whole-machine-simulation-missing':
+      return {
+        why: ['a project with two or more geometry part nodes needs a whole-machine simulation', 'no fresh PASS motion/physics/fluid run covers all geometry nodes'],
+        next: ['run a whole-machine simulation over all geometry parts', 'then re-run the delivery audit'],
+      };
     case 'evidence-predates-geometry':
       return {
         why: ['the declared interface evidence is older than the geometry it cites'],

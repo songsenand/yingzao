@@ -6105,10 +6105,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         }),
         () => openMachine('contract'), kind === 'machine' && machineView === 'contract'));
     }
-    if (simRuns.length > 0) {
+    if (functionalSimRuns.length > 0) {
       machineRows.push(navRow('machine:sim', t('ui.nav.machineSim'),
         tr('ui.nav.countMeta', { count: functionalSimRuns.length }),
         () => openMachine('replay'), kind === 'machine' && machineView === 'replay'));
+    }
+    if (wholeMachineSimRuns.length > 0) {
       machineRows.push(navRow('machine:wholeSim', t('ui.nav.machineWholeSim'),
         tr('ui.nav.countMeta', { count: wholeMachineSimRuns.length }),
         () => openMachine('wholeSim'), kind === 'machine' && machineView === 'wholeSim'));

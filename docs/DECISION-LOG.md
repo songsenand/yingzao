@@ -11050,3 +11050,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-21 对话（“瞬态层太容易打断被引导的注意力，所以尽可能减少瞬态层”；三层、三档权限、尺寸三条同意）；`docs/dev/VIEWPORT-CHROME.md` §11.1/§11.4 的现状；`src/client/panel.ts` 中 `navOverlay`、`reviewOverlay`、`attentionOpen`、`sheet`、`toast`、`auditOpen` 的现有实现。实现后以 `accept-ui` 的 review / attention / playback-analysis / audit-view / layout 场景和区域清单验收脚本验证；具体命令与数字在实现提交的 `Verified` 中回填。
 
 **影响：** `docs/dev/VIEWPORT-CHROME.md`（§3、§6、§11 及可见区域清单）、`docs/dev/TERMINOLOGY.md`（区域/权限/受控层术语）、`docs/UI-PLAN.md`（历史定位）、`src/client/panel.ts`（待关注/审核/审核报告进详情区，toast 进状态栏，详情展开不再用 `sheet` 浮层）、`src/client/playback.ts`（分析面板的区域标记与定位口径）、`sandbox/preview/entry.tsx` 与 `scripts/accept-ui.mjs`（对应断言）。无 schema/数据模型变更；历史示例不改。
+
+## 2026-12-22：整机仿真入口按证据出现，多零件项目的整机仿真进交付门
+
+**触发条件：** 第 1 条（用户 2026-12-22 纠正：“如果没有跑整机仿真，整机仿真这一行就没有”；“整机仿真应该作为拥有 2 个及以上零件的项目的交付门的一部分”）+ 第 4 条（影响机器导航、交付审计、证据义务与 UI 验收）。
+
+**要解决的问题：** 机器导航在没有合格整机 run 时仍生成数量为 0 的 `整机仿真` 入口（点击后落入空态或整机预览），把“入口”误当成“证据”。同时，交付审计只在 `brief.verify` 声明了 `motion` 或契约含运动接口时要求整机 motion；多零件项目即使从未跑过整机仿真，也可以按声明的其他 scope 进入交付，这与“整机仿真应是多零件项目交付门的一部分”不一致。
+
+**决策内容：**
+
+1. **机器导航按证据出现。** `功能仿真` 行只在 `functionalSimRuns.length > 0` 时出现；`整机仿真` 行只在 `wholeMachineSimRuns.length > 0` 时出现。没有合格整机 run 就没有整机仿真行，不提供数量为 0 的入口，也不以空态入口代替证据；`整机预览` 只属于 `整机演示`。若用户正停留在某个仿真视图时数据刷新导致合格 run 消失，视口仍保留覆盖空态作为防御，但导航行随之消失。
+2. **多零件项目的交付门要求整机仿真。** 清单里有 **2 个及以上带 `version` 的几何 part 节点**（与整机覆盖分母同一口径）时，交付审计要求至少一条 **fresh PASS** 的 `motion` / `physics` / `fluid` run 覆盖全部这些几何节点版本（`versionMode: 'all'`，`requiresPass: true`）；不满足时产生 blocked finding `whole-machine-simulation-missing`。这条要求不依赖 `brief.verify` 是否声明 `motion`；单零件项目不适用。
+3. **不重复报警。** 若 `brief.verify` 已声明 `motion`，或契约含运动接口而派生 `motion`，已有的 `scope:motion` 义务（更严格的 PASS motion/physics 全量覆盖）优先，不再额外生成通用整机仿真义务；两者都不会由子机构 run 满足。
+4. **与机会范围的关系。** 这条通用整机仿真义务是交付门要求，不能被 `brief.verify: ['assembly']` 这类仅修改声明的做法静默绕过；如未来需要放宽，必须走显式、带理由的交付豁免并留下可见记录，而不是把入口藏起来。验证侧通过 `verify/findings.ts` 为 `whole-machine-simulation-missing` 提供 why/next；`deliver` 的交付状态/审计读取同一 finding。
+
+**理由：** 多零件装配的交付问题不是“有没有某个零件检查”，而是“整机一起动起来/流起来时是否成立”；没有整机仿真时不应把 0 行入口伪装成可用视图。把要求放进交付门，缺失会由 `delivery_audit` 明确 blocked，而不是让用户在导航里看到一个空的整机仿真页。按清单几何节点数判定与 EVID-01 的覆盖分母一致，避免“按零件台/按版本/按运动件”三套口径。
+
+**依据：** 用户 2026-12-22 对话；`docs/dev/ISSUES-2026-12-19.md` EVID-01 与 `docs/DECISION-LOG.md` 2026-12-21 EVID-01；`scripts/accept-whole-machine-sim.mjs` 新增“2 件仅部分仿真 → blocked `whole-machine-simulation-missing`，整机 PASS run → 清除该门”两组断言；`accept-ui sim-split` 新增“无整机 run 时整机仿真行不存在、有整机 run 时播放器出现”分支；`accept-delivery-audit` / `accept-delivery-gate` / `accept-single-part-scope` / `accept-verify` 回归。
+
+**影响：** `src/client/panel.ts`（导航行条件）、`src/host/delivery-audit.ts`（通用整机仿真义务与 finding）、`src/host/verify/findings.ts`（why/next 文案）、`scripts/accept-whole-machine-sim.mjs`、`sandbox/preview/entry.tsx`（`sim-split`）、`docs/dev/VIEWPORT-CHROME.md` §2/§11.5、`docs/dev/ISSUES-2026-12-19.md` EVID-01、`README*.md`、`DESIGN.md` §43、`docs/llm/delivery.md` / `docs/llm/assembly.md` 及英文镜像。无 schema/数据模型或 run 产物变更；历史示例不补跑。

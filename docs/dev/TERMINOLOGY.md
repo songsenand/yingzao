@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 整机 3D 页 | 整机演示 | Machine demo | 整机预览（作为页面名 / 截图标题） |
 | 契约与装配页 | 契约和装配 | Contract & assembly | 契约（单独作为页面名）、装配视图（作为页面名） |
-| 时域仿真视图 | 功能仿真 / 整机仿真 | Functional simulation / Whole-machine simulation | 回放（作为页面 / 页签名；保留为动作说明时可写“仿真回放”）；功能仿真覆盖部分几何节点并标 `n/N`，整机仿真须覆盖清单全部几何零件 |
+| 时域仿真视图 | 功能仿真 / 整机仿真 | Functional simulation / Whole-machine simulation | 回放（作为页面 / 页签名；保留为动作说明时可写“仿真回放”）；功能仿真覆盖部分几何节点并标 `n/N`，整机仿真须覆盖清单全部几何零件；两行入口只在该类别有 run 时出现，没有整机 run 就没有整机仿真行 |
 | 运行证据页 | 证据 | Evidence | — |
 | 导出页 | 导出 | Export | — |
 | 帮助页 | 用法 | How to use | — |
