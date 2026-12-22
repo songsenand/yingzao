@@ -11,7 +11,7 @@
 // Hermetic, needs NO Python/OpenSCAD.
 //
 //   node scripts/accept-part-role.mjs
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -61,6 +61,22 @@ const vB = await saveVersion(store, { stl: STL, userIntent: 'bracket', partId: b
 const vS = await saveVersion(store, { stl: STL, userIntent: 'm3 screw model', partId: screw.id });
 await attachVersion(partStore, bracket.id, vB);
 await attachVersion(partStore, screw.id, vS);
+
+// The CNC assertion below needs a declared CNC process: after the 2026-12-16
+// process-aware policy an undeclared process keeps the historical printability
+// default (asserted by accept-evidence-core), so a machinability run alone is
+// not manufacturing evidence for an undeclared part.
+await mkdir(join(workspace, 'assembly'), { recursive: true });
+await writeFile(join(workspace, 'assembly', 'assembly.json'), JSON.stringify({
+  schemaVersion: 1, name: 'role-fixture', unit: 'mm', up: 'z',
+  root: {
+    id: 'root', name: 'role-fixture', kind: 'assembly',
+    children: [
+      { id: 'bracket', name: 'bracket', kind: 'part', version: vB, process: { id: 'cnc-5axis', source: 'user', confirmedBy: 'fixture' } },
+      { id: 'm3_screw_20', name: 'm3_screw_20', kind: 'part', version: vS, process: { id: 'cnc-5axis', source: 'user', confirmedBy: 'fixture' } },
+    ],
+  },
+}, null, 2));
 
 const claim = { kind: 'manufacturability', statement: 'every fabricated part has manufacturing evidence' };
 const audit = (claims) => auditDelivery(projectStores(workspace), { claims, scanPaths: [] });
