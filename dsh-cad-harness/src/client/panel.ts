@@ -4632,8 +4632,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     && bench && benchOn && !machineStageActive);
   const contractBenchVisible = Boolean(kind === 'machine' && machineView === 'contract' && contractRun
     && !contractRun.hasGeometry && bench && benchOn && !contractAssemblyVisible);
+  const machineSimView = kind === 'machine' && (machineView === 'replay' || machineView === 'wholeSim');
+  const machineSimEmpty = machineSimView && !machineReplayRun;
   const machinePreviewVisible = machineStageActive && !contractBenchVisible && !contractAssemblyVisible
-    && !machineReplayRun;
+    && !machineReplayRun && !machineSimView;
   /**
    * The bench's stage children for one check run: the placard scene, its
    * contract summary, and the pinned detail strip. The same helper serves the
@@ -6931,6 +6933,25 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // Section controls: a viewport child, so they cost no layout height. They
     // sit beside the 剖切 chip they belong to (see sectionBar above).
     sectionBar,
+
+    // A simulation view with no eligible run is an empty state, not the static
+    // machine preview: preview is the 整机演示 view, playback is the simulation
+    // views. Showing preview here made “整机仿真 0” look like a simulation.
+    machineSimEmpty && React.createElement('div', {
+      key: 'machine-sim-empty',
+      'data-machine-sim-empty': machineView === 'wholeSim' ? 'whole' : 'functional',
+      style: {
+        position: 'absolute', inset: 0, zIndex: 6, background: T.stage,
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        gap: 6, padding: 16, textAlign: 'center',
+      },
+    },
+      React.createElement('div', { style: { fontSize: 13, fontWeight: 600, color: T.ink } },
+        tr(machineView === 'wholeSim' ? 'ui.sim.emptyWhole' : 'ui.sim.emptyFunctional',
+          { total: geometryVersionIds.length })),
+      React.createElement('div', { style: { fontSize: 11, color: T.muted, lineHeight: 1.5, maxWidth: 280 } },
+        tr('ui.sim.rule', { total: geometryVersionIds.length })),
+    ),
 
     // ── the machine, IN this viewport (not a dialog) ──
     // The first cut opened a modal; the user's answer was "为啥不能直接在视口里

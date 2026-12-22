@@ -1798,6 +1798,7 @@ if (q.get('assert') === 'sim-split') {
     const cov = rows.map((r) => r.getAttribute('data-sim-coverage') ?? '');
     lines.push(`${select && select.getAttribute('data-sim-scope') === 'functional' ? 'PASS' : 'FAIL'}  the 功能仿真 selector is scoped to functional runs`);
     lines.push(`${rows.length > 0 && cov.every((x) => /^\d+\/\d+$/.test(x)) ? 'PASS' : 'FAIL'}  functional simulation rows show n/N coverage (${cov.slice(0, 3).join(', ') || 'none'})`);
+    lines.push(`${!document.querySelector('[data-machine-stage]') ? 'PASS' : 'FAIL'}  the functional simulation view does not fall back to the machine preview`);
 
     await openNav();
     (document.querySelector('[data-nav-id="wholeSim"]') as HTMLElement | null)?.click();
@@ -1809,6 +1810,11 @@ if (q.get('assert') === 'sim-split') {
     lines.push(`${wholeCoverage ? 'PASS' : 'FAIL'}  the 整机仿真 view only shows whole-machine rows (${wholeRows.length})`);
     lines.push(`${wholeRows.length > 0 || /暂无整机仿真/.test(wholeText) ? 'PASS' : 'FAIL'}  an empty 整机仿真 view states that whole-machine coverage is required`);
     lines.push(`${!wholeSelect || wholeSelect.getAttribute('data-sim-scope') === 'whole' ? 'PASS' : 'FAIL'}  the 整机仿真 selector (when present) is scoped to whole runs`);
+    const wholePreview = Boolean(document.querySelector('[data-machine-stage]'));
+    const wholeEmpty = document.querySelector('[data-machine-sim-empty]');
+    const wholePlayback = Boolean(document.querySelector('[data-playback-bar]'));
+    lines.push(`${!wholePreview ? 'PASS' : 'FAIL'}  the 整机仿真 view never substitutes the static machine preview`);
+    lines.push(`${wholeRows.length > 0 ? (wholePlayback ? 'PASS' : 'FAIL') : (wholeEmpty ? 'PASS' : 'FAIL')}  the 整机仿真 viewport shows ${wholeRows.length > 0 ? 'the selected playback' : 'the whole-machine coverage empty state'}`);
 
     await openNav();
     (document.querySelector('[data-nav-id="machine"]') as HTMLElement | null)?.click();

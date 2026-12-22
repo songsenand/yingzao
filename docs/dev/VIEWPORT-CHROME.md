@@ -231,6 +231,9 @@
 - 机器导航在存在 sim run 时提供 `功能仿真` 与 `整机仿真` 两个入口（分别带各自数量）；机器
   证据页签的过滤 chip 也为 `功能仿真` / `整机仿真` 两枚，sim 证据行带 `data-sim-coverage` 与
   可见覆盖标签。
+- 数量为 0 的 `功能仿真` / `整机仿真` 入口仍可进入；视口显示对应的覆盖空态
+  （`data-machine-sim-empty="functional|whole"`），**不**回退到整机演示的预览。整机预览只属于
+  `整机演示`；`整机仿真` 必须显示所选整机 run 的回放，没有任何合格 run 就显示空态。
 - 这与 `brief.verify: motion` 的交付要求一致：整机 motion 必须由全量覆盖的 PASS motion/physics
   run 满足，子机构 motion claim 不能顶替整机 scope（见 `docs/DECISION-LOG.md` 2026-12-21 EVID-01）。
 
