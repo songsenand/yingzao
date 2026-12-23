@@ -11130,3 +11130,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-23 对话；新增 `accept-ui probe-clear`（`w=520&t=p005`：距离读数 20.00 mm 贴在模型上、自带 `×` 且可命中、图标 ≤ 8px、反馈行不含 20.00 mm 或清除按钮；壁厚读数 1.11 mm 同样；两项可同时存在、各 `×` 只删自己；全程无底部清除按钮）PASS；`accept-ui layout-380/320、views、annotation-clear、playback-ann、measure-families` 回归 PASS；`tsc --noEmit`、`accept-i18n`、`accept-docs-consistency`。
 
 **影响：** `src/client/overlay.ts`（`ViewportLabel` 可移除标签渲染）、`src/client/panel.ts`（`probeLabels` 接 `onRemove`，移除反馈行重复读数/清除，给厚度工具加 `data-tool="thickness"` 测试钩子）、`sandbox/preview/entry.tsx`（`probe-clear` 断言）、`scripts/accept-ui.mjs`（新场景）、`DESIGN.md` 状态面条目、`README*.md`、`docs/user/preview.md` 与英文镜像。无 schema / 数据模型 / 交付协议变更；历史设计记录（v2.13l「视口下面一行字」等）不回改。
+
+## 2026-12-23：壁厚改为沿被点击表面的法向测量
+
+**触发条件：** 第 1 条（用户 2026-12-23 指出沿视线测壁厚“总是歪了一点，不够准”，询问传统 CAD 做法后拍板“就按照这个方案修改”）。
+
+**要解决的问题：** 点击一处的壁厚沿相机视线取前两个交点距离，读到的是斜截面长度 `true / cosθ`；同一块平板换个角度读数就变，正对表面之前都不准。传统 CAD 在点选面处沿局部法向测厚度，结果与视角无关。
+
+**决策内容：**
+
+1. **局部法向射线。** 新增 `src/client/thickness.ts` 的 `measureNormalThickness`：取第一命中三角面法向，按 `target.matrixWorld` 的法向矩阵转世界坐标，按视线方向翻成朝外（不依赖网格绕序）；从命中点向材料内挪半径相对小步长，向 `-法向` 发射双面射线，首个出射面即对面；壁厚 = 出射距离 + 步长；返回 `a`（命中点）、`b`（出射点）、`dist`、`normal`。
+2. **读数与标注改为法向。** 标签文案 `壁厚 X mm（法向）`，tooltip/用法说明同步；`a`–`b` 连线沿法向；截屏烘焙与自动说明仍用同一段线和值。`×` 就地清除、共存/复原清理沿用上一轮，不改。
+3. **无对面不报数。** 法向没有出射面（开口、单面壳、边缘）时返回 `null`，提示“该点沿法向没有遇到对面”，不写厚度；没点到表面仍提示 `noSurface`。被剖切裁掉的一侧不截断厚度（壁厚是材料事实，裁切是显示）。
+4. **测试与 docs。** 新增纯几何验收 `scripts/accept-thickness-normal.mjs`（旋转平移板两视角 2.000 mm、旧视线 gap 2.236 mm；0.500 mm 薄板；开放平面 null；世界法向随旋转）；packages 的 accept 链加入 `accept:thickness-normal`；sandbox `probe-clear` 断言厚度标签写“法向”。README/用户 preview 中英文与 DESIGN 新增当前小节「2026-12-23 壁厚：沿表面法向（当前）」；旧“沿视线”设计日志作为历史保留。
+
+**理由：** 同一表面法向与相机无关，点击一次仍完成测量；斜截面厚度只是屏幕上的视线穿透长度，不是工程师要的壁厚。严格无对面时诚实拒绝，避免用错误数字替代。
+
+**依据：** 用户 2026-12-23 对话；`node --experimental-strip-types scripts/accept-thickness-normal.mjs`（15/15 PASS，含对照：旧视线路径比真实厚度长 12%，测试可区分）；`accept-ui probe-clear`（模型标签 `法向`）、`annotation-clear`、`playback-ann`、`layout-380/320`、`views`、`measure-families` 回归；`tsc --noEmit`、`accept-i18n`、`accept-ui-i18n`、`accept-docs-consistency`。
+
+**影响：** `src/client/thickness.ts`（新，纯几何）、`src/client/panel.ts`（`pickThicknessPoint` 接法向测量，`ui.hint.oneFace` 换成 `thicknessNoExit`）、`src/client/i18n.ts`（壁厚标签/提示/帮助改法向）、`scripts/accept-thickness-normal.mjs`（新）、`package.json`（新增 `accept:thickness-normal` 并接入 `accept` 链）、`sandbox/preview/entry.tsx`（`probe-clear` 文案断言）、`DESIGN.md` 当前小节、`README*.md`、`docs/user/preview.md` 与英文镜像。无 schema/数据模型/交付协议变更；厚度仍由 STL 几何与所选两面定义，不引入第三方厚度分析。

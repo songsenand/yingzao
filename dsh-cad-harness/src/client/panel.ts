@@ -21,6 +21,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { fraction, readBodyWithProgress, type Progress } from './stream-progress';
 import { sharedMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
+import { measureNormalThickness } from './thickness';
 import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec, type PlaybackExportApi } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
 import { downloadName } from '../shared/download-name';
@@ -2964,27 +2965,33 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   };
 
   /**
-   * One-click wall thickness: the material between the first and the second
-   * surface the view ray crosses. For a thin wall you can see one face but
-   * cannot click the other one at all — this is the way to get at it without
-   * measuring two points on faces that face the same way.
+   * One-click wall thickness, CAD-style: measure along the clicked surface's
+   * normal, not along the view ray. The view-ray version read a slanted section
+   * (true wall / cosθ) and changed with the camera angle; the normal ray is
+   * independent of where the viewer stands. For a thin wall you still only need
+   * one click on the visible face.
    */
   const pickThicknessPoint = (e: React.MouseEvent) => {
     const target = pickTarget();
     const raycaster = pickRay(e);
     if (!target || !raycaster) return;
     const hits = visibleHits(raycaster, target);
-    if (hits.length < 2) {
-      setModeHint(tr('ui.hint.oneFace'));
+    if (hits.length === 0) {
+      setModeHint(tr('ui.hint.noSurface'));
+      return;
+    }
+    const measured = measureNormalThickness(target, hits[0]!, raycaster.ray.direction);
+    if (!measured) {
+      setModeHint(tr('ui.hint.thicknessNoExit'));
       return;
     }
     setThick({
-      a: xyz(hits[0]!.point),
-      b: xyz(hits[1]!.point),
-      dist: +(hits[1]!.distance - hits[0]!.distance).toFixed(2),
+      a: xyz(new THREE.Vector3(...measured.a)),
+      b: xyz(new THREE.Vector3(...measured.b)),
+      dist: +measured.dist.toFixed(2),
     });
     // One click is the whole gesture, and reading it ends the mode — same shape
-    // as the two-point measure. The value stays on the line below.
+    // as the two-point measure. The read-out stays pinned to the model.
     setThickMode(false);
     setHint(tr('ui.hint.thicknessDone'));
   };

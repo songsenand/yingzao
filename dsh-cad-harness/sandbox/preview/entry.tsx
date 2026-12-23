@@ -1872,6 +1872,7 @@ if (q.get('assert') === 'probe-clear') {
     const tLabel = label('thick');
     const tDel = labelDelete('thick');
     lines.push(`${thickShown && tLabel && (tLabel.textContent ?? '').includes('mm') ? 'PASS' : 'FAIL'}  the thickness read-out appears at the model (${(tLabel?.textContent ?? '').trim() || 'none'})`);
+    lines.push(`${(tLabel?.textContent ?? '').includes('法向') && !(tLabel?.textContent ?? '').includes('沿视线') ? 'PASS' : 'FAIL'}  the thickness read-out is the surface-normal value, not the old view-ray one`);
     lines.push(`${tDel ? 'PASS' : 'FAIL'}  the thickness chip carries its own ×`);
     lines.push(`${bottomClears() === 0 && !feedbackText().includes('壁厚 ') ? 'PASS' : 'FAIL'}  the feedback row does not repeat the thickness value or a clear button`);
     lines.push(`${label('measure') && label('thick') ? 'PASS' : 'FAIL'}  both read-outs coexist (measure ${Boolean(label('measure'))}, thick ${Boolean(label('thick'))})`);
