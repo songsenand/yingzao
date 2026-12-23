@@ -1426,11 +1426,7 @@ if (q.get('assert') === 'layout') {
     // Reported bug: dragging (to orbit) in 壁厚 mode used to paint and commit an
     // annotation box. 标注 must still do exactly that — so this is a pair.
     const mount = document.querySelector('#root [style*="position: absolute"]') as HTMLElement | null;
-    const viewportEl = mount?.parentElement ?? null;
-    const annotationCount = () => Array.from(document.querySelectorAll('#root button'))
-      .filter((b) => (b.textContent ?? '').includes('撤销标注')).length
-      + Array.from(viewportEl?.querySelectorAll('div') ?? [])
-        .filter((d) => (d as HTMLElement).style.border === '2px solid rgb(231, 76, 60)').length;
+    const annotationCount = () => document.querySelectorAll('[data-annot-box]').length;
     const drag = async (el: HTMLElement) => {
       const r = el.getBoundingClientRect();
       const opts = (x: number, y: number) => ({ bubbles: true, clientX: r.left + x, clientY: r.top + y, pointerId: 1 });
@@ -1607,33 +1603,288 @@ if (q.get('assert') === 'playback-annotate') {
     await new Promise((r) => setTimeout(r, 150));
     const armed = layer ? getComputedStyle(layer).pointerEvents : 'none';
     lines.push(`${armed === 'auto' ? 'PASS' : 'FAIL'}  arming it takes pointer events (was ${armed}; orbit keeps them otherwise)`);
-    let committed = 0;
-    if (layer) {
+    const drag = async (x0: number, y0: number, x1: number, y1: number) => {
+      if (!layer) return;
       const r = layer.getBoundingClientRect();
       const fire = (type: string, x: number, y: number) => layer.dispatchEvent(new PointerEvent(type, {
         bubbles: true, clientX: r.left + x, clientY: r.top + y, pointerId: 1, pointerType: 'mouse', isPrimary: true,
       }));
       // Separate ticks: a real drag arrives as separate events, and React has to
       // re-render between them for the layer to see its own drag state.
-      fire('pointerdown', 20, 20);
-      await new Promise((r) => setTimeout(r, 60));
-      fire('pointermove', 120, 90);
-      await new Promise((r) => setTimeout(r, 60));
-      fire('pointerup', 120, 90);
-      committed = await waitFor(() => document.querySelectorAll('[data-annotate-box]').length > 0, 2000)
-        ? document.querySelectorAll('[data-annotate-box]').length : 0;
-    }
+      fire('pointerdown', x0, y0);
+      await new Promise((res) => setTimeout(res, 60));
+      fire('pointermove', x1, y1);
+      await new Promise((res) => setTimeout(res, 60));
+      fire('pointerup', x1, y1);
+      await new Promise((res) => setTimeout(res, 120));
+    };
+    const boxCount = () => document.querySelectorAll('[data-annotate-box]').length;
+    await drag(20, 20, 120, 90);
+    const committed = boxCount();
     lines.push(`${committed === 1 ? 'PASS' : 'FAIL'}  a drag commits exactly one box (${committed})`);
+    // The × belongs to the box, at its inside corner nearest the release point
+    // (this drag releases bottom-right), not to the toolbar.
+    const box0 = document.querySelector('[data-annotate-box="0"]') as HTMLElement | null;
+    const del0 = document.querySelector('[data-annotate-delete="0"]') as HTMLElement | null;
+    const br = box0?.getBoundingClientRect();
+    const dr = del0?.getBoundingClientRect();
+    const inside = Boolean(br && dr && dr.left >= br.left - 0.5 && dr.right <= br.right + 0.5
+      && dr.top >= br.top - 0.5 && dr.bottom <= br.bottom + 0.5);
+    const atRelease = Boolean(br && dr && (br.right - dr.right) <= 12 && (br.bottom - dr.bottom) <= 12);
+    lines.push(`${del0 && inside && atRelease ? 'PASS' : 'FAIL'}  the × sits inside the box at the release corner`);
+    lines.push(`${document.querySelector('[data-annotate-clear]') ? 'FAIL' : 'PASS'}  a single box adds no toolbar clear-all`);
+    del0?.click();
+    await new Promise((r) => setTimeout(r, 120));
+    lines.push(`${boxCount() === 0 ? 'PASS' : 'FAIL'}  the × removes the box (${boxCount()} left)`);
+    // Two boxes: one clear-all control removes them both.
+    await drag(20, 20, 100, 70);
+    await drag(150, 20, 230, 70);
+    lines.push(`${boxCount() === 2 ? 'PASS' : 'FAIL'}  two drags commit two boxes (${boxCount()})`);
     const clear = document.querySelector('[data-annotate-clear]') as HTMLElement | null;
+    lines.push(`${clear && (clear.textContent ?? '').includes('清除全部') ? 'PASS' : 'FAIL'}  two boxes expose the 清除全部 control`);
     clear?.click();
     await new Promise((r) => setTimeout(r, 120));
-    const left = document.querySelectorAll('[data-annotate-box]').length;
-    lines.push(`${left === 0 ? 'PASS' : 'FAIL'}  清除 removes them (${left} left)`);
+    const left = boxCount();
+    lines.push(`${left === 0 ? 'PASS' : 'FAIL'}  清除全部 removes them (${left} left)`);
+    // An interrupted drag (pointercancel / lost capture) has no pointerup: the
+    // dashed preview used to stay forever, outside `boxes`, so 清除 could not
+    // remove it. It must not survive, and it must not commit.
+    const fireOnLayer = async (events: [string, number, number][]) => {
+      if (!layer) return;
+      const r = layer.getBoundingClientRect();
+      for (const [type, x, y] of events) {
+        layer.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, clientX: r.left + x, clientY: r.top + y, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+        }));
+        await new Promise((res) => setTimeout(res, 60));
+      }
+      await new Promise((res) => setTimeout(res, 80));
+    };
+    await fireOnLayer([['pointerdown', 20, 20], ['pointermove', 120, 90], ['pointercancel', 120, 90]]);
+    lines.push(`${document.querySelectorAll('[data-annotate-drag]').length === 0 ? 'PASS' : 'FAIL'}  pointercancel leaves no dashed preview`);
+    lines.push(`${document.querySelectorAll('[data-annotate-box]').length === 0 ? 'PASS' : 'FAIL'}  pointercancel commits no box`);
+    await fireOnLayer([['pointerdown', 20, 20], ['pointermove', 120, 90]]);
+    const hadPreview = document.querySelectorAll('[data-annotate-drag]').length;
+    (document.querySelector('[data-annotate-toggle]') as HTMLElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 150));
+    const afterOff = document.querySelectorAll('[data-annotate-drag]').length;
+    lines.push(`${hadPreview === 1 && afterOff === 0 ? 'PASS' : 'FAIL'}  leaving 标注 drops the drag preview (${hadPreview} -> ${afterOff})`);
     const pre = document.createElement('pre');
     pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
     const stage = document.getElementById('stage');
     if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
     pre.textContent = lines.join('\n');
+  })();
+}
+
+
+// ?assert=annotation-clear — per-box delete control: a committed box owns a ×
+// inside its corner nearest the pointer-up point, not in the row under the
+// viewport; two or more boxes expose one "清除全部" there. Interrupted drags
+// must leave no rubber band (not in `annotations`, so no control can remove it).
+if (q.get('assert') === 'annotation-clear') {
+  const waitFor = (fn: () => boolean, ms = 12000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => { if (fn()) return resolve(true); if (performance.now() - t0 > ms) return resolve(false); setTimeout(tick, 100); };
+    tick();
+  });
+  void (async () => {
+    await subjectReady;
+    const lines: string[] = [`part annotation controls (dock ${w}×${h})`];
+    await waitFor(() => Array.from(document.querySelectorAll('#root button')).some((b) => (b.textContent ?? '').includes('标注')));
+    const buttons = () => Array.from(document.querySelectorAll('#root button')) as HTMLElement[];
+    const byText = (text: string) => buttons().find((b) => (b.textContent ?? '').includes(text));
+    const layer = () => document.querySelector('#root div[style*="touch-action: none"]') as HTMLElement | null;
+    const pointer = (el: HTMLElement, type: string, x: number, y: number, button = 0) => {
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, button, clientX: r.left + x, clientY: r.top + y, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+      }));
+    };
+    const drag = async (x0: number, y0: number, x1: number, y1: number) => {
+      const el = layer();
+      if (!el) return;
+      pointer(el, 'pointerdown', x0, y0);
+      await new Promise((r) => setTimeout(r, 60));
+      pointer(el, 'pointermove', x1, y1);
+      await new Promise((r) => setTimeout(r, 60));
+      pointer(el, 'pointerup', x1, y1);
+      await new Promise((r) => setTimeout(r, 150));
+    };
+    const boxCount = () => document.querySelectorAll('[data-annot-box]').length;
+    const delButtons = () => Array.from(document.querySelectorAll('[data-annot-delete]')) as HTMLElement[];
+    const clearAll = () => document.querySelector('[data-annot-clear-all]') as HTMLElement | null;
+
+    byText('标注')?.click();
+    await new Promise((r) => setTimeout(r, 200));
+    lines.push(`${layer() ? 'PASS' : 'FAIL'}  annotation capture layer exists`);
+    await drag(30, 30, 130, 100);
+    lines.push(`${boxCount() === 1 ? 'PASS' : 'FAIL'}  a drag commits one box (${boxCount()})`);
+    // The × must be inside the box, at the corner nearest the pointer-up point
+    // (this drag releases at the bottom-right).
+    const box0 = document.querySelector('[data-annot-box="0"]') as HTMLElement | null;
+    const del0 = document.querySelector('[data-annot-delete="0"]') as HTMLElement | null;
+    const br = box0?.getBoundingClientRect();
+    const dr = del0?.getBoundingClientRect();
+    const inside = Boolean(br && dr && dr.left >= br.left - 0.5 && dr.right <= br.right + 0.5
+      && dr.top >= br.top - 0.5 && dr.bottom <= br.bottom + 0.5);
+    const atRelease = Boolean(br && dr && (br.right - dr.right) <= 12 && (br.bottom - dr.bottom) <= 12);
+    lines.push(`${delButtons().length === 1 && inside && atRelease ? 'PASS' : 'FAIL'}  one box → its × sits inside at the release corner`);
+    const icon = del0?.querySelector('svg');
+    const ir = icon?.getBoundingClientRect();
+    const centered = Boolean(ir && dr
+      && Math.abs((ir.left + ir.right) / 2 - (dr.left + dr.right) / 2) <= 0.6
+      && Math.abs((ir.top + ir.bottom) / 2 - (dr.top + dr.bottom) / 2) <= 0.6);
+    lines.push(`${centered && ir && Math.max(ir.width, ir.height) <= 8 ? 'PASS' : 'FAIL'}  the × mark is small and centred in the button (${ir ? Math.max(ir.width, ir.height).toFixed(1) : 'none'}px)`);
+    lines.push(`${clearAll() === null ? 'PASS' : 'FAIL'}  a single box adds no bottom clear-all`);
+    // Leaving the mode keeps the markup and its per-box control.
+    byText('标注')?.click();
+    await new Promise((r) => setTimeout(r, 200));
+    const dOut = delButtons()[0];
+    const dr2 = dOut?.getBoundingClientRect();
+    const hit = dr2 ? document.elementFromPoint(dr2.left + dr2.width / 2, dr2.top + dr2.height / 2) : null;
+    lines.push(`${boxCount() === 1 && dOut && hit && (hit === dOut || dOut.contains(hit)) ? 'PASS' : 'FAIL'}  the × stays clickable after leaving 标注`);
+    dOut?.click();
+    await new Promise((r) => setTimeout(r, 200));
+    lines.push(`${boxCount() === 0 && delButtons().length === 0 ? 'PASS' : 'FAIL'}  clicking × outside the mode removes the box`);
+    // Re-enter for interrupted-gesture checks.
+    byText('标注')?.click();
+    await new Promise((r) => setTimeout(r, 200));
+    let el = layer();
+    if (el) {
+      pointer(el, 'pointerdown', 30, 30);
+      await new Promise((r) => setTimeout(r, 60));
+      pointer(el, 'pointermove', 130, 100);
+      await new Promise((r) => setTimeout(r, 60));
+      pointer(el, 'pointercancel', 130, 100);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    lines.push(`${(el?.children.length ?? -1) === 0 ? 'PASS' : 'FAIL'}  pointercancel leaves no rubber band (${el?.children.length ?? -1})`);
+    lines.push(`${boxCount() === 0 ? 'PASS' : 'FAIL'}  pointercancel commits no box (${boxCount()})`);
+    el = layer();
+    if (el) {
+      pointer(el, 'pointerdown', 30, 30, 2);
+      await new Promise((r) => setTimeout(r, 60));
+      pointer(el, 'pointerup', 130, 100, 2);
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    lines.push(`${(el?.children.length ?? -1) === 0 ? 'PASS' : 'FAIL'}  a right-button press starts no box (${el?.children.length ?? -1})`);
+    // Two boxes: two per-box controls AND one bottom "清除全部".
+    await drag(30, 30, 90, 80);
+    await drag(150, 30, 230, 90);
+    lines.push(`${boxCount() === 2 && delButtons().length === 2 ? 'PASS' : 'FAIL'}  two drags commit two boxes with two × controls (${boxCount()})`);
+    const all = clearAll();
+    lines.push(`${all && (all.textContent ?? '').includes('清除全部') ? 'PASS' : 'FAIL'}  two boxes expose one bottom 清除全部`);
+    delButtons()[0]?.click();
+    await new Promise((r) => setTimeout(r, 180));
+    lines.push(`${boxCount() === 1 && delButtons().length === 1 ? 'PASS' : 'FAIL'}  the × removes only its own box`);
+    lines.push(`${clearAll() === null ? 'PASS' : 'FAIL'}  bottom clear-all disappears with the second box`);
+    await drag(30, 120, 120, 170);
+    lines.push(`${boxCount() === 2 && clearAll() ? 'PASS' : 'FAIL'}  adding the second box brings clear-all back (${boxCount()})`);
+    clearAll()?.click();
+    await new Promise((r) => setTimeout(r, 200));
+    lines.push(`${boxCount() === 0 && delButtons().length === 0 ? 'PASS' : 'FAIL'}  清除全部 removes every box`);
+    // 复原 still clears committed boxes.
+    await drag(30, 30, 130, 100);
+    (document.querySelector('[data-view-menu]') as HTMLElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 120));
+    (document.querySelector('[data-view-home]') as HTMLElement | null)?.click();
+    await new Promise((r) => setTimeout(r, 250));
+    lines.push(`${boxCount() === 0 && delButtons().length === 0 ? 'PASS' : 'FAIL'}  复原 clears annotation boxes`);
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+    const stage = document.getElementById('stage');
+    if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+    pre.textContent = lines.join('\n');
+  })();
+}
+
+// ?assert=probe-clear — 测量 / 壁厚 read-outs are cleared at the model label
+// (the chip carries its own ×; the feedback row no longer repeats the value or
+// a 清除 button). Both can coexist and each × removes only its own read-out.
+if (q.get('assert') === 'probe-clear') {
+  const waitFor = (fn: () => boolean, ms = 15000) => new Promise<boolean>((resolve) => {
+    const t0 = performance.now();
+    const tick = () => { if (fn()) return resolve(true); if (performance.now() - t0 > ms) return resolve(false); setTimeout(tick, 100); };
+    tick();
+  });
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  void (async () => {
+    await subjectReady;
+    const lines: string[] = [`probe label clear (dock ${w}×${h})`];
+    const show = () => {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
+      const stage = document.getElementById('stage');
+      if (stage) { stage.textContent = ''; stage.style.alignItems = 'flex-start'; stage.appendChild(pre); }
+      pre.textContent = lines.join('\n');
+    };
+    const host = () => (document.querySelector('#root [data-stage-mount]')
+      ?? document.querySelector('#root canvas')?.parentElement) as any;
+    const ready = await waitFor(() => Boolean(host()?.__camera && (window as any).__cadMeasureComplete), 15000);
+    if (!ready) { lines.push('FAIL  no live scene — load a version first'); show(); return; }
+    const tool = (name: string) => document.querySelector(`#root [data-tool="${name}"]`) as HTMLElement | null;
+    const label = (key: string) => document.querySelector(`[data-label="${key}"]`) as HTMLElement | null;
+    const labelDelete = (key: string) => document.querySelector(`[data-label-delete="${key}"]`) as HTMLElement | null;
+    const feedbackText = () => (document.querySelector('[data-feedback]')?.textContent ?? '');
+    const bottomClears = () => Array.from(document.querySelectorAll('#root button'))
+      .filter((b) => /(清除测量|清除壁厚)/.test(b.textContent ?? '')).length;
+
+    // 1. distance measurement: 20.00 mm between two points around the target
+    tool('measure')?.click();
+    await pause(200);
+    const complete = (window as any).__cadMeasureComplete as (p: [number, number, number]) => void;
+    const t = host().__controls.target;
+    complete([t.x - 10, t.y, t.z]);
+    await pause(100);
+    complete([t.x + 10, t.y, t.z]);
+    // The label already exists after the first pick ("已选 1 点…"), so wait for
+    // the completed value instead of just for the element.
+    const measureShown = await waitFor(() => (label('measure')?.textContent ?? '').includes('mm'), 4000);
+    const mLabel = label('measure');
+    const mDel = labelDelete('measure');
+    lines.push(`${measureShown && mLabel && (mLabel.textContent ?? '').includes('20.00 mm') ? 'PASS' : 'FAIL'}  the measurement read-out appears at the model (${(mLabel?.textContent ?? '').trim() || 'none'})`);
+    lines.push(`${mDel ? 'PASS' : 'FAIL'}  the measurement chip carries its own ×`);
+    lines.push(`${bottomClears() === 0 && !feedbackText().includes('20.00 mm') ? 'PASS' : 'FAIL'}  the feedback row does not repeat the value or a clear button`);
+    if (mDel) {
+      const r = mDel.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      lines.push(`${hit === mDel || mDel.contains(hit) ? 'PASS' : 'FAIL'}  the label × is hit-testable (hit: ${hit?.tagName ?? 'none'})`);
+      const ir = mDel.querySelector('svg')?.getBoundingClientRect();
+      lines.push(`${ir && Math.max(ir.width, ir.height) <= 8 ? 'PASS' : 'FAIL'}  the label × uses the small centred icon`);
+    }
+
+    // 2. thickness: click the model while both read-outs are alive
+    tool('thickness')?.click();
+    await pause(180);
+    const mount = document.querySelector('#root [data-stage-mount]') as HTMLElement | null;
+    if (mount) {
+      const r = mount.getBoundingClientRect();
+      for (const [fx, fy] of [[0.5, 0.5], [0.45, 0.5], [0.55, 0.5], [0.5, 0.45], [0.5, 0.55], [0.4, 0.45], [0.6, 0.55], [0.4, 0.55], [0.6, 0.45]]) {
+        mount.dispatchEvent(new MouseEvent('click', {
+          bubbles: true, clientX: r.left + r.width * fx, clientY: r.top + r.height * fy,
+        }));
+        await pause(140);
+        if (label('thick')) break;
+      }
+    }
+    const thickShown = await waitFor(() => Boolean(label('thick')), 3000);
+    const tLabel = label('thick');
+    const tDel = labelDelete('thick');
+    lines.push(`${thickShown && tLabel && (tLabel.textContent ?? '').includes('mm') ? 'PASS' : 'FAIL'}  the thickness read-out appears at the model (${(tLabel?.textContent ?? '').trim() || 'none'})`);
+    lines.push(`${tDel ? 'PASS' : 'FAIL'}  the thickness chip carries its own ×`);
+    lines.push(`${bottomClears() === 0 && !feedbackText().includes('壁厚 ') ? 'PASS' : 'FAIL'}  the feedback row does not repeat the thickness value or a clear button`);
+    lines.push(`${label('measure') && label('thick') ? 'PASS' : 'FAIL'}  both read-outs coexist (measure ${Boolean(label('measure'))}, thick ${Boolean(label('thick'))})`);
+
+    // 3. each × removes only its own read-out
+    mDel?.click();
+    await pause(180);
+    lines.push(`${!label('measure') && Boolean(label('thick')) ? 'PASS' : 'FAIL'}  the measure × removes measurement only`);
+    tDel?.click();
+    await pause(180);
+    lines.push(`${!label('measure') && !label('thick') ? 'PASS' : 'FAIL'}  the thickness × removes thickness`);
+    lines.push(`${bottomClears() === 0 ? 'PASS' : 'FAIL'}  no bottom clear button ever appears for these read-outs`);
+    show();
   })();
 }
 

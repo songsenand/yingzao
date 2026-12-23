@@ -12,6 +12,7 @@ import React, { useEffect, useRef } from 'react';
 import { t as tr } from './i18n.ts';
 import { SCENE, T } from './tokens.ts';
 import { btn } from './controls.ts';
+import { ANNOTATION_DELETE_PX, annotationDeleteIcon } from './annotation-box';
 import { CUBE_FACES, projectCube, type CubeFaceKey } from './view-cube';
 import type { AxisSnap, StandardView } from './view-orientation';
 import * as THREE from 'three';
@@ -51,6 +52,14 @@ export interface ViewportLabel {
   text: string;
   world: [number, number, number];
   color: string;
+  /**
+   * When set, the chip carries its own delete control (the same centred × as
+   * the annotation boxes): a measurement/thickness read-out is removed at the
+   * place it is drawn, instead of through a button under the viewport.
+   */
+  onRemove?: () => void;
+  /** Tooltip / accessible name of that control. */
+  removeTitle?: string;
 }
 
 export function ViewportOverlay(props: {
@@ -294,7 +303,9 @@ export function ViewportOverlay(props: {
       ),
     ),
 
-    // probe read-out chips, pinned to their world points
+    // probe read-out chips, pinned to their world points. A removable chip
+    // carries its × INSIDE the pill (flex row), so the control travels with the
+    // world point and the chip's outer box/height stays the same as before.
     ...(props.labels ?? []).map((l) => React.createElement('div', {
       key: l.key,
       ref: (el: HTMLDivElement | null) => { chipRefs.current.set(l.key, el); },
@@ -302,11 +313,36 @@ export function ViewportOverlay(props: {
       style: {
         position: 'absolute', left: 0, top: 0, display: 'none',
         transform: 'translate(-50%, -155%)',
-        padding: '1px 5px', borderRadius: 4, fontSize: 11, lineHeight: '15px', whiteSpace: 'nowrap',
+        borderRadius: 4, fontSize: 11, lineHeight: '15px', whiteSpace: 'nowrap',
         fontWeight: 600, background: T.chipStrong,
         border: `1px solid ${l.color}`, color: l.color, pointerEvents: 'none',
       },
-    }, l.text)),
+    },
+      React.createElement('span', {
+        style: {
+          display: 'inline-flex', alignItems: 'center', gap: 2,
+          padding: l.onRemove ? '1px 2px 1px 5px' : '1px 5px',
+        },
+      },
+        React.createElement('span', null, l.text),
+        l.onRemove
+          ? React.createElement('button', {
+            type: 'button',
+            'data-label-delete': l.key,
+            title: l.removeTitle ?? tr('ui.annot.remove'),
+            'aria-label': l.removeTitle ?? tr('ui.annot.remove'),
+            onPointerDown: (e: any) => e.stopPropagation(),
+            onClick: (e: any) => { e.stopPropagation(); l.onRemove?.(); },
+            ...btn({ variant: 'chip', size: 'xxs' }, {
+              width: ANNOTATION_DELETE_PX, height: ANNOTATION_DELETE_PX,
+              minWidth: 0, padding: 0, borderRadius: '50%', fontWeight: 700,
+              color: l.color, border: `1px solid ${l.color}`, background: T.plate,
+              boxShadow: T.shadowSm, pointerEvents: 'auto', flex: 'none',
+            }),
+          }, annotationDeleteIcon())
+          : null,
+      ),
+    )),
 
     // reset view — top-right (the one clickable element in this layer)
     props.onReset

@@ -21,6 +21,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { creaseLineGeometry } from './edges';
+import { ANNOTATION_DELETE_PX, annotationDeleteCorner, annotationDeleteIcon } from './annotation-box';
 import { buildGroundGrid, buildGroundGridRect } from './ground';
 import { defaultBackgroundId, VIEWPORT_BACKGROUNDS } from './lighting';
 import {
@@ -702,6 +703,8 @@ const annotateLayer = (opts: {
   onStart: (x: number, y: number) => void;
   onMove: (x: number, y: number) => void;
   onEnd: () => void;
+  onCancel: () => void;
+  onRemove: (index: number) => void;
 }): React.ReactNode => React.createElement(
   'div',
   {
@@ -709,6 +712,9 @@ const annotateLayer = (opts: {
     style: { position: 'absolute', inset: 0, cursor: opts.on ? 'crosshair' : 'default', pointerEvents: opts.on ? 'auto' : 'none', zIndex: 3 },
     onPointerDown: (e: any) => {
       if (!opts.on) return;
+      // Only the primary button; a right/middle press must not start a box
+      // whose context menu then swallows the matching pointerup.
+      if (e.button !== 0) return;
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
       // Start FIRST, capture second: setPointerCapture throws on a pointer id that
       // is not active (a dispatched/synthetic pointer, or a stylus that already
@@ -725,6 +731,11 @@ const annotateLayer = (opts: {
       opts.onMove(e.clientX - r.left, e.clientY - r.top);
     },
     onPointerUp: () => { if (opts.on) opts.onEnd(); },
+    // A cancelled / lost-capture gesture never reaches pointerup. Drop the
+    // dashed preview instead of leaving a box that is neither committed nor
+    // clearable (清除 only knows `boxes`).
+    onPointerCancel: () => { if (opts.on) opts.onCancel(); },
+    onLostPointerCapture: () => { if (opts.on) opts.onCancel(); },
   },
   ...opts.boxes.map((b, i) => React.createElement('div', {
     key: `b${i}`, 'data-annotate-box': String(i),
@@ -734,7 +745,26 @@ const annotateLayer = (opts: {
       border: `2px solid ${b.color}`, pointerEvents: 'none', borderRadius: 2,
     },
   })),
-  opts.drag ? React.createElement('div', {
+  // Each box owns a × at the inside corner nearest its release point (x1, y1):
+  // clearing one box stays on the box instead of a toolbar action.
+  ...opts.boxes.map((b, i) => {
+    const at = annotationDeleteCorner(b, { x: b.x1, y: b.y1 });
+    return React.createElement('button', {
+      key: `x${i}`, type: 'button', 'data-annotate-delete': String(i),
+      title: tr('ui.annot.remove'), 'aria-label': tr('ui.annot.remove'),
+      onPointerDown: (e: any) => e.stopPropagation(),
+      onPointerUp: (e: any) => e.stopPropagation(),
+      onClick: (e: any) => { e.stopPropagation(); opts.onRemove(i); },
+      ...prim({ variant: 'chip', size: 'xxs' }, {
+        position: 'absolute', left: `${at.left}px`, top: `${at.top}px`,
+        width: ANNOTATION_DELETE_PX, height: ANNOTATION_DELETE_PX,
+        minWidth: 0, padding: 0, borderRadius: '50%', fontWeight: 700,
+        color: b.color, border: `1px solid ${b.color}`, background: T.plate,
+        boxShadow: T.shadowSm, pointerEvents: 'auto',
+      }),
+    }, annotationDeleteIcon());
+  }),
+  opts.on && opts.drag ? React.createElement('div', {
     'data-annotate-drag': '1',
     style: {
       position: 'absolute', left: Math.min(opts.drag.x0, opts.drag.x1), top: Math.min(opts.drag.y0, opts.drag.y1),
@@ -1061,6 +1091,25 @@ export function MotionPlaybackView(props: {
   // that inside a setState updater is a side effect (React may drop or repeat it —
   // which is exactly how the first version lost every box).
   const dragBoxRef = useRef<AnnBox | null>(null);
+  /** Drop an unfinished drag preview (cancel, lost capture, mode switch, blur). */
+  const cancelBoxDrag = () => {
+    if (!dragBoxRef.current) return;
+    dragBoxRef.current = null;
+    setDragBox(null);
+  };
+  // A preview only exists while annotation mode is on: leaving the mode used to
+  // leave an interrupted drag's dashed box on screen with no clear control for it.
+  useEffect(() => {
+    if (!annotOn) cancelBoxDrag();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annotOn]);
+  useEffect(() => {
+    if (!annotOn) return;
+    const onBlur = () => cancelBoxDrag();
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annotOn]);
   const [compact, setCompact] = useState(false);
   const measurePointsRef = useRef<THREE.Vector3[]>([]);
   const measureGroupRef = useRef<THREE.Group | null>(null);
@@ -1557,10 +1606,10 @@ export function MotionPlaybackView(props: {
         type: 'button', title: tr('playback.sectionTitle'), onClick: () => setSection((cur) => ({ ...cur, on: !cur.on })),
         ...prim({ variant: 'chip', size: 'sm', strip: true, on: section.on, accent: T.clip }),
       }, tr('ui.tool.section')),
-      boxes.length
+      boxes.length > 1
         ? React.createElement('button', {
             type: 'button', 'data-annotate-clear': '1', title: tr('playback.annotateClearTitle'),
-            onClick: () => setBoxes([]),
+            onClick: () => { cancelBoxDrag(); setBoxes([]); },
             ...prim({ variant: 'chip', size: 'sm', strip: true }),
           }, tr('playback.clearBoxes', { count: boxes.length }))
         : null,
@@ -1759,6 +1808,8 @@ export function MotionPlaybackView(props: {
             setBoxes((prev) => [...prev, { ...cur, x1: (cur as AnnBox).x1, y1: (cur as AnnBox).y1 }]);
           }
         },
+        onCancel: cancelBoxDrag,
+        onRemove: (index) => setBoxes((prev) => prev.filter((_, i) => i !== index)),
       }),
       playbackTools,
       playbackSection,

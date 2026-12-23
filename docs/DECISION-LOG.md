@@ -11069,3 +11069,64 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-22 对话；`docs/dev/ISSUES-2026-12-19.md` EVID-01 与 `docs/DECISION-LOG.md` 2026-12-21 EVID-01；`scripts/accept-whole-machine-sim.mjs` 新增“2 件仅部分仿真 → blocked `whole-machine-simulation-missing`，整机 PASS run → 清除该门”两组断言；`accept-ui sim-split` 新增“无整机 run 时整机仿真行不存在、有整机 run 时播放器出现”分支；`accept-delivery-audit` / `accept-delivery-gate` / `accept-single-part-scope` / `accept-verify` 回归。
 
 **影响：** `src/client/panel.ts`（导航行条件）、`src/host/delivery-audit.ts`（通用整机仿真义务与 finding）、`src/host/verify/findings.ts`（why/next 文案）、`scripts/accept-whole-machine-sim.mjs`、`sandbox/preview/entry.tsx`（`sim-split`）、`docs/dev/VIEWPORT-CHROME.md` §2/§11.5、`docs/dev/ISSUES-2026-12-19.md` EVID-01、`README*.md`、`DESIGN.md` §43、`docs/llm/delivery.md` / `docs/llm/assembly.md` 及英文镜像。无 schema/数据模型或 run 产物变更；历史示例不补跑。
+
+## 2026-12-22：标注框跨模式可清除，中断的框选不再留下幽灵框
+
+**触发条件：** 第 1 条（用户 2026-12-22 报告“UI 修改后视口标注框选无法清除”）+ 第 4 条（改变反馈行内标注操作的出现条件，并影响标注 UI 验收）。
+
+**要解决的问题：** 两条路径都会让屏幕上的标注框清不掉：
+
+1. 已提交的框在离开标注模式后仍显示（这是截图标注的设计），但 `撤销标注`/`清除标注` 随模式隐藏；用户离开标注模式后看不到清除入口，只能重新进入标注模式或点 `复原`（还会重置相机）。
+2. 拖框手势若没有 `pointerup`（`pointercancel`、丢失指针捕获、窗口失焦），零件视口在 overlay 上直接 append 的临时框只会在 `pointerup` 里删除；播放回放的未提交 `dragBox` 只在 `pointerup` 里清掉，且与 `boxes` 分开，`清除` 按钮看不见也清不掉。屏幕上的框不在 `annotations`/`boxes` 里，按钮不出现或清了也还在。
+
+**决策内容：**
+
+1. **已提交的标注框只要有框就显示 `撤销标注` / `清除标注`**（不再要求仍在标注模式）；剖切控件早已迁出反馈行，380/320 宽度都放得下。
+2. **拖框按 pointerId 归属、只认主按钮**；接入 `pointercancel` / `lostpointercapture` / `window blur`，中断时丢弃并移除临时框、不提交；再次按下前先清掉任何遗留临时框。
+3. **播放回放的拖框预览只在标注模式下渲染**；离开标注模式、点清除、取消手势都清掉未提交的 `dragBox`，不触发提交。
+
+**理由：** 框只要在屏幕上，就必须有可见的清除路径；清除按钮只认已提交数组，所以临时框必须由其所属手势负责清理，不能留在 DOM/state 里等一个不会到来的 `pointerup`。继续隐藏按钮与“框跨模式保留”互相矛盾。
+
+**依据：** `accept-ui annotation-clear`（380 与 320 实测：离开标注模式后清除入口仍在并能清掉框；`pointercancel` 无残留临时框且不提交；右键不建框；`复原` 仍清框）、`accept-ui playback-ann`（`pointercancel` 无残留虚线框、离开标注模式丢弃预览）、`accept-ui layout-380/320/views/measure-families` 回归；`npx tsc --noEmit`。
+
+**影响：** `src/client/panel.ts`（反馈行按钮条件、手势取消与清理）、`src/client/playback.ts`（`annotateLayer` 取消回调、预览只在模式内渲染、清除/离模式清理）、`sandbox/preview/entry.tsx`（新断言 `annotation-clear`，扩充 `playback-annotate`）、`scripts/accept-ui.mjs`（新场景）、`DESIGN.md` 状态面分层条目。无 schema、数据模型或交付协议变更。
+
+## 2026-12-22：标注清除控件移到框内角；多于一个框时视口下方只留「清除全部」
+
+**触发条件：** 第 1 条（用户 2026-12-22 明确要求：清除标记放在框选松开位置的框内角，不放在视口最下面；多个框选时视口最下面放一个“清除全部”）。
+
+**要解决的问题：** 上一轮把单框的清除入口放在视口下方反馈行，离用户框选和松开的位置很远，看着不舒服、操作也不方便；一个框就要低头找底部按钮。
+
+**决策内容：**
+
+> 本条取代同日上一条「标注框跨模式可清除」的第 1 项（不再把 `撤销标注`/`清除标注` 放在视口下方反馈行；跨模式可清除仍保留，只是入口移到框内/多框时的清除全部）。
+
+1. **每个已提交的标注框自带 `×`**：位置取框内四角中离松开点（pointerup 位置）最近的那个角，向内缩 3px；按钮 15px（内绘 7px 的居中 SVG ×，不用字体字形），颜色取该框的标注色；在标注模式内外都显示、都可点，且不被标注捕获层遮挡。
+2. **反馈行不再放单框的清除/撤销**：只有 `annotations.length > 1` 时，在视口下方放一个 `清除全部 N`；点它清掉所有框。移除旧的 `撤销标注` 按钮。
+3. **共享几何**：框内按钮定位抽到 `src/client/annotation-box.ts`，零件视口与回放视口共用同一规则；回放视图同步改为每个框带 `×`，其工具列的清除按钮只在框多于一个时显示。
+4. **保留上一轮的手势清理**：`pointercancel` / 失去捕获 / 窗口失焦 / 离开标注模式仍丢弃临时框，不提交、不残留。
+
+**理由：** 删除一个框应发生在用户手刚松开的位置；批量清除才需要一行全局按钮。把单框控件留在框内后，底部栏只保留多框时的批量动作，反馈行不再为单框清除和撤销增加宽度。
+
+**依据：** 用户 2026-12-22 对话；`accept-ui annotation-clear`（380/320：单框 `×` 在松开角且在框内、离开标注模式仍可点且能删掉框、单框无底部清除、两个框出现 `清除全部` 并全部删除、删掉一个后 `清除全部` 消失、`pointercancel`/右键无残留、`复原` 清框）；`accept-ui playback-ann`（回放单框 `×`、两框出现 `清除全部` 并清空、`pointercancel` 无虚线预览、离开模式丢弃预览）；`tsc --noEmit`；`accept-docs-consistency`。
+
+**影响：** `src/client/annotation-box.ts`（新，定位几何）、`src/client/panel.ts`（框内 `×`、反馈行条件、标注状态带 `release`）、`src/client/playback.ts`（回放框内 `×`、工具列清除条件）、`src/client/i18n.ts`（`ui.annot.remove`、`清除全部 {count}`，移除 `undoAnnot`）、`sandbox/preview/entry.tsx`、`scripts/accept-ui.mjs`、`DESIGN.md` 状态面条目、`README*.md`、`docs/user/preview.md` / 英文镜像。无 schema 或数据模型变更。
+
+## 2026-12-23：测量 / 壁厚读数自带 `×` 就地清除，反馈行不再重复读数与清除按钮
+
+**触发条件：** 第 1 条（用户 2026-12-23 在标注框内 `×` 落地后追问“测量、壁厚能不能也这么操作？”并要求先不提交）。
+
+**要解决的问题：** 距离测量与壁厚的结果同时出现在两处：模型上贴着的 probe 标签（`ViewportLabel`）与视口下方反馈行里的重复数值 + `清除测量` / `清除壁厚` 按钮。清除入口离读数（模型上的标注点）很远，和标注框内 `×` 的交互不一致，底部还多占一行控件。
+
+**决策内容：**
+
+1. **读数标签自带删除控件。** `ViewportLabel` 增加可选 `onRemove` / `removeTitle`；`measure` 与 `thick` 的 probe 标签带上与标注框相同的居中 SVG `×`（15px 圆按钮内 7px 图标，颜色跟随读数）。`×` 放在标签内部右侧，随标签一起投影到模型上的读数点；标签本身仍 `pointer-events:none`，只有 `×` 可点。
+2. **反馈行不再重复当前测量 / 壁厚读数，也不再有 `清除测量` / `清除壁厚` 按钮。** 反馈行回到当前模式指令、测量家族 chips（测量模式时）与测量历史条目；历史条目保留各自的改名/删除。
+3. **各自独立删除。** `measure` 与 `thick` 可同时存在，各自 `×` 只清自己的状态（距离测量只清 `measure`，壁厚只清 `thick`），不清另一项；重置/复原/切换模型仍按既有逻辑清空。
+4. **不改数据与抓图。** 截图烘焙（尺寸线、数值、壁厚文字）与截图自动说明保持原样，只改变屏幕上的清除入口。
+
+**理由：** 读数画在哪里，就在哪里清除；与 2026-12-22 标注框内 `×` 一致。底部只留模式与历史记录，不再为同一数值保留第二份文本和第二个清除按钮。
+
+**依据：** 用户 2026-12-23 对话；新增 `accept-ui probe-clear`（`w=520&t=p005`：距离读数 20.00 mm 贴在模型上、自带 `×` 且可命中、图标 ≤ 8px、反馈行不含 20.00 mm 或清除按钮；壁厚读数 1.11 mm 同样；两项可同时存在、各 `×` 只删自己；全程无底部清除按钮）PASS；`accept-ui layout-380/320、views、annotation-clear、playback-ann、measure-families` 回归 PASS；`tsc --noEmit`、`accept-i18n`、`accept-docs-consistency`。
+
+**影响：** `src/client/overlay.ts`（`ViewportLabel` 可移除标签渲染）、`src/client/panel.ts`（`probeLabels` 接 `onRemove`，移除反馈行重复读数/清除，给厚度工具加 `data-tool="thickness"` 测试钩子）、`sandbox/preview/entry.tsx`（`probe-clear` 断言）、`scripts/accept-ui.mjs`（新场景）、`DESIGN.md` 状态面条目、`README*.md`、`docs/user/preview.md` 与英文镜像。无 schema / 数据模型 / 交付协议变更；历史设计记录（v2.13l「视口下面一行字」等）不回改。

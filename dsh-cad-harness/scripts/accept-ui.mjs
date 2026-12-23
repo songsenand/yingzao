@@ -140,6 +140,13 @@ const SCENARIOS = [
   // persp|ortho pair, and 复原 in the menu footer — asserted as DOM facts + camera
   // pose facts (direction dot products), not from a picture.
   { name: 'views', query: 'w=520&h=900&t=p005&assert=views&debug=0&slow=25000' },
+  // Annotation markup must remain removable after leaving 标注 mode, and an
+  // interrupted drag must not leave a raw rubber-band element the clear
+  // control cannot see (it is not in `annotations`).
+  { name: 'annotation-clear', query: 'w=380&h=900&t=p005&assert=annotation-clear&debug=0&slow=20000' },
+  // 测量 / 壁厚 read-outs carry their own × and are deleted at the model label;
+  // the feedback row no longer duplicates the value or shows a bottom clear.
+  { name: 'probe-clear', query: 'w=520&h=900&t=p005&assert=probe-clear&debug=0&slow=20000' },
   // U21 (measurable half): a million-triangle mesh through the panel's own reader and
   // STL parser, with transport/parse/frame numbers.
   { name: 'big-mesh', query: 'w=760&h=1000&t=p005&assert=big-mesh&tri=1000000&debug=0&slow=60000', timeoutMs: 180000 },

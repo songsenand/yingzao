@@ -13,6 +13,7 @@ import {
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { creaseLineGeometry } from './edges';
+import { ANNOTATION_DELETE_PX, annotationDeleteCorner, annotationDeleteIcon } from './annotation-box';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
@@ -2628,7 +2629,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
   // --- screenshot + annotation → context tray ---
   const [annotateMode, setAnnotateMode] = useState(false);
-  const [annotations, setAnnotations] = useState<{ x0: number; y0: number; x1: number; y1: number; color: string }[]>([]);
+  const [annotations, setAnnotations] = useState<{ x0: number; y0: number; x1: number; y1: number; color: string; release: { x: number; y: number } }[]>([]);
   const [tray, setTray] = useState<{ id: string; thumb: string; label: string; status: string; time: string; note: string; auto: string }[]>([]);
   // A captured screenshot parks here instead of flying straight into the
   // conversation: the user asked for a beat between「📸」and「sent」to type what
@@ -2721,7 +2722,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     setSpec(null);
   }, [versionId, run?.id]);
   const overlayRef = useRef<HTMLDivElement>(null);
-  const rectRef = useRef<{ x0: number; y0: number; x1: number; y1: number; el: HTMLDivElement } | null>(null);
+  const rectRef = useRef<{ x0: number; y0: number; x1: number; y1: number; el: HTMLDivElement; pointerId: number } | null>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
 
   // "Latest value" refs for the async scene builder / pickers: read at call
@@ -3562,7 +3563,32 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     await pushToTray(d.canvas, d.label, d.auto, d.text.trim(), { autoSend: false });
   };
 
-  const overlayPointer = (kind: 'down' | 'move' | 'up') => (e: React.PointerEvent) => {
+  /**
+   * Discard the rubber-band element, if one is still on the overlay. A pointer
+   * gesture can end without `pointerup` (pointercancel, lost capture, window
+   * blur): the raw element appended on pointerdown is NOT in `annotations`, so
+   * neither 清除标注 nor 复原 could ever remove it. Cancel it explicitly.
+   */
+  const cancelAnnotDrag = () => {
+    const rect = rectRef.current;
+    if (!rect) return;
+    rectRef.current = null;
+    rect.el.parentNode?.removeChild(rect.el);
+  };
+  // Leaving annotation mode / unmounting discards a half-drawn box, and a
+  // window blur mid-drag must not leave its element behind.
+  useEffect(() => {
+    if (!annotateMode) return;
+    const onBlur = () => cancelAnnotDrag();
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      cancelAnnotDrag();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annotateMode]);
+
+  const overlayPointer = (kind: 'down' | 'move' | 'up' | 'cancel') => (e: React.PointerEvent) => {
     const overlay = overlayRef.current;
     if (!overlay) return;
     // The rubber-band box is 标注's gesture and nobody else's. This used to fall
@@ -3570,6 +3596,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // box and committed it as an annotation.
     if (!annotateMode) return;
     if (kind === 'down') {
+      // Only the primary button starts a box. A right/middle press used to add a
+      // second rubber band and orphan the first one (no pointerup for it).
+      if (e.button !== 0) return;
+      cancelAnnotDrag();
       const bounds = overlay.getBoundingClientRect();
       const el = document.createElement('div');
       el.style.position = 'absolute';
@@ -3577,12 +3607,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       el.style.background = SCENE_COLOR.annFill;
       el.style.pointerEvents = 'none';
       overlay.appendChild(el);
-      rectRef.current = { x0: e.clientX - bounds.left, y0: e.clientY - bounds.top, x1: e.clientX - bounds.left, y1: e.clientY - bounds.top, el };
+      rectRef.current = {
+        x0: e.clientX - bounds.left, y0: e.clientY - bounds.top,
+        x1: e.clientX - bounds.left, y1: e.clientY - bounds.top,
+        el, pointerId: e.pointerId,
+      };
       try { overlay.setPointerCapture(e.pointerId); } catch { /* synthetic events have no active pointer */ }
       return;
     }
     const rect = rectRef.current;
-    if (!rect) return;
+    if (!rect || rect.pointerId !== e.pointerId) return;
     const bounds = overlay.getBoundingClientRect();
     if (kind === 'move') {
       rect.x1 = e.clientX - bounds.left; rect.y1 = e.clientY - bounds.top;
@@ -3592,11 +3626,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       rect.el.style.height = `${Math.abs(rect.y1 - rect.y0)}px`;
       return;
     }
+    // pointercancel / lost capture: the drag did not finish; drop the preview
+    // instead of committing a box (or leaving it painted forever).
+    if (kind === 'cancel') {
+      cancelAnnotDrag();
+      return;
+    }
     // up: commit the box — it stays visible on the viewport until cleared
     const w = Math.abs(rect.x1 - rect.x0);
     const h = Math.abs(rect.y1 - rect.y0);
-    overlay.removeChild(rect.el);
-    rectRef.current = null;
+    cancelAnnotDrag();
     if (w < 6 || h < 6) return; // treat tiny drags as accidental
     // Overlap rejection: boxes must not cover each other.
     const nx0 = Math.min(rect.x0, rect.x1), ny0 = Math.min(rect.y0, rect.y1);
@@ -3608,7 +3647,13 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       return;
     }
     const color = ANN_COLORS[annotations.length % ANN_COLORS.length]!;
-    setAnnotations((a) => [...a, { x0: nx0, y0: ny0, x1: nx1, y1: ny1, color }]);
+    setAnnotations((a) => [...a, {
+      x0: nx0, y0: ny0, x1: nx1, y1: ny1,
+      // The pointer-up corner: the per-box delete control is placed at the
+      // inside corner nearest to it, so it appears where the hand ended.
+      release: { x: rect.x1, y: rect.y1 },
+      color,
+    }]);
   };
 
   const loadRerunPlans = async () => {
@@ -4087,10 +4132,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         text: measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : tr('ui.feedback.selectedOne'),
         world: measure.b ? mid(measure.a, measure.b) : measure.a,
         color: T.danger,
+        // The read-out carries its own ×: measurement is removed at the model
+        // point it describes (same pattern as an annotation box).
+        onRemove: clearMeasure,
+        removeTitle: tr('ui.feedback.clearMeasure'),
       }]
       : []),
     ...(thick
-      ? [{ key: 'thick', text: tr('ui.thickness.label', { value: thick.dist.toFixed(2) }), world: mid(thick.a, thick.b), color: T.thick }]
+      ? [{
+        key: 'thick',
+        text: tr('ui.thickness.label', { value: thick.dist.toFixed(2) }),
+        world: mid(thick.a, thick.b),
+        color: T.thick,
+        onRemove: clearThick,
+        removeTitle: tr('ui.feedback.clearThickness'),
+      }]
       : []),
   ];
 
@@ -5566,6 +5622,41 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     display: 'flex', flexDirection: 'column', minWidth: 0,
   };
 
+  // Per-box delete controls: each committed box owns a small × at the inside
+  // corner nearest the pointer-up position — clearing one box happens where the
+  // hand ended instead of in the row under the viewport. They sit above the
+  // annotation capture layer (z-index 5) so they stay clickable while drawing.
+  const annotationControls = meshSource
+    ? annotations.map((r, i) => {
+      const at = annotationDeleteCorner(r, r.release);
+      return React.createElement('button', {
+        key: `ann-delete-${i}`,
+        type: 'button',
+        'data-annot-delete': String(i),
+        title: tr('ui.annot.remove'),
+        'aria-label': tr('ui.annot.remove'),
+        onClick: () => setAnnotations((a) => a.filter((_, j) => j !== i)),
+        ...btn({ variant: 'chip', size: 'xxs' }, {
+          position: 'absolute',
+          left: `${at.left}px`,
+          top: `${at.top}px`,
+          width: ANNOTATION_DELETE_PX,
+          height: ANNOTATION_DELETE_PX,
+          minWidth: 0,
+          padding: 0,
+          borderRadius: '50%',
+          fontWeight: 700,
+          color: r.color,
+          border: `1px solid ${r.color}`,
+          background: T.plate,
+          boxShadow: T.shadowSm,
+          pointerEvents: 'auto',
+          zIndex: 6,
+        }),
+      }, annotationDeleteIcon());
+    })
+    : [];
+
   // Section controls used to be the last flex item of the 25px feedback row.
   // At 380 they were competing with 撤销/清除标注 and the hint, and the row
   // clipped its own controls. They now live in a small panel inside the
@@ -5679,6 +5770,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   // menu. One function, so the menu item cannot drift from what the chip did.
   const resetView = () => {
     versionResetRef.current?.();
+    cancelAnnotDrag();
     setAnnotations([]);
     setMeasure(null);
     setThick(null);
@@ -6831,6 +6923,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       // committed annotation boxes stay visible (any viewport with a mesh)
       meshSource && annotations.map((r, i) => React.createElement('div', {
         key: i,
+        'data-annot-box': String(i),
         style: {
           position: 'absolute',
           left: Math.min(r.x0, r.x1), top: Math.min(r.y0, r.y1),
@@ -6848,8 +6941,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         onPointerDown: overlayPointer('down'),
         onPointerMove: overlayPointer('move'),
         onPointerUp: overlayPointer('up'),
+        onPointerCancel: overlayPointer('cancel'),
+        onLostPointerCapture: overlayPointer('cancel'),
         style: { position: 'absolute', inset: 0, touchAction: 'none', zIndex: 5, cursor: 'crosshair' },
       }),
+      ...annotationControls,
     // An unregistered file gets the two tools that need no version — look at it
     // and point at a problem. 测量 / 壁厚 / 剖切 / 热力图 need a stored mesh whose
     // facts a version owns; offering them here would produce numbers nothing
@@ -6898,6 +6994,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       React.createElement('button', {
         ...btn({ variant: 'chip', size: 'sm', strip: true, on: thickMode, accent: T.thick }),
         type: 'button',
+        'data-tool': 'thickness',
         title: thickMode ? t('ui.tool.thicknessOnTitle') : t('ui.tool.thicknessTitle'),
         onClick: () => {
           setThickMode((v) => !v); setAnnotateMode(false); setMeasureMode(false);
@@ -7023,10 +7120,9 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         'data-region-id': 'viewport.feedback',
         'data-measure-mode': measureMode ? '1' : '0', 'data-measure-family-active': measureFamily,
       },
-      !section && measure && React.createElement('span', {
-        style: { fontSize: 12, fontWeight: 700, color: T.danger, flex: 'none', lineHeight: '18px' },
-      }, measure.b ? `${(measure.dist ?? 0).toFixed(2)} mm` : t('ui.feedback.selectedOne')),
-      !section && measure && React.createElement('button', { type: 'button', onClick: clearMeasure, ...btn({ size: 'xs' }) }, t('ui.feedback.clearMeasure')),
+      // 测量 / 壁厚 read-outs live on the model (probeLabels above) with their
+      // own ×; the feedback row no longer repeats the value or a clear button
+      // under the viewport (2026-12-23, same pattern as the annotation boxes).
       // The contract bench / table switch. The stage shows one at a time; the
       // choice is per run and wins over the width default.
       run && run.kind === 'assembly-check' && !run.hasGeometry && bench && !machineStageActive && React.createElement('button', {
@@ -7058,19 +7154,16 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       !section && heat && React.createElement('span', {
         style: { fontSize: 11, color: T.danger, flex: '1 1 auto', lineHeight: '16px' },
       }, heat.legend),
-      !section && thick && React.createElement('span', {
-        style: { fontSize: 12, fontWeight: 700, color: T.thick, flex: 'none', lineHeight: '18px' },
-      }, tr('ui.thickness.label', { value: thick.dist.toFixed(2) })),
-      !section && thick && React.createElement('button', { type: 'button', onClick: clearThick, ...btn({ size: 'xs' }) }, t('ui.feedback.clearThickness')),
-      // 撤销/清除标注 belong to 标注 mode. They used to appear whenever any box
-      // existed, which put two buttons into a row that was already carrying the
-      // section controls at 380 (the clipped row in the audit screenshot).
-      annotateMode && annotations.length > 0 && React.createElement('button', {
-        type: 'button', onClick: () => setAnnotations((a) => a.slice(0, -1)), ...btn({ size: 'xs' }),
-      }, t('ui.feedback.undoAnnot')),
-      annotateMode && annotations.length > 0 && React.createElement('button', {
-        type: 'button', onClick: () => setAnnotations([]), ...btn({ size: 'xs' }),
-      }, t('ui.feedback.clearAnnot')),
+      // 测量 / 壁厚 read-outs live on the model (probeLabels above) with their
+      // own ×; the feedback row no longer repeats the value or a clear button
+      // under the viewport (2026-12-23, same pattern as the annotation boxes).
+      // A single box carries its own × inside the box; only when there is more
+      // than one is a bulk "清除全部" needed under the viewport. Undo was removed
+      // with the move: per-box delete + clear-all covers it with fewer controls.
+      annotations.length > 1 && React.createElement('button', {
+        type: 'button', 'data-annot-clear-all': '',
+        onClick: () => { cancelAnnotDrag(); setAnnotations([]); }, ...btn({ size: 'xs' }),
+      }, tr('ui.feedback.clearAnnot', { count: annotations.length })),
       // THE QUEUE OWNS THIS LINE when something is waiting. It sits directly
       // under the viewport — the second thing the eye lands on after the model —
       // because a pending review that hides at the end of the status band is a
