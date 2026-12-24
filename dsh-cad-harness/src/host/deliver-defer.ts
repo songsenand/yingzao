@@ -18,9 +18,10 @@ export function createDeferDeliveryTool(_ctx: any, deps: DeferDeliveryDeps = {})
   return {
     name: 'defer_delivery',
     description:
-      'Declare that the current revision is not being delivered yet, with a reason. ' +
+      'Declare that the current revision is NOT being delivered yet, with a reason. ' +
       'This stops the delivery reminder/escalation for that revision only; the next revision must defer again. ' +
-      'It is not a delivery and does not mark anything verified.',
+      'It is NOT a delivery and NOT a pass — nothing is verified or accepted. ' +
+      'After calling it, say plainly to the user that the design is not delivered and what remains.',
     parameters: {
       reason: {
         type: 'string', required: true,
@@ -30,7 +31,7 @@ export function createDeferDeliveryTool(_ctx: any, deps: DeferDeliveryDeps = {})
     surface: {
       id: 'cad_deliver',
       action: 'defer',
-      summary: 'Declare "not delivering yet" for this revision; stops the delivery reminder.',
+      summary: 'Declare "NOT delivered yet" (not a pass) for this revision; stops the delivery reminder.',
     },
     async execute(rawArgs: unknown, exec: any): Promise<any> {
       const reason = String((rawArgs as { reason?: unknown })?.reason ?? '').trim();
@@ -39,9 +40,12 @@ export function createDeferDeliveryTool(_ctx: any, deps: DeferDeliveryDeps = {})
       const revision = await revisionOf(cwd);
       const record = await writeDeliveryDefer(cwd, revision, reason);
       return {
-        effect: `deferred delivery for revision ${revision}: ${reason}`,
+        effect: `NOT DELIVERED — deferred for revision ${revision} (not a pass): ${reason}`,
+        delivered: false,
+        verdict: 'not-delivered',
         revision,
         reason: record.reason,
+        note: 'Deferred means NOT delivered. Tell the user this explicitly, list what remains, and do not claim completion or pass.',
       };
     },
   };

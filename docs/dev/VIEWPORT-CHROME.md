@@ -237,10 +237,12 @@
   若当前视图因数据刷新失去合格 run，视口保留覆盖空态
   （`data-machine-sim-empty="functional|whole"`）作为防御；`整机仿真` 视口必须显示所选整机 run
   的回放，绝不回退到整机演示的预览。
-- **交付门**：清单有 2 个及以上带 `version` 的几何 part 节点时，`delivery-audit` 要求至少一条
-  fresh PASS 的 motion / physics / fluid run 覆盖全部几何节点版本；否则给出 blocked finding
-  `whole-machine-simulation-missing`。`brief.verify` 已声明 motion 或由运动接口派生 motion 时，
-  更严格的 `scope:motion` 全量 motion/physics 义务优先，不重复产生通用整机仿真义务。
+- **交付门**：清单有 2 个及以上带 `version` 的几何 part 节点时，`delivery-audit` 要求**同时**具备
+  两类 fresh PASS 的 motion / physics / fluid run：整机仿真覆盖全部几何节点版本（缺失为 blocked
+  `whole-machine-simulation-missing`；`brief.verify` 已声明 motion 或由运动接口派生 motion 时，
+  更严格的 `scope:motion` 全量 motion/physics 义务优先，不重复产生通用整机仿真义务）；功能仿真
+  引用的几何版本是真子集（至少一个、非全部；缺失为 blocked `functional-simulation-missing`；
+  需要至少两个不同几何版本）。整机 run 与功能 run 互不顶替。
 - 这与 `brief.verify: motion` 的交付要求一致：整机 motion 必须由全量覆盖的 PASS motion/physics
   run 满足，子机构 motion claim 不能顶替整机 scope（见 `docs/DECISION-LOG.md` 2026-12-21 EVID-01）。
 

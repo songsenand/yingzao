@@ -112,6 +112,11 @@ export function whyNext(code: string): WhyNext {
         why: ['a project with two or more geometry part nodes needs a whole-machine simulation', 'no fresh PASS motion/physics/fluid run covers all geometry nodes'],
         next: ['run a whole-machine simulation over all geometry parts', 'then re-run the delivery audit'],
       };
+    case 'functional-simulation-missing':
+      return {
+        why: ['a multi-part delivery needs both functional and whole-machine simulations', 'no fresh PASS motion/physics/fluid run covers only part of the geometry nodes'],
+        next: ['run a functional simulation of the mechanism/subassembly', 'then re-run the delivery audit'],
+      };
     case 'evidence-predates-geometry':
       return {
         why: ['the declared interface evidence is older than the geometry it cites'],

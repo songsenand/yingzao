@@ -155,8 +155,11 @@ PASS motion/physics run covering **all** geometry part nodes in the manifest
 under **Functional simulation** with their `n/N` coverage, and fully covering runs
 under **Whole-machine simulation**; those navigation rows exist only when that
 category has a run. Separately, a manifest with two or more geometry part nodes makes
-whole-machine simulation part of the delivery gate (`whole-machine-simulation-missing`
-when no fresh PASS motion/physics/fluid run covers all geometry nodes).
+both whole-machine and functional simulation part of the delivery gate: blocked
+`whole-machine-simulation-missing` when no fresh PASS motion/physics/fluid run covers
+all geometry nodes, and blocked `functional-simulation-missing` when no such run covers
+only a strict subset of the geometry versions (the two categories do not substitute
+for each other; the functional obligation needs at least two distinct geometry versions).
 
 - With `runId`: the run must exist, have the right kind, and be fresh for the claimed
   versions.

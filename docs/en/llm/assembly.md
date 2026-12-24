@@ -146,13 +146,18 @@ the scope means YOU record an exemption with a reason (mechanism + load + budget
 prints `verify-waived`: that is a DECISION, never a pass. A must-run item added by the user cannot
 be waived.
 
-**Whole-machine simulation delivery gate for multi-part projects (2026-12-22).** A manifest with two
-or more geometry part nodes carrying a `version` requires at least one fresh PASS whole-machine
-simulation (`motion` / `physics` / `fluid`) covering every geometry node even when `brief.verify`
-does not name `motion`; otherwise the audit emits blocked `whole-machine-simulation-missing`. If
-`motion` is already required (or derived from kinematic interfaces), the stricter whole-machine
-motion/physics obligation wins and the generic finding is not duplicated. The machine page's
-**Functional simulation** / **Whole-machine simulation** rows appear only when that category has a run.
+**Functional and whole-machine simulation delivery gate for multi-part projects (2026-12-22; both
+required since 2026-12-24).** A manifest with two or more geometry part nodes carrying a `version`
+requires BOTH a fresh PASS whole-machine simulation (`motion` / `physics` / `fluid`) covering every
+geometry node and a fresh PASS functional simulation (same run kinds) covering a strict subset of the
+geometry node versions, even when `brief.verify` does not name `motion`; missing them emits blocked
+`whole-machine-simulation-missing` and/or `functional-simulation-missing`. If `motion` is already
+required (or derived from kinematic interfaces), the stricter whole-machine motion/physics obligation
+wins for the whole-machine side and the generic whole-machine finding is not duplicated; the
+functional obligation still stands separately. A manifest whose geometry nodes all share one version
+cannot express the split by version, so the functional obligation does not apply there. The machine
+page's **Functional simulation** / **Whole-machine simulation** rows appear only when that category
+has a run.
 
 **State (2026-12-04):** the rule is in `skills/cad-assembly/SKILL.md`; `verify-unexplained` and
 structured exemptions (`verifyExcluded` / `verifyMust`) are not implemented yet — today the audit

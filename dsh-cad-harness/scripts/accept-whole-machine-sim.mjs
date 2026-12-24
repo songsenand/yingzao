@@ -132,14 +132,40 @@ const tmp = await mkdtemp(join(tmpdir(), 'whole-machine-sim-'));
     partialAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
   check(/2 geometry part nodes/i.test(gap?.detail ?? ''),
     'the finding names the geometry-node count', gap?.detail ?? '');
+  check(!partialAudit.findings.some((f) => f.code === 'functional-simulation-missing'),
+    'a partial run satisfies the functional-simulation obligation',
+    partialAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
 
-  const wholeRoot = await makeProject('multi-part-whole-sim', {
+  const wholeOnlyRoot = await makeProject('multi-part-whole-only', {
     runs: [motionRun('r001', ['v001', 'v002'])], briefVerify: ['assembly'],
   });
-  const wholeAudit = await auditDelivery(projectStores(wholeRoot));
-  check(!wholeAudit.findings.some((f) => f.code === 'whole-machine-simulation-missing'),
+  const wholeOnlyAudit = await auditDelivery(projectStores(wholeOnlyRoot));
+  check(!wholeOnlyAudit.findings.some((f) => f.code === 'whole-machine-simulation-missing'),
     'a fresh PASS whole-machine simulation clears the multi-part delivery gate',
-    wholeAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
+    wholeOnlyAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
+  check(wholeOnlyAudit.findings.some((f) => f.code === 'functional-simulation-missing' && f.severity === 'blocked'),
+    'a whole-machine simulation alone is BLOCKED: functional simulation is also required',
+    wholeOnlyAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
+
+  const bothRoot = await makeProject('multi-part-both-sims', {
+    runs: [
+      motionRun('r001', ['v001']),
+      motionRun('r002', ['v001', 'v002']),
+    ],
+    briefVerify: ['assembly'],
+  });
+  const bothAudit = await auditDelivery(projectStores(bothRoot));
+  check(!bothAudit.findings.some((f) => f.code === 'whole-machine-simulation-missing'
+    || f.code === 'functional-simulation-missing'),
+  'both a functional and a whole-machine simulation clear the multi-part delivery gate',
+  bothAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
+
+  const noneRoot = await makeProject('multi-part-no-sims', { runs: [], briefVerify: ['assembly'] });
+  const noneAudit = await auditDelivery(projectStores(noneRoot));
+  check(noneAudit.findings.some((f) => f.code === 'whole-machine-simulation-missing')
+    && noneAudit.findings.some((f) => f.code === 'functional-simulation-missing'),
+  'a multi-part delivery with no simulation reports both missing categories',
+  noneAudit.findings.map((f) => `${f.severity}/${f.code}`).join(', '));
 }
 
 // ── 3. delivery audit honours claim.versionIds exactly ──────────────────────

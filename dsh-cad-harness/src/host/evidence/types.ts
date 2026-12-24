@@ -30,8 +30,10 @@ export type EvidenceStatus =
  *  - all:   every required version is cited; extra current/stock versions are allowed
  *  - exact: the cited set must equal the required set (an explicit claim scope)
  *  - any:   at least one required version is cited (a mechanism claim's exercised subset)
+ *  - partial: at least one but not every required version is cited (a functional
+ *             simulation; it proves the exercised subassembly, not the whole machine)
  */
-export type EvidenceVersionMode = 'all' | 'exact' | 'any';
+export type EvidenceVersionMode = 'all' | 'exact' | 'any' | 'partial';
 
 export interface EvidenceObligation {
   id: string;

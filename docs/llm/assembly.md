@@ -113,7 +113,7 @@ from the inline list alone. When an endpoint resolves only against the version, 
 
 **`verify` 是硬要求，其余是记录。** 声明了 `motion` / `strength` / `retention`，就必须有一条**新鲜**的对应 run（引用最新版本），否则 `cad_deliver` (`action: "audit"`) 直接 `blocked`（`verify-required-motion` / `verify-required-strength`）。**没写 `brief` 时**，只要 ICD 里出现 `转动副` / `滑动副` / `弹簧`，`motion` 自动成为要求（`verify-derived` 会说明这个推导）——这是发条青蛙那次“README 写着未测 live 仿真、交付照样过审”的补丁。要缩小范围，由你写一条带理由的豁免（机制 + 载荷 + 预算），审计打印 `verify-waived`——**那是一个决定，不是一次通过**；用户加的“必须跑”项不能被你豁免。
 
-**多零件项目的整机仿真交付门（2026-12-22）。** 清单有 2 个及以上带 `version` 的几何 part 节点时，即使 `brief.verify` 没有写 `motion`，交付审计也要求至少一条新鲜 PASS 的整机仿真（`motion` / `physics` / `fluid`）覆盖全部几何节点，否则为 blocked `whole-machine-simulation-missing`。已声明 `motion`（或运动接口派生 `motion`）时，更严格的整机 motion/physics 要求优先，不重复报。机器页的 `功能仿真` / `整机仿真` 入口只在对应类别有 run 时出现。
+**多零件项目的功能仿真与整机仿真交付门（2026-12-22；2026-12-24 扩展为两类缺一不可）。** 清单有 2 个及以上带 `version` 的几何 part 节点时，即使 `brief.verify` 没有写 `motion`，交付审计也要求**同时**具备至少一条新鲜 PASS 的整机仿真（`motion` / `physics` / `fluid`，覆盖全部几何节点版本；缺失为 blocked `whole-machine-simulation-missing`）和至少一条新鲜 PASS 的功能仿真（同三类 run，覆盖几何节点版本的真子集；缺失为 blocked `functional-simulation-missing`）。已声明 `motion`（或运动接口派生 `motion`）时，更严格的整机 motion/physics 要求优先，不重复报整机 finding；功能仿真义务独立存在。清单几何节点只有一个不同版本时无法按版本区分，功能义务不适用。机器页的 `功能仿真` / `整机仿真` 入口只在对应类别有 run 时出现。
 
 **现状（2026-12-04）**：规则已写进 `skills/cad-assembly/SKILL.md`；`verify-unexplained` 与结构化豁免（`verifyExcluded` / `verifyMust`）尚未实现，今天审计仍只校验已声明的项，并对“有运动副却没写 `motion`”打印 `verify-waived`。
 

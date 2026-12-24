@@ -878,6 +878,7 @@ export async function auditDelivery(
    * obligation is only the missing complement: any fresh PASS motion, physics
    * or fluid run covering every geometry part node.
    */
+  const uniqueGeometryVersionIds = [...new Set(manifestGeometryVersionIds)];
   const wholeMachineSimulationRequired = manifestGeometryVersionIds.length >= 2
     && !verifyScopeKinds.includes('motion');
   const wholeMachineSimulationObligation: EvidenceObligation | null = wholeMachineSimulationRequired
@@ -888,8 +889,31 @@ export async function auditDelivery(
       target: `whole-machine simulation over ${manifestGeometryVersionIds.length} geometry part node(s)`,
       required: true,
       checkKinds: ['motion', 'physics', 'fluid'],
-      versionIds: [...new Set(manifestGeometryVersionIds)],
+      versionIds: uniqueGeometryVersionIds,
       versionMode: 'all',
+      requiresPass: true,
+    }
+    : null;
+  /**
+   * Functional and whole-machine simulation are both required (2026-12-24
+   * user decision). A functional simulation is a fresh PASS motion/physics/fluid
+   * run whose cited geometry versions are a STRICT subset of the manifest's
+   * geometry versions: it proves the exercised subassembly, not the whole
+   * machine. It is a separate obligation from whole-machine coverage and
+   * cannot be replaced by a whole-machine run (or vice versa). A manifest whose
+   * geometry nodes all share one version cannot express this split by version,
+   * so the requirement starts at two distinct geometry versions.
+   */
+  const functionalSimulationObligation: EvidenceObligation | null = uniqueGeometryVersionIds.length >= 2
+    ? {
+      id: 'scope:functional-simulation',
+      kind: 'claim',
+      source: 'manifest',
+      target: `functional simulation over a subset of the ${manifestGeometryVersionIds.length} geometry part node(s)`,
+      required: true,
+      checkKinds: ['motion', 'physics', 'fluid'],
+      versionIds: uniqueGeometryVersionIds,
+      versionMode: 'partial',
       requiresPass: true,
     }
     : null;
@@ -1002,6 +1026,7 @@ export async function auditDelivery(
     const auditObligations = [
       ...verifyScopeObligations,
       ...(wholeMachineSimulationObligation ? [wholeMachineSimulationObligation] : []),
+      ...(functionalSimulationObligation ? [functionalSimulationObligation] : []),
       ...manufacturingObligations,
       ...claimObligations,
     ];
@@ -1101,6 +1126,22 @@ export async function auditDelivery(
       push('blocked', 'whole-machine-simulation-missing',
         `the manifest has ${manifestGeometryVersionIds.length} geometry part nodes, so this delivery requires a FRESH PASS whole-machine simulation (motion/physics/fluid) covering all of them; none exists.${coverageNote}${resolvedWhy} ` +
         'Run a whole-machine simulation before delivery.');
+    }
+  }
+  if (functionalSimulationObligation) {
+    const resolved = auditEvidenceById.get(functionalSimulationObligation.id);
+    if (!(resolved && resolved.status !== 'missing' && resolved.status !== 'stale')) {
+      const existing = freshOfKind(['motion', 'physics', 'fluid']);
+      const coverageNote = existing.length > 0
+        ? ` ${existing.length} fresh simulation run(s) exist, but none is a PASS covering only part of the ${manifestGeometryVersionIds.length} geometry node(s) (` +
+          'a whole-machine run does not replace a functional simulation).'
+        : '';
+      const resolvedWhy = resolved?.why ? ` ${resolved.why}.` : '';
+      push('blocked', 'functional-simulation-missing',
+        `the manifest has ${manifestGeometryVersionIds.length} geometry part nodes, so this delivery requires BOTH a FRESH PASS ` +
+        'whole-machine simulation (all geometry nodes) AND a FRESH PASS functional simulation (a motion/physics/fluid run covering ' +
+        `only a subset of the geometry nodes); no functional simulation exists.${coverageNote}${resolvedWhy} ` +
+        'Run a functional simulation of the mechanism before delivery.');
     }
   }
 

@@ -36,6 +36,19 @@ function requiredCoverage(ob: EvidenceObligation, witness: EvidenceWitness): { o
     const same = required.length === cited.size && full;
     return { ok: same, full: same, ...(same ? {} : { why: `run ${witness.runId} cites ${witness.versionIds.join(',') || 'no versions'} but the claim scopes ${required.join(',') || 'no versions'}` }) };
   }
+  if (ob.versionMode === 'partial') {
+    const hits = required.filter((v) => cited.has(v));
+    const ok = hits.length > 0 && hits.length < required.length;
+    return {
+      ok,
+      full: false,
+      ...(ok ? {} : {
+        why: hits.length === 0
+          ? `run ${witness.runId} cites none of the geometry versions (${required.join(', ')})`
+          : `run ${witness.runId} covers the whole geometry set; a functional simulation must cover only part of it`,
+      }),
+    };
+  }
   if (ob.versionMode === 'all') {
     return { ok: full, full, ...(full ? {} : { why: `run ${witness.runId} covers only part of the required versions (${required.filter((v) => !cited.has(v)).join(',')} missing)` }) };
   }

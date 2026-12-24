@@ -182,6 +182,25 @@ check(/reason/.test(deferError), 'defer refuses a missing reason', deferError);
 await writeDeliveryDefer(PROJ, state.revision, 'still iterating');
 check((await readDeliveryDefer(PROJ))?.reason === 'still iterating', 'defer records the reason');
 
+// Deferring is allowed, but it must say plainly that nothing was delivered.
+{
+  const deferProject = await freshProject();
+  const deferAgent = await makeAgent(deferProject);
+  const deferResult = await createDeferDeliveryTool({}).execute(
+    { reason: 'still iterating: linkage geometry' },
+    { agent: deferAgent },
+  );
+  check(deferResult.delivered === false && deferResult.verdict === 'not-delivered',
+    'a successful defer reports delivered:false / not-delivered',
+    JSON.stringify(deferResult));
+  check(/NOT DELIVERED/.test(deferResult.effect ?? '') && /not a pass/i.test(deferResult.effect ?? ''),
+    'the defer result says NOT DELIVERED and not a pass', String(deferResult.effect ?? ''));
+  check(/tell the user/i.test(deferResult.note ?? '') && /NOT delivered/i.test(deferResult.note ?? ''),
+    'the defer result tells the agent to state that it is not delivered', String(deferResult.note ?? ''));
+  check((await readDeliveryDefer(deferProject))?.reason === 'still iterating: linkage geometry',
+    'the defer tool records the reason on the bound project');
+}
+
 // The four-bar case: user never said "deliver", but the turn generated and
 // simulated a printed part and the assistant claimed completion.
 {

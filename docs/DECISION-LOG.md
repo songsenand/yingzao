@@ -11266,3 +11266,43 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** `scripts/accept-assembly-pose.mjs` 21/21（整机 pose/aspect/hidden/isolated/explode/平面/同路径复用/错误、check report hints、静态装配 run、review_visual top+iso+pose 与记录 poses）；`scripts/accept-view-pose.mjs` 31/31（含 manifest/run 两种 `renderAssemblyCall`）；`accept-render-section`、`accept-shot-caption`、`accept-tool-contracts`、`accept-tool-surface`、`accept-docs-consistency`、`accept-i18n` 通过；`tsc --noEmit`；合成双块装配经 `cad_see assembly` 实际出图。整机截图重画面板的静态预览（manifest 整机或静态装配 run），不渲染 ground/table、比较副视口或标注框；这些不在本次状态合同内。
 
 **影响：** 新增 `src/host/assembly-scene.ts`、`renderAssemblyPose`（`assembly-render.ts`）、`src/shared/part-colors.ts`、`scripts/accept-assembly-pose.mjs`；`tools.ts`（`render_assembly`、review_visual pose）、`visual-review.ts`（`poses`）、`panel.ts` / `playback.ts` / `shot-caption.ts`（copySubject、node id / runId、整机与静态 run 复制调用）、README/user preview/DESIGN/TOOL-CONTRACTS/TOOL-SURFACE 计数。未新增回放帧重绘工具；未改变 `review_visual` 的必选视图或交付门禁。
+
+## 2026-12-24：功能仿真与整机仿真缺一不可——功能仿真进交付门
+
+**触发条件：** 第 1 条（用户 2026-12-24 明确“功能仿真和整机仿真，缺一不可”，并追问插件为什么允许 320 快艇只跑功能仿真、不跑整机仿真）+ 第 4 条（改动交付审计义务、Evidence Core 覆盖模式、验收与文档）。
+
+**要解决的问题：** 2026-12-22 的交付门只无条件要求一条整机仿真；功能仿真只是机器页的展示分类，没有任何证据义务。因此一个多零件项目只跑整机仿真、没有任何功能/子机构仿真也能清除交付门——与“两类缺一不可”冲突。另查明 320 快艇会话的持久化 `assembly/delivery-audit.json` 还是 2026-12-23T16:50Z 的 0-blocked 结果（rev34）；当前源码重算同一项目是 `excluded`，其中 `verify-required-motion` 明确点名整机 motion 覆盖不足。该旧进程加载的是 2026-12-22 14:27 整机 gate 提交之前的构建，不能把它的 0-blocked 当作当前插件允许缺整机仿真的证据；但“缺功能仿真也能过”确实是当前代码的缺口。
+
+**决策内容：**
+
+1. **多零件项目同时要求两类仿真。** 清单有 2 个及以上带 `version` 的几何 part 节点、且几何节点至少有两个不同版本时，交付审计要求**同时**具备：
+   - 一条 fresh PASS 的整机仿真（`motion` / `physics` / `fluid`，覆盖全部几何节点版本；缺失为 blocked `whole-machine-simulation-missing` 或更严格的 `verify-required-motion`；已有规则不变）；
+   - 一条 fresh PASS 的功能仿真（同类 run，引用的几何节点版本是清单几何版本的真子集：至少一个、但非全部；缺失为 blocked `functional-simulation-missing`）。
+2. **互不顶替。** 整机 run 不能当作功能仿真，功能 run 也不能消除整机缺口。只有一个不同几何版本时无法按版本区分两类覆盖，功能义务不适用；整机义务仍按 2+ 节点判定。
+3. **实现口径统一到 Evidence Core。** `EvidenceVersionMode` 增加 `partial`：`hits > 0 && hits < required.length`。功能仿真义务作为 manifest 来源的独立 obligation 加入 `delivery-audit`，不依赖 `brief.verify` 是否声明 `motion`，不能被 `defer` 或缩窄声明消除（只在交付门上判定）。
+4. **验收与文档。** `accept-whole-machine-sim.mjs` 增加“仅整机 run → blocked functional-simulation-missing”“功能+整机两条 PASS run 才清除两门”“无仿真 → 两条 finding 都在”；`verify/findings.ts` 增加 why/next；README/DESIGN/docs 同步。
+
+**理由：** 功能仿真证明所声明子机构确实按其运动副工作，整机仿真证明全部几何零件一起在场时仍成立；前者不能覆盖后者没检查的零件，后者也不能替代前者的子机构驱动/间隙检查。把功能也做成交付义务，才能让“缺一不可”成为可执行的门，而不是面板上的分类或 agent 自觉。
+
+**依据：** 用户 2026-12-24 对话；320 快艇实算：旧 `assembly/delivery-audit.json`（2026-12-23T16:50Z）0 blocked，当前源码重算 `excluded` 且 `verify-required-motion` 在列；`node scripts/accept-whole-machine-sim.mjs`（新增两组断言）通过；`accept-delivery-audit` / `accept-delivery-gate` / `accept-present-gate` / `accept-single-part-scope` / `accept-evidence-core` / `accept-verify` / `accept-export-gate` / `accept-delivery-writer` / `accept-brief-gate` 通过；`tsc --noEmit` 见实现提交。
+
+**影响：** `src/host/delivery-audit.ts`、`src/host/evidence/types.ts`、`src/host/evidence/resolve.ts`、`src/host/verify/findings.ts`、`scripts/accept-whole-machine-sim.mjs`、`README*.md`、`DESIGN.md`、`docs/llm/delivery.md`、`docs/llm/assembly.md`、`docs/llm/verify.md` 及英文镜像、`docs/dev/VIEWPORT-CHROME.md`、`docs/dev/ISSUES-2026-12-19.md`。无 schema 变更；现有历史项目会按新门显示缺口，不自动补跑。旧 320 快艇需要真实跑完整机/功能仿真（已另案诊断出 pin_link↔bracket 整机转向碰撞）并刷新过期 evidence。
+
+## 2026-12-24：允许 defer 暂缓，但暂缓必须明说“不是交付/不是通过”
+
+**触发条件：** 第 1 条（用户 2026-12-24 明确：“应该允许暂缓哈，暂缓又不是通过，但是关键是暂缓的时候一定要说清楚，这不是交付即可”）+ 第 4 条（影响 defer 工具输出、面板交付标签、门禁提示与文档）。
+
+**要解决的问题：** “功能仿真和整机仿真缺一不可”进入交付门后，容易把更早的迭代阶段也一起挡住；用户明确不需要更早的阻挡——迭代中可以暂缓，但暂缓必须被清楚标注为“未交付/不是通过”，不能只写一个模糊的 deferred 让 agent 或用户误以为设计已通过。
+
+**决策内容：**
+
+1. **不增加更早的阻挡，保留 defer。** 缺功能/整机仿真只在交付审计、预检与展示门判定；迭代中仍可用 `cad_deliver defer` 暂缓，门对该 revision 静默。暂缓不是豁免，也不清除缺口：新 revision 需重新 defer，真正交付仍需补齐并走 `present`/`export`。
+2. **defer 工具结果显式声明未交付。** `defer_delivery` 返回 `delivered:false`、`verdict:"not-delivered"`、`effect` 以 `NOT DELIVERED — ... (not a pass)` 开头，并带 `note` 指示 agent 在回复中明确告诉用户“未交付”和剩余项；工具描述与交付门提醒文案同步（defer 不是交付，不能声称完成/通过）。
+3. **面板标签同步。** 交付状态由“未交付 · agent 说明”改为“暂缓（未交付，不是通过）· agent 说明：{reason}”（英文 `Deferred (NOT delivered, not a pass)`）。
+4. **验收。** `accept-delivery-gate.mjs` 新增断言：成功 defer 返回 `delivered:false` / `verdict:not-delivered`，effect 含 `NOT DELIVERED` / `not a pass`，note 要求明确告知用户。
+
+**理由：** 允许暂缓是迭代必需；但交付门已经决定了“缺一不可”，如果暂缓状态被误读为已通过，就会重演“只跑功能仿真就当整机证据”的问题。把“NOT DELIVERED”写进工具结果和用户可见标签，不改变门禁时序，只消除歧义。
+
+**依据：** 用户 2026-12-24 对话；`docs/DECISION-LOG.md` 2026-12-24“功能仿真与整机仿真缺一不可”条；`src/host/deliver-defer.ts`、`src/host/delivery-gate.ts`、`src/client/i18n.ts`；`node scripts/accept-delivery-gate.mjs`（54 passed，新增 4 条 defer 语义断言）。
+
+**影响：** `src/host/deliver-defer.ts`、`src/host/delivery-gate.ts`、`src/client/i18n.ts`、`scripts/accept-delivery-gate.mjs`、`docs/llm/delivery.md`、`docs/en/llm/delivery.md`、`DESIGN.md`、`docs/DECISION-LOG.md`。无新工具/action、无 schema 变更；不改变 defer 对提醒阶梯的静默规则。

@@ -3066,7 +3066,7 @@ microscope5 复盘时，"cad 图片窗口到底有没有跑"这个问题**无法
 - **静默**：普通迭代 → `inject` 一次缺口，不开新回合。
 - **主动**：回合结束时门没完成、且本回合**没有查过门**（`cad_deliver` `audit`/`plan`/`preflight`）→ `followup` 一次缺口。**不读回合文本**（2026-12-04）：完成声明不算证据，安静结束的设计回合也仍是未完成的工作。正文是**核查指令**，不是派活：先重读 `audit`/`plan`（消息里的报告只是快照），并**明说设计是否完成**；没完成就 `defer`；完成且未交付就走交付门（`preflight` → 只修它点名的缺口 → `present`），不重跑已通过的检查；已交付就**停**。
 - **升级**：follow-up 回合仍无凭证、无 defer → `delivery-reminder.json` 记 `escalatedAt`，面板显示"已提醒一次"；不再 follow-up。
-- **出口**：`cad_deliver` (`defer`) 写 `delivery-defer.json`（revision 作用域），停止该 revision 的提醒；新 revision 必须重新 defer。
+- **出口**：`cad_deliver` (`defer`) 写 `delivery-defer.json`（revision 作用域），停止该 revision 的提醒；新 revision 必须重新 defer。**defer 不是交付也不是通过**（2026-12-24 用户确认允许暂缓，不增加更早的阻挡）：defer 结果写 `delivered:false` / `verdict:"not-delivered"`、`effect` 以 `NOT DELIVERED` 开头；面板标签显示「暂缓（未交付，不是通过）」；agent 必须在回复中明确说明未交付及剩余项，不能声称完成或通过。
 
 **记录与身份**：`cad-data/delivery-receipt.json` / `delivery-defer.json` / `delivery-reminder.json` 都带 `revision`，读取方先比 revision。提醒消息的 source 是 `cad-delivery-gate` + `form:'notice'`，不再冒充 `user`，也不靠文本前缀识别自己的回合。`/api/cad/deliver/state` 返回现场 state + 这三条记录；面板不再轮询、不再有 N 设置。
 
@@ -4977,14 +4977,14 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 
 **分工与边界。** `assembly.json` 的 `brief` 仍记 processes / verify / buyVsMake / limits；agreement 记空间、装配、范围与随之而来的决定；`assembly.json` 的 interfaces 是封存后的契约；`cad_deliver.plan` 只记证据缺口。agreement 不产生版本、run、几何，不自动生成；不做 work item/parallelGroups（旧 G1 草案的 phases/workItems 方向由本工件取代）；不替代 brief 或交付门。用户可见说明见 `docs/llm/agreement.md`、`docs/user/workflow.md`，验收见 `scripts/accept-agreement.mjs`。
 
-## 43. 整机仿真与功能仿真的分层（2026-12-21，EVID-01）
+## 43. 整机仿真与功能仿真的分层（2026-12-21 EVID-01；2026-12-24 两类缺一不可）
 
 **当前口径（取代此前把全部可播放 sim run 混称“机器级证据/功能仿真”的描述）。**
 
 - **覆盖定义**：`src/shared/sim-coverage.ts` 的 `simulationCoverage(sourceVersionIds, geometryNodeVersionIds)` 以清单里带 `version` 的几何 part **节点**为分母；同一版本被多个节点引用按节点各计一次（手摇发电机 26 个节点）。覆盖全部节点才是整机仿真证据；部分覆盖是功能/子机构仿真。
-- **交付门**：`delivery-audit` 的 `scope:motion`（来自 `brief.verify: motion` 或运动接口派生）要求一条 PASS motion/physics run 覆盖全部几何节点版本（`versionMode: 'all'`）；部分覆盖不能消除 `verify-required-motion`。另外，清单有 **2 个及以上带 `version` 的几何 part 节点**时，交付审计无条件要求一条 fresh PASS 的整机仿真（motion/physics/fluid，全量覆盖），缺失为 blocked `whole-machine-simulation-missing`；已有 motion scope 更严格，不重复生成通用义务。显式 `claim.versionIds` 在 `verify` 与 `delivery-audit` 都按 `exact` 范围求值；audit 仅在 claim 未写 `versionIds` 时回退到 `newestVersions + any`。`claim-without-evidence` 文案点明 claim 范围。
+- **交付门**：`delivery-audit` 的 `scope:motion`（来自 `brief.verify: motion` 或运动接口派生）要求一条 PASS motion/physics run 覆盖全部几何节点版本（`versionMode: 'all'`）；部分覆盖不能消除 `verify-required-motion`。另外，清单有 **2 个及以上带 `version` 的几何 part 节点**时，交付审计无条件要求**同时**具备一条 fresh PASS 的整机仿真（motion/physics/fluid，全量覆盖；缺失为 blocked `whole-machine-simulation-missing`；已有 motion scope 更严格，不重复生成通用整机义务）和一条 fresh PASS 的功能仿真（motion/physics/fluid，引用几何节点版本的真子集；`versionMode: 'partial'`，缺失为 blocked `functional-simulation-missing`；从两个不同几何版本起生效）。整机 run 与功能 run 互不顶替。显式 `claim.versionIds` 在 `verify` 与 `delivery-audit` 都按 `exact` 范围求值；audit 仅在 claim 未写 `versionIds` 时回退到 `newestVersions + any`。`claim-without-evidence` 文案点明 claim 范围。
 - **机器页**：顶部导航机器条目 = 整机演示 / 契约和装配 / 功能仿真 / 整机仿真。`machineView` 共 `overview / contract / replay / wholeSim`；`replay` 只列未覆盖全部几何节点的 sim run（功能仿真，标 `功能 n/N`），`wholeSim` 只列覆盖全部节点的 sim run（整机仿真，标 `整机 n/N`）。`功能仿真` / `整机仿真` 行按证据出现：对应类别没有 run 就没有该行；整机预览只属于整机演示。若所选视图因数据刷新失去合格 run，视口保留覆盖空态作为防御。证据页签过滤 chip 也拆为功能仿真/整机仿真，sim 证据行带 `data-sim-coverage` 与可见 `n/N` 标签。下方列表仍是说明列表，只由顶部 `data-machine-sim-run` 选择器或导航选择 run；`machineReplayRun` 只在对应视图的列表内解析。
-- **验收**：`accept-whole-machine-sim.mjs`（纯函数、子机构不能顶替整机 motion、全量 run 满足、多零件缺整机仿真 → blocked、整机 PASS run 清除、audit exact claim 范围）；`accept-ui.mjs sim-split`（导航入口按证据出现/消失、两处 `n/N`、整机 run 在视口播放、证据过滤 chip 与覆盖面）；既有 `machine / machine-tabs / replay-selector` 导航断言同步接受整机仿真。
+- **验收**：`accept-whole-machine-sim.mjs`（纯函数、子机构不能顶替整机 motion、全量 run 满足、多零件缺整机仿真 → blocked、仅整机 run → blocked `functional-simulation-missing`、功能+整机两条 PASS run 才清除两门、audit exact claim 范围）；`accept-ui.mjs sim-split`（导航入口按证据出现/消失、两处 `n/N`、整机 run 在视口播放、证据过滤 chip 与覆盖面）；既有 `machine / machine-tabs / replay-selector` 导航断言同步接受整机仿真。
 
 ## 44. 分层装配：组件内独立装配 + 组件间总装（2026-12-21，ASM-01）
 

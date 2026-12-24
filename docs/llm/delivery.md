@@ -57,7 +57,11 @@ of a CAD path does not write a receipt.
 - If that follow-up turn still ends without a receipt and without a defer, the
   panel shows `escalated` to the user. There is no second follow-up and no N.
 - `cad_deliver({action:"defer", reason:"..."})` stops the ladder for the current
-  revision; the next revision must defer again.
+  revision; the next revision must defer again. **Deferring is NOT delivery and
+  NOT a pass.** The defer result carries `delivered:false` / `verdict:"not-delivered"`
+  and starts with `NOT DELIVERED`; the agent must say plainly in its reply that the
+  design is not delivered and what remains. The panel labels a defer as
+  `暂缓（未交付，不是通过）`.
 
 **Present/export gate**: `cad_deliver` (`present`) takes `{versionId, format}`,
 checks the state first, generates the bytes and `sha256` itself, dispatches core
@@ -81,7 +85,8 @@ evidence, and it never means the human has looked.
 
 **Panel**: `/api/cad/deliver/state` returns the live state, warnings, and the
 revision-scoped receipt / defer / reminder; the delivery overlay shows delivered
-(with warning count), ready-not-delivered, blocked, deferred or escalated. There
+(with warning count), ready-not-delivered, blocked, deferred (labelled **NOT delivered,
+not a pass**) or escalated. There
 is no N setting and no polling.
 
 ## Delivery discipline (non-negotiable, learned the hard way)
@@ -120,7 +125,7 @@ is no N setting and no polling.
    set, the claim is about a fragment, and you say so or you re-run it over
    everything.
    **整机运动证据**的分母是清单里带 `version` 的几何 part 节点（节点计数，不是任意挑选的“运动件”或库里的版本数）；只有覆盖全部这些节点的 motion/physics run 才算整机运动证据。部分覆盖的 run（例如手摇发电机的 4/26）是功能/子机构仿真，在机器页标为功能仿真并显示 `n/N`，不能消除 `brief.verify: motion`（或由运动接口派生的 motion）的 `verify-required-motion` 缺口。`claims.json` 的 motion claim 仍可显式写 `versionIds` 限定子机构范围，按 exact 范围检查；它证明的是该范围，不是整机。
-   另外，清单有 **2 个及以上带 `version` 的几何 part 节点**时，交付门无条件要求至少一条新鲜 PASS 的整机仿真（`motion` / `physics` / `fluid`）覆盖全部几何节点；缺失是 blocked 的 `whole-machine-simulation-missing`（若 `brief.verify` 已声明 motion，更严格的整机 motion/physics 要求优先，不重复报）。机器页的 `功能仿真` / `整机仿真` 行按证据出现：没有整机 run 就没有 `整机仿真` 行，不能用空态入口或整机预览冒充。
+   另外，清单有 **2 个及以上带 `version` 的几何 part 节点**时，交付门无条件要求**同时**具备两类新鲜 PASS 的 `motion` / `physics` / `fluid` 仿真：① **整机仿真**——覆盖全部几何节点版本（缺失为 blocked `whole-machine-simulation-missing`；若 `brief.verify` 已声明 motion，更严格的整机 motion/physics 要求优先，不重复报整机 finding）；② **功能仿真**——覆盖几何节点版本的真子集（至少一个、但非全部；缺失为 blocked `functional-simulation-missing`）。整机 run 不能顶替功能 run，功能 run 也不能顶替整机 run；清单几何节点只有一个不同版本时无法按版本区分，功能义务从两个不同几何版本起生效。机器页的 `功能仿真` / `整机仿真` 行按证据出现：对应类别没有 run 就没有该行，不能用空态入口或整机预览冒充。
    `verify` 与 `delivery-audit` 对该显式 `claim.versionIds` 使用同一口径（exact；只有未写 `versionIds` 时 audit 才回退到最新版本 + any）。
 6. **A mechanism must be able to fail the contract.** If parts move relative to
    each other (gear/rack, slide, hinge, cam), the manifest declares `转动副` /
@@ -147,7 +152,8 @@ is no N setting and no polling.
    checked (`versions-never-cited`, `newest-version-unvalidated`), contract gaps
    (`insertion-missing`, `insertion-check-missing`, `latest-assembly-check-failing`,
    `contract-without-motion`, `contract-stale-nodes`), missing whole-machine simulation
-   over a 2+ part manifest (`whole-machine-simulation-missing`), **merged bodies built from
+   over a 2+ part manifest (`whole-machine-simulation-missing`) or missing functional
+   simulation (`functional-simulation-missing`), **merged bodies built from
    versions a part has since replaced** (`merged-stale`), repeated runs
    (`duplicate-runs`), and mesh files no version accounts for
    (`unregistered-geometry`). A

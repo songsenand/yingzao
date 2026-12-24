@@ -144,7 +144,7 @@ function gateText(state: DeliveryState, kind: 'reminder' | 'context'): string {
       'Do this, in order:',
       '1. Re-read the CURRENT state with cad_deliver({action:"audit"}) (and {action:"plan"} if the gaps are plan rows). The report below is a snapshot, not the current state.',
       '2. State plainly whether the DESIGN is complete — geometry, checks and reviews done. Say it in your answer; this message does not judge it for you.',
-      '3. Design NOT complete? cad_deliver({action:"defer", reason:"still iterating: <what is left>"}) and carry on. The gate goes quiet for this revision.',
+      '3. Design NOT complete? cad_deliver({action:"defer", reason:"still iterating: <what is left>"}) and carry on. The gate goes quiet for this revision. Defer is NOT delivery — say explicitly in your reply that the design is not delivered and list what remains.',
       '4. Design complete and not delivered? Go through the delivery gate: cad_deliver({action:"preflight"}), fix only the gaps it names (blockers first), then present. Do not re-run checks that are already fresh and passing.',
       '5. Already delivered for this revision? STOP.',
     ].join('\n')
