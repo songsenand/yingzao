@@ -68,7 +68,7 @@ These are **known limits**, not bug reports waiting to be fixed. Knowing them is
 
 ## Other
 
-- **A session must explicitly select a project** (the agent selects or creates one) and stays there; `cd` does not switch it. Start a new session to change projects.
+- **CAD tools must explicitly select a project** (the agent selects or creates one) and stay there; `cd` does not switch it. Start a new session to change projects. The **panel** is the exception: it defaults to the conversation's corpus (bound project first, else its working directory); you can still pick another corpus in the dropdown.
 - **No multi-user, account permissions, cloud or mobile.** Local single-user tool; session-level file permissions come from the DSH preset (see above).
 - **Very image-heavy sessions may be rejected upstream.** Cad-preset sessions keep a 24-image window; sessions without a preset name (e.g. headless) need `DSH_CAD_IMAGE_WINDOW=1` to apply the same window.
 

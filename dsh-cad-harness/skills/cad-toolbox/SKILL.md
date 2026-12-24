@@ -74,7 +74,7 @@ pass cad_session({action:"bind", args:{dir:"..."}}) or cad_session({action:"init
 - `cad_session` (`init`) creates only `cad-data/project.json`; it also selects the new project when the session is unbound. If a project is already selected it does not rebind.
 - `cd` never switches the project; the selection is fixed for the session. `cad_session` (`info`) reports `selected`, `boundRoot`, `mismatch`, `ambiguous`, `workspace`.
 - A workspace root (`cad-workspace.json`) is a container, never a write target.
-- The panel has no "follow session" mode: the project path is chosen explicitly; an empty path shows "no project selected" and reads nothing.
+- The panel is an exception: it defaults to the conversation's corpus (the session's bound project, else its cwd) when that resolves to a discovered corpus, and a human pick overrides it; it shows "no project selected" only when nothing resolves. The write path still requires an explicit project.
 
 If a task needs two projects, a moved project, or a shared corpus, stop and tell the user this is the C/D gap; work inside one selected project.
 

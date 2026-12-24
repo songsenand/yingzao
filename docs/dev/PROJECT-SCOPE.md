@@ -157,11 +157,11 @@ B 解决的是**准生产力工具**档：单用户、本地、项目数十个�
   `docs/archive/cad-calibration-2026-11-01/`，frog 只保留 `examples/windup-frog/cad-data/`；根改为
   `cad-workspace.json` 容器。
 - `project.json.cwd` 过期不自动改写；等 C/D 的稳定 `id` 再处理迁移。
-- `docs/llm/conventions.md` 的“子会话 CAD 项目跟随 working directory”在 B 下仍然成立，但描述改成“最近的 `cad-data/project.json`”。
+- `docs/llm/conventions.md` 已按 B/C-lite 与 2026-12-16 面板决策改写：工具写路径必须显式选择项目，面板默认跟随会话语料（binding 优先，否则 cwd）；项目根仍由 resolver 从起点解析最近的 `cad-data/project.json`。
 
 ### 4.3 面板
 
-- 只读扫描，不创建标记；面板不默认选任何项目，空路径显示“未选择”。
+- 只读扫描，不创建标记；面板默认跟随会话语料（binding 优先，否则 cwd；只接受已发现语料），解析不到才显示「未选择项目」（2026-12-16 决策取代本条原先的“不默认选任何项目”描述）。
 - 扫描顺序稳定（路径序）；同一项目只出现一次（realpath 去重）。
 - 目录数上限、`SKIP` 列表保留，防止把 `node_modules` 扫进来。
 

@@ -197,7 +197,7 @@ check(!/metrics\.notes/.test(all), 'no skill claims `metrics.notes` on the simul
 check(/run report|REPLY/i.test(toolbox), 'the skill distinguishes the reply from the run report');
 
 // 7) new capabilities are documented, not just implemented
-check(/\bmode\b/.test(toolbox) && /`judge`/.test(toolbox), 'the skill documents judge/scan/both');
+check(/`judge`/.test(toolbox) && /`scan`/.test(toolbox) && /`both`/.test(toolbox), 'the skill documents judge/scan/both');
 check(/nextLook/.test(toolbox), 'the skill documents nextLook');
 
 // 8) the contract sheet's required column is not fooled by nested required arrays

@@ -4189,7 +4189,7 @@ overlay 的 `chrome` 槽，与「视图」同一坐标系。挂完**用 DOM 探�
    会话必须用 `bind_project({dir})` 选已有 marker，或用 `init_project({dir})` 新建（未选择时顺带选中；
    已选择时不 rebind）。选择写入 `$DSH_HOME/cad/sessions/<id>.json`，之后固定，`cd` 不再切换；
    显式切换靠新会话；项目移动/改名留给 D 的稳定 id。未选择时工具直接报错，没有默认 cwd/root；
-   `projectCwdOf` 只读、不写 binding。面板同样没有“跟随会话”和默认根，空路径显示“未选择项目”。
+   `projectCwdOf` 只读、不写 binding。面板默认跟随会话语料（2026-12-16，见 §20.4：binding 优先，否则 cwd；只接受已发现语料），解析不到才显示「未选择项目」；工具写路径仍要求显式项目。
    **准生产封版**：C 的创建/切换 UI 与 D 暂缓；缺口触发时提示用户，见 PROJECT-SCOPE §6.4。
 8. **写目标 fail-closed（2026-11-01）**：未选择项目时 CAD 工具直接拒绝；workspace 根也不是目标。
    必须 `init_project`（显式新建）或 `bind_project`（显式选已有）。目标是**写入即终态**：
