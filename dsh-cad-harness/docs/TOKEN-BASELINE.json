@@ -1,16 +1,16 @@
 {
-  "recordedAt": "2026-12-16",
-  "surfaceSchemaChars": 4143,
-  "skillCatalogChars": 1910,
-  "fixedPrefixChars": 6053,
+  "recordedAt": "2026-12-24",
+  "surfaceSchemaChars": 4257,
+  "skillCatalogChars": 1939,
+  "fixedPrefixChars": 6196,
   "surfaceBudgetChars": 6144,
   "tolerance": 0.1,
-  "legacySchemaChars": 137020,
+  "legacySchemaChars": 147041,
   "components": {
     "surfaces": [
       {
         "name": "cad_session",
-        "chars": 407
+        "chars": 500
       },
       {
         "name": "cad_part",
@@ -34,7 +34,7 @@
       },
       {
         "name": "cad_see",
-        "chars": 375
+        "chars": 396
       },
       {
         "name": "cad_python",
@@ -60,7 +60,7 @@
       },
       {
         "name": "cad-simulation",
-        "chars": 470
+        "chars": 499
       },
       {
         "name": "cad-toolbox",
@@ -71,28 +71,28 @@
   "skillBodies": [
     {
       "name": "cad-assembly",
-      "chars": 10124,
-      "lines": 55
+      "chars": 10706,
+      "lines": 56
     },
     {
       "name": "cad-manufacturing",
-      "chars": 4073,
+      "chars": 4193,
       "lines": 38
     },
     {
       "name": "cad-modeling-measure",
-      "chars": 5598,
+      "chars": 5700,
       "lines": 52
     },
     {
       "name": "cad-simulation",
-      "chars": 11885,
-      "lines": 73
+      "chars": 12415,
+      "lines": 74
     },
     {
       "name": "cad-toolbox",
-      "chars": 20779,
-      "lines": 178
+      "chars": 23031,
+      "lines": 186
     }
   ]
 }
