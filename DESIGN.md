@@ -8,7 +8,7 @@
 > 是按发生时的事实留档的，其中出现的 `DESGIGN.md` 一律指本文件，**不回改**。
 > 活文档与代码里的引用已全部更新。
 
-**版本**：v2.38（2026-12-22；CAD 工具接入会话沙箱策略；逐版变更看 git log）
+**版本**：v2.39（2026-12-24；文档与权限一致性回填：面板会话语料、路由清单、标准件 LOD、只读分类；逐版变更看 git log）
 > **版本记录 = git log（用户拍板 2026-10-23）。** §11 的逐版清单冻结于 v2.15：它写多读少，且
 > 每轮都滞后。此后"这一版改了什么"看 `git log --oneline -- DESIGN.md`，取舍看 `DECISION-LOG.md`。
 **目标读者**：编码 Agent
@@ -216,8 +216,8 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
   `ctx.reflect.get('connection')` 取得（不声明 inject；headless 无该服务则整段跳过）。
-  当前 36 条（`src/host/*.ts` 去重后的 path 数），按用途分七类：
-  - **产物浏览**：`/products`、`/manifest`、`/run`、`/run/frame`、`/stl`、`/file`、`/unregistered`、`/projects`、`/attention`
+  当前 53 条（`src/host/*.ts` 去重后的 path 数；含经 `latestFileRoute` / `partRoute` / `runFileRoute` helper 注册的 17 条），按用途分七类：
+  - **产物浏览**：`/products`、`/manifest`、`/run`、`/run/frame`、`/run/report`、`/run/attention`、`/run/trajectory`、`/run/field`、`/run/stl`、`/run/image`、`/run/fluid-manifest`、`/stl`、`/file`、`/unregistered`、`/projects`、`/attention`；旧版“最新一份”别名 `/assembly`、`/physics`、`/motion`、`/fluid`、`/physics/trajectory`、`/motion/trajectory`、`/fluid/manifest`、`/fluid/wall`、`/physics/stl`、`/motion/stl`
   - **会话与注意力**：`/binding`（会话绑定到哪个语料，`@` 组据此取零件）、`/attention-pins`（+ `/attention-pins/spend`）
   - **交付与审查**：`/deliver/state`、`/deliver/audit`、`/review/queue`、`/review/status`、`/review/approve`
   - **导出与导入**：`/export`（单版本）、`/project/export`（整项目：ZIP / 装配 STL）、`/import`
@@ -2204,7 +2204,7 @@ sectionsAccepted, cuts, sampledSpanMm, micToleranceMm, disclosure}`。
 | 侧 | 怎么拿到项目 | 关键改动 |
 |---|---|---|
 | 工具调用 | `exec.agent.session.header.cwd`（durable 创建事实） | 11 个工具体全部改为 `await allStores(exec)`，**没有**任何模块级 store；4 个共享 job 函数（motion / physics / fluid / assembly-check）收 `ProjectStores` 参数 |
-| 浏览器请求 | `?project=<绝对目录>`（客户端传当前会话 cwd） | 17 条路由各自 `requestStores(request)`；**相对路径一律拒绝**并回落到服务端 cwd（`?project=../../x` 不能命名别的语料） |
+| 浏览器请求 | `?project=<绝对目录>`（客户端传当前会话 cwd） | 各语料路由经 `requestStores(request)` 取库；**相对路径一律拒绝**并回落到服务端 cwd（`?project=../../x` 不能命名别的语料） |
 | 客户端 | `sessions.list.byId[current].cwd` | 新增 `src/client/project.ts`：`withProject(url)` 是**唯一**的 URL 构造器；切换项目时清空并重新取数；`/api/cad/products` 回显 `project`，**迟到的那份回答不许重绘你已经离开的项目** |
 
 **两处"反直觉但必须"的决定**：
