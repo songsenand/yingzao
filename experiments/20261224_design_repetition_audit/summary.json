@@ -1,0 +1,444 @@
+{
+  "turbofan": {
+    "id": "session-747a5985-1535-4e25-85a1-803a903e56df",
+    "title": "分阶段实现涡扇剖视图",
+    "path": "/home/songsenand/.dsh/sessions/--home-songsenand-Project-ToyMarker--/session-747a5985-1535-4e25-85a1-803a903e56df/session.v4.jsonl.zstd",
+    "span_hours": 19.64,
+    "step_hours": 6.67,
+    "steps": 574,
+    "tool_calls": 623,
+    "tool_counts": {
+      "skill": 8,
+      "read": 12,
+      "bash": 342,
+      "cad_session": 2,
+      "cad_part": 62,
+      "grep": 5,
+      "cad_assembly": 62,
+      "write": 3,
+      "cad_see": 7,
+      "read_image": 21,
+      "cad_python": 29,
+      "cad_check": 13,
+      "cad_inspect": 13,
+      "cad_simulate": 4,
+      "cad_deliver": 36,
+      "present": 1,
+      "edit": 1,
+      "ask_user_question": 1,
+      "plugin_manager": 1
+    },
+    "tokens": {
+      "input_uncached": 4433040,
+      "output": 663639,
+      "total": 191442551,
+      "total_per_step": 333524,
+      "uncached_per_step": 8879
+    },
+    "tool_errors": {
+      "brief-gate": 1,
+      "other": 6,
+      "invalid-input": 5,
+      "timeout": 5,
+      "batch-limit": 1,
+      "sealed-contract": 2
+    },
+    "timeouts": {
+      "count": 5,
+      "elapsed_minutes": 84.6,
+      "rows": [
+        {
+          "tool": "cad_assembly",
+          "turn": 1,
+          "step": 158,
+          "elapsed_min": 23.1,
+          "message": "Error: tool call timed out after 600000ms"
+        },
+        {
+          "tool": "cad_assembly",
+          "turn": 1,
+          "step": 192,
+          "elapsed_min": 19.5,
+          "message": "Error: tool call timed out after 600000ms"
+        },
+        {
+          "tool": "cad_assembly",
+          "turn": 1,
+          "step": 218,
+          "elapsed_min": 14.9,
+          "message": "Error: tool call timed out after 600000ms"
+        },
+        {
+          "tool": "cad_assembly",
+          "turn": 1,
+          "step": 347,
+          "elapsed_min": 13.0,
+          "message": "Error: tool call timed out after 600000ms"
+        },
+        {
+          "tool": "cad_assembly",
+          "turn": 1,
+          "step": 351,
+          "elapsed_min": 14.1,
+          "message": "Error: tool call timed out after 600000ms"
+        }
+      ]
+    },
+    "read_image": {
+      "calls": 21,
+      "unique": 11,
+      "top": [
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/turbofan-cutaway/renders/tip-clearance.png",
+          "count": 7
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/turbofan-cutaway/renders/hero.png",
+          "count": 2
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/turbofan-cutaway/renders/tip-rotor.png",
+          "count": 2
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/turbofan-cutaway/renders/tip-casing.png",
+          "count": 2
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/turbofan-cutaway/renders/_drawing_preview.png",
+          "count": 2
+        }
+      ]
+    },
+    "harness_bash_calls": 164,
+    "cad_actions": {
+      "cad_assembly": {
+        "write": 19,
+        "help": 8,
+        "validate": 5,
+        "datums": 14,
+        "check": 8,
+        "plan_paths": 8
+      },
+      "cad_see": {
+        "help": 1,
+        "render": 1,
+        "catalog": 1,
+        "review": 4
+      },
+      "cad_deliver": {
+        "audit": 7,
+        "help": 2,
+        "retire": 19,
+        "plan": 6,
+        "defer": 2
+      }
+    },
+    "turns": {
+      "1": {
+        "steps": 398,
+        "step_hours": 3.7,
+        "total_tokens_m": 124.4
+      },
+      "2": {
+        "steps": 1,
+        "step_hours": 0.01,
+        "total_tokens_m": 0.3
+      },
+      "3": {
+        "steps": 13,
+        "step_hours": 0.11,
+        "total_tokens_m": 4.8
+      },
+      "4": {
+        "steps": 3,
+        "step_hours": 0.01,
+        "total_tokens_m": 1.3
+      },
+      "5": {
+        "steps": 133,
+        "step_hours": 2.75,
+        "total_tokens_m": 54.3
+      },
+      "6": {
+        "steps": 26,
+        "step_hours": 0.08,
+        "total_tokens_m": 6.3
+      }
+    },
+    "llm_retries": {
+      "RATE_LIMIT": 18,
+      "TIMEOUT": 2
+    },
+    "compactions": 2
+  },
+  "hand_crank": {
+    "id": "session-339292c5-49c6-4735-ba40-ff98cb2c126e",
+    "title": "手摇发电机实现与实测",
+    "path": "/home/songsenand/.dsh/sessions/--home-songsenand-Project-ToyMarker--/session-339292c5-49c6-4735-ba40-ff98cb2c126e/session.v4.jsonl.zstd",
+    "span_hours": 27.94,
+    "step_hours": 4.24,
+    "steps": 433,
+    "tool_calls": 497,
+    "tool_counts": {
+      "bash": 249,
+      "skill": 7,
+      "cad_session": 1,
+      "cad_part": 64,
+      "cad_assembly": 57,
+      "cad_inspect": 7,
+      "write": 7,
+      "ask_user_question": 1,
+      "cad_simulate": 6,
+      "cad_check": 17,
+      "cad_see": 9,
+      "cad_deliver": 55,
+      "read_image": 8,
+      "edit": 3,
+      "present": 1,
+      "cad_python": 5
+    },
+    "tokens": {
+      "input_uncached": 2670313,
+      "output": 547456,
+      "total": 153732783,
+      "total_per_step": 355041,
+      "uncached_per_step": 7431
+    },
+    "tool_errors": {
+      "brief-gate": 1,
+      "invalid-input": 2,
+      "timeout": 2,
+      "other": 4
+    },
+    "timeouts": {
+      "count": 2,
+      "elapsed_minutes": 13.1,
+      "rows": [
+        {
+          "tool": "cad_part",
+          "turn": 1,
+          "step": 117,
+          "elapsed_min": 0.9,
+          "message": "Error: [timeout] cad_part action=generate: python worker retention timed out after 120000 ms"
+        },
+        {
+          "tool": "cad_assembly",
+          "turn": 1,
+          "step": 130,
+          "elapsed_min": 12.2,
+          "message": "Error: tool call timed out after 600000ms"
+        }
+      ]
+    },
+    "read_image": {
+      "calls": 8,
+      "unique": 8,
+      "top": [
+        {
+          "path": "examples-next/hand-crank-generator/cad-data/runs/r030/frames/assembly_iso.png",
+          "count": 1
+        },
+        {
+          "path": "examples-next/hand-crank-generator/renders/04_cross_clamp_iso.png",
+          "count": 1
+        },
+        {
+          "path": "examples-next/hand-crank-generator/renders/06_base_section_powerbay.png",
+          "count": 1
+        },
+        {
+          "path": "examples-next/hand-crank-generator/renders/03_exploded_iso.png",
+          "count": 1
+        },
+        {
+          "path": "examples-next/hand-crank-generator/cad-data/render/v056-top.png",
+          "count": 1
+        }
+      ]
+    },
+    "harness_bash_calls": 123,
+    "cad_actions": {
+      "cad_assembly": {
+        "write": 16,
+        "datums": 18,
+        "help": 1,
+        "check": 14,
+        "validate": 8
+      },
+      "cad_see": {
+        "review": 3,
+        "render": 6
+      },
+      "cad_deliver": {
+        "retire": 38,
+        "audit": 5,
+        "plan": 5,
+        "defer": 1,
+        "preflight": 1,
+        "present": 5
+      }
+    },
+    "turns": {
+      "1": {
+        "steps": 276,
+        "step_hours": 2.91,
+        "total_tokens_m": 102.3
+      },
+      "2": {
+        "steps": 7,
+        "step_hours": 0.12,
+        "total_tokens_m": 1.4
+      },
+      "3": {
+        "steps": 73,
+        "step_hours": 0.6,
+        "total_tokens_m": 17.1
+      },
+      "4": {
+        "steps": 69,
+        "step_hours": 0.57,
+        "total_tokens_m": 28.9
+      },
+      "5": {
+        "steps": 7,
+        "step_hours": 0.03,
+        "total_tokens_m": 3.5
+      },
+      "6": {
+        "steps": 1,
+        "step_hours": 0.01,
+        "total_tokens_m": 0.5
+      }
+    },
+    "llm_retries": {
+      "SERVER": 1,
+      "TIMEOUT": 2,
+      "RATE_LIMIT": 4
+    },
+    "compactions": 1
+  },
+  "planetary": {
+    "id": "session-0effb7ae-76af-463f-a8ee-a99fe4e9fced",
+    "title": "按 PROMPT.md 分阶段实现并实测验证",
+    "path": "/home/songsenand/.dsh/sessions/--home-songsenand-Project-ToyMarker--/session-0effb7ae-76af-463f-a8ee-a99fe4e9fced/session.v4.jsonl.zstd",
+    "span_hours": 27.85,
+    "step_hours": 5.54,
+    "steps": 398,
+    "tool_calls": 458,
+    "tool_counts": {
+      "skill": 6,
+      "read": 9,
+      "bash": 234,
+      "cad_session": 2,
+      "cad_assembly": 67,
+      "cad_part": 61,
+      "cad_python": 18,
+      "cad_simulate": 5,
+      "cad_check": 2,
+      "cad_see": 12,
+      "read_image": 8,
+      "write": 7,
+      "edit": 17,
+      "cad_deliver": 9,
+      "ask_user_question": 1
+    },
+    "tokens": {
+      "input_uncached": 4777634,
+      "output": 511131,
+      "total": 134693502,
+      "total_per_step": 338426,
+      "uncached_per_step": 13288
+    },
+    "tool_errors": {
+      "timeout": 1,
+      "other": 2,
+      "invalid-input": 3,
+      "sealed-contract": 1
+    },
+    "timeouts": {
+      "count": 1,
+      "elapsed_minutes": 10.5,
+      "rows": [
+        {
+          "tool": "cad_assembly",
+          "turn": 1,
+          "step": 55,
+          "elapsed_min": 10.5,
+          "message": "Error: tool call timed out after 600000ms"
+        }
+      ]
+    },
+    "read_image": {
+      "calls": 8,
+      "unique": 8,
+      "top": [
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/planetary-reducer/cad-data/render/v045-iso.png",
+          "count": 1
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/planetary-reducer/cad-data/render/v045-iso section:y@0mm.png",
+          "count": 1
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/planetary-reducer/cad-data/render/v045-top section:z@34mm.png",
+          "count": 1
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/planetary-reducer/cad-data/render/v045-front section:y@0mm.png",
+          "count": 1
+        },
+        {
+          "path": "/home/songsenand/Project/ToyMarker/examples-next/planetary-reducer/cad-data/render/v045-top section:z@38mm.png",
+          "count": 1
+        }
+      ]
+    },
+    "harness_bash_calls": 113,
+    "cad_actions": {
+      "cad_assembly": {
+        "write": 29,
+        "datums": 9,
+        "check": 21,
+        "validate": 7,
+        "plan_paths": 1
+      },
+      "cad_see": {
+        "render": 9,
+        "review": 3
+      },
+      "cad_deliver": {
+        "audit": 5,
+        "defer": 3,
+        "preflight": 1
+      }
+    },
+    "turns": {
+      "1": {
+        "steps": 224,
+        "step_hours": 2.64,
+        "total_tokens_m": 76.7
+      },
+      "2": {
+        "steps": 3,
+        "step_hours": 0.01,
+        "total_tokens_m": 1.5
+      },
+      "3": {
+        "steps": 57,
+        "step_hours": 0.39,
+        "total_tokens_m": 16.9
+      },
+      "4": {
+        "steps": 114,
+        "step_hours": 2.5,
+        "total_tokens_m": 39.6
+      }
+    },
+    "llm_retries": {
+      "RATE_LIMIT": 4
+    },
+    "compactions": 1
+  }
+}
