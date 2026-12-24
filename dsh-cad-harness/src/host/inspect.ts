@@ -11,6 +11,10 @@ import { parseBinaryStl, boundingBox } from './mesh.ts';
 import { renderScadPng } from './compile.ts';
 import type { VersionStore } from './version.ts';
 import { displayStlPath } from './display-geometry.ts';
+import {
+  cameraBasis, compactViewPose, poseRenderSize, scadModelMatrix, viewPoseFrom,
+  type SectionKeep, type SectionPlaneFacts, type Vec3, type ViewPose,
+} from '../shared/view-pose.ts';
 
 export interface MeasureReport {
   versionId: string;
@@ -386,18 +390,28 @@ const VIEW_ROTATIONS: Record<ViewName, [number, number, number]> = {
  * letting `atMm` win) keeps `render` consistent with `cad_inspect measure`,
  * which already takes `atMm` for the same cut.
  */
+export interface SectionPlaneCut {
+  normal: Vec3;
+  pointMm: Vec3;
+  keep: SectionKeep;
+}
+
 export interface SectionCut {
-  axis: 'x' | 'y' | 'z';
+  axis?: 'x' | 'y' | 'z';
   /** 0..1 of the bounding box along the axis; optional when atMm is given. */
   fraction?: number;
   /** Absolute mm along the axis; wins over fraction. */
   atMm?: number;
+  /** A free plane: normal, a point on it, and which half-space to keep. Wins over axis. */
+  plane?: SectionPlaneCut;
 }
+
+export type AxialSectionCut = { axis: 'x' | 'y' | 'z'; fraction?: number; atMm?: number };
 
 /** Resolve a cut to the 0..1 fraction the renderer needs (clamped to the box). */
 export function sectionFraction(
   bb: { min: readonly number[]; max: readonly number[] },
-  section: SectionCut,
+  section: AxialSectionCut,
 ): number {
   const i = { x: 0, y: 1, z: 2 }[section.axis];
   const min = bb.min[i]!;
@@ -408,6 +422,69 @@ export function sectionFraction(
   return Math.min(1, Math.max(0, raw));
 }
 
+export interface ResolvedSection {
+  /** The world plane actually cut, with the half-space to keep. */
+  plane: SectionPlaneFacts;
+  /** Present for the legacy axis form, so the review record keeps its fraction. */
+  axis?: { axis: 'x' | 'y' | 'z'; fraction: number };
+  label: string;
+}
+
+/**
+ * The one place a caller's section becomes a plane. An axis cut keeps the
+ * positive side of its +axis normal (the historical `render_part` behaviour);
+ * a plane cut keeps the half-space its `keep` names.
+ */
+export function resolveSectionCut(
+  bb: { min: readonly number[]; max: readonly number[] },
+  section: SectionCut,
+): ResolvedSection {
+  if (section.plane) {
+    const p = section.plane;
+    const normal = p.normal;
+    if (!Array.isArray(normal) || normal.length !== 3 || normal.some((v) => !Number.isFinite(v))) {
+      throw new Error('section.plane.normal must be 3 finite numbers');
+    }
+    if (!Array.isArray(p.pointMm) || p.pointMm.length !== 3 || p.pointMm.some((v) => !Number.isFinite(v))) {
+      throw new Error('section.plane.pointMm must be 3 finite numbers');
+    }
+    if (p.keep !== 'positive' && p.keep !== 'negative') {
+      throw new Error('section.plane.keep must be "positive" or "negative"');
+    }
+    const len = Math.hypot(normal[0], normal[1], normal[2]);
+    if (!Number.isFinite(len) || len < 1e-9) throw new Error('section.plane.normal must be a non-zero vector');
+    const plane: SectionPlaneFacts = {
+      normal: [normal[0] / len, normal[1] / len, normal[2] / len],
+      pointMm: [p.pointMm[0], p.pointMm[1], p.pointMm[2]],
+      keep: p.keep,
+    };
+    return {
+      plane,
+      label: `section:plane n=(${plane.normal.map((v) => +v.toFixed(4)).join(',')}) `
+        + `p=(${plane.pointMm.map((v) => +v.toFixed(3)).join(',')}) keep=${plane.keep}`,
+    };
+  }
+  if (!section.axis || !['x', 'y', 'z'].includes(section.axis)) {
+    throw new Error('section.axis must be x, y or z unless section.plane is given');
+  }
+  if (section.fraction === undefined && section.atMm === undefined) {
+    throw new Error('section needs fraction (0..1) or atMm (mm)');
+  }
+  const axial: AxialSectionCut = { axis: section.axis, fraction: section.fraction, atMm: section.atMm };
+  const frac = sectionFraction(bb, axial);
+  const i = { x: 0, y: 1, z: 2 }[section.axis];
+  const cut = bb.min[i]! + (bb.max[i]! - bb.min[i]!) * frac;
+  const point: [number, number, number] = [0, 0, 0];
+  point[i] = cut;
+  const normal: [number, number, number] = [0, 0, 0];
+  normal[i] = 1;
+  return {
+    plane: { normal, pointMm: point, keep: 'positive' },
+    axis: { axis: section.axis, fraction: +frac.toFixed(6) },
+    label: `section:${section.axis}@${section.atMm !== undefined ? `${section.atMm}mm` : +frac.toFixed(6)}`,
+  };
+}
+
 export interface StlFrameOptions {
   view?: 'front' | 'side' | 'top' | 'iso';
   /** Custom camera rotation; overrides view preset. */
@@ -415,12 +492,60 @@ export interface StlFrameOptions {
   /** 1 = auto-fit; 2 = twice as close; 0.5 = half as close. */
   zoom?: number;
   imgSize?: number;
-  /** Cut the model along an axis: `fraction` (0..1 of bbox) or `atMm` (absolute). */
+  /** Cut the model along an axis or an arbitrary world plane. */
   section?: SectionCut;
+  /** Explicit camera pose from a viewport screenshot; wins over view/rotate/zoom. */
+  pose?: ViewPose;
 }
 
 export interface RenderPartRequest extends StlFrameOptions {
   versionId: string;
+}
+
+/** Row-major 4×4 matrix as SCAD multmatrix argument. */
+function scadMatrixStr(m: readonly (readonly number[])[]): string {
+  return `[${m.map((row) => `[${row.map((v) => Number(v.toFixed(6))).join(', ')}]`).join(', ')}]`;
+}
+
+function norm3(v: readonly number[]): [number, number, number] {
+  const len = Math.hypot(v[0]!, v[1]!, v[2]!) || 1;
+  return [v[0]! / len, v[1]! / len, v[2]! / len];
+}
+
+function cross3(a: readonly number[], b: readonly number[]): [number, number, number] {
+  return [
+    a[1]! * b[2]! - a[2]! * b[1]!,
+    a[2]! * b[0]! - a[0]! * b[2]!,
+    a[0]! * b[1]! - a[1]! * b[0]!,
+  ];
+}
+
+/**
+ * A finite half-space cube for a section plane. The cube's local +Z is the
+ * kept normal, its centre sits half a cube along that normal from the plane,
+ * so its n-range is [0, BIG] over the plane — the kept side. A negative keep
+ * negates the normal and therefore keeps the other half.
+ */
+function halfSpaceScad(plane: SectionPlaneFacts, big: number): string {
+  const sign = plane.keep === 'negative' ? -1 : 1;
+  const n: [number, number, number] = [
+    plane.normal[0] * sign, plane.normal[1] * sign, plane.normal[2] * sign,
+  ];
+  const helper: [number, number, number] = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const u = norm3(cross3(helper, n));
+  const v = norm3(cross3(n, u));
+  const center = [
+    plane.pointMm[0] + n[0] * (big / 2),
+    plane.pointMm[1] + n[1] * (big / 2),
+    plane.pointMm[2] + n[2] * (big / 2),
+  ];
+  const m = [
+    [u[0], v[0], n[0], center[0]],
+    [u[1], v[1], n[1], center[1]],
+    [u[2], v[2], n[2], center[2]],
+    [0, 0, 0, 1],
+  ];
+  return `multmatrix(${scadMatrixStr(m)}) cube([${big}, ${big}, ${big}], center=true);`;
 }
 
 /**
@@ -432,6 +557,12 @@ export interface RenderPartRequest extends StlFrameOptions {
  * single line of SCAD. It is also why historical versions still render after
  * their source has been superseded.
  *
+ * A `pose` is a viewport camera, not a preset: the model is transformed into
+ * the pose's view frame and the camera is held at canonical top view, which is
+ * how an arbitrary up/roll survives OpenSCAD's Euler-only gimbal. A `section`
+ * is kept as a world half-space, so the same plane works with or without a
+ * pose.
+ *
  * Scratch files live in a temp directory, not in the version directory: a
  * read-only view of a version must not litter it (`inspect_*.scad` used to
  * accumulate there, one pair per render).
@@ -440,49 +571,71 @@ export async function renderStlFramePng(
   stlPath: string,
   opts: StlFrameOptions,
   stem = 'frame',
-): Promise<{ png: Uint8Array; label: string }> {
+): Promise<{
+  png: Uint8Array;
+  label: string;
+  section?: { axis: 'x' | 'y' | 'z'; fraction: number };
+  plane?: SectionPlaneFacts;
+  pose?: ViewPose;
+}> {
   // Read once: an imported STL can be tens of megabytes, and the original
   // implementation re-read it for every bbox it needed.
   const stlBytes = await readFile(stlPath); // throws if missing
   const bb = boundingBox(parseBinaryStl(stlBytes));
   const dir = await mkdtemp(join(tmpdir(), 'cad-frame-'));
   try {
-    const lines = [`import("${stlPath}");`];
-    let resolvedSection: { axis: 'x' | 'y' | 'z'; fraction: number } | undefined;
-    if (opts.section) {
-      const axisIdx = { x: 0, y: 1, z: 2 }[opts.section.axis];
-      if (opts.section.fraction === undefined && opts.section.atMm === undefined) {
-        throw new Error('section needs fraction (0..1) or atMm (mm)');
-      }
-      // The cut plane is resolved against the model's own bounding box so an
-      // absolute coordinate and a fraction describe the same plane.
-      const frac = sectionFraction(bb, opts.section);
-      resolvedSection = { axis: opts.section.axis, fraction: +frac.toFixed(6) };
-      const cut = bb.min[axisIdx]! + (bb.max[axisIdx]! - bb.min[axisIdx]!) * frac;
-      const BIG = Math.max(...bb.max.map((v, i) => Math.abs(v - bb.min[i]!))) * 10 + 100;
-      const center = [0, 1, 2].map((i) => (i === axisIdx ? cut + BIG / 2 : 0));
-      const sizes = [0, 1, 2].map(() => BIG);
-      lines[0] = `intersection() { import("${stlPath}"); translate([${center.map((v) => v.toFixed(3)).join(',')}]) cube([${sizes.join(',')}], center=true); }`;
+    const pose = opts.pose ? viewPoseFrom(opts.pose) : undefined;
+    const resolved = opts.section ? resolveSectionCut(bb, opts.section) : undefined;
+    const diagonal = Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
+    let body = `import("${stlPath}");`;
+    if (resolved) {
+      const big = Math.max(
+        ...bb.min.map((v) => Math.abs(v)),
+        ...bb.max.map((v) => Math.abs(v)),
+        diagonal,
+      ) * 10 + 100;
+      body = `intersection() {\n  import("${stlPath}");\n  ${halfSpaceScad(resolved.plane, big)}\n}`;
     }
     const scadPath = join(dir, `${stem}.scad`);
-    await writeFile(scadPath, lines.join('\n'), 'utf8');
+    await writeFile(scadPath, pose
+      ? `multmatrix(${scadMatrixStr(scadModelMatrix(pose))}) ${body}\n`
+      : `${body}\n`, 'utf8');
 
-    const rotate = opts.rotate ?? VIEW_ROTATIONS[opts.view ?? 'iso']!;
-    const diagonal = Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
     const pngPath = join(dir, `${stem}.png`);
-    const ok = await renderScadPng(scadPath, pngPath, {
-      rotate,
-      zoom: opts.zoom,
-      imgSize: opts.imgSize,
-      target: [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2],
-      modelDiagonal: diagonal,
-    });
+    const center: [number, number, number] = [
+      (bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2,
+    ];
+    const poseSize = pose ? poseRenderSize(pose, opts.imgSize ?? 512) : undefined;
+    const renderOpts = pose
+      ? {
+        rotate: [0, 0, 0] as [number, number, number],
+        target: [0, 0, 0] as [number, number, number],
+        distance: cameraBasis(pose).distance,
+        projection: pose.projection,
+        imgWidth: poseSize!.width,
+        imgHeight: poseSize!.height,
+      }
+      : {
+        rotate: opts.rotate ?? VIEW_ROTATIONS[opts.view ?? 'iso']!,
+        zoom: opts.zoom,
+        imgSize: opts.imgSize,
+        target: center,
+        modelDiagonal: diagonal,
+      };
+    const ok = await renderScadPng(scadPath, pngPath, renderOpts);
     if (!ok) throw new Error(`render failed for ${stlPath}`);
-    const sectionLabel = resolvedSection
-      ? ` section:${resolvedSection.axis}@${opts.section?.atMm !== undefined ? `${opts.section.atMm}mm` : resolvedSection.fraction}`
-      : '';
-    const label = `${opts.rotate ? `rot(${opts.rotate.join(',')})` : (opts.view ?? 'iso')}${opts.zoom && opts.zoom !== 1 ? ` zoom×${opts.zoom}` : ''}${sectionLabel}`;
-    return { png: await readFile(pngPath), label, ...(resolvedSection ? { section: resolvedSection } : {}) };
+    const sectionLabel = resolved ? ` ${resolved.label}` : '';
+    const viewLabel = pose
+      ? `pose ${compactViewPose(pose)}`
+      : `${opts.rotate ? `rot(${opts.rotate.join(',')})` : (opts.view ?? 'iso')}${opts.zoom && opts.zoom !== 1 ? ` zoom×${opts.zoom}` : ''}`;
+    const label = `${viewLabel}${sectionLabel}`;
+    return {
+      png: await readFile(pngPath),
+      label,
+      ...(resolved?.axis ? { section: resolved.axis } : {}),
+      ...(resolved ? { plane: resolved.plane } : {}),
+      ...(pose ? { pose } : {}),
+    };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -510,7 +663,13 @@ export async function renderVersionFrame(
   store: VersionStore,
   req: RenderPartRequest,
   outName: string,
-): Promise<{ png: Uint8Array; label: string; section?: { axis: 'x' | 'y' | 'z'; fraction: number } }> {
+): Promise<{
+  png: Uint8Array;
+  label: string;
+  section?: { axis: 'x' | 'y' | 'z'; fraction: number };
+  plane?: SectionPlaneFacts;
+  pose?: ViewPose;
+}> {
   // Display always uses the library visual LOD; contract geometry stays fit.
   const stlPath = await displayStlPath(store, req.versionId);
   return renderStlFramePng(stlPath, req, `inspect_${outName}`);

@@ -38,7 +38,8 @@ import {
 import { groundPadding, type BenchGroundLayout, type BenchTable } from './contract-bench';
 import { disposeAssemblyTable, makeAssemblyTable } from './assembly-table';
 import { sharedMeshCache } from './mesh-cache';
-import type { ShotFrame } from './shot-caption';
+import type { ShotFrame, ShotStateFacts, ShotStateCallback } from './shot-caption';
+import { captureAxisSectionPlane, captureViewPose } from './view-pose-capture';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
 // The button primitive, aliased: this module has its own legacy `btn(active, color)`
 // style helper for the transport row, and the two must not be confused.
@@ -1058,7 +1059,7 @@ export function MotionPlaybackView(props: {
   onPickBackground?: (id: string | null) => void;
   /** part name → #rrggbb from the assembly manifest (identity, not decoration). */
   partColors?: Record<string, string>;
-  onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
+  onScreenshot?: ShotStateCallback;
   /** Export service for the details 「导出」 tab; the viewport bar no longer has export controls. */
   exportApiRef?: React.MutableRefObject<PlaybackExportApi | null>;
 }): React.ReactElement {
@@ -1566,13 +1567,25 @@ export function MotionPlaybackView(props: {
   /** One screenshot action, shared by the viewport chip and the save path. */
   const takeShot = () => {
     if (!props.onScreenshot || !traj) return;
+    const canvas = captureFrame();
+    const state: ShotStateFacts = {};
+    const handle = sceneRef.current;
+    if (handle) {
+      state.view = captureViewPose({ camera: handle.camera, controls: handle.controls }, canvas);
+      if (section.on && handle.bounds) {
+        state.section = captureAxisSectionPlane(handle.bounds, section.axis, section.frac, section.flip);
+      }
+    }
+    if (hiddenParts.size) state.hiddenParts = [...hiddenParts];
+    if (boxes.length) state.annotations = boxes.length;
     props.onScreenshot(
-      captureFrame(),
+      canvas,
       isMotion ? tr('playback.motionReplay', { time: t.toFixed(2) }) : tr('playback.physicsReplay', { time: t.toFixed(2) }),
       // The caption needs the exact frame, not just the rounded t it prints: the
       // frame index is what survives a same-t collision.
       { index: frameIdx + 1, total: nFrames, timeSec: t, events: traj.trajectory.events,
         stepSec: nFrames > 1 ? traj.trajectory.times[1]! - traj.trajectory.times[0]! : 0 },
+      state,
     );
   };
   const takeSave = () => {
@@ -1951,7 +1964,7 @@ export function FluidPlaybackView(props: {
   backgroundId?: string | null;
   /** Pick a ground preset; the panel owns the choice and its persistence. */
   onPickBackground?: (id: string | null) => void;
-  onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
+  onScreenshot?: ShotStateCallback;
 }): React.ReactElement {
   const [manifest, setManifest] = useState<FluidManifest | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -2240,10 +2253,16 @@ export function FluidPlaybackView(props: {
     : null;
 
   const takeFluidShot = (): void => {
-    if (!props.onScreenshot || !sceneRef.current) return;
-    props.onScreenshot(sceneRef.current.renderer.domElement, tr('playback.fluidShot', { time: entry.timeSec }),
+    const handle = sceneRef.current;
+    if (!props.onScreenshot || !handle) return;
+    const canvas = handle.renderer.domElement;
+    const state: ShotStateFacts = {
+      view: captureViewPose({ camera: handle.camera, controls: handle.controls }, canvas),
+    };
+    props.onScreenshot(canvas, tr('playback.fluidShot', { time: entry.timeSec }),
       { index: frameIdx + 1, total: manifest.frames.length, timeSec: entry.timeSec,
-        stepSec: manifest.frames.length > 1 ? manifest.frames[1]!.timeSec - manifest.frames[0]!.timeSec : 0 });
+        stepSec: manifest.frames.length > 1 ? manifest.frames[1]!.timeSec - manifest.frames[0]!.timeSec : 0 },
+      state);
   };
   const takeFluidSave = (): void => {
     if (!sceneRef.current) return;
@@ -2371,7 +2390,7 @@ export function PartsPreview(props: {
   retired?: number;
   /** Extra viewport-rail controls (e.g. the back-to-part button). */
   extraControls?: React.ReactNode[];
-  onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
+  onScreenshot?: ShotStateCallback;
 }): React.ReactElement {
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(0);
@@ -2800,9 +2819,27 @@ export function PartsPreview(props: {
     }, tr('ui.parts.label')) : null;
 
   const takeStaticShot = (): void => {
-    if (!props.onScreenshot || !sceneRef.current) return;
-    props.onScreenshot(sceneRef.current.renderer.domElement,
-      explode ? tr('playback.explodeShot', { pct: explodePct }) : (props.shotLabel ?? tr('playback.staticShot')));
+    const handle = sceneRef.current;
+    if (!props.onScreenshot || !handle) return;
+    const canvas = handle.renderer.domElement;
+    const state: ShotStateFacts = {
+      view: captureViewPose({ camera: handle.camera, controls: handle.controls }, canvas),
+    };
+    const hiddenNames = [...hiddenParts]
+      .map((index) => props.parts[index]?.name)
+      .filter((name): name is string => typeof name === 'string' && name.length > 0);
+    if (hiddenNames.length) state.hiddenParts = hiddenNames;
+    if (isolated !== null) {
+      const part = props.parts[isolated];
+      if (part?.name) state.isolated = part.name;
+    }
+    if (explode) state.explodePct = explodePct;
+    props.onScreenshot(
+      canvas,
+      explode ? tr('playback.explodeShot', { pct: explodePct }) : (props.shotLabel ?? tr('playback.staticShot')),
+      undefined,
+      state,
+    );
   };
   const takeStaticSave = (): void => {
     if (!sceneRef.current) return;
@@ -3647,7 +3684,7 @@ export function AssemblyPlaybackView(props: {
   ground?: BenchGroundLayout | null;
   /** Caption/filename for the screenshot chip. */
   shotLabel?: string;
-  onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
+  onScreenshot?: ShotStateCallback;
   /** Toggle back to the 契约和装配 bench (the same 装配 chip is the exit). */
   onToggleAssembly?: () => void;
 }): React.ReactElement {
@@ -4262,7 +4299,12 @@ export function AssemblyPlaybackView(props: {
   // never a dead end. Both capture actions keep their slot while loading.
   const takeAssemblyShot = (): void => {
     const h = sceneRef.current;
-    if (h) props.onScreenshot?.(h.renderer.domElement, props.shotLabel ?? tr('playback.staticShot'));
+    if (!h) return;
+    const canvas = h.renderer.domElement;
+    const state: ShotStateFacts = {
+      view: captureViewPose({ camera: h.camera, controls: h.controls }, canvas),
+    };
+    props.onScreenshot?.(canvas, props.shotLabel ?? tr('playback.staticShot'), undefined, state);
   };
   const takeAssemblySave = (): void => {
     const h = sceneRef.current;
@@ -4690,7 +4732,7 @@ export function StaticPartsView(props: {
   background?: string;
   /** part name → #rrggbb from the assembly manifest (identity, not decoration). */
   partColors?: Record<string, string>;
-  onScreenshot?: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => void;
+  onScreenshot?: ShotStateCallback;
 }): React.ReactElement {
   const specs: PartSpec[] = props.parts.map((name, i) => {
     const place = props.placements?.[name];

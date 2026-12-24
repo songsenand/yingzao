@@ -1,4 +1,5 @@
 import { t as tr } from './i18n.ts';
+import { compactSectionPlane, compactViewPose, type SectionPlaneFacts, type ViewPose } from '../shared/view-pose.ts';
 // Captions for panel screenshots: the text that rides with the image.
 //
 // Two subjects, one rule — the caption must name what the picture IS, because
@@ -47,6 +48,28 @@ export type CaptionRun = Pick<RunProduct, 'id' | 'sourceVersionIds'> & {
   staleVersionIds?: readonly string[];
 };
 
+/**
+ * Viewport state that changes the pixels but cannot be read from them. All
+ * fields are optional: a caption without them stays exactly as before, and
+ * only facts that are actually on are printed.
+ */
+export interface ShotStateFacts {
+  view?: ViewPose;
+  section?: SectionPlaneFacts;
+  hiddenParts?: readonly string[];
+  isolated?: string | null;
+  explodePct?: number;
+  annotations?: number;
+}
+
+/** The one callback shape every viewport uses for a screenshot. */
+export type ShotStateCallback = (
+  canvas: HTMLCanvasElement,
+  label: string,
+  frame?: ShotFrame,
+  state?: ShotStateFacts,
+) => void;
+
 /** Exact-enough for float event times; no window games. */
 const EVENT_EPS_SEC = 1e-6;
 /** More than this and the caption becomes a transcript, not an identity. */
@@ -59,7 +82,7 @@ const MAX_EVENT_CHARS = 40;
  * checkable (provenance + the event it depicts). No bbox: a replay's geometry
  * is posed per frame, and the only bbox in reach belonged to another view.
  */
-export function runShotCaption(run: CaptionRun, label: string, frame?: ShotFrame): string {
+export function runShotCaption(run: CaptionRun, label: string, frame?: ShotFrame, state?: ShotStateFacts): string {
   const head = tr('ui.caption.runHead', { id: run.id, title: run.title, label });
   const facts: string[] = [];
   if (frame) {
@@ -77,6 +100,7 @@ export function runShotCaption(run: CaptionRun, label: string, frame?: ShotFrame
   const versions = [...new Set(run.sourceVersionIds.filter(Boolean))];
   if (versions.length) facts.push(tr('ui.caption.geometry', { versions: versions.join(' + ') }));
   if (run.staleVersionIds?.length) facts.push(tr('ui.caption.sourceStale'));
+  facts.push(...shotStateFacts(state));
   return tr('ui.caption.head', { head }) + (facts.length ? `\n${facts.join(' · ')}` : '');
 }
 
@@ -102,22 +126,18 @@ export interface PartShotFacts {
   label: string;
   bboxMm?: readonly number[];
   /**
-   * The cut a reader would otherwise have to guess. `axis` + `keepPct` is the axis
-   * cut; `plane` (U20) carries the normal and the point, because an oblique cut
-   * cannot be described by an axis name and "the picture" alone does not say which
-   * half was removed.
+   * The cut as the world plane it really is. The panel's axis and view modes both
+   * end in a plane + keep side; an axis name cannot say which half was removed and
+   * a percentage is not a coordinate.
    */
-  /**
-   * `view` (U20 revision): the cut is parallel to the camera at the moment it was
-   * frozen, and only its depth is a user choice — so the caption names the mode and
-   * the depth, not an azimuth/elevation a reader could never reproduce.
-   */
-  section?: {
-    axis: string;
-    keepPct: number;
-    mode?: 'axis' | 'view';
-    plane?: { normal: readonly number[]; pointMm: readonly number[]; keep: 'negative' | 'positive'; depthPct?: number };
-  };
+  section?: SectionPlaneFacts;
+  /** The camera that produced this picture (eye/target/up + projection). */
+  view?: ViewPose;
+  /** Parts the view deliberately hides / the one part it isolates (machine views). */
+  hiddenParts?: readonly string[];
+  isolated?: string | null;
+  /** Exploded-view percentage when the explode is on. */
+  explodePct?: number;
   measureMm?: { dist: number; a: readonly number[]; b: readonly number[] };
   /** U15: named measurements (one line per entry) — they travel with the picture. */
   measurementLines?: readonly string[];
@@ -150,18 +170,9 @@ export function partShotCaption(f: PartShotFacts): string {
   head.push(f.label);
   const facts: string[] = [];
   if (f.bboxMm) facts.push(tr('ui.caption.bbox', { values: f.bboxMm.map(round3).join(' × ') }));
-  if (f.section) {
-    if (f.section.mode === 'view' || f.section.plane) {
-      const plane = f.section.plane;
-      facts.push(tr('ui.caption.sectionView', {
-        depth: Math.round((plane?.depthPct ?? f.section.keepPct) * 100),
-        normal: plane ? plane.normal.map(round3).join(', ') : '—',
-        side: plane?.keep ?? 'negative',
-      }));
-    } else {
-      facts.push(tr('ui.caption.section', { axis: f.section.axis, keep: Math.round(f.section.keepPct * 100) }));
-    }
-  }
+  if (f.view) facts.push(tr('ui.caption.view', { pose: compactViewPose(f.view) }));
+  if (f.section) facts.push(tr('ui.caption.sectionPlane', { plane: compactSectionPlane(f.section) }));
+  facts.push(...shotVisibilityFacts(f));
   if (f.measurementLines?.length) {
     facts.push(tr('ui.caption.measureList', { list: f.measurementLines.join(' · ') }));
   }
@@ -169,12 +180,34 @@ export function partShotCaption(f: PartShotFacts): string {
     facts.push(tr('ui.caption.measure', { dist: f.measureMm.dist.toFixed(2), a: f.measureMm.a.map((n) => n.toFixed(1)).join(', '), b: f.measureMm.b.map((n) => n.toFixed(1)).join(', ') }));
   }
   if (f.thicknessMm !== undefined) facts.push(tr('ui.caption.thickness', { value: f.thicknessMm.toFixed(2) }));
-  if (f.annotations) facts.push(tr('ui.caption.annotations', { count: f.annotations }));
   if (f.heatLegend) facts.push(tr('ui.caption.heat', { legend: f.heatLegend }));
   if (f.compare) {
     facts.push(tr('ui.caption.compare', { blue: f.compare.blue.role, blueId: f.compare.blue.id, orange: f.compare.orange.role, orangeId: f.compare.orange.id }));
   }
   return tr('ui.caption.head', { head: head.join(' · ') }) + (facts.length ? `\n${facts.join(' · ')}` : '');
+}
+
+/** Facts that change pixels but are not readable from them. Empty when absent. */
+function shotStateFacts(f: ShotStateFacts | undefined): string[] {
+  if (!f) return [];
+  const facts: string[] = [];
+  if (f.view) facts.push(tr('ui.caption.view', { pose: compactViewPose(f.view) }));
+  if (f.section) facts.push(tr('ui.caption.sectionPlane', { plane: compactSectionPlane(f.section) }));
+  facts.push(...shotVisibilityFacts(f));
+  return facts;
+}
+
+function shotVisibilityFacts(f: Pick<ShotStateFacts, 'hiddenParts' | 'isolated' | 'explodePct' | 'annotations'>): string[] {
+  const facts: string[] = [];
+  if (f.hiddenParts?.length) {
+    const names = f.hiddenParts.slice(0, 8).map((n) => clip(n));
+    const more = f.hiddenParts.length > 8 ? ` … (+${f.hiddenParts.length - 8})` : '';
+    facts.push(tr('ui.caption.hidden', { parts: names.join(', ') + more }));
+  }
+  if (f.isolated) facts.push(tr('ui.caption.isolated', { part: clip(f.isolated) }));
+  if (f.explodePct !== undefined) facts.push(tr('ui.caption.explode', { pct: Math.round(f.explodePct) }));
+  if (f.annotations) facts.push(tr('ui.caption.annotations', { count: f.annotations }));
+  return facts;
 }
 
 function round3(v: number): number {

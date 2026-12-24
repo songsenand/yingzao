@@ -34,6 +34,8 @@ import { disposeAssemblyTable, makeAssemblyTable } from './assembly-table';
 import { ViewportOverlay } from './overlay';
 import { cameraUpFor, viewDirection, type AxisSnap, type StandardView } from './view-orientation';
 import { t as tr } from './i18n.ts';
+import type { ShotStateCallback, ShotStateFacts } from './shot-caption';
+import { captureViewPose } from './view-pose-capture';
 import { SCENE, T } from './tokens.ts';
 import { btn } from './controls.ts';
 import { ViewportRightRail } from './viewport-rail.tsx';
@@ -184,7 +186,7 @@ export function ContractBench(props: {
   shotLabel: string;
   /** Filename identity for 存图; the caller owns it (usually the check run id). */
   fileBase?: string;
-  onScreenshot?: (canvas: HTMLCanvasElement, label: string) => void;
+  onScreenshot?: ShotStateCallback;
   /** Current ground preset, so the bench keeps the same 视图 / 背景 rail as the machine preview. */
   backgroundId?: string | null;
   onPickBackground?: (id: string | null) => void;
@@ -674,7 +676,11 @@ export function ContractBench(props: {
   const shot = (): void => {
     const st = liveRef.current;
     if (!st || !propsRef.current.onScreenshot) return;
-    propsRef.current.onScreenshot(st.handle.renderer.domElement, propsRef.current.shotLabel);
+    const canvas = st.handle.renderer.domElement;
+    const state: ShotStateFacts = {
+      view: captureViewPose({ camera: st.handle.camera, controls: st.handle.controls }, canvas),
+    };
+    propsRef.current.onScreenshot(canvas, propsRef.current.shotLabel, undefined, state);
   };
   const saveShot = (): void => {
     const st = liveRef.current;

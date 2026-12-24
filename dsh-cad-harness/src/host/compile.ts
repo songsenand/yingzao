@@ -385,6 +385,13 @@ export interface PngRenderOptions {
   target?: [number, number, number];
   /** Model bounding-box diagonal — required with target to compute distance. */
   modelDiagonal?: number;
+  /** Explicit camera distance (pose renders); wins over modelDiagonal/zoom. */
+  distance?: number;
+  /** Image width/height; imgWidth defaults to imgSize. */
+  imgWidth?: number;
+  imgHeight?: number;
+  /** Projection: perspective (default) or orthographic. */
+  projection?: 'persp' | 'ortho';
   /** Pixel size (default 512). */
   imgSize?: number;
   /** Colorscheme (default Tomorrow). */
@@ -409,14 +416,19 @@ export async function renderScadPng(
   onDiagnostics?: (text: string) => void,
 ): Promise<boolean> {
   const args: string[] = ['-o', pngPath];
-  if (opts.target && opts.modelDiagonal) {
+  if (opts.target && opts.distance !== undefined) {
+    args.push(`--camera=${opts.target.join(',')},${opts.rotate.join(',')},${Number(opts.distance).toFixed(3)}`);
+  } else if (opts.target && opts.modelDiagonal) {
     const dist = ((opts.modelDiagonal * 1.8) / (opts.zoom && opts.zoom > 0 ? opts.zoom : 1)).toFixed(3);
     args.push(`--camera=${opts.target.join(',')},${opts.rotate.join(',')},${dist}`);
   } else {
     args.push(`--camera=0,0,0,${opts.rotate.join(',')},0`, '--viewall', '--autocenter');
   }
-  args.push(`--imgsize=${opts.imgSize ?? IMG_SIZE},${opts.imgSize ?? IMG_SIZE}`,
-    '--projection=p', `--colorscheme=${opts.colorscheme ?? 'Tomorrow'}`, scadPath);
+  const width = Math.max(16, Math.round(opts.imgWidth ?? opts.imgSize ?? IMG_SIZE));
+  const height = Math.max(16, Math.round(opts.imgHeight ?? opts.imgSize ?? IMG_SIZE));
+  args.push(`--imgsize=${width},${height}`,
+    `--projection=${opts.projection === 'ortho' ? 'o' : 'p'}`,
+    `--colorscheme=${opts.colorscheme ?? 'Tomorrow'}`, scadPath);
   const { bin, extra } = await resolveBinary();
   const full = [...extra, ...args];
   const display = await ensureDisplay();

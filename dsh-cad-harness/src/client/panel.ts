@@ -23,7 +23,9 @@ import { sharedMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { measureNormalThickness } from './thickness';
 import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec, type PlaybackExportApi } from './playback';
-import { partShotCaption, runShotCaption, type ShotFrame } from './shot-caption';
+import { partShotCaption, runShotCaption, type ShotFrame, type ShotStateFacts } from './shot-caption';
+import { captureViewPose } from './view-pose-capture';
+import { compactSectionPlane, compactViewPose, normalizedSectionPlane, renderViewCall, type SectionPlaneFacts, type ViewPose } from '../shared/view-pose';
 import { downloadName } from '../shared/download-name';
 import { simulationCoverage } from '../shared/sim-coverage';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
@@ -2422,7 +2424,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         // distance is the zoom), and the orthographic twin copies its pose. That
         // avoids tearing down the controls on every projection toggle — the
         // interaction model does not change, only how the scene is projected.
-        versionSceneRef.current = { camera, focus: center.clone() };
+        versionSceneRef.current = { camera, focus: center.clone(), controls };
         const applyProjection = (mode: 'persp' | 'ortho') => {
           active = mode === 'ortho' ? ortho : camera;
           syncOrtho();
@@ -2647,6 +2649,10 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     noteOverride?: string;
     /** Set when the capture came from a NON-latest version (DESIGN §20). */
     stale?: { version: string; latest: string };
+    /** Camera pose and plane at capture time, for the copy-view call. */
+    view?: ViewPose;
+    section?: SectionPlaneFacts;
+    versionId?: string;
   } | null>(null);
   /**
    * Mode instructions ("click a surface", "pick two faces") stay in the
@@ -3300,13 +3306,37 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     return out;
   };
 
+  /** The part viewport's WebGL canvas (for the current image aspect). */
+  const viewportCanvas = (): HTMLCanvasElement | null => {
+    const mount = mountRef.current as unknown as { __renderer?: THREE.WebGLRenderer } | null;
+    return mount?.__renderer?.domElement ?? null;
+  };
+  const partViewPose = (): ViewPose | undefined => {
+    const scene = versionSceneRef.current;
+    const canvas = viewportCanvas();
+    if (!scene?.controls || !canvas) return undefined;
+    try { return captureViewPose({ camera: scene.camera, controls: scene.controls }, canvas); } catch { return undefined; }
+  };
+  const partSectionPlane = (): SectionPlaneFacts | undefined => {
+    if (!section) return undefined;
+    const box = (meshRef.current?.geometry as THREE.BufferGeometry | undefined)?.boundingBox;
+    if (!box) return undefined;
+    const clipState: ClipState = {
+      on: true, mode: sectionMode, pos: sectionPos, axis: sectionAxis,
+      normal: sectionViewNormal, keepNegative: sectionKeepNegative,
+    };
+    const plane = clipPlaneOf(clipState, box);
+    if (!plane) return undefined;
+    return normalizedSectionPlane(plane.normal, plane.pointMm, sectionKeepNegative ? 'negative' : 'positive');
+  };
+
   /**
    * The prompt text that rides beside the image. Kept to two short lines: what
    * was captured (so the agent can place it in its own history) and the facts
    * the panel already knows and the picture may not show unambiguously. The
    * image carries the geometry; the text carries the identity.
    */
-  const shotPrompt = (label: string, frame?: ShotFrame): string => {
+  const shotPrompt = (label: string, frame?: ShotFrame, state?: ShotStateFacts): string => {
     // A replay is a RUN, not a version: cite the run and the frame, and never
     // let the part viewport's facts describe it. `spec` used to survive the
     // switch (the scene builder returns before clearing it when there is no
@@ -3317,7 +3347,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         title: runTitle(run),
         sourceVersionIds: run.sourceVersionIds,
         staleVersionIds: run.staleVersionIds,
-      }, label, frame);
+      }, label, frame, state);
     }
     // A file's caption must not read like a version's: the image is the ONLY
     // handle the conversation has on it (there is no versionId to cite), so the
@@ -3331,6 +3361,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         facts.push(tr(fileMeta.unitsMm ? 'ui.auto.unitsFromFile' : 'ui.auto.unitsUnknown'));
         facts.push(fileMeta.solid ? tr('ui.auto.solid') : tr('ui.auto.shells', { count: fileMeta.shells }));
       }
+      if (state?.view) facts.push(tr('ui.caption.view', { pose: compactViewPose(state.view) }));
+      if (state?.section) facts.push(tr('ui.caption.sectionPlane', { plane: compactSectionPlane(state.section) }));
       if (annotations.length) facts.push(tr('ui.auto.annotations', { count: annotations.length }));
       return tr('ui.auto.shot', { head: head.join(' · ') }) + (facts.length ? `\n${facts.join(' · ')}` : '');
     }
@@ -3348,31 +3380,15 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       latestVersionId,
       label,
       bboxMm: spec?.size,
-      section: section
-        ? (sectionMode === 'axis'
-          ? { axis: sectionAxis, keepPct: sectionPos }
-          // An oblique cut has no axis name: record the plane itself, or the
-          // caption is a picture nobody can reproduce.
-          : {
-            axis: 'view',
-            keepPct: sectionPos,
-            mode: 'view' as const,
-            plane: {
-              normal: clipRef.current.normal,
-              depthPct: sectionPos,
-              pointMm: planePointFor(
-                (meshRef.current?.geometry as THREE.BufferGeometry | undefined)?.boundingBox,
-                clipRef.current.normal,
-                planeOffsetOf(sectionPos),
-              ),
-              keep: sectionKeepNegative ? 'negative' as const : 'positive' as const,
-            },
-          })
-        : undefined,
+      view: state?.view ?? (!machineStageActive ? partViewPose() : undefined),
+      section: state?.section ?? (!machineStageActive ? partSectionPlane() : undefined),
+      hiddenParts: state?.hiddenParts,
+      isolated: state?.isolated,
+      explodePct: state?.explodePct,
       measureMm: measure?.b ? { dist: measure.dist ?? 0, a: measure.a, b: measure.b } : undefined,
       measurementLines: measurements.length ? measurements.map((entry) => measurementSummary(entry)) : undefined,
       thicknessMm: thick ? thick.dist : undefined,
-      annotations: annotations.length,
+      annotations: state?.annotations ?? annotations.length,
       heatLegend: heat?.legend,
       compare: insetShown && version && ghostVersionId
         ? {
@@ -3524,15 +3540,42 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   };
 
   /** Capture and open the compose dialog — nothing is sent until the user confirms. */
-  const openShotDraft = (canvas: HTMLCanvasElement, label: string, noteOverride?: string, frame?: ShotFrame) => {
-    const auto = shotPrompt(label, frame);
+  const openShotDraft = (
+    canvas: HTMLCanvasElement,
+    label: string,
+    noteOverride?: string,
+    frame?: ShotFrame,
+    extra?: ShotStateFacts,
+  ) => {
+    // Read the pose once, at capture time. The draft, its caption and the
+    // copy-view call must describe the same instant; re-reading the camera
+    // when the dialog opens could describe a view the image does not show.
+    // Only the part viewport's own capture (no child-supplied state, no run or
+    // machine stage) may cite `version` as the subject of a copy-view call: a
+    // machine preview opened from a part page still has that part selected, and
+    // pairing its pose with the part's versionId would render the wrong subject.
+    const isPartViewport = extra === undefined && !run && !machineStageActive
+      && Boolean(version || kind === 'unregistered');
+    const view = extra?.view ?? (isPartViewport ? partViewPose() : undefined);
+    const sectionFacts = extra?.section ?? (isPartViewport ? partSectionPlane() : undefined);
+    const state: ShotStateFacts = {
+      ...extra,
+      ...(view ? { view } : {}),
+      ...(sectionFacts ? { section: sectionFacts } : {}),
+    };
+    const auto = shotPrompt(label, frame, state);
     // Capture-time staleness: a screenshot of an old revision that later gets
     // sent as "this is the part" is exactly the confusion the banner exists
     // for — carry the fact into the draft so the warning can follow the image.
     const stale = kind === 'part' && version && latestVersionId && versionId !== latestVersionId
       ? { version: version.id, latest: latestVersionId }
       : undefined;
-    setShotDraft({ canvas, url: canvas.toDataURL('image/png'), label, auto, text: noteOverride ?? '', noteOverride, stale });
+    setShotDraft({
+      canvas, url: canvas.toDataURL('image/png'), label, auto, text: noteOverride ?? '', noteOverride, stale,
+      ...(view ? { view } : {}),
+      ...(sectionFacts ? { section: sectionFacts } : {}),
+      ...(isPartViewport && version ? { versionId: version.id } : {}),
+    });
   };
 
   const onScreenshot = async () => {
@@ -3560,6 +3603,22 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     // Keep the user's words separate from the machine caption: ↻发 rebuilds
     // the same message instead of stacking a second "CAD 视口截图 — …" line.
     await pushToTray(d.canvas, d.label, d.auto, note, { userText: text });
+  };
+
+  /** Copy a ready-to-paste cad_see call that re-renders this exact view. */
+  const copyViewCall = async () => {
+    const d = shotDraft;
+    if (!d?.versionId || !d.view) {
+      setHint(tr('ui.shot.copyViewUnavailable'));
+      return;
+    }
+    const call = renderViewCall(d.versionId, d.view, d.section);
+    try {
+      await navigator.clipboard.writeText(call);
+      setHint(tr('ui.shot.copyViewDone'));
+    } catch {
+      setHint(tr('ui.shot.clipUnavailable'));
+    }
   };
 
   /** 只存托盘: park it, send later (or never) from the list. */
@@ -4725,7 +4784,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           background: bg.hex,
           shotLabel: runShotCaption(r, t('bench.entry')),
           fileBase: r.id,
-          onScreenshot: (canvas: HTMLCanvasElement, label: string) => openShotDraft(canvas, label),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
           backgroundId: bgChoice,
           onPickBackground: (id: string | null) => {
             setBgChoice(id);
@@ -6572,6 +6631,12 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             title: tr('ui.shot.parkTitle'),
             ...btn({ size: 'xs' }),
           }, tr('ui.shot.park')),
+          shotDraft.versionId && shotDraft.view && React.createElement('button', {
+            type: 'button', 'data-copy-view': '1',
+            onClick: () => void copyViewCall(),
+            title: tr('ui.shot.copyViewTitle'),
+            ...btn({ size: 'xs' }),
+          }, tr('ui.shot.copyView')),
           React.createElement('button', {
             type: 'button', onClick: () => setShotDraft(null),
             title: tr('ui.shot.discardTitle'), ...btn({ size: 'xs' }, {  marginLeft: 'auto' }),
@@ -6886,8 +6951,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         autoPlay: true,
         ground: benchGroundRef.current,
         shotLabel: runShotCaption(contractRuns[0]!, t('ui.machine.assembly')),
-        onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) =>
-          openShotDraft(canvas, label, undefined, frame),
+        onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) =>
+          openShotDraft(canvas, label, undefined, frame, state),
         onToggleAssembly: () => setContractAssembly(false),
       }),
       stageRun && (stageRun.kind === 'motion' || stageRun.kind === 'physics') && stageRun.hasGeometry &&
@@ -6901,7 +6966,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             if (id) saveBackgroundId(id); else clearBackgroundId();
           },
           partColors: partColors,
-          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
           exportApiRef: playbackExportRef,
         }),
       stageRun && stageRun.kind === 'fluid' &&
@@ -6914,7 +6979,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             setBgChoice(id);
             if (id) saveBackgroundId(id); else clearBackgroundId();
           },
-          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
         }),
       stageRun && stageRun.kind === 'assembly' && stageRun.hasGeometry &&
         React.createElement(StaticPartsView, {
@@ -6926,7 +6991,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           // a pile. Latent until now only because every corpus part so far was
           // modelled in world coordinates.
           placements: stageRun.placements,
-          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) => openShotDraft(canvas, label, undefined, frame),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
         }),
       // The contract as a place (DECISION-LOG 2026-12-15): a check run has no
       // geometry, so the stage used to be the document. The bench puts every
@@ -7116,8 +7181,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               onClick: () => setMachineStage(false),
               ...btn({ variant: 'chip', size: 'sm', strip: true }, { flex: 'none' }),
             }, tr('ui.machine.backToPart'))],
-            onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame) =>
-              openShotDraft(canvas, label, undefined, frame),
+            onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) =>
+              openShotDraft(canvas, label, undefined, frame, state),
           }),
     ),
   ),            // closes the panel's createElement (children resume below)

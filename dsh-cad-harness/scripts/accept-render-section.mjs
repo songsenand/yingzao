@@ -54,7 +54,22 @@ for (const tool of ['render_part', 'review_visual']) {
   check(Boolean(section), `${tool} declares a section object`);
   check(Boolean(section?.properties?.atMm), `${tool} accepts section.atMm`);
   check(section?.properties?.fraction?.required !== true, `${tool} no longer forces section.fraction`);
-  check(section?.properties?.axis, `${tool} still requires section.axis`);
+  check(section?.properties?.axis, `${tool} still names section.axis`);
+}
+
+console.log('--- pose and free-plane section are on render_part ---');
+{
+  const def = tools.get('render_part');
+  const pose = def?.parameters?.properties?.pose;
+  check(Boolean(pose), 'render_part declares a pose object');
+  check(pose?.properties?.eye && pose?.properties?.target && pose?.properties?.up,
+    'pose carries eye / target / up');
+  check(pose?.properties?.fovDeg && pose?.properties?.projection && pose?.properties?.aspect,
+    'pose carries fovDeg / projection / aspect');
+  const plane = sectionSchema('render_part')?.properties?.plane;
+  check(Boolean(plane), 'render_part section accepts a free plane');
+  check(Boolean(plane?.properties?.normal && plane?.properties?.pointMm && plane?.properties?.keep),
+    'the plane carries normal / pointMm / keep');
 }
 
 console.log('--- a section with neither field is refused with a fix ---');

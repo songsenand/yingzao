@@ -21,6 +21,8 @@ export interface OverlayScene {
   camera: THREE.Camera;
   /** World point the camera orbits; the scale bar is measured at that depth. */
   focus?: THREE.Vector3;
+  /** The live controls; `target` is the real look-at point (pan moves it). */
+  controls?: { target: THREE.Vector3 };
 }
 
 /** Very light plate under both corners: the model behind them is arbitrary. */

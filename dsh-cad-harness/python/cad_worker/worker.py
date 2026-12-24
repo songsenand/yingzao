@@ -100,6 +100,7 @@ OPS = [
     "measure_thickness",
     "list_features",
     "measure_section",
+    "section_parts",
     "passage_bottleneck",
     "measure_extent",
     "measure_angle",
@@ -10734,6 +10735,195 @@ def op_retention(params: dict) -> dict:
     }
 
 
+_SECTION_WORLD_AXIS = {"x": 0, "y": 1, "z": 2}
+_SECTION_UV_AXES = {"x": (1, 2), "y": (0, 2), "z": (0, 1)}
+
+
+def _section_placed_mesh(path: str, transform):
+    """Load one STL and place it exactly like the manifest affine says.
+
+    matrix (rightmost) → matrixTranslate → rotate (XYZ degrees, OpenSCAD Rz·Ry·Rx)
+    → translate. `trimesh` is used instead of Manifold on purpose: a section is
+    geometry of a *surface*; a part whose STL is not watertight can still be
+    sectioned, and refusing it would hide the target the caller is after.
+    """
+    import math
+
+    import numpy as np
+    import trimesh
+
+    mesh = trimesh.load(path, force="mesh", process=False)
+    tr = transform or {}
+    T = np.eye(4)
+    if tr.get("matrix") is not None:
+        M = np.eye(4)
+        M[:3, :3] = np.asarray(tr["matrix"], dtype=np.float64)
+        T = M @ T
+    if tr.get("matrixTranslate") is not None:
+        A = np.eye(4)
+        A[:3, 3] = np.asarray(tr["matrixTranslate"], dtype=np.float64)
+        T = A @ T
+    if tr.get("rotate"):
+        rx, ry, rz = [math.radians(float(v)) for v in tr["rotate"]]
+        Rx = np.array([[1, 0, 0], [0, math.cos(rx), -math.sin(rx)], [0, math.sin(rx), math.cos(rx)]])
+        Ry = np.array([[math.cos(ry), 0, math.sin(ry)], [0, 1, 0], [-math.sin(ry), 0, math.cos(ry)]])
+        Rz = np.array([[math.cos(rz), -math.sin(rz), 0], [math.sin(rz), math.cos(rz), 0], [0, 0, 1]])
+        R = np.eye(4)
+        R[:3, :3] = Rz @ Ry @ Rx
+        T = R @ T
+    if tr.get("translate"):
+        A = np.eye(4)
+        A[:3, 3] = np.asarray(tr["translate"], dtype=np.float64)
+        T = A @ T
+    if not np.allclose(T, np.eye(4)):
+        mesh.apply_transform(T)
+    return mesh
+
+
+def _section_shells(mesh, axis_idx: int, iu: int, iv: int, at_mm: float):
+    """Material rings of one solid at one axis plane, as shells with holes.
+
+    The same method the Round 2/3 experiment used: exact plane/triangle
+    segments → shapely `polygonize` on a 1e-4 snapped linework → nesting parity
+    for shells/holes. `set_precision` is required: vertices shared by adjacent
+    triangles land on the plane with ~1e-7 disagreement, and polygonize sees
+    open chains and returns nothing for a closed shell (measured on the fan
+    casing). Holes are returned as rings, not subtracted here; the renderer
+    fills all rings with the even-odd rule.
+    """
+    import math
+
+    import numpy as np
+    import shapely
+    import trimesh
+    from shapely.geometry import LineString, Polygon
+    from shapely.ops import polygonize, unary_union
+
+    normal = np.zeros(3, dtype=float)
+    normal[axis_idx] = 1.0
+    origin = normal * float(at_mm)
+    segments = trimesh.intersections.mesh_plane(mesh, normal, origin)
+    if len(segments) == 0:
+        return []
+    uv = np.asarray(segments, dtype=float)[:, :, [iu, iv]]
+    lines = []
+    for a, b in uv:
+        if math.hypot(float(b[0] - a[0]), float(b[1] - a[1])) > 1e-7:
+            lines.append(LineString([(float(a[0]), float(a[1])), (float(b[0]), float(b[1]))]))
+    if not lines:
+        return []
+    merged = unary_union(lines)
+    try:
+        merged = shapely.set_precision(merged, 1e-4)
+    except Exception:
+        pass
+    loops = [p for p in polygonize(merged) if p.area > 1e-7]
+    if not loops:
+        return []
+    loops.sort(key=lambda p: -p.area)
+    depths = []
+    for i, loop in enumerate(loops):
+        rep = loop.representative_point()
+        depths.append(sum(1 for j, other in enumerate(loops) if i != j and other.contains(rep)))
+    shells = []
+    for i, loop in enumerate(loops):
+        if depths[i] % 2 != 0:
+            continue
+        rep = loop.representative_point()
+        holes = []
+        for j, other in enumerate(loops):
+            if depths[j] % 2 == 1 and other.contains(rep):
+                holes.append(other)
+        shells.append({"poly": loop, "holes": holes})
+
+    def ring(linear_ring):
+        # 2 µm simplification keeps a 0.5 mm gap intact while trimming the
+        # tessellation of a Ø250 flange from thousands of points to a few hundred.
+        coords = list(linear_ring.coords)
+        if len(coords) >= 4:
+            simplified = Polygon(coords).simplify(0.002, preserve_topology=False)
+            simplified_coords = list(simplified.exterior.coords)
+            if len(simplified_coords) >= 4:
+                coords = simplified_coords
+        return [[round(float(x), 3), round(float(y), 3)] for x, y in coords[:-1]]
+
+    out = []
+    for shell in shells:
+        out.append({
+            "exterior": ring(shell["poly"].exterior),
+            "holes": [ring(h.exterior) for h in shell["holes"]],
+        })
+    return out
+
+
+def op_section_parts(params: dict) -> dict:
+    """One axis plane through every placed part, returned as 2-D rings.
+
+    WHY the worker: the section is polygon arithmetic (exact plane/triangle
+    intersection + polygonise), which is the Python domain's job; the host
+    computes the station from world bounding boxes and draws the page. The
+    rings go to a file (the worker's >1 MB-by-path rule): a 55-part assembly
+    page is tens of thousands of coordinates.
+
+    Input:
+      parts: [{id, path, transform}], axis x|y|z, stationMm, outPath
+    Output:
+      {outPath, parts:[{id, bboxMin, bboxMax}], sectionPartIds, materialAreaMm2}
+    """
+    import json
+    from pathlib import Path
+
+    axis = str(params.get("axis", "")).lower()
+    if axis not in _SECTION_WORLD_AXIS:
+        raise ValueError(f"invalid axis {axis!r}; expected x, y or z")
+    station = params.get("stationMm")
+    if station is None:
+        raise ValueError("stationMm is required (the host computes it from the anchor)")
+    station = float(station)
+    parts = params.get("parts") or []
+    out_path = params.get("outPath")
+    if not out_path:
+        raise ValueError("outPath is required")
+    axis_idx = _SECTION_WORLD_AXIS[axis]
+    iu, iv = _SECTION_UV_AXES[axis]
+
+    boxes = []
+    sections = {}
+    area_total = 0.0
+    for part in parts:
+        mesh = _section_placed_mesh(part["path"], part.get("transform"))
+        bounds = mesh.bounds
+        bmin = [float(v) for v in bounds[0]]
+        bmax = [float(v) for v in bounds[1]]
+        boxes.append({"id": part["id"], "bboxMin": bmin, "bboxMax": bmax})
+        lo, hi = bmin[axis_idx], bmax[axis_idx]
+        if station < lo - 1e-6 or station > hi + 1e-6:
+            continue
+        shells = _section_shells(mesh, axis_idx, iu, iv, station)
+        if shells:
+            sections[part["id"]] = shells
+            for shell in shells:
+                try:
+                    from shapely.geometry import Polygon as _Poly
+                    poly = _Poly(shell["exterior"], shell["holes"])
+                    area_total += float(poly.area)
+                except Exception:
+                    pass
+    Path(out_path).write_text(
+        json.dumps({"axis": axis, "stationMm": station, "parts": boxes, "sections": sections},
+                   separators=(",", ":")),
+        encoding="utf-8",
+    )
+    return {
+        "outPath": out_path,
+        "axis": axis,
+        "stationMm": station,
+        "parts": boxes,
+        "sectionPartIds": sorted(sections.keys()),
+        "materialAreaMm2": round(area_total, 4),
+    }
+
+
 HANDLERS = {
     "ping": op_ping,
     "versions": op_versions,
@@ -10754,6 +10944,7 @@ HANDLERS = {
     "measure_thickness": op_measure_thickness,
     "list_features": op_list_features,
     "measure_section": op_measure_section,
+    "section_parts": op_section_parts,
     "passage_bottleneck": op_passage_bottleneck,
     "measure_extent": op_measure_extent,
     "measure_angle": op_measure_angle,

@@ -26,10 +26,10 @@ import { weldToSolid } from './solidify.ts';
 import { writeAssemblyContract, type ContractWriteInput } from './assembly-contract.ts';
 import { withFileLock } from './file-lock.ts';
 import { defaultLibraryPartName, libraryDatums, libraryRoot, librarySpecDetail, libraryVisualModelPath, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
-import { displayStlPath, libraryVisualStlPath } from './display-geometry.ts';
+import { displayStlPath, libraryVisualStlPath, versionModelStlPath } from './display-geometry.ts';
 import { persistDeliveryAudit } from './delivery-audit.ts';
 import { assemblyFrameDir, renderAssemblyViews } from './assembly-render.ts';
-import { formatSnapFitChecks, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
+import { applyAffine, formatSnapFitChecks, loadPartWorld, partWorldAffine, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
 // `Json` gives an interface the index signature the output schema's free-form objects
 // require (`additionalProperties: true` infers `Record<string, JsonValue>`); without it a
 // typed interface is not assignable and the tool fails to register. Authority: inspect.ts.
@@ -96,6 +96,8 @@ import { analyzeVersion, withPeakActions, type BandNorm, type SuspectLike } from
 import { renderFluidSnapshot, gridBounds } from './fluid-render.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { registerPythonTools } from './python-tools.ts';
+import { anchorStation, colorFromManifest, renderSectionPage, type SectionAnchor, type SectionAxis, type SectionPagePart } from './section-page.ts';
+import { viewPoseFrom, type ViewPoseInput } from '../shared/view-pose.ts';
 import { rememberLegacyRoute } from './legacy-route.ts';
 import { pythonRuntimeStatus } from './python-runtime.ts';
 import { readBackendConfig } from './backend.ts';
@@ -234,6 +236,10 @@ interface GeneratePartResult {
 
 /** Render refs stashed by execute() for finalizeContent to emit as image blocks. */
 const pendingRenderRefs = new Map<string, { view: string; ref: unknown }[]>();
+
+/** Section-page refs stashed by execute() for finalizeContent, keyed by requestId. */
+interface PendingSectionImage { ref: unknown; file: string; }
+const pendingSectionRefs = new Map<string, PendingSectionImage>();
 
 /**
  * The one sentence that turns "look at my simulation" into a place the user can
@@ -5908,21 +5914,46 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'render_part',
     description:
-      'One image of a saved version with explicit camera control: preset view, custom rotation, zoom, optional section cut. Sub-second, so request freely.',
+      'One image of a saved version with explicit camera control: preset view, custom rotation, zoom, or a ViewPose from a sidebar screenshot, plus an optional section cut (axis or free plane). Sub-second, so request freely. A pose is the exact camera the panel showed (eye/target/up + fov + projection + aspect); it wins over view/rotate/zoom and reproduces the screenshot rather than a look-alike preset.',
     parameters: {
       versionId: { type: 'string', required: true, description: 'Saved version to render, e.g. "v003".' },
       view: { type: 'string', description: 'Preset view: front | side | top | iso. Default iso.' },
       rotate: { type: 'array', description: 'Custom camera rotation [rx,ry,rz] degrees — overrides view.', items: { type: 'number' } },
       zoom: { type: 'number', description: 'Zoom over auto-fit: 2 = twice as close, 0.5 = further out. Default 1.' },
-      imgSize: { type: 'integer', description: 'Image size in px (default 512).' },
-      section: {
+      imgSize: { type: 'integer', description: 'Image height in px (default 512). With a pose, width follows pose.aspect.' },
+      pose: {
         type: 'object',
-        description: 'Optional cross-section cut. Give fraction (0..1 of the bbox) or atMm (absolute mm along the axis); atMm wins.',
+        description: 'Camera pose from a viewport screenshot: world Z-up mm. eye/target/up are the camera basis; fovDeg defaults to 45, projection to persp, aspect to 1. Wins over view/rotate/zoom.',
         additionalProperties: false,
         properties: {
-          axis: { type: 'string', required: true, description: 'x | y | z' },
+          frame: { type: 'string', description: 'Must be "world-z-up" when present.' },
+          unit: { type: 'string', description: 'Must be "mm" when present.' },
+          eye: { type: 'array', required: true, items: { type: 'number' }, description: 'Camera position [x,y,z] in world mm.' },
+          target: { type: 'array', required: true, items: { type: 'number' }, description: 'Look-at point [x,y,z] in world mm.' },
+          up: { type: 'array', required: true, items: { type: 'number' }, description: 'Camera up direction (includes roll).' },
+          fovDeg: { type: 'number', description: 'Vertical field of view in degrees (default 45).' },
+          projection: { type: 'string', description: 'persp | ortho (default persp).' },
+          aspect: { type: 'number', description: 'Viewport width/height (default 1); sets the output width.' },
+        },
+      },
+      section: {
+        type: 'object',
+        description: 'Optional cross-section cut. Give a free plane {normal, pointMm, keep} or an axis with fraction (0..1 of the bbox) or atMm (absolute mm; atMm wins). plane wins over axis.',
+        additionalProperties: false,
+        properties: {
+          axis: { type: 'string', description: 'x | y | z' },
           fraction: { type: 'number', description: 'Cut plane position as 0..1 fraction of the bounding box along the axis. Optional when atMm is given.' },
           atMm: { type: 'number', description: 'Cut plane position as an absolute mm coordinate along the axis (e.g. 18 for y=18mm); wins over fraction.' },
+          plane: {
+            type: 'object',
+            description: 'Free world plane; keep is the half-space on the normal side (positive) or the opposite side (negative).',
+            additionalProperties: false,
+            properties: {
+              normal: { type: 'array', required: true, items: { type: 'number' }, description: 'Plane normal [x,y,z]; need not be unit.' },
+              pointMm: { type: 'array', required: true, items: { type: 'number' }, description: 'A point on the plane [x,y,z], world mm.' },
+              keep: { type: 'string', required: true, description: 'positive | negative.' },
+            },
+          },
         },
       },
     },
@@ -5935,11 +5966,38 @@ export function registerCadTools(
     },
     timeoutMs: 60_000,
     async execute(args: unknown, exec: unknown) {
-      const a = args as RenderPartRequest & { versionId: string };
-      if (a.section && a.section.fraction === undefined && a.section.atMm === undefined) {
-        throw argError('render_part', 'section', 'needs fraction (0..1) or atMm (mm)',
-          'a section object with axis plus one of fraction / atMm',
-          { example: 'render_part({ versionId: "v001", section: { axis: "y", atMm: 18 } })', received: a.section });
+      const a = args as RenderPartRequest & { versionId: string; pose?: ViewPoseInput };
+      if (a.pose !== undefined) {
+        try { viewPoseFrom(a.pose); } catch {
+          throw argError('render_part', 'pose', 'is not a valid ViewPose',
+            'a world Z-up mm pose { eye:[3], target:[3], up:[3], fovDeg?, projection?, aspect? } with a non-zero view direction and an up not parallel to it',
+            { example: 'render_part({ versionId: "v001", pose: { eye: [100, -50, 60], target: [0,0,0], up: [0,0,1] } })', received: a.pose });
+        }
+      }
+      if (a.section) {
+        const plane = a.section.plane;
+        if (plane) {
+          const badNormal = !Array.isArray(plane.normal) || plane.normal.length !== 3
+            || plane.normal.some((v) => !Number.isFinite(v)) || Math.hypot(...plane.normal) < 1e-9;
+          const badPoint = !Array.isArray(plane.pointMm) || plane.pointMm.length !== 3
+            || plane.pointMm.some((v) => !Number.isFinite(v));
+          if (badNormal || badPoint || (plane.keep !== 'positive' && plane.keep !== 'negative')) {
+            throw argError('render_part', 'section.plane', 'needs a non-zero normal, a point and keep positive|negative',
+              'a free plane {normal:[3], pointMm:[3], keep:"positive"|"negative"}',
+              { example: 'render_part({ versionId: "v001", section: { plane: { normal: [0,1,0], pointMm: [0,18,0], keep: "positive" } } })', received: a.section });
+          }
+        } else {
+          if (!a.section.axis || !['x', 'y', 'z'].includes(a.section.axis)) {
+            throw argError('render_part', 'section.axis', 'is required unless section.plane is given',
+              'x | y | z, or a section.plane object',
+              { example: 'render_part({ versionId: "v001", section: { axis: "y", atMm: 18 } })', received: a.section });
+          }
+          if (a.section.fraction === undefined && a.section.atMm === undefined) {
+            throw argError('render_part', 'section', 'needs fraction (0..1) or atMm (mm)',
+              'a section object with axis plus one of fraction / atMm (or a section.plane)',
+              { example: 'render_part({ versionId: "v001", section: { axis: "y", atMm: 18 } })', received: a.section });
+          }
+        }
       }
       const { store } = await allStores(exec);
       const { png, label } = await renderVersionFrame(store, a, `${Date.now()}`);
@@ -5953,7 +6011,12 @@ export function registerCadTools(
         ? join(projectsHome(), 'render-cache', safeSessionId(sessionIdOf(exec) ?? 'anonymous'))
         : join(store.root, 'render');
       await mkdir(renderDir, { recursive: true });
-      const pngPath = join(renderDir, `${safeArtifactName(`${a.versionId}-${label}`) ?? `${a.versionId}-${label}`}.png`);
+      // The label now carries a full pose JSON; a hash keeps the cache path
+      // bounded and still gives the same call the same file.
+      const renderKey = createHash('sha256')
+        .update(JSON.stringify({ versionId: a.versionId, view: a.view, rotate: a.rotate, zoom: a.zoom, imgSize: a.imgSize, section: a.section, pose: a.pose }))
+        .digest('hex').slice(0, 12);
+      const pngPath = join(renderDir, `${a.versionId}-render-${renderKey}.png`);
       await writeFile(pngPath, png);
       const [ref] = await ctx.attachments.saveImages([{ data: png, mediaType: 'image/png', name: `render-${a.versionId}` }]);
       pendingRenderRefs.set(`${a.versionId}:${label}`, [{ view: label, ref }]);
@@ -5973,6 +6036,297 @@ export function registerCadTools(
       return blocks as never;
     },
   }), { id: 'cad_see', action: 'render' });
+
+  // --- render_section: the local-focus main path (report LF-EXP-20261224) ----
+  //
+  // WHY: "find this local feature" failed because the station came from a fixed
+  // 9-layer grid and the target sat between layers / at an end. The adopted
+  // scheme lets the caller name 1-3 parts, an axis and an anchor; the viewer
+  // computes the station from those parts' world bounding boxes and returns ONE
+  // page: the cut, the two locator panels that say where the cut is, an axis
+  // ruler, the full legend and a 3x3 cell grid. The model never sends a numeric
+  // coordinate; station comes back in the reply so a mis-selection is visible.
+  registerTool(defineTool({
+    name: 'render_section',
+    description:
+      'One automatic cross-section of the whole assembly: choose 1-3 parts, an axis and an anchor '
+      + '(center | low | high), and the viewer computes the station. Returns ONE page with the cut, '
+      + 'two locator panels showing where the cut is, an axis ruler, the part legend and a 3x3 cell '
+      + 'grid (A1..C3). Use this before hand-aiming slices or render_part; do NOT pass a coordinate. '
+      + 'center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the '
+      + 'selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and '
+      + 'center for 内部/腔体/啮合/交界面 (select both sides for an interface). The reply echoes '
+      + 'parts, axis, anchor and station so a wrong anchor or part set is visible. Same parts + same '
+      + 'anchor always render the same image path (no duplicate image budget).',
+    parameters: {
+      manifestPath: { type: 'string', description: 'Assembly manifest; default assembly/assembly.json.' },
+      parts: {
+        type: 'array', required: true, items: { type: 'string' },
+        description: '1-3 geometry part ids from the manifest (part ids, not version ids). Use the smallest relevant set: a whole part for an end feature; both sides for an interface.',
+      },
+      axis: { type: 'string', required: true, description: 'Section normal: x | y | z (world axes).' },
+      anchor: {
+        type: 'string', required: true,
+        description: 'center | low | high. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap).',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true },
+          error: {
+            type: 'object', additionalProperties: false,
+            properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
+          },
+          project: { type: 'string' },
+          parts: { type: 'array', items: { type: 'string' } },
+          axis: { type: 'string' },
+          anchor: { type: 'string' },
+          stationMm: { type: 'number' },
+          page: { type: 'string' },
+          width: { type: 'integer' },
+          height: { type: 'integer' },
+          cells: { type: 'array', items: { type: 'string' } },
+          sectionEmpty: { type: 'boolean' },
+          sectionPartIds: { type: 'array', items: { type: 'string' } },
+          partCount: { type: 'integer' },
+          manifestPath: { type: 'string' },
+          file: { type: 'string' },
+          requestId: { type: 'string' },
+          warnings: {
+            type: 'array',
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
+            },
+          },
+        },
+      },
+      render: (_args: unknown, value: any) => {
+        if (value?.status === 'error') {
+          return [{ type: 'text', text: `SECTION ERROR [${value.error?.code}]: ${value.error?.message}` }];
+        }
+        const warn = (value.warnings ?? []).map((w: any) => `${w.code}: ${w.message}`);
+        const text = `AUTO section — ${value.project} | axis ${String(value.axis).toUpperCase()} | anchor=${value.anchor} | `
+          + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`
+          + (value.sectionEmpty ? ' | section is EMPTY' : '')
+          + (warn.length ? `\nwarnings:\n  ${warn.join('\n  ')}` : '');
+        return [{ type: 'text', text }];
+      },
+    },
+    timeoutMs: 120_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as {
+        manifestPath?: string;
+        parts?: unknown;
+        axis?: unknown;
+        anchor?: unknown;
+      };
+      const warnings: { code: string; message: string }[] = [];
+      const fail = (code: string, message: string) => ({ status: 'error' as const, error: { code, message }, warnings });
+      const axisRaw = typeof a.axis === 'string' ? a.axis.toLowerCase() : '';
+      if (!['x', 'y', 'z'].includes(axisRaw)) {
+        return fail('invalid_axis', `axis must be one of x, y, z (received ${JSON.stringify(a.axis)}); the section normal is a world axis.`);
+      }
+      const anchorRaw = typeof a.anchor === 'string' ? a.anchor.toLowerCase() : '';
+      if (!['center', 'low', 'high'].includes(anchorRaw)) {
+        return fail('invalid_anchor', `anchor must be one of center, low, high (received ${JSON.stringify(a.anchor)}).`);
+      }
+      if (!Array.isArray(a.parts) || a.parts.some((p) => typeof p !== 'string' || !p.trim())) {
+        return fail('invalid_parts', 'parts must be an array of non-empty part id strings.');
+      }
+      const partIds = [...new Set((a.parts as string[]).map((p) => p.trim()))];
+      if (partIds.length !== (a.parts as string[]).length) {
+        return fail('invalid_parts', 'parts contains a duplicate id; name each selected part once.');
+      }
+      if (partIds.length === 0) return fail('empty_parts', 'select at least one part (1-3).');
+      if (partIds.length > 3) {
+        return fail('too_many_parts', `at most 3 parts can define an anchor (received ${partIds.length}); use the smallest relevant set.`);
+      }
+      const axis = axisRaw as SectionAxis;
+      const anchor = anchorRaw as SectionAnchor;
+
+      const project = await allStores(exec);
+      let resolved: { path: string };
+      let manifest: Awaited<ReturnType<typeof loadAssemblyManifest>>;
+      try {
+        resolved = await resolveAssemblyManifestPath(a.manifestPath, { workspace: project.cwd, dataRoot: project.store.root });
+        manifest = await loadAssemblyManifest(resolved.path);
+      } catch (e) {
+        return fail('manifest_unavailable', (e as Error).message);
+      }
+      const flat = flattenParts(manifest.root);
+      const geometry = flat.filter((f) => f.node.version);
+      const byId = new Map(geometry.map((f) => [f.id, f]));
+      const unknown = partIds.filter((id) => !byId.has(id));
+      if (unknown.length > 0) {
+        const available = geometry.map((f) => f.id);
+        return fail(
+          'unknown_part',
+          `not a geometry part of this manifest: ${unknown.join(', ')}. Available ids (${available.length}): `
+          + `${available.slice(0, 24).join(', ')}${available.length > 24 ? ', …' : ''}. `
+          + 'BOM-only nodes have no version and cannot be sectioned.',
+        );
+      }
+
+      // Every placed geometry part goes in the page: the section must not hide
+      // neighbours (the report's rule), and the locator needs each part's box.
+      interface WorkerPart { id: string; path: string; transform: unknown }
+      const workerParts: WorkerPart[] = [];
+      const pageParts: SectionPagePart[] = [];
+      for (const f of geometry) {
+        const world = await loadPartWorld(project.store, f.node);
+        for (const w of world.warnings) warnings.push({ code: 'part_geometry_warning', message: `${f.id}: ${w}` });
+        const wm = world.workerMesh;
+        if (!wm) {
+          warnings.push({ code: 'part_geometry_unavailable', message: `${f.id}: the version has no usable STL; it is omitted from the page.` });
+          continue;
+        }
+        const geo = await partWorldAffine(project.store, f.node);
+        if (geo.poseError) warnings.push({ code: 'pose_unresolved', message: `${f.id}: ${geo.poseError}` });
+        // Local bbox → world bbox by transforming the 8 corners with the same
+        // affine the checks use (world = translate ∘ rotate ∘ pose).
+        let localBox: { min: [number, number, number]; max: [number, number, number] };
+        try {
+          localBox = boundingBoxOf(parseBinaryStl(await readFile(wm.path)));
+        } catch (e) {
+          warnings.push({ code: 'part_geometry_unavailable', message: `${f.id}: STL unreadable (${(e as Error).message}); omitted.` });
+          continue;
+        }
+        const xs = [localBox.min[0], localBox.max[0]];
+        const ys = [localBox.min[1], localBox.max[1]];
+        const zs = [localBox.min[2], localBox.max[2]];
+        let min: [number, number, number] = [Infinity, Infinity, Infinity];
+        let max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+        for (const x of xs) for (const y of ys) for (const z of zs) {
+          const p = applyAffine(geo.affine, [x, y, z]);
+          min = [Math.min(min[0], p[0]), Math.min(min[1], p[1]), Math.min(min[2], p[2])];
+          max = [Math.max(max[0], p[0]), Math.max(max[1], p[1]), Math.max(max[2], p[2])];
+        }
+        const color = colorFromManifest((f.node as unknown as { color?: unknown }).color, pageParts.length);
+        workerParts.push({ id: f.id, path: wm.path, transform: wm.transform });
+        pageParts.push({ id: f.id, color, bboxMin: min, bboxMax: max, shells: [] });
+      }
+      if (pageParts.length === 0) {
+        return fail('render_failed', 'no placed geometry could be read from this manifest.');
+      }
+
+      // A selected id can still have no usable geometry (no STL and no source):
+      // do not let the anchor silently fall back to some other part.
+      const missingGeometry = partIds.filter((id) => !pageParts.some((p) => p.id === id));
+      if (missingGeometry.length > 0) {
+        return fail(
+          'part_geometry_unavailable',
+          `selected part(s) have no usable geometry: ${missingGeometry.join(', ')}. `
+          + warnings.filter((w) => w.message.includes(':')).map((w) => w.message).join(' '),
+        );
+      }
+
+      // Anchor arithmetic is the host's (pure, tested) job; the worker only cuts.
+      const anchorBoxes = pageParts.map((p) => ({ id: p.id, min: p.bboxMin, max: p.bboxMax }));
+      const anchored = anchorStation(anchorBoxes, partIds, axis, anchor);
+      warnings.push(...anchored.warnings);
+      const stationMm = anchored.stationMm;
+
+      const tmp = await mkdtemp(join(tmpdir(), 'cad-section-'));
+      let data: { sections: Record<string, any[]>; parts?: any[] };
+      try {
+        const outPath = join(tmp, 'section.json');
+        await (await ensurePythonWorker()).request('section_parts', {
+          parts: workerParts,
+          axis,
+          stationMm,
+          outPath,
+        });
+        data = JSON.parse(await readFile(outPath, 'utf8'));
+      } catch (e) {
+        return fail('render_failed', `section geometry failed: ${(e as Error).message}`);
+      } finally {
+        await rm(tmp, { recursive: true, force: true }).catch(() => {});
+      }
+      const sections = data.sections ?? {};
+      for (const p of pageParts) p.shells = sections[p.id] ?? [];
+
+      const bbox = {
+        min: [0, 1, 2].map((i) => Math.min(...pageParts.map((p) => p.bboxMin[i]!))),
+        max: [0, 1, 2].map((i) => Math.max(...pageParts.map((p) => p.bboxMax[i]!))),
+      };
+      // The page font is ASCII: use the project directory id (stable, ASCII)
+      // rather than a human name that may be Chinese and would print as '????'.
+      const manifestDir = basename(resolved.path);
+      const projectDir = basename(join(resolved.path, '..', '..'));
+      const projectId = /^[\x20-\x7e]+$/.test(projectDir) && projectDir !== manifestDir && projectDir !== '.'
+        ? projectDir
+        : (/^[\x20-\x7e]+$/.test(manifest.name ?? '') ? manifest.name!.trim() : 'project');
+      const rendered = renderSectionPage({
+        project: projectId,
+        parts: partIds,
+        axis,
+        anchor,
+        stationMm,
+        bbox,
+        partsData: pageParts,
+        warnings,
+      });
+      if (rendered.sectionEmpty) {
+        warnings.push({ code: 'section_empty', message: `the plane at ${stationMm.toFixed(2)} mm cuts no material; check the anchor and the selected parts.` });
+      }
+      const sectionPartIds = pageParts.filter((p) => p.shells.length > 0).map((p) => p.id);
+
+      // Same request → same path: a repeated call reuses the artifact instead of
+      // spending another unique image; a different manifest/selection is a new file.
+      const digest = createHash('sha256')
+        .update(JSON.stringify({ manifest: manifest.manifestHash, parts: partIds, axis, anchor, stationMm: +stationMm.toFixed(4) }))
+        .digest('hex').slice(0, 12);
+      const renderDir = !cadPathWritable(project.store.root)
+        ? join(projectsHome(), 'render-cache', safeSessionId(sessionIdOf(exec) ?? 'anonymous'))
+        : join(project.store.root, 'render');
+      await mkdir(renderDir, { recursive: true });
+      const file = join(renderDir, `section-${axis}-${anchor}-${digest}.png`);
+      await writeFile(file, rendered.png);
+      const requestId = `section-${digest}`;
+      try {
+        const [ref] = await ctx.attachments.saveImages([{
+          data: rendered.png, mediaType: 'image/png', name: `section-${axis}-${anchor}`,
+        }]);
+        pendingSectionRefs.set(requestId, { ref, file });
+      } catch { /* the numeric/meta reply still stands if attachment upload fails */ }
+
+      return {
+        status: 'ok',
+        project: projectId,
+        parts: partIds,
+        axis,
+        anchor,
+        stationMm: +stationMm.toFixed(4),
+        page: 'section_auto',
+        width: rendered.width,
+        height: rendered.height,
+        cells: rendered.cells,
+        sectionEmpty: rendered.sectionEmpty,
+        sectionPartIds,
+        partCount: pageParts.length,
+        manifestPath: resolved.path,
+        file,
+        requestId,
+        warnings,
+      };
+    },
+    finalizeContent(_exec, result) {
+      const value = (result as { value?: { status?: string; requestId?: string; project?: string; axis?: string; anchor?: string; stationMm?: number; parts?: string[]; warnings?: { code: string; message: string }[] } }).value;
+      if (!value || value.status !== 'ok' || !value.requestId) return undefined;
+      const pending = pendingSectionRefs.get(value.requestId);
+      pendingSectionRefs.delete(value.requestId);
+      const warn = (value.warnings ?? []).map((w) => `${w.code}: ${w.message}`);
+      const head = `AUTO section — ${value.project} | axis ${String(value.axis).toUpperCase()} | anchor=${value.anchor} | `
+        + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`
+        + (warn.length ? `\nwarnings:\n  ${warn.join('\n  ')}` : '');
+      const blocks: unknown[] = [{ type: 'text', text: head }];
+      if (pending?.ref) blocks.push({ type: 'image', attachment: pending.ref });
+      return blocks as never;
+    },
+  }), { id: 'cad_see', action: 'section' });
 
   // --- review_visual: the delivery gate's "the model has LOOKED" record ------
   //
@@ -6071,7 +6425,7 @@ export function registerCadTools(
       for (const v of REQUIRED_REVIEW_VIEWS) {
         if (!requested.includes(v)) throw new Error(`a delivery visual review must include "${v}"; got [${requested.join(', ')}]`);
       }
-      if (a.section && !['x', 'y', 'z'].includes(a.section.axis)) throw new Error('section.axis must be x, y or z');
+      if (a.section && (!a.section.axis || !['x', 'y', 'z'].includes(a.section.axis))) throw new Error('section.axis must be x, y or z');
       if (a.section && a.section.fraction === undefined && a.section.atMm === undefined) {
         throw argError('review_visual', 'section', 'needs fraction (0..1) or atMm (mm)',
           'a section object with axis plus one of fraction / atMm',
@@ -6094,7 +6448,7 @@ export function registerCadTools(
         for (const v of requested) toRender.push({ view: v, label: v });
         // The section is an EXTRA look, not a replacement: the gate still needs the
         // full top/iso, and a section-only record is not a delivery review.
-        if (a.section) toRender.push({ section: a.section, label: `section-${a.section.axis}` });
+        if (a.section) toRender.push({ section: a.section, label: `section-${a.section.axis ?? 'cut'}` });
         for (const spec of toRender) {
           const frame = await renderVersionFrame(store, {
             versionId,

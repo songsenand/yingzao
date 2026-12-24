@@ -10,6 +10,7 @@
 //
 //   node scripts/accept-shot-caption.mjs
 import { partShotCaption, runShotCaption } from '../src/client/shot-caption.ts';
+import { viewPoseOf } from '../src/shared/view-pose.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -120,9 +121,10 @@ const frame = (over = {}) => ({
   const overlays = partShotCaption({
     partName: '弯臂', versionId: 'v069', latestVersionId: 'v069', label: '测量 12.34mm',
     measureMm: { dist: 12.34, a: [1, 2, 3], b: [4, 5, 6] },
-    thicknessMm: 0.5, annotations: 2, section: { axis: 'y', keepPct: 0.4 },
+    thicknessMm: 0.5, annotations: 2,
+    section: { normal: [0, 1, 0], pointMm: [0, 18, 0], keep: 'positive' },
   });
-  check(overlays.includes('剖视：沿 y 轴、保留 40% 侧') &&
+  check(overlays.includes('剖切 {"normal":[0,1,0],"pointMm":[0,18,0],"keep":"positive"}') &&
     overlays.includes('两点测量 12.34 mm') &&
     overlays.includes('壁厚 0.50 mm') && overlays.includes('2 处标注框'),
     'section / measure / thickness / annotations still ride along', overlays.split('\n')[1]);
@@ -131,6 +133,36 @@ const frame = (over = {}) => ({
   check(!plain.includes('热力图') && !plain.includes('副视口') && !plain.includes('旧版'),
     'an untouched latest capture carries none of those facts', plain);
 }
+
+// ---- 7. the camera pose travels with the picture ---------------------------
+{
+  const pose = viewPoseOf([0, -100, 0], [0, 0, 0], [0, 0, 1], { aspect: 4 / 3 });
+  const expected = '{"frame":"world-z-up","unit":"mm","eye":[0,-100,0],"target":[0,0,0],"up":[0,0,1],"fovDeg":45,"projection":"persp","aspect":1.333}';
+  const part = partShotCaption({
+    partName: '弯臂', versionId: 'v069', latestVersionId: 'v069', label: '截图', view: pose,
+  });
+  check(part.includes(`视角 ${expected}`), 'part caption carries the exact camera pose', part.split('\n')[1]);
+
+  const runState = runShotCaption(run(), '机构回放 t=0.66s', frame(), {
+    view: pose,
+    section: { normal: [0, 0, 1], pointMm: [0, 0, 5], keep: 'negative' },
+    hiddenParts: ['齿轮轴', '弯臂'],
+    isolated: '齿轮轴',
+    explodePct: 60,
+    annotations: 2,
+  });
+  check(runState.includes(`视角 ${expected}`), 'replay caption carries the camera pose', runState.split('\n')[1]);
+  check(runState.includes('剖切 {"normal":[0,0,1],"pointMm":[0,0,5],"keep":"negative"}'),
+    'replay caption carries the real section plane and kept side', runState.split('\n')[1]);
+  check(runState.includes('隐藏 齿轮轴, 弯臂') && runState.includes('仅显示 齿轮轴')
+    && runState.includes('爆炸 60%') && runState.includes('2 处标注框'),
+    'hidden / isolated / explode / annotations ride with the replay', runState.split('\n')[1]);
+
+  const noState = runShotCaption(run(), '机构回放 t=0.66s', frame());
+  check(!noState.includes('视角 ') && !noState.includes('隐藏 ') && !noState.includes('爆炸 '),
+    'a replay with no captured state stays exactly as before', noState.split('\n')[1]);
+}
+
 
 console.log(failures === 0 ? '\nOK — captions carry identity and the facts the pixels cannot' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);
