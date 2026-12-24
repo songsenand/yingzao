@@ -20,7 +20,7 @@ A production session exposes **9 surfaces / 57 ops**. The call form is `cad_<sur
 | `cad_python` | `run` · `runtime` |
 | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 
-`catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters.
+`catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters. `cad_session({ action: "help" })` without an `op` returns a compact index of all nine surfaces (required fields, runnable examples, process-catalog ids, shipped profile ids and recurring traps); use it before a per-op `help` or reading plugin source.
 
 Six actions added on 2026-11-25: `cad_session kernel` (switch the project authoring kernel), `cad_assembly suggest` (interface suggestions), `cad_check sweep` (pre-motion sweep screen), `cad_simulate hotspots` (gravity-direction hot spots), `cad_deliver affected` (which checks a change invalidated) / `retire` (retire a run). Parameters and return shapes are in `TOOL-CONTRACTS.md`; long form: `kernel` in `cadquery.md`, `suggest` / `sweep` in `assembly.md`, `hotspots` in `engines.md`, `affected` / `retire` in `delivery.md`.
 

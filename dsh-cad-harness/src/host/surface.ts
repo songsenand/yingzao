@@ -11,6 +11,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { argError } from './arg-error.ts';
 import { callableProse } from './legacy-route.ts';
 import { assertBriefReady, briefGateApplies } from './brief-gate.ts';
+import { PROCESS_CATALOG } from './process-catalog.ts';
+import { listShippedProfiles } from './process-profiles.ts';
 
 export interface SurfaceMeta {
   /** Future surface id, e.g. "cad_inspect". */
@@ -390,6 +392,60 @@ export function buildSurface(spec: SurfaceSpec, tools: ReadonlyMap<string, Legac
 
       if (action === 'help') {
         const wanted = typeof inner?.op === 'string' ? inner.op : '';
+        // `help` with no op is the discovery step: a compact index instead of a
+        // trip through docs/source. cad_session is the one global entry; the
+        // other surfaces index themselves.
+        if (!wanted) {
+          if (spec.name === 'cad_session') {
+            const groups = new Map<string, { id: string; ops: unknown[] }>();
+            for (const tool of tools.values()) {
+              const meta = tool.surface;
+              if (!meta) continue;
+              let group = groups.get(meta.id);
+              if (!group) {
+                group = { id: meta.id, ops: [] };
+                groups.set(meta.id, group);
+              }
+              const summary = callableProse(meta.summary ?? (tool.description ?? '').split('\n')[0]).slice(0, 160);
+              group.ops.push({
+                action: meta.action,
+                ...(summary ? { summary } : {}),
+                required: paramRows(tool.parameters).filter((row) => row.required).map((row) => row.name),
+                example: exampleCall(meta.id, meta.action, tool, meta.helpExample),
+              });
+            }
+            return {
+              guide: 'compact tool index',
+              note: 'Discovery only; call this surface with { action: "help", args: { op } } for one op\'s full fields, notes and example. Do not read plugin source to learn a call shape — start here.',
+              surfaces: [...groups.values()],
+              processes: Object.values(PROCESS_CATALOG).map((process) => ({
+                id: process.id,
+                family: process.family,
+                support: process.support,
+                evaluator: process.verification.evaluator,
+              })),
+              profiles: await listShippedProfiles(),
+              commonTraps: [
+                'assembly write: root { id, kind: "assembly" }; children use kind: "part"|"assembly"; each insertions[] needs exactly one of along (datum on THIS part) or axis (world [x,y,z]).',
+                'assembly interfaces: a/b are "<direct-child-id>.<datum>"; a nested child is addressed at its own level.',
+                'assembly check: read judgement, not overallStatus; blocked-until is a sequence witness; grouped children travel with their host; use plan_paths to search sides.',
+                'delivery: a version change invalidates runs/claims; run affected, refresh the exact checks, then audit. Stale runs are history; retire them in one batch.',
+                'processes: brief.processes uses processes[].id; check_printability profileIds uses profiles[]. A prompt name not listed is a custom process/handoff, not an invented catalog id.',
+                'geometry sanity: a sampled wall below 0.1 mm is flagged as a likely units/parameter error before it is treated as a process limit.',
+              ],
+            } as never;
+          }
+          return {
+            surface: spec.name,
+            ops: spec.ops.map((entry) => ({
+              op: entry.op,
+              summary: callableProse(entry.summary).slice(0, 160),
+              required: paramRows(tools.get(entry.tool)?.parameters).filter((row) => row.required).map((row) => row.name),
+              example: exampleCall(spec.name, entry.op, tools.get(entry.tool), entry.helpExample),
+            })),
+            note: 'Call help with {op} for full fields/notes. cad_session help (no op) lists every surface.',
+          } as never;
+        }
         const entry = byOp.get(wanted);
         if (!entry) {
           const suggestion = nearest(names, wanted);

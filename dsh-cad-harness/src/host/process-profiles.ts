@@ -6,7 +6,7 @@
 // hash without importing the tool registry (and closing an import cycle).
 
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { builtinDefaultProfile, validateProfile, type ProcessProfile } from './process-profile.ts';
 
@@ -18,6 +18,18 @@ const PROFILE_DIR_CANDIDATES = [
   new URL('../../schemas/examples/', import.meta.url),
   new URL('../schemas/examples/', import.meta.url),
 ];
+
+/** Names of the shipped example profiles (without `.json`). Used by the compact
+ *  tool guide so a caller can pick a `profileIds` value without reading source. */
+export async function listShippedProfiles(): Promise<string[]> {
+  for (const dir of PROFILE_DIR_CANDIDATES) {
+    try {
+      const names = await readdir(dir);
+      return names.filter((name) => name.endsWith('.json')).map((name) => name.replace(/\.json$/i, '')).sort();
+    } catch { /* try the next build layout */ }
+  }
+  return [];
+}
 
 /**
  * Resolve the profiles a call declared. NO SILENT DEFAULT: with nothing declared the

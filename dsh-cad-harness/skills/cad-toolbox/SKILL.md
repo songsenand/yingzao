@@ -21,6 +21,7 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 
 ## Rules
 
+0. **Discover from the tool, not from source.** `cad_session({ action: "help" })` with no `op` returns the compact index of all nine surfaces, their ops, required fields, one runnable example, the process catalog ids, the shipped profile ids, and the recurring traps. Use `cad_*` `help` with an `op` for that op's full fields/notes; do not read `dsh-cad-harness/src` to learn a call shape.
 1. **Start with the delivery checklist.** `cad_deliver` (`plan`) is read-only and derives one row per gap from the BOM/ICD, roles, claims and the run graph. Follow its `next`, then run `cad_deliver` (`audit`) with your claims. A plan pass is not a claim. The default reply keeps every hard row and groups attention by check (`rowGroups`); `includeDetails: true` returns the full board.
 2. **Read `not-excluded` as "no counterexample found".** `difficult` means the margin is inside measurement noise: state what you saw and why you accept or reject it. Report findings in those terms rather than as "ok" or "safe".
 3. **Make claims carry evidence.** Declare `strength` / `motion` / `assembly` / `manufacturability` / `appearance` / `review` through `cad_deliver` (`audit`). The newest version of every printed part gets a fresh top+iso `cad_see` (`review`) with a note. Mark bought or research geometry with `cad_part` (`role`): `stock` / `research`. The default audit reply keeps **every `blocked` finding** and caps the rest (`includeDetails: true` for the full list).
