@@ -4,7 +4,7 @@
 
 **The agent generates. The plugin closes the loop.**
 
-A dsh plugin for mechanical CAD: the agent writes parametric code to design, the plugin runs a set of CAD tools over fit, motion and manufacturability, and the reports and version history show up in the CAD Preview panel in the DSH Web sidebar — the final call is still yours.
+A dsh plugin for mechanical CAD: the agent writes parametric code to design, the plugin runs a set of CAD tools over fit, motion and manufacturability, and the reports and version history show up in the **Model & checks** panel in the DSH Web sidebar — the final call is still yours.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/en/user/install.md)
@@ -34,7 +34,7 @@ dsh plugin --profile <your-profile> add dsh-cad-harness
 - [Quick start](#quick-start)
 - [Usage](#usage)
 - [Verification](#verification)
-- [What's new](#whats-new-021-preview2)
+- [What's new](#whats-new-021-preview3)
 - [Known limits](#known-limits)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -73,12 +73,12 @@ Geometry generation is no longer the bottleneck; **knowing whether the result is
 
 Yingzao closes the loop **generate → verify → iterate → deliver**:
 
-- **Generate**: the agent writes parametric code (OpenSCAD) and compiles it into immutable versions.
+- **Generate**: the agent writes parametric code (OpenSCAD or CadQuery) and compiles it into immutable versions.
 - **Verify**: dimensions, volume, wall thickness, clearance, interference, motion stroke and fluid trends are numbers from the engine, not the language model "eyeballing" it.
 - **Iterate**: every version can be browsed, pinned and compared; old versions and old runs are never overwritten.
 - **Deliver**: export a single version, or the whole project (every part STL + assembly manifest + notes); a whole-machine STL can also be merged from assembly poses.
 
-It is not aimed at the chat-box demo of "draw me a part". The **multimodal LLM** reads and writes SCAD, looks at renders and decides the next step; the **DSH plugin** provides CAD tools, immutable versions, numerical verification and the delivery gate. It does not pursue fully automatic modelling: repeated generation and checking go to the agent, design judgement stays with you.
+It is not aimed at the chat-box demo of "draw me a part". The **multimodal LLM** reads and writes SCAD/Python, looks at renders and decides the next step; the **DSH plugin** provides CAD tools, immutable versions, numerical verification and the delivery gate. It does not pursue fully automatic modelling: repeated generation and checking go to the agent, design judgement stays with you.
 
 ## Examples
 
@@ -179,13 +179,17 @@ npx dsh-cad-setup                   # preset + Python runtime + OpenSCAD; no pro
 npx dsh-cad-doctor                  # kind=ok, or an explained degraded
 ```
 
+> The plugin commands live in the profile's `node_modules/.bin` (`$DSH_HOME/profiles/<your-profile>`, default `~/.dsh/profiles/...`). If `npx dsh-cad-setup` is not found in your terminal, enter that profile directory first and run it there.
+
 Setup writes the preset first, then provisions the two hard prerequisites. If one fails, the plugin is
 still installed and the command exits `3`; fix the network/source and re-run it. `--python=system` reuses
-an existing CPython 3.13, `--from-python` installs from a local archive (offline), and `--python=off`
+an existing CPython 3.13, `--from-python` installs the interpreter from a local archive (dependencies still need the pip index/cache), and `--python=off`
 skips it. In a **Yingzao (cad) session**, bash `python` / `python3` default to this pinned runtime (the
 PATH is injected per session; `pip` is refused fast, and packages still go through `cad_python runtime
 install`). Standard and other sessions keep their PATH. `--kernel` only records the authoring kernel; the
-CadQuery pack is installed later with `npx dsh-cad-provision --cadquery`.
+CadQuery pack is installed later with `npx dsh-cad-provision --cadquery`. Fluid defaults to **native**
+(numpy+numba, no extra download); `--fluid=off|native|xlb-test|lettuce` only records the profile, and the
+heavy backends `xlb-test` / `lettuce` also require `--fluid-consent`; setup does not download them for you.
 
 > pnpm 12 prints `Agent skills awaiting approval: dsh-cad-harness` on first install. That is its approval prompt for the skills shipped in the package, not a failure; `pnpm approve` reviews them.
 
@@ -206,14 +210,14 @@ npx dsh-cad-doctor
 1. Start a new session and choose the **营造模式 (Yingzao mode)** preset; normal sessions do not see CAD tools, on purpose.
    - **If you work in Yingzao mode most of the time, make it the default**: Settings → **Agent presets** → on the **营造模式** card, click **"Set as new task default"**. New sessions then start in Yingzao mode — no per-session pick, and no risk of the choice applying only to the current blank session.
    - The trade-off: every new session carries the CAD tool table. If you only need it occasionally, keep the default **Standard mode** and switch per session; to undo, set Standard mode as the new-task default the same way.
-2. Open the **CAD Preview** tab on the right. If the tab is missing, restart dsh and start a new Yingzao mode session.
+2. Open the **Model & checks** tab on the right. If the tab is missing, restart dsh and start a new Yingzao mode session.
 3. Describe what you need:
 
 > Make a 60×40×8 mounting plate, four M3 countersunk holes, one 20 mm through hole in the centre.
 
-This is what it looks like (windup-frog assembly, 12 parts / 12 versions):
+This is what it looks like (windup-frog assembly, 12 parts / 12 versions; the screenshot shows an earlier UI, and the current detail tabs are **Overview / Relations / Evidence / Export / How to use**):
 
-![CAD Preview: version picker, assembly viewport, verification state and export entry](docs/images/readme/model-preview.png)
+![Model preview page (early UI screenshot): version picker, assembly viewport, verification state and export entry](docs/images/readme/model-preview.png)
 
 The panel gives you:
 
@@ -227,6 +231,8 @@ The panel gives you:
 - **The project follows the conversation**: opening the panel defaults the project selector to the current conversation (bound project first, else its working directory); you can still pick another corpus. The agent's write path still requires an explicit project.
 - **One viewport chrome**: every 3D viewport shares the same tool names and order (Shot / Save → Annotate → Measure → Thickness → Section → Heatmap, subsets by capability); View / Background / Restore share one corner; floating part lists are translucent at rest and opaque under the pointer. The old generic 「More (export / display / analysis)」 fold is gone; the area below the viewport no longer reserves a blank band behind a disclosure.
 - **Measure and annotate**: two-point distance, three-point angle, section area, hole diameter, wall thickness and section cuts, red-box annotations (an `×` inside each box removes that box; several boxes add a Clear all control below the viewport); measurement and thickness read-outs sit on the model with their own `×` to clear them in place, and the value/button are not repeated below the viewport; thickness is measured **along the clicked face's normal** through the material (independent of viewing angle, not the old slanted view-ray distance); measured entries can be renamed and deleted, and travel with the screenshot note.
+- **Screenshots are reproducible**: a sidebar screenshot's automatic caption carries the camera pose (`eye/target/up`, fov, projection, aspect) and the real section plane; whole-machine/replay shots also carry hidden, isolated and exploded state. **Copy view call** in the shot dialog copies a ready-to-paste `cad_see` call (part versions use `render`, whole-machine stills use `assembly`) that re-renders the same view/visibility/explode state.
+- **Fluid progress and cancel**: long runs show `steps done / total` and can be cancelled at any time — cancelling terminates the solver process rather than pretending to stop.
 - **Functional simulation / Whole-machine simulation**: motion, rigid-body and fluid timelines; pause on a frame. The machine page splits simulations by coverage: **Functional simulation** lists runs that do not cover every geometry node in the manifest and labels them `Functional n/N`; **Whole-machine simulation** lists only runs covering every geometry node (`Whole n/N`). Entries follow the evidence: without a whole-machine run there is no **Whole-machine simulation** row, and an empty preview is not used to impersonate that view. A whole-machine motion requirement needs a PASS motion/physics run covering every geometry part; a subassembly claim cannot replace it. For projects with two or more geometry parts, whole-machine simulation is also required evidence at the delivery gate. Choosing **Functional simulation** or **Whole-machine simulation** from the top navigator immediately selects the newest playable run in that scope and starts playback; the selected run can be switched from the scope's simulation-run selector inside the viewport; the list below only describes records and never changes the viewport. The nav's **Runs → Simulation** filter reaches the same runs. The details tabs are **Overview / Relations / Evidence / Export / How to use** (shared by machine, part and run pages; the unregistered-file page keeps Overview / How to use); they only switch the details pane, never reload or change the 3D viewport, and the evidence table stays below it.
 - **Verification state**: assembly checks, printability and delivery audit results, including "needs review".
 - **Theming**: the panel's surfaces, text and buttons follow the DSH Web GUI light/dark setting, including the tool chips and playback controls over the viewport. The 3D viewport ground stays a studio preset from **Background**; pick Graphite or Midnight for a dark ground.
@@ -284,20 +290,21 @@ node scripts/verify.mjs /path/to/project --advisory
 ### DSH version compatibility (local container matrix)
 
 The supported DSH range is declared in `dsh-cad-harness/package.json` under
-`engines.dsh`: `>=0.2.1-rc.2 <0.3.0`. All 13 versions inside that range have been
-tested one by one with the **final `0.2.1-preview.1` package** (2026-12-03) in kern
-containers (12 PASS + 1 upstream block, see
+`engines.dsh`: `>=0.2.1-rc.2 <0.3.0`. Under DSH's `includePrerelease` semantics there are
+**20 published versions** inside that range as of 2026-12-22; all were tested one by one with
+the **current working tree (package `0.2.1-preview.3`)** in kern
+containers (19 PASS + 1 upstream block, see
 [DSH-MATRIX.md](docs/dev/DSH-MATRIX.md)); the table below is the current guide:
 
 | Status | DSH version |
 |---|---|
 | ✅ Works (9 rc versions, covered by the support promise) | `0.2.1-rc.2` `0.2.1-rc.3` `0.2.1-rc.4` `0.2.1-rc.5` `0.2.2-rc.1` `0.2.2-rc.2` `0.2.2-rc.3` `0.2.2-rc.4` `0.2.2-rc.5` |
-| ✅ Passed (3 alpha versions; prereleases, not promised) | `0.2.2-alpha.2` `0.2.2-alpha.3` `0.2.3-alpha.2` |
+| ✅ Passed (10 prereleases, including `0.3.0` rc; not promised) | `0.2.2-alpha.2` `0.2.2-alpha.3` `0.2.3-alpha.2` `0.2.3-alpha.3` `0.2.3-alpha.4` `0.3.0-alpha.1` `0.3.0-rc.1` `0.3.0-rc.2` `0.3.0-rc.3` `0.3.0-rc.4` |
 | ❌ Unusable (upstream bug, not the plugin) | `0.2.3-alpha.1` |
 
 `0.2.2-rc.1` is the baseline pinned by CI and by the checked-in preset. The 8 versions
-below the floor (`0.2.0-rc.1/2`, `0.2.1-alpha.1–5`, `0.2.1-rc.1`) and `0.3.0+` are
-outside the tested range: neither promised nor ruled out. Every row ran the same
+below the floor (`0.2.0-rc.1/2`, `0.2.1-alpha.1–5`, `0.2.1-rc.1`) and `0.3.0` final and later are
+outside the tested range: neither promised nor ruled out; the `0.3.0` alpha/rc prereleases are still below `0.3.0` in semver and are included above. Every row ran the same
 T0–T2 assertions (install → regenerate the preset from that version's own
 `standard.patch.yml` → compose → activate → the 9 CAD tool surfaces → one real
 `cad_session` call); the full table and failure reasons are in
@@ -309,7 +316,7 @@ version → composition → activation → the 9 CAD tool surfaces → one real
 
 ```bash
 cd dsh-cad-harness
-node scripts/accept-dsh-matrix.mjs          # 0.2.1-rc.2 + 0.2.2-rc.5 by default
+node scripts/accept-dsh-matrix.mjs          # 0.2.1-rc.2 + 0.2.2-rc.5 + 0.2.3-alpha.3/4 by default
 node scripts/accept-dsh-matrix.mjs --json
 node scripts/accept-dsh-matrix.mjs --engine local   # debug: same assertions on the host
 ```
@@ -368,7 +375,7 @@ by CI.
 - **Fluid simulation is in preview**: internal flow (any geometry/direction, Δp drive, multiple outlets, forces) works; **external flow, rotating machinery and free surface do not**, and there is no external ground truth — quote trends, not absolute values. What works, what is missing, why it is frozen and the order to resume: [fluid summary](docs/dev/FLUID-SUMMARY-2026-12-09.md) (Chinese).
 - **Not every example is one-command rerunnable**: `examples/*/cad-data/` is gitignored; historical examples keep only documentation, source and renders.
 - **Current examples follow "new in, old out"**: when new examples enter the current table, an equal number of older ones move to the history table; directories, corpora and evidence are never deleted, only no longer shown as current.
-- **Long tasks**: background jobs still cover OpenSCAD compilation only; rendering and simulation remain synchronous (unchanged in 0.2.x).
+- **Long tasks**: background jobs cover OpenSCAD compilation and panel-initiated fluid runs (with progress and cancel); rendering, motion/physics/stress simulation remain synchronous.
 - **English is machine-translated**: the English user docs, `docs/en/llm` and `HARNESS.en.md` have not been human-polished; the client UI is in English, but model-side output may still be Chinese.
 - **Not cheap**: that exploratory run consumed 81.41M tokens; the context cost of long tasks is real.
 
@@ -384,7 +391,7 @@ by CI.
 | [DESIGN.md](DESIGN.md) | Current design: architecture, modules, interfaces, full environment-variable list (Chinese) |
 | [docs/README.md](docs/README.md) | Documentation map and "one authority per fact" (Chinese) |
 
-The English **user** and **agent** documentation is complete for 0.2.0. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese for 0.2.0. The Chinese [README.md](README.md) is the authoritative entry point.
+The English **user** and **agent** documentation is complete through 0.2.1-preview.3. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese. The Chinese [README.md](README.md) is the authoritative entry point.
 
 ## Contributing
 

@@ -136,7 +136,7 @@ the statement. Default path: `<project>/claims.json`; or pass `--claims <file>`
 }
 ```
 
-Kinds: `strength`, `motion`, `assembly`, `manufacturability`, `appearance`, `review`.
+Kinds: `strength`, `motion`, `retention`, `assembly`, `manufacturability`, `appearance`, `review`, `flow`.
 
 `appearance` 自 2026-12-01 起**不产生任何 finding**：`brief.verify` 声明它只是范围说明，
 既不加 warning 也不 block；需要读数时再按需跑 `check_appearance`（没有声明阈值时结果是
@@ -344,7 +344,7 @@ records the check but does not run geometry: `checks[].status = "pending"` and
 **Claim link.** A claim can name a check as its witness:
 
 ```json
-{ "kind": "fit", "statement": "clearance >= 0.8 mm", "checkId": "fit-clearance" }
+{ "kind": "assembly", "statement": "clearance >= 0.8 mm", "checkId": "fit-clearance" }
 ```
 
 `checkId` wins over `runId`; the check must be **registered and not late**,

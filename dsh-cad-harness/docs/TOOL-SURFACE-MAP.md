@@ -2,7 +2,7 @@
 
 > `node scripts/audit-tool-surface.mjs --write`
 >
-> **Frozen** 2026-11-26, revision 15 (2026-12-16).
+> **Frozen** 2026-11-26, revision 17 (2026-12-24).
 > Under the 0.2.0 contract the nine surface names and every action name below are
 > **frozen: add only**. `docs/TOOL-SURFACE-V1.json` is the machine copy this page is
 > rendered from; `accept-tool-surface` and `accept-cad-all-surfaces` compare the live
@@ -69,7 +69,9 @@ Call the surface/action on the right, not the tool on the left.
 | `raise_attention` | `cad_deliver` action `invite` |
 | `recall_reference_image` | `cad_see` action `reference` |
 | `rename_part` | `cad_part` action `rename` |
+| `render_assembly` | `cad_see` action `assembly` |
 | `render_part` | `cad_see` action `render` |
+| `render_section` | `cad_see` action `section` |
 | `request_review` | `cad_session` action `review` |
 | `retire_part` | `cad_part` action `retire` |
 | `retire_run` | `cad_deliver` action `retire` |
@@ -101,7 +103,7 @@ Call the surface/action on the right, not the tool on the left.
 | `cad_inspect` | 5 | `analyze`, `attention`, `features`, `measure`, `versions` |
 | `cad_part` | 10 | `appearance`, `create`, `generate`, `import`, `library`, `merge`, `rename`, `retire`, `revert`, `role` |
 | `cad_python` | 2 | `run`, `runtime` |
-| `cad_see` | 3 | `reference`, `render`, `review` |
+| `cad_see` | 5 | `assembly`, `reference`, `render`, `review`, `section` |
 | `cad_session` | 6 | `agreement`, `bind`, `info`, `init`, `kernel`, `review` |
 | `cad_simulate` | 7 | `fluid`, `hotspots`, `lbm`, `lbm-fluid`, `motion`, `physics`, `stress` |
 

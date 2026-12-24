@@ -18,6 +18,9 @@ npx dsh-cad-setup                   # preset + Python runtime + OpenSCAD
 npx dsh-cad-doctor                  # kind=ok, or an explained degraded
 ```
 
+> The plugin commands live in the profile's `node_modules/.bin`; if `npx dsh-cad-setup`
+> is not found, enter `$DSH_HOME/profiles/<profile>` (default `~/.dsh/profiles/...`) first.
+
 `setup` writes this machine's skill path into the preset; an absolute path from the
 packing machine would be wrong here, so the package ships without it. It then prepares
 the two hard prerequisites: the bundled Python 3.13 runtime (npmmirror first) and
@@ -46,6 +49,16 @@ does not appear at all — no error, just a missing mode. `npx dsh-cad-doctor` r
 - CadQuery pack optional, ~1.6 GiB, post-install: `npx dsh-cad-provision --cadquery`
 - BOSL2 optional, under `lib/BOSL2/` in the source checkout
 
+## Session permissions
+
+CAD tools follow the session's DSH permission preset. `Read Only` blocks project
+writes (generation, assembly writes, checks/simulations, delivery, review records,
+...); pure reads and host-state actions (project binding, attention pins, reference
+images, the render cache) still work. `Workspace Write` additionally requires the
+project to sit inside the session workspace. `cad_python` is blocked in `Read Only`;
+under `Workspace Write` it still runs with your user privileges, not an OS sandbox.
+See `docs/user/limits.md` in the source repository.
+
 ## What's new in 0.2.1-preview.3
 
 - **Attention management**: `cad_deliver` `invite` pins a record to a version, `@pNNN` names a part in chat, and the panel's "to look at" strip / per-turn footer locate that record in one click. Duplicate reminders are de-duplicated and a read mark expires with the version.
@@ -54,7 +67,7 @@ does not appear at all — no error, just a missing mode. `npx dsh-cad-doctor` r
 - **Delivery gate**: the review turn branches on "is the design finished" (deliver vs defer), the gate reminder no longer reads the turn text, and explained warnings are no longer printed as UNEXPLAINED.
 - **`$fn` / meshes**: `$fn` became a default value and the saved mesh is normalized at the compile boundary.
 - **Examples**: pitcher-pump 304 (pump head + bench plumbing) with contract, motion and single-phase-fluid evidence.
-- Full notes: `docs/user/preview.md`; the release history is in `docs/dev/RELEASE-NOTES-0.2.1-preview.3.md` in the source repository.
+- Full notes: [docs/user/preview.md](https://github.com/songsenand/yingzao/blob/main/docs/user/preview.md); the release history is in the [source repository](https://github.com/songsenand/yingzao/blob/main/docs/dev/RELEASE-NOTES-0.2.1-preview.3.md).
 
 ## Documentation
 

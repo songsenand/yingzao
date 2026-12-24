@@ -8,7 +8,7 @@
 > 是按发生时的事实留档的，其中出现的 `DESGIGN.md` 一律指本文件，**不回改**。
 > 活文档与代码里的引用已全部更新。
 
-**版本**：v2.36（2026-12-09；文档一致性回填：MPM 弃用、回滚/审批状态、计数与环境变量；逐版变更看 git log）
+**版本**：v2.38（2026-12-22；CAD 工具接入会话沙箱策略；逐版变更看 git log）
 > **版本记录 = git log（用户拍板 2026-10-23）。** §11 的逐版清单冻结于 v2.15：它写多读少，且
 > 每轮都滞后。此后"这一版改了什么"看 `git log --oneline -- DESIGN.md`，取舍看 `DECISION-LOG.md`。
 **目标读者**：编码 Agent
@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 57 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 59 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -128,18 +128,18 @@
 
 ### 4.2 Host / Client 分工
 
-> **v2.9 更正**：下表为 M1 期规划。实作中**多视角渲染/拼图、刚体物理、机构运动、MPM 流体全部在 Host 侧 headless 完成**（§13.2/§13.4/§13.6/§13.7）；Client 侧保留了交互面板、参数/预览面板与产物浏览器（版本几何 + 运行回放，v2.13 起不再有模式 Tab）。
+> **v2.9 更正**：下表为 M1 期规划。实作中**多视角渲染/拼图、刚体物理、机构运动、LBM/MPM 流体全部在 Host 侧 headless 完成**（§13.2/§13.4/§13.6/§13.7；MPM 2026-12-08 弃用）；Client 侧保留交互面板与产物浏览器（版本几何 + 运行回放，v2.13 起不再有模式 Tab；参数/预览面板及其三条路由已于 v2.13k 删除）。
 
 | 能力 | Host (Node) | Client (浏览器) |
 |---|---|---|
-| SCAD 生成 | ✅ 调 LLM | |
+| SCAD 生成 | —（会话 Agent 写代码；插件不调 LLM） | |
 | OpenSCAD 编译 | ✅ 调 CLI | |
 | 多视角渲染 + 拼图 | ✅ OpenSCAD CLI（v2.9 更正） | |
-| 视觉评审 | ✅ 调多模态 LLM | |
+| 视觉评审 | —（会话 Agent 看图；无插件侧 LLM 调用） | |
 | 装配间隙验证 | ✅ 布尔运算 | |
 | 刚体物理仿真 | ✅ rapier headless（v2.9 更正） | |
 | 机构运动仿真（M3.6） | ✅ rapier 约束 + Manifold 干涉时间线（v2.9 补） | |
-| MPM 流体仿真 | ✅ CPU MLS-MPM（v2.9 更正；WebGPU 移交后续交互面板） | |
+| 流体仿真 | ✅ LBM（新问题，`cad_simulate` `lbm` / `lbm-fluid`）；MPM 仅兼容保留（2026-12-08 弃用） | |
 | MPM 后处理统计 | ~~取消~~（v2.4：规则引擎与固定统计归 LLM 脚本） | |
 | 面板预览 / 回放 | | ✅ three.js（产物驱动：版本→几何，运行→回放/静置，无模式 Tab） |
 | 版本管理 | ✅ 文件系统 | |
@@ -150,7 +150,7 @@
 > **v2.12 更正（2026-09-28）**：本节原有 8 条，其中 4 条已被后续里程碑推翻（渲染/物理位置、评审模型、RPC 接线、面板挂载点）。以下按当前实作重写，保留原决策的理由以备追溯。
 
 - **几何编译在 Host，且是两轨**（原决策成立，细节补充）：**SCAD 求值与 STL/PNG 走 OpenSCAD snapshot CLI**（OpenSCAD 自身的 Manifold WASM 构建不稳定，本地 CLI 更可靠）；**几何布尔/体积/水密走 `manifold-3d` WASM 进程内**（M2 决策，§13.3——无子进程开销、无 X 依赖、比 CGAL 快 1-18×）
-- **渲染与全部物理仿真都在 Host headless**（⚠️ 推翻原文「渲染和物理在 Client」）：四视角渲染走 OpenSCAD CLI；rapier 刚体、机构约束、MPM 流体全在 Node 跑。理由：headless profile 可直接验收、无浏览器往返、CPU 浮点确定性使断言可重复；Client 侧只保留交互预览与按运行寻址的回放（v2.13）
+- **渲染与全部物理仿真都在 Host headless**（⚠️ 推翻原文「渲染和物理在 Client」）：四视角渲染走 OpenSCAD CLI；rapier 刚体、机构约束、LBM/MPM 流体全在 Host/Python 侧跑。理由：headless profile 可直接验收、无浏览器往返、CPU 浮点确定性使断言可重复；Client 侧只保留交互预览与按运行寻址的回放（v2.13）
 - **无插件侧 LLM 调用**（⚠️ 推翻原文「LLM 调用在 Host + 评审模型 DeepSeek v4.1 flash」）：M1 起视觉评审原生化——生成工具直接返回渲染图，**会话模型自己看**（§13.2）。API key 由 dsh 管理；图片经 `ctx.attachments` 走附件机制（**只能落 `user` role**，这是适配器约束）。插件对具体模型无绑定（沙箱实测跑过 glm-5.3-flash 与 deepseek 系适配器）
 - **Client 半走静态客户端插件**（成立，细节更正）：`dsh.client.platform = 'web'`，**无 `entry` 字段**（宿主按 `./client` 导出取 `lib/client.js`）；`external` 仅声明 `@deepseek-ai/dsh-api-session-controller/client`（React 由 ModuleLoader 平台模块表提供，无需声明）；three / three-mesh-bvh 打进插件 bundle，manifold-3d 在 Host 侧为 external
 - **Host↔Client 通信：业务不用 RPC**（⚠️ 推翻原文「Remote RPC」）：浏览器能力全部经 `connection.fetch.register` 精确路由（GET 二进制/报告，POST 运行与预览）；只剩 M0 遗留的 `cad/echo` RPC 探针（2026-10-23：该探针与 `/api/cad/test.stl` 已删除）。`connection` 用 `ctx.reflect.get` 轮询获取而非 inject——headless profile 无该服务，路由整段跳过
@@ -211,7 +211,7 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
 
 ### 5.3 Host/Client 接线（当前实作）
 
-- **工具**：55 个内部 op（其中 52 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
+- **工具**：59 个内部 op（其中 55 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` / `evidence` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
   `docs/TOOL-CONTRACTS.md`（由 `scripts/audit-tool-contracts.mjs --write` 生成，`--check` 比对全文）。
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
@@ -260,8 +260,8 @@ emptyDatumSet(): DatumSet   /   datumPrelude(): Promise<string>
 > `emptyDatumSet`）；`parseParams` 是 **async**。
 
 **实现要点**：
-- **二进制解析链**：`CAD_OPENSCAD_BIN` → `bin/squashfs-root/usr/bin/openscad`（2026.09.23 snapshot）→ 系统 `openscad`；版本 ≥ 2025 显式加 `--backend=Manifold`；snapshot 自动补 `LD_LIBRARY_PATH`
-- **BOSL2（可选，仅 OpenSCAD）**：`OPENSCADPATH` 指向检出内 `lib/BOSL2`（npm 包不含，用户自装）；SCAD 的螺纹/齿轮/圆角/结构件用它，不手搓。
+- **二进制解析链**：`CAD_OPENSCAD_BIN` → `backend.json` 的 `binaryPath` → 插件自带 snapshot（2025.12.30）→ 系统 `openscad`；按版本号最高者选用，同版本才按 env → backend → snapshot → PATH 取先；版本 ≥ 2025.06 显式加 `--backend=Manifold`；snapshot 自动补 `LD_LIBRARY_PATH`
+- **BOSL2（可选，仅 OpenSCAD）**：`OPENSCADPATH` 指向检出内 `lib` 与 `lib/BOSL2`（npm 包不含，用户自装）；SCAD 的螺纹/齿轮/圆角/结构件用它，不手搓。
 - **共享 Xvfb**：`-displayfd` 自选显示号 + GL 预热 + `unref`，只在 PNG 渲染路径需要（渲染管线 15.7s → ~1.0s）
 - 临时目录 `mkdtemp`（非固定路径）；超时 30s；STL 一律 `--export-format binstl`
 - **`$fn` 是默认值，不是钳制**：编译前把 `$fn = 64;` prepend 到源码最前（`composeScadSource`），OpenSCAD 按文件顺序赋值，所以源码里的 `$fn = 240;` 会覆盖它。旧实现的 `-D '$fn=64'` 压过文件内所有赋值，Ø252 的盘子按 64 弦离散（弦长≈12mm），3mm 壁 + 相切圆角碎成零面积三角面，见 2026-12-05 决策
@@ -285,6 +285,7 @@ emptyDatumSet(): DatumSet   /   datumPrelude(): Promise<string>
 - 命令：`--camera=0,0,0,<rot>,0 --imgsize=512,512 --viewall --autocenter --projection=p --colorscheme=Tomorrow`
 - `renderScadPng` 支持 `rotate / zoom / target + modelDiagonal / imgSize / colorscheme`，并可按剖切渲染（`render_part` 工具的面板/模型双向入口）
 - 产物：`data/versions/vNNN/render_{front,side,top,iso}.png`；`render_part` 的一次性帧走 `data/` 临时目录
+- **局部聚焦主路径（2026-12-24，LF-EXP-20261224）**：`cad_see({ action: "section", args: { parts, axis, anchor } })` 由宿主从 1–3 个零件的世界包围盒算站位（`center` 取重叠区间中点、无重叠取并集中点；`low`/`high` 取合并范围 5% 内缩；span < 0.1 mm 退化到中心并给 warning），Python worker 用 trimesh + shapely 切出各件二维材料环并写到文件，宿主渲染一张 1200×1716 页（截面 + 切面定位图 + 轴尺 + 全图例 + 3×3 格 + 页眉回显 parts/axis/anchor/station）。模型不传坐标；相同清单摘要与选择复用同一 PNG 路径。实现：`src/host/section-page.ts`、`render_section` 工具、worker `section_parts`
 - MPM/流体快照**不走本路径**（`union(sphere)` 会超时）——用零依赖点云渲染器（§6.6）
 
 **验收**：任意 STL 秒级出四视角 PNG，形状特征可判读（模型判读 + 人复核）。
@@ -299,7 +300,7 @@ emptyDatumSet(): DatumSet   /   datumPrelude(): Promise<string>
 **实作口径**：
 - 图片通道：`ctx.attachments.saveImages` → 工具结果 image block → 适配器转 `user` 消息（**图片只能出现在 user role**，这是适配器约束，不是我们的选择）
 - **无独立评审调用、无固定轮数**——轮数由会话自然控制，用户可随时打断；验收标准从「N 轮内」变为「会话内收敛」
-- 迭代载体：`generate_part` 的 `parentVersion` 串起版本链；`// PARAMS` 区约定保证参数面板可用
+- 迭代载体：`generate_part` 的 `parentVersion` 串起版本链；`// PARAMS` 行仍由 `parseParams` 解析（供协议 parity 测试），但参数面板/滑块与 `/api/cad/{params,preview,apply-params}` 已于 v2.13k 删除，不要承诺面板可调
 - 人审通道（v2.1 补齐）：面板「截图到会话」+「标注问题区域」+「📏 测量两点」，真值随截图流转（人指 WHAT、引擎算 WHERE）
 - 已知代价：多轮循环历史图片累积（实测 9 次调用携 60 图 ≈ 60k token）→ **已实现图片修剪（旧轮换文本占位），见 §13.10**
 
@@ -608,7 +609,7 @@ profile 层（不属于任何项目）：
 - 版本号 `vNNN` 自增；`parentVersion` 串迭代链；`status` 字段目前恒为 `'draft'`（**版本签核/审批流转尚未实现**，见下；单零件回退已实现）
 - 版本**不可变**：重复迭代产生新目录，不覆写历史
 - `saveVersion` 接收编译产物（STL/渲染图/datum 全集），失败轮次也入库（保留错误现场）
-- 面板：版本下拉（v2.13，取代 chips 网格）+ 多格式导出（STL/3MF/OFF/OBJ/WRL，转换一次缓存）+ 参数滑块防抖预览；布局见 §6.9
+- 面板：版本下拉（v2.13，取代 chips 网格）+ 多格式导出（STL/3MF/OFF/OBJ/WRL，转换一次缓存）；参数滑块已删除（v2.13k）；布局见 §6.9
 
 **验收**：每轮自动创建新版本；manifest 与实际文件一致；导出格式可用；任意历史版本可加载预览。
 **未实现（诚实标注）**：❌ 版本 manifest 的 `approved/rejected` 签核流转（仅存在于类型定义，面板没有“签核”动作）。
@@ -748,7 +749,26 @@ profile 层（不属于任何项目）：
 
 **已知缺口**：角标不显示单位制切换（全站 mm）；比例尺按轨道焦点深度换算，模型沿视线方向很厚时远端会有偏差；坐标系只画世界轴，不显示装配体的局部基准。
 
-#### 2026-11-13 视口导航：恢复 three.js 默认 OrbitControls
+#### 2026-12-07 视口导航：TrackballControls（当前）
+
+> 取代 2026-11-13 的 OrbitControls 方案。用户要求能连续越过极点（“有一些刁钻的角度确实很难拉出来”）。
+
+**实现**：五个 3D 视口（主视口、本地 STL 预览、motion/fluid/static 回放）统一走
+`src/client/free-orbit.ts`，内部构造 three.js `TrackballControls`（不是 OrbitControls）；
+`CAD_ROTATE_SPEED = 1.4`，`zoomSpeed` / `panSpeed = 1`，`staticMoving = true`，target 与
+min/max distance 由 CAD 视口传入。Trackball 没有极角夹紧，相机可以 roll，因此能连续翻过极点；
+方向由角标立方体 / 复原视图找回。
+
+**约定**：
+
+- `camera.up` 不再保证世界 +Y；控制器由指针在虚拟球上的弧段旋转相机。
+- 标准视图、复原或初始取景由面板直接改相机后，必须调用 `free-orbit` 的 `resync()` 重新播种控制器，否则下一次拖拽会跳。
+- `scripts/accept-viewport-orbit.mjs` 断言导入并构造 `TrackballControls`、源码不含 `OrbitControls`、
+  无手写控制器类、target / distance / rotateSpeed 配置生效且没有 min/max polar clamp。
+
+#### 2026-11-13 视口导航：恢复 three.js 默认 OrbitControls（已被 2026-12-07 的 TrackballControls 取代）
+
+> 以下为当时的实现记录，不再对应当前代码。
 
 > **来源**：「在视口中，如果模型先上下翻转 180 度，再左右翻转，则模型旋转和鼠标滑动的方向是反的」→
 > 用户随后的裁决：「我们还是还原用 threejs 的默认翻转模式吧，我们手写的出的问题太多了」。
@@ -987,7 +1007,7 @@ profile 层（不属于任何项目）：
 | 问 | 处理 |
 |---|---|
 | 1 按钮又变横排 | 改回**竖排带字**（`📸截图 / ▭标注 / 📏测量 / ▤壁厚 / ◐剖切`）。横排是上一版为扁视口做的，代价是把 `□` 与 `▤` 变成两个难以分辨的图标——正是第 5 问的来源。角标板改成**上下结构**：三轴在上、比例尺在下（74×91），比例尺**长度固定 52px**、只有**数值**变（`8.34 mm`，两位小数），`niceScale()` 删除 |
-| 2 去掉参数 | 客户端**整块删除**：`params/overrides/preview` 状态、`loadParams/schedulePreview/applyParams`、参数标签页与两列网格、`/api/cad/{params,preview,apply-params}` 三个调用点。标签条现在是 `概览 / 验证 / 导出 / 用法`。**宿主侧那三条路由没有删**（已无引用，属死代码）——要清理我再动 host（需重启进程） |
+| 2 去掉参数 | 客户端**整块删除**：`params/overrides/preview` 状态、`loadParams/schedulePreview/applyParams`、参数标签页与两列网格、`/api/cad/{params,preview,apply-params}` 三个调用点。标签条现在是 `概览 / 验证 / 导出 / 用法`。**宿主侧那三条路由当时没有删**（无引用、属死代码）；后来也已删除（2026 后续清理） |
 | 3 截图自动进上下文 | 截图后**立刻自动写剪贴板**（趁点击的用户激活还在），提示改成「已复制到剪贴板（第 N 张）— 回会话输入框 Ctrl+V 即插入」，托盘不再自动弹出；写剪贴板失败才回退成"弹浮层 + 📋图 下载"。**未能验证成功分支**：本会话无头 Firefox 没有剪贴板权限，实测走的是回退分支（`five-items-shot.png`）；真机上一击即复制 |
 | 4 剖切对不对 | 查了三件事：①**平面数学正确**——`Plane(-axis, cut)` 保留 `p≤cut`，探针实测保留/剔除两端正确；②**滑块不卡**——three 源码 `WebGLClipping.setState → projectPlanes` **每帧重传**平面数值，不存在"拖了不动"的缓存问题；③**真正错的是默认轴**：默认沿 z、取 bbox 中点，法兰的 z 跨度是 −30..18，切点落在 hub 里 → **整个法兰盘被切掉、只剩颈**，看起来就是"坏了"。现在默认轴 = **零件最长的那个方向**（法兰 → x，纵向剖开，能看见中心孔/密封面/颈部）；另外加了一层 **背面染色孪生网格**，让切口像切口而不是空壳。**已知缺口**：仍没有真正的"剖面盖"（stencil cap）——那是几十行我没法在无 WebGL 环境里验证的代码，不盲写 |
 | 5 壁厚为何要先框选 | 是我上一版把按钮换成纯图标造成的误认：`□` 被当成"拉框测量壁厚"，而拉框其实是**标注**。现在两者都带字（`▭标注` / `▤壁厚`）。**壁厚是一点**：点一下按钮 → 点零件任意处即读出该处沿视线的材料厚度，全程不拉框、不需要第二个面 |
@@ -1355,9 +1375,9 @@ node scripts/setup.mjs --openscad=auto
 |---|---|---|
 | 装配间隙阈值 `clearanceThreshold` | `validate_assembly` 工具入参 | 0.75mm |
 | 邻接发现阈值 `adjacencyThresholdMm` | `runAssemblyCheck` 选项 | 0.75mm |
-| 粒子数 `particleCount` | `simulate_fluid` 入参 | 按 4-8 粒/格自动（上限 1e6） |
+| 粒子数 `particleCount` | `simulate_fluid` 入参（MPM，已弃用） | 按 4-8 粒/格自动（典型 50k–300k） |
 | 网格步距 `dxMm` | `simulate_fluid` / `deriveFluidPreset` | 2mm（**精度旋钮**） |
-| 关键帧预算 `keyframeCount` | `simulate_physics` 入参 | 6 |
+| 关键帧预算 `keyframeCount` | `simulate_physics` 内部常数（不是入参） | 6 |
 | 仿真步数 `steps` | 各 simulate_* 入参 | 按场景推导 |
 | 几何内核 `kernel` / OpenSCAD 编译后端 `compileBackend` | `$DSH_HOME/cad/backend.json`（`dsh-cad-backend`） | `openscad` / `auto` |
 
@@ -3480,12 +3500,12 @@ pnpm 11 默认拦下依赖构建脚本：postinstall 下载器会让 `dsh plugin
 | `auto`（默认） | **启动什么都不做**；首次 `run_python` 阻塞供给（带进度）。原先写"启动只做健康检查"，但健康检查要 spawn 解释器，违背"启动零成本"——代码选择了更省的实现 |
 | `eager` | 启动即后台预热（适合批量 Python 工作前的部署） |
 | `off` | 完全不碰 Python（`run_python` 明确报错） |
-| `system` | 用系统 CPython 3.10+（`DSH_CAD_PYTHON_BIN` 可指定），仍建自己的 venv |
+| `system` | 用系统 CPython 3.13（`DSH_CAD_PYTHON_BIN` 可指定），仍建自己的 venv |
 
 ### 26.3 链路与落点
 
 ```
-python-lock.ts（生成物）          解释器归档名 + sha256（七平台）、依赖 wheel hash、索引表
+python-lock.ts（生成物）          解释器归档名 + sha256（六平台）、依赖 wheel hash、索引表
   → 下载/校验 → 解包（纯 JS tar.gz）  $DSH_HOME/cad/runtime/cache、python/<版本>
   → python -m venv                   $DSH_HOME/cad/runtime/venv
   → pip install --require-hashes --no-deps
@@ -3597,7 +3617,7 @@ cad / standard / 无 preset / 未知 preset / 无 session ID 五种解析结果�
 > 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范），2026-12-08 再增
 > `cad_check retention`（装配可装入性：按声明序列判零件能否取出）；2026-12-15 再增
 > `cad_session agreement`（设计约定：空间预算/装配顺序/范围验收/决策，第二个生成件类型前的门）；
-> 当前是 **9 个 surface / 56 个 op**；
+> 当前是 **9 个 surface / 59 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -3609,7 +3629,7 @@ cad / standard / 无 preset / 未知 preset / 无 session ID 五种解析结果�
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 > | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
-> | `cad_see` | `render` · `review` · `reference` |
+> | `cad_see` | `render` · `section` · `assembly` · `review` · `reference` |
 > | `cad_python` | `run` · `runtime` |
 > | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 >
@@ -4106,6 +4126,8 @@ overlay 的 `chrome` 槽，与「视图」同一坐标系。挂完**用 DOM 探�
 （三轴），并配**复原视图**。角标位置固定：**坐标系左下、标尺右下**。实现走 DOM 角标（每帧
 读活相机），不画进 WebGL——不被模型裁切、四视图复用、且无头浏览器能直接截到。
 
+**30.9a 截图必须能复现视角**：DOM 角标不进 WebGL 截图，所以随图说明还要带**机读**的视角与剖切。契约是 `src/shared/view-pose.ts` 的 `ViewPose`（世界 Z-up、mm）：`frame` / `unit` / `eye` / `target` / `up` / `fovDeg` / `projection` / `aspect`；`up` 取自相机世界矩阵，**保留 Trackball 的滚转**，因此不提供“方位角+仰角”半吊子参数。面板、整机预览、零件台与回放都在截图瞬间读一次相机，随说明输出一行 `视角 {json}`；剖切统一为真实世界平面 `{normal, pointMm, keep}`（`keep` 相对法向，`positive` 为法向侧），轴模式不再用百分比冒充。回放/整机说明另带 `hidden` / `isolated` / `explode`（以及回放的标注数）。宿主 `render_part` 接收同一个 `pose`：以 `target` 与 `|eye-target|` 为显式相机、按 `pose.aspect` 出图；内部把模型变换到相机视图坐标并用**顶视相机 + 模型矩阵**，所以任意 `up`/滚转都能复现，OpenSCAD 固定 22.5° fov 由视图 X/Y 行按 `tan(22.5°/2)/tan(fov/2)` 补偿（深度不变）。剖切接受 `section.plane {normal, pointMm, keep}`，用定向半空间 cube 做 `intersection()`，与轴切（保留 +axis 侧）在老调用上像素等价。截图草稿对话框的「复制视角调用」在零件版本截图复制 `cad_see render`（`versionId + pose + section.plane`），在整机静态预览截图复制 `cad_see assembly`（`pose + hiddenParts + isolated + explodePct + section.plane`）。整机工具 `render_assembly` 按清单节点放置（`rotate` 后 `translate`）或按静态装配运行的 `parts`/`placements`，沿用面板的 `planExplosion` + 装配检查报告 hints、地板保护和隐藏/隔离规则，因此能重画同一张整机静图；**回放帧重绘仍未实现**，回放截图只带状态说明。交付视觉评审 `review_visual` 仍强制 `top + iso`，新增的可选 `pose` 只增加一张附加视图（不替代标准视图），记录里保留所审 pose。历史“截图只有像素 + 零件事实”的设计由此被取代。
+
 **30.10 图像只有一条正路进上下文**：图像**不许**以 base64 或 data URI 写进文本，也**不许**
 把"复制到剪贴板、请用户自己粘"当作唯一路径。两个方向，且**上下文里永远只有引用、字节走
 附件通道**：
@@ -4307,6 +4329,7 @@ PARAMS/Customizer 只改顶层标量，够不上。**待建**。
   "不是沙箱"）见 **§26**——那里是唯一权威副本，本节不重复。
 
 **31.4 引擎默认策略：rapier 优先**（2026-09-28 裁决）
+> **2026-12-08 更新**：MPM 已弃用，当前连续介质问题走 LBM（§29）；以下 MPM 内容作为历史默认策略保留。
 > **能用 rapier 的都用 rapier**（无脑默认）；只有用户明确强调或 LLM 明确要求时，才走自实现
 > 的 MPM 脚本。
 
@@ -4345,23 +4368,27 @@ sampling），另由 `accept-check-sweep` / `accept-motion-fit-tool` 覆盖早�
 
 | 变量 | 作用 | 默认 |
 |---|---|---|
-| `DSH_CAD_PYTHON` | `auto` / `eager` / `off` / `system` | `auto`（启动只健康检查，首次调用才阻塞供给） |
+| `DSH_CAD_PYTHON` | `auto` / `eager` / `off` / `system` | `auto`（启动什么都不做，首次调用才阻塞供给） |
 | `DSH_CAD_PYTHON_BIN` | `system` 模式下的解释器绝对路径 | PATH 上的 `python3`。**只接受 CPython 3.13**（锁只列 cp313 wheel；3.10–3.12 / 3.14 一律拒绝并给 fix） |
-| `DSH_CAD_PYTHON_ARCHIVE` | 本地 PBS 归档，等同 `--from-python`；按锁 sha256 校验，完全不走网络 | — |
+| `DSH_CAD_PYTHON_ARCHIVE` | 本地 PBS 归档，等同 `--from-python`；按锁 sha256 校验，解释器不走网络（依赖仍需 pip 索引/缓存） | — |
 | `DSH_CAD_PYTHON_MIRROR` | 解释器归档的下载根（覆盖默认顺序） | **npmmirror 优先，GitHub 兜底**（`python-runtime.ts` 按 `mirrors` → `baseUrl` 顺序尝试；2026-11-30 起） |
 | `DSH_CAD_PYTHON_INDEX_URL` | pip 索引单源覆盖 | `PIP_INDEXES`：阿里云优先，`pypi.org` 兜底 |
 | `DSH_CAD_PYTHON_ROOT` | 运行时落点覆盖（测试 / 多实例） | `$DSH_HOME/cad/runtime` |
 | `DSH_CAD_PIP_CACHE_DIR` | pip wheel 缓存目录 | `<runtime root>/cache/pip` |
+| `DSH_CAD_USER_SITE` | 用户 overlay（additive）目录；provision / repair / upgrade 不拥有它 | `$DSH_HOME/cad/user-site` |
 
 ### 32.2 工具与遥测
 
 | 变量 | 作用 |
 |---|---|
-| `CAD_OPENSCAD_BIN` | 指定 OpenSCAD 可执行文件（优先于自带快照与 PATH 上的 `openscad`） |
+| `CAD_OPENSCAD_BIN` | 指定 OpenSCAD 可执行文件，作为一个候选参与选择；版本号最高者胜出，同版本才优先于 backend / 快照 / PATH |
 | `CAD_OPENSCAD_MIRROR` | 覆盖 OpenSCAD 下载镜像基址；仍按固定 sha256 校验 |
 | `CAD_OPENSCAD_ARCHIVE` | 本地离线归档，等同 `--from`；完全不走网络 |
+| `CAD_OPENSCAD_ALLOW_UNVERIFIED=1` | 让 `dsh-cad-provision` 接受非 pin 的 OpenSCAD 归档（默认拒绝） |
+| `DSH_CAD_CQ_PACK` | CadQuery pack 根目录，默认 `$DSH_HOME/cad/packs/cadquery` |
 | `CAD_IMAGE_TOKEN_ESTIMATE` | 图片 token 估算值（默认 1000/图），用于遥测标定 |
 | `CAD_TELEMETRY_DISABLE=1` | 关闭 usage 遥测 |
+| `DSH_CAD_TEMP_MAX_MB` | doctor 检查的临时目录总大小上限，默认 512 |
 
 ### 32.3 Opt-in（默认关，标准会话行为不变）
 
@@ -4381,17 +4408,19 @@ sampling），另由 `accept-check-sweep` / `accept-motion-fit-tool` 覆盖早�
 | `CAD_MPM_JITTER_AMP` | 覆盖 MPM 初始抖动幅度（量结果对输入扰动的敏感度） |
 | `CAD_MPM_ENGINE=numba\|numpy` | 强制 MPM 内核；不可用即**响亮失败**，不静默回落 |
 | `CAD_LBM_ENGINE=off` | 关闭 LBM 车道（`off` 响亮拒绝，无回退引擎） |
+| `DSH_CAD_FLUID` | 覆盖流体 profile（`off` / `native` / `xlb-test` / `lettuce`）；默认读 `$DSH_HOME/cad/fluid.json`，缺省 `native`。测试 / 多实例用 |
+| `CAD_FLUID_DEBUG` | 流体非有限粒子的首次诊断日志 |
 | `DSH_CAD_KERNEL` / `DSH_CAD_COMPILE_BACKEND` | 覆盖 `$DSH_HOME/cad/backend.json` 的项目内核 / OpenSCAD 编译后端（`backend.ts`；优先级：环境变量 > backend.json > 默认）。正常用 `dsh-cad-backend`，只在定位时用环境变量 |
 | `DSH_CAD_DELIVERY_PUSH=off` | 关闭交付门的主动提醒 / 核查回合（默认开）。**只用于救火**，不是绕过交付门的通道 |
 | `DSH_CAD_BRIEF_GATE=off` | 紧急关闭开工 brief 的硬前置（默认开；见 `docs/llm/assembly.md`） |
 | `DSH_CAD_AGREEMENT_GATE=off` | 紧急关闭第二个生成件类型前的设计约定门（默认开；见 `src/host/agreement.ts`、`docs/llm/agreement.md`） |
-| `DSH_CAD_OVERRIDE_SITE` | 覆盖用户 overlay 的落点（测试 / 多实例） |
+| `DSH_CAD_OVERRIDE_SITE` | 覆盖 override 目录（默认 `<user-site>-override`）的落点；additive 目录用 `DSH_CAD_USER_SITE` |
 
 ### 32.5 平台裁剪与"就绪"的判据
 
 - 平台缺 wheel 的包由锁里的 `cad-exclude` 注释逐包声明（`rapier3d` 在受支持平台有 wheel，物理只有 Python 实现；
-  `numba` / `llvmlite` / `xlb` / `warp-lang` / `jax` 缺 musl 与 darwin-x64
-  → MPM 回落 numpy 内核、LBM 车道不可用），安装期写进 `state.json.skipped` 并由
+  `numba` / `llvmlite` 缺 musl wheel → MPM 回落 numpy 内核；`cascadio` 缺 musl wheel → STEP 导入不可用；
+  `xlb` / `warp-lang` / `jax` 已不在当前锁里，darwin-x64 已退役），安装期写进 `state.json.skipped` 并由
   `python_runtime` 状态如实披露——**缺包必须看起来像设计，而不是像坏包**。
 - **"就绪"必须可被证伪**：除标记匹配外，venv 必须**真的 import 一遍锁定包**才算 current；
   `python_runtime` 报 `missingPackages`，非空即 `state: failed`。
@@ -4425,7 +4454,7 @@ GLB viewer，只需加 client GLTFLoader + 路由 + 版本元数据，不必恢�
 ### 33.3 验收
 
 ```bash
-node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 56 个 op
+node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 59 个 op
 npm run typecheck
 ```
 
@@ -4759,8 +4788,9 @@ blocked；`--unregister` 后注册，旧 hash 进 `history`；同一 hash 重注
   重跑 `dsh-cad-setup` 生成 preset（checkout 的 checked-in preset 只对应一个版本），再
   `--dump-config` 组合、headless 激活、模型请求里 9 个 CAD 工具面、一次 `cad_session info` 真实执行。`--engine local` 复用同一
   `accept-dsh-matrix-box.sh` 调试。容器只覆盖 Linux x64；0.2.0-rc.x / 0.2.1-alpha / 0.2.1-rc.1 不在 `engines.dsh` 范围，
-  不作为通过项。0.2.x 内满足范围的 13 个版本已全量扫描（rc 9/9、alpha 3/4；
-  0.2.3-alpha.1 因上游 `dsh-app-boot` 与 `cordis-plugin-loader@1.1.0` 不匹配，发生在插件加载前）。
+  不作为通过项。截至 2026-12-22，npm 上满足范围的 20 个版本已全量扫描（19 PASS + 1 BLOCKED；
+  0.2.3-alpha.1 因上游 `dsh-app-boot` 与 `cordis-plugin-loader@1.1.0` 不匹配，发生在插件加载前）；
+  其中 `0.3.0` 的 alpha/rc 预发布按 `includePrerelease` 也落在 `<0.3.0` 内，支持承诺仍只覆盖 0.2.x 的 9 个 rc。
   容器只是测试基础设施，不是新的产品依赖：宿主运行时仍不引入
   Docker/daemon（§13 第 6 条不变）。
 
@@ -4979,6 +5009,17 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 **报告与门。** `AssemblyCheckReport` 增加 `operatorAccess?: OperatorAccessResult[]` 与 `summary.operatorAccess = {total, pass, fail, skipped}`；结果进入 `report.json`、run 的 `summary`/`judgement` 和 `check_assembly` 工具输出。`fail` 使检查 `overallStatus: fail` / `judgement: excluded`；`skipped` 使检查保持 `check`/`difficult`，不读作通过。它沿用现有 `assembly` 证据与交付门，不新增 claim 类型，也不改变 `motion` 覆盖/规则。契约页和运行报告会显示 `operatorAccess` 的计数与逐项结果（`data-operator-access`）。电气“能发电/LED/USB”仍是台架项，不由本检查或任何 CAD 运动证据承担。
 
 **验收。** `scripts/accept-operator-access.mjs`：开放前侧外壳内的手柄（未伸出外壳但前臂通道畅通）通过；加前壁后前臂通道被挡失败；手部环形体被近邻零件阻挡失败；只在后续扫掠相位发生的碰撞会在该相位被找到；缺 datum、BOM-only 返回 skipped 并让整体为 check；prismatic 扫掠也通过；清单结构错误（缺 hand、采样不足、零行程、part 引用 assembly/未知 id、零前臂方向、重复 id）被拒绝；`write_assembly` 保存声明并拒绝未知 datum。历史示例不改；合成夹具在临时目录生成并清理。
+
+## 46. CAD 工具接入会话沙箱策略（2026-12-22）
+
+**问题与边界。** DSH 的 `read-only` / `workspace-write` 预设由内置 `write` / `bash` 等工具按 `ctx.sandboxPolicy` 解析；CAD 插件通过 `node:fs` 直接写项目，原先不经过该策略，导致只读会话仍能 `cad_part generate`。宿主状态（会话绑定、关注 pin、附件、渲染缓存）与项目语料分开：前者不是项目写入，只读会话仍可选择和查看项目。
+
+**实现。** `src/host/sandbox-policy.ts` 的 `guardCadToolDefinition` 在每次 CAD 工具调用前解析调用会话策略，并把策略放进 `sandbox-context.ts` 的 AsyncLocalStorage。`cadActionMutation` 按 surface/action 分类：`none`（纯读/计算）、`host`（宿主状态）、`project`（项目语料）、`unsandboxed`（`cad_python`）。`read-only` 拒绝 `project` / `unsandboxed`；`workspace-write` 只允许项目位于会话工作区或额外可写根内，并对 `project` 做边界检查；`danger-full-access` 不限制。未知 action 按 `project` 处理（fail closed）。legacy 工具、surface 委托和 surface-only delivery 工具都经过同一包装。
+
+**兜底与例外。** `saveVersion` / `beginRun` / parts manifest / 项目 marker 与 kernel / 装配契约 / agreement / 交付回执与 defer / audit / 评审队列 / 视觉评审记录在写入前再次调用 `assertCadProjectWrite`；`ensureProjectDir` 在不可写根上不创建、不盖 marker。只读下 `cad_see render` 把缓存放到 `$DSH_HOME/cad/render-cache/<session>/`。`cad_python` 只读下被拒，`workspace-write` 下仍以用户权限运行（已知边界，见 `docs/user/limits.md`）。
+
+**验收。** `scripts/accept-sandbox-policy.mjs`：分类表（未知 action fail closed）、只读拒绝并确认无 manifest、切到 workspace-write 后同调用成功、工作区外项目拒绝、danger-full-access 放行、无策略服务兼容、surface / surface-only 路径、中心写入只读/工作区外拒绝；`accept-tool-output` / `accept-tool-contracts` / `accept-tool-boundary` 通过（包装保留输出契约标记）。
+
 ## 47. 工具发现、证据批量退休与几何粗检（2026-12-24）
 
 **工具发现。** `cad_session({ action: "help" })` 不带 `op` 返回全部 9 个 surface 的紧凑索引：op、必需字段、一个可运行 example、process catalog id、shipped profile id 与常见陷阱；其他 surface 的 `help` 无 `op` 返回本 surface 的 op 索引，带 `op` 仍返回完整参数。`cad-toolbox` skill 把“先查工具、再查单个 op，不读插件源码学调用形状”写成规则 0。索引是只读的发现面，不替代 `help op`、`TOOL-CONTRACTS.md` 或深度文档。

@@ -27,7 +27,8 @@
 - 工具不替你决定什么（工艺选择、合格证）；
 - 它做不到什么（边界）。
 
-工具名、参数、JSON 字段属于 `docs/llm/` 和 `dsh-cad-harness/docs/TOOL-CONTRACTS.md`，不进用户文档。
+工具名、参数、JSON 字段属于 `docs/llm/` 和 `dsh-cad-harness/docs/TOOL-CONTRACTS.md`；用户文档正文不列工具清单，
+只有版本说明、标准件入口和需要精确复现的操作可引用必要的名称与字段。
 
 ## 同一主题的两版（示例：可打印性）
 
@@ -45,7 +46,7 @@
 | `docs/llm/` | Agent 参考：引擎边界、陷阱、交付纪律、约定（长解释） |
 | `docs/dev/` | 维护者入口：架构、设计、决策历史、UI 计划、审计 |
 | `skills/` | Agent 的任务入口（短规则 + 路由 + 指针） |
-| `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 57 个内部 op 的参数/字段权威（生成表覆盖 53 个旧工具；surface-only `cad_deliver present` / `defer` / `invite` / `evidence` 见 `docs/llm/delivery.md`） |
+| `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 59 个内部 op 的参数/字段权威（生成表覆盖 55 个旧工具；surface-only `cad_deliver present` / `defer` / `invite` / `evidence` 见 `docs/llm/delivery.md`） |
 | `README.md` | 项目门面：安装、快速开始、常见问题 |
 
 ## 迁移状态

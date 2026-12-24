@@ -51,6 +51,13 @@
 - **STEP 是原生旁路产物，不是设计证据。** 设计验证仍以 STL 网格为准；`BRepCheck` 通过不等于尺寸/壁厚/装配通过。
 - **Windows/macOS 的本版状态：** 代码已去掉 Linux 专用的 `xvfb-run`/路径假设，但尚未在真机 smoke；不要把它当成“已验证跨平台”。
 
+## 会话权限（DSH 沙箱）
+
+- **CAD 工具遵循当前会话的权限预设。** `仅可查看` 下，会写入项目语料的 action 会被拒绝（生成 / 导入 / 合并 / 改名 / 退役 / 回退、装配写入 / 校验 / 设置 datum、各类检查与仿真、交付、设计约定写入、评审记录等）；纯读 action（`cad_inspect versions/features/attention/hotspots`、`cad_deliver plan/affected/evidence`、`cad_assembly check/plan_paths/suggest` 等）和只写插件宿主状态的 action（`cad_session bind`、`cad_deliver invite`、`cad_see reference`、`cad_see render` 的渲染缓存）仍可用。
+- **`工作区内修改` 下，项目必须位于会话工作区内。** 把会话绑定到工作区外的项目后，写入会被拒绝，读取仍可用。
+- **`cad_python` / CadQuery 脚本**在 `仅可查看` 下被拒绝；在 `工作区内修改` 下仍以你的用户权限运行，不是 OS 沙箱（见上一节）。需要完全隔离时请用容器 / 独立用户，或不要在该会话里放开写权限。
+- 切换权限后，下一次 CAD 工具调用生效；面板里的按钮和 `cad_session bind` 等宿主状态操作不受项目写入限制。
+
 ## 平台差异
 
 | 平台 | 差异 |
@@ -62,7 +69,7 @@
 ## 其他
 
 - **一个会话必须先显式选择项目**（由 Agent 选择或新建），之后固定；`cd` 不会切换。要换项目，请新开会话。
-- **不做多用户 / 权限 / 云部署 / 移动端。** 本地单用户工具。
+- **不做多用户 / 账号权限 / 云部署 / 移动端。** 本地单用户工具；会话级文件权限由 DSH 预设控制，见上一节。
 - **长会话图片过多可能被上游拒绝。** 营造模式会话有 24 张图片窗口；headless 等没有预设名的会话要设 `DSH_CAD_IMAGE_WINDOW=1` 才会套用同一窗口。
 
 ## 遇到边界怎么办

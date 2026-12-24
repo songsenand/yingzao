@@ -18,9 +18,10 @@ The hard part is almost never the arithmetic — it is naming the thing you want
   declaration, applied once before measurement and recorded in the version's
   provenance. A 25.4x wrong part is the classic failure here, so check the
   reported `sizeMm` against what you expected before trusting anything else.
-  STEP, 3MF and DXF carry their own units: STEP self-declares and 3MF declares
-  `model@unit` (both accept only `mm`/omitted — the file wins; `scale` still
-  works); DXF `$INSUNITS` wins when set, otherwise your `unit`.
+  STEP, 3MF and DXF carry their own units: STEP self-declares, 3MF declares
+  `model@unit` (micron / millimeter / centimeter / inch / foot / meter, folded
+  to mm), and DXF `$INSUNITS` wins when set; otherwise your `unit` applies.
+  `scale` still works.
 - **Formats: STL / STEP / 3MF / DXF in — IGES and OBJ/OFF out.** `cad_part` (`action: "import"`)
   reads STEP/STP (tessellated through OpenCASCADE in the worker), 3MF (trimesh's
   reader: build transforms and `<components>` are baked; the result is a mesh, so
@@ -49,8 +50,9 @@ The hard part is almost never the arithmetic — it is naming the thing you want
 - **`genus` is only meaningful for ONE connected solid.** A multi-body mesh
   reports a negative genus; use `cad_inspect` (`action: "measure"`) (`kind="part"`) (its `bodies` uses the shared-edge
   criterion — two solids touching at a single vertex are two bodies) for the count.
-- **`// PARAMS`** turns a top-level `name = number; // PARAMS <label>` line into a
-  panel tunable for that version.
+- **`// PARAMS` has no panel effect today.** The line is still parsed for the SCAD
+  protocol parity test, but the parameter panel/slider and its three routes were
+  removed (v2.13k); do not promise a panel tunable.
 
 ## Traps that have cost real iterations
 
@@ -87,3 +89,34 @@ The hard part is almost never the arithmetic — it is naming the thing you want
   recall again whenever you need to look at it once more. Before delivering
   anything claimed to "match the reference", make sure the reference is
   actually in vision at that moment — if it is not, recall it first.
+
+## Measuring at a motion pose (2026-11-25)
+
+- **`cad_inspect` (`action: "measure"`, `kind: "gap"`) can read a saved motion run.**
+  Pass `runId`, `aPart`, `bPart`, and either `timeSec` or `step` (the step is looked up
+  in that run's interference events). It applies the trajectory frame and returns the
+  closest surface distance plus both witness points at that pose — no re-run and no
+  hand-written trajectory math.
+- **That number is surface clearance, not a collision test.** A part wholly embedded
+  in another can report a positive distance while the run's boolean reports an
+  overlap; in that case the reply says so and points at the event's `overlapBboxMm`.
+
+## Preflight before versioning (2026-11-25)
+
+- **`cad_part generate` has `dryRun` and `preflight`.** `dryRun: true` compiles the
+  source, measures watertight / bodies / bbox / min-wall (600 samples), and creates
+  nothing: no version, no image, no part row. `preflight: true` is the gate: it saves
+  only when the mesh is watertight and one connected body, and renders the views from
+  the STL it already compiled (no second compile).
+- **A thin wall is reported, not blocked.** Min wall below 1.2mm produces a warning
+  and `preflight.minWallMm`; it does not refuse the version. This is the **printability**
+  screen (FDM/additive), not a structural/load-bearing check: a load-bearing wall is
+  `cad_simulate` (`action: "stress"`)'s 1.6mm policy + `designException`, which does not
+  waive printability. The sewing frame has a
+  legitimate 0.9mm ear, and a gate that rejects it would force a worse geometry. A
+  caller that needs a hard wall limit checks the number before the next call.
+- **A refusal is not a version.** `saved:false` + no `versionId` means the part's
+  history stays clean; the reply has the same `preflight` object as a dry run. Use
+  this after a known-bad round (open surface, two bodies), not as a batch of
+  alternative designs — the 94 `parentVersion` iterations needed one-at-a-time
+  feedback.

@@ -84,7 +84,7 @@ Run checks when needed. Four families, chosen by your question:
 | Does the mechanism move / collide? | motion | trajectory, interference timeline, stroke |
 | Does fluid flow? | fluid | particle replay, trend numbers |
 
-### Three more panel entries
+### More panel entries
 
 - **Audit** (top right of the machine page): "which step has not been run". It lists, worst first, current
   failures, versions no run cites, superseded history, nodes pinning an older version, a contract older than

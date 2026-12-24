@@ -1,6 +1,11 @@
 # 0.2.1-preview.3 release notes
 
 > **Released (2026-12-06)**: npm `latest` is 0.2.1-preview.3 (0.2.0 is not released on its own). Install the published version through the npm path; use the release page for the exact tarball name.
+>
+> This page is the preview.3 release note; UI labels and positions describe that release. Later code
+> has changed them (for example, replay export moved to the details **Export** tab and the simulation
+> entries became **Functional simulation** / **Whole-machine simulation**). For the current UI, see the
+> root README.
 
 [中文](../../user/preview.md) | English
 
@@ -48,6 +53,7 @@
 - **Machine explode view** remembers its on/off state and percentage, so reopening the preview keeps it.
 - Playback export: the motion toolbar has **GIF** and **WebM**, exporting the whole trajectory from the **current camera** in the browser (nothing is uploaded); GIF uses the built-in 256-colour encoder;
 - Two places a screenshot can go: **Shot** sends the current frame (annotations baked in) into the session; **Save** downloads that same image as a PNG;
+- A screenshot's automatic caption carries the **camera pose** (`eye/target/up`, fov, projection, aspect) and the real section plane; whole-machine/replay shots also carry hidden, isolated and exploded state. **Copy view call** in the shot dialog copies a ready-to-paste `cad_see` call (part versions use `render`, whole-machine stills use `assembly`) that re-renders the same view/visibility/explode state.
 - Environment self-check: `dsh-cad-doctor` distinguishes “not installed / not configured / broken project / missing capability” and gives the next step.
 
 ## Install
@@ -71,7 +77,7 @@ npx dsh-cad-verify <project> --advisory
 - **Python runtime**: prepared by `setup` (~350 MB); `--python=system` reuses a system 3.13, `--from-python` is the offline path.
 - **BOSL2**: optional OpenSCAD modelling library; needed when using its threads/gears/screws modules, and a missing copy is reported rather than silently producing empty geometry.
 - **Kernel**: OpenSCAD plus optional CadQuery; one authoring kernel per project, old versions keep their pin. OpenSCAD remains the rendering/export dependency.
-- **Long tasks**: background **compile** jobs have submit/status/cancel/timeout/restart recovery; rendering and simulation are still synchronous. A timeout is reported, never treated as a pass.
+- **Long tasks**: background **compile** jobs have submit/status/cancel/timeout/restart recovery; panel-initiated fluid runs have progress and cancel; rendering, motion/physics/stress simulation are still synchronous. A timeout is reported, never treated as a pass.
 - **English UI**: all client-visible strings go through i18n (same keys in zh/en;
   `accept:ui-i18n` scans literals), and the deep panel is English too as of 0.2.x.
   Host-side model-facing tool output/diagnostics remain Chinese.
@@ -100,8 +106,6 @@ Please include:
 
 ## After this release
 
-Near term: the remaining 0.1.2-line items (recorded example runs, the full STEP path,
-async render/simulation jobs) and visual sign-off; viewport
-part picking waits until the viewport itself is more complete. Mid term is depth/quality
-(assembly v2, criterion calibration, example corpus reruns) and evaluating a third
-engine. Full order: [`docs/dev/TODO.md`](../../dev/TODO.md) (Chinese).
+The next release is being prepared as `0.2.2-preview.1` (not released yet). For current priorities,
+see [`docs/dev/TODO.md`](../../dev/TODO.md) (Chinese); mid term includes assembly v2, criterion
+calibration, example-corpus reruns and evaluating a third engine.

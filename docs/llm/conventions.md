@@ -40,8 +40,9 @@
 - **The assembly manifest is an ordinary file in your workspace**, by default
   `<workspace>/assembly/assembly.json`, and `cad_assembly` (`action: "check"`) resolves a relative
   `manifestPath` against the workspace first (the plugin data root is only a
-  fallback for old corpora). Author and edit it with `write` / `edit` like any
-  other source file — do not shell out to patch JSON, and never copy it anywhere.
+  fallback for old corpora). Edit it only through `cad_assembly` (`action: "write"`),
+  which validates the schema, versions and endpoints and seals every revision — a
+  generic write/edit or a shell patch is refused; never copy the file anywhere.
 - **BOSL2 is an OpenSCAD modelling library, not the standard-parts catalogue.** It is available
   in `cad_part` (`action: "generate"`) (`std.scad`, plus `screws.scad`,
   `gears.scad`, `walls.scad`, `threading.scad`, `sliders.scad`,
@@ -76,4 +77,3 @@
   finish — `read_image` that path and look at it. Designing "from the picture"
   while the picture is no longer in view is how a machine ends up with the wrong
   silhouette and a green assembly check.
-

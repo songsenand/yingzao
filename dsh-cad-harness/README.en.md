@@ -13,11 +13,14 @@ npm (recommended; no build, `lib/` is included):
 
 ```bash
 dsh plugin --profile <profile> add dsh-cad-harness
-npx dsh-cad-setup   # preset + OpenSCAD
+npx dsh-cad-setup   # preset + Python runtime + OpenSCAD
 npx dsh-cad-doctor                  # kind=ok, or an explained degraded
 npx dsh-cad-backend --show          # kernel=openscad, compileBackend=auto
 # restart dsh; then choose the 「营造模式」 preset for a new session
 ```
+
+> The plugin commands live in the profile's `node_modules/.bin`; if `npx dsh-cad-setup`
+> is not found, enter `$DSH_HOME/profiles/<profile>` (default `~/.dsh/profiles/...`) first.
 
 Tarball (offline / intranet fallback; no build):
 
@@ -59,15 +62,25 @@ reports `preset-standard-drift` and names this fix.
   CPython 3.13, `--from-python` is the offline path)
 - CadQuery pack optional, ~1.6 GiB, post-install: `npx dsh-cad-provision --cadquery`
 
+## Session permissions
+
+CAD tools follow the session's DSH permission preset. `Read Only` blocks project
+writes (generation, assembly writes, checks/simulations, delivery, review records,
+...); pure reads and host-state actions (project binding, attention pins, reference
+images, the render cache) still work. `Workspace Write` additionally requires the
+project to sit inside the session workspace. `cad_python` is blocked in `Read Only`;
+under `Workspace Write` it still runs with your user privileges, not an OS sandbox.
+See `docs/user/limits.md` in the source repository.
+
 ## Preview limits
 
 - Export is **risk-annotated**, not an approval: a blocked delivery can be
   exported only after confirmation, with `_UNVERIFIED` in the filename and a
   manifest under the project `exports/` directory.
-- Background jobs cover **OpenSCAD compile only**; rendering and simulation are
-  still synchronous.
-- UI English covers the tab title, environment notices, export dialog and main
-  empty states; the deep panel is still mostly Chinese.
+- Background jobs cover **OpenSCAD compile** and panel-initiated fluid runs (with
+  progress and cancel); rendering, motion/physics/stress simulation are still synchronous.
+- The client UI is fully translated (zh/en share the same keys); host-side model
+  output and diagnostics may still be Chinese.
 - OpenSCAD 2021.01 works but has no Manifold backend; 2025.06+ is recommended.
 - OpenSCAD is the default kernel; CadQuery is an optional B-rep pack (about 1.6 GiB, installed explicitly), and FreeCAD remains planned.
 
@@ -93,7 +106,7 @@ the package is linked into a profile/tool installation. From an unpacked tarball
 - **Delivery gate**: the review turn branches on "is the design finished" (deliver vs defer), the gate reminder no longer reads the turn text, and explained warnings are no longer printed as UNEXPLAINED.
 - **`$fn` / meshes**: `$fn` became a default value and the saved mesh is normalized at the compile boundary.
 - **Examples**: pitcher-pump 304 (pump head + bench plumbing) with contract, motion and single-phase-fluid evidence.
-- Full notes: `docs/user/preview.md`; the release history is in `docs/dev/RELEASE-NOTES-0.2.1-preview.3.md` in the source repository.
+- Full notes: [docs/user/preview.md](https://github.com/songsenand/yingzao/blob/main/docs/user/preview.md); the release history is in the [source repository](https://github.com/songsenand/yingzao/blob/main/docs/dev/RELEASE-NOTES-0.2.1-preview.3.md).
 
 ## Documentation
 

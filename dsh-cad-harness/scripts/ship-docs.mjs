@@ -25,7 +25,9 @@ const REPO = resolve(ROOT, '..');       // repository root
 // The one link that leaves the shipped tree (the archive note) is pointed at
 // the public repository instead of a directory the tarball does not carry.
 const ARCHIVE_URL = 'https://github.com/songsenand/yingzao/blob/main/docs/archive/';
-const transform = (text) => text.replaceAll('](../archive/', `](${ARCHIVE_URL}`);
+const transform = (text) => text
+  .replaceAll('](../archive/', `](${ARCHIVE_URL}`)
+  .replaceAll('](../../archive/', `](${ARCHIVE_URL}`);
 
 const SETS = [
   { label: 'docs/llm', src: join(REPO, 'docs', 'llm'), dest: join(ROOT, 'docs', 'llm') },

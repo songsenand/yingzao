@@ -38,7 +38,7 @@ const check = (ok, label, detail = '') => {
 /** Op names that are NOT callable after the 2026-11-16 cutover. */
 const HIDDEN = /(^|[^a-z0-9_])(bind_project|init_project|project_info|set_project_kernel|run_python|python_runtime)([^a-z0-9_]|$)/;
 /** Every hidden tool name that is unambiguously a tool (not an English word). */
-const HIDDEN_TOOL = /(^|[^a-z0-9_])(create_part|request_review|import_part|merge_parts|set_datums|set_part_role|write_assembly|suggest_interfaces|validate_assembly|simulate_physics|simulate_fluid|simulate_lbm|render_part|review_visual|attach_appearance|measure_thickness|check_sheet2d|check_turning|check_cnc_access|check_edm_access|measure_angle|check_printability|check_parts|check_sweep|simulate_stress|scan_stress_hotspots|scan_attention|delivery_audit|retire_run|affected_checks|pearl_run|check_appearance|check_assembly|recall_reference_image|generate_part)([^a-z0-9_]|$)/;
+const HIDDEN_TOOL = /(^|[^a-z0-9_])(create_part|request_review|import_part|merge_parts|set_datums|set_part_role|write_assembly|suggest_interfaces|validate_assembly|simulate_physics|simulate_fluid|simulate_lbm|render_part|review_visual|attach_appearance|measure_thickness|check_sheet2d|check_turning|check_cnc_access|check_edm_access|measure_angle|check_printability|check_parts|check_sweep|simulate_stress|scan_stress_hotspots|scan_attention|delivery_audit|retire_run|affected_checks|pearl_run|check_appearance|check_assembly|recall_reference_image|render_assembly|generate_part)([^a-z0-9_]|$)/;
 /** The nine callable surfaces; any other cad_* token in copy is a dead end. */
 const SURFACES = new Set([
   'cad_session', 'cad_part', 'cad_assembly', 'cad_check', 'cad_simulate',

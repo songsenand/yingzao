@@ -28,6 +28,8 @@ npx dsh-cad-doctor
 npx dsh-cad-backend --show
 ```
 
+> 如果当前终端找不到 `npx dsh-cad-setup`：插件命令在 profile 的 `node_modules/.bin` 里（`$DSH_HOME/profiles/<你的 profile>`，默认 `~/.dsh/profiles/...`），先进入该 profile 目录再运行；或使用 `npx --prefix "<profile 目录>" dsh-cad-setup`。
+
 ### 方式 B：tarball（离线 / 内网备选，不需要 build）
 
 > tarball 版本号以 release 页为准。
@@ -64,8 +66,8 @@ npx dsh-cad-doctor
 `--python=off` / `--openscad=off` 是明确的跳过开关（CI/离线用）。
 
 `--python=system` 使用系统解释器，**必须是 CPython 3.13**（锁只有 cp313 轮子）；依赖仍按锁定版本装进
-`$DSH_HOME/cad/runtime/venv`，不会往系统 Python 里装包。`--from-python <file>` 用本地 PBS 归档（按锁校验，
-可完全离线）。`--openscad=official|mirror|system` 控制 OpenSCAD 来源。
+`$DSH_HOME/cad/runtime/venv`，不会往系统 Python 里装包。`--from-python <file>` 用本地 PBS 归档（按锁校验；
+它只替代解释器下载，Python 依赖仍要能访问 pip 索引或本地缓存）。`--openscad=official|mirror|system` 控制 OpenSCAD 来源。
 
 `--kernel openscad|cadquery` **只记录**作者内核，不下载 pack；`--check` 只检查预设，不写、不下载；
 `--fluid=off|native|xlb-test|lettuce` 只记录流体 profile（默认 native，零额外下载）；`xlb-test`/`lettuce`
@@ -106,7 +108,7 @@ OpenSCAD 的 datum 解析与 CadQuery 都依赖它，所以不放进「可延后
 - **原因**：几何分析、精确测量、物理与机构仿真、流体趋势依赖成熟的科学计算库，而无法假定目标机器上存在干净可用的 Python。
 - **默认来源**：内置 CPython 3.13（PBS，约 21–34MB 下载）+ 约 350MB 依赖 venv；国内优先 npmmirror，GitHub 兜底。
 - **改用系统解释器**：`--python=system` / `DSH_CAD_PYTHON=system`，要求 **CPython 3.13**（3.12/3.14 会被拒绝，因为锁只有 cp313 轮子）；依赖仍装进私有 venv。
-- **完全离线**：`--from-python <file>` / `DSH_CAD_PYTHON_ARCHIVE`，按锁内 sha256 校验。
+- **解释器离线**：`--from-python <file>` / `DSH_CAD_PYTHON_ARCHIVE`，按锁内 sha256 校验；依赖仍需 pip 索引或本地缓存。
 - **预热**：`DSH_CAD_PYTHON=eager` 在启动时后台准备；正常安装路径已由 setup 完成。
 - **代价**：约 350MB 磁盘；本机实测 3–11 分钟（取决于网络），可更换镜像/索引源。
 

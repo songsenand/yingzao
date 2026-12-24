@@ -1,4 +1,4 @@
-[English](../../en/llm/agreement.md) | 中文
+[English](../en/llm/agreement.md) | 中文
 
 # 设计约定（agreement）
 

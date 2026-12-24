@@ -40,7 +40,7 @@ toy (the former ToyMarker)
 | Truth engine | boolean intersection / measurement family / datum declarations (engines and algorithms in DESIGN) |
 | Layered verification | L0 static geometry and assembly / L1 rigid body and mechanism / L2 continuum / process feasibility (wall thickness, overhang, draft, 2D cutting, turning, CNC, EDM — the decidable subset) |
 | Two visual channels | renders and frame data for the LLM; panel replay and annotation for the human |
-| Human channel | sessions / three initiation paths / screenshot annotation / version review |
+| Human channel | sessions / three initiation paths / screenshot annotation / version rollback (version sign-off / approval flow not implemented yet) |
 | Memory | version graph + manifest (intent, parent, status) |
 
 **Evidence**: a scan of 12,005 plugins concluded that **viewing is a commodity; the closed loop is the moat** (zero overlap in the loop domain).
@@ -66,7 +66,7 @@ toy (the former ToyMarker)
 | **see** | both directions (the LLM sees renders, the human sees panel replay) | product browser: version geometry + run replay (presented by what the artifact is) |
 | **point** | **must remain; the human's core gesture** | annotation boxes, two-point measurement in the panel, pause-and-point in replay |
 | **say** | natural language + clarification dialogue | conversation |
-| **judge** | **must remain; the human's core authority** | approve / revert / three initiation paths |
+| **judge** | **must remain; the human's core authority** | revert / three initiation paths (version sign-off / approval flow not yet implemented) |
 
 **Overall principle**: **the human points at WHAT, the engine computes WHERE, truth travels with the artifact.**
 

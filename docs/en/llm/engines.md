@@ -2,7 +2,7 @@
 
 [中文](../../llm/engines.md) | English
 
-Five engines, five scopes of trust. **Motion/physics/fluid/LBM do not report force or torque; stress reports reactions and section forces, but that is not a safety factor, drive torque or power. None replaces certification.** Axial spring/snap statics are not in these five engines; they live in `spring-behaviour` on `cad_assembly` (`action: "check"`) / `snap-fit` static contract checks. That is not dynamics, contact or fatigue.
+Five engines, five scopes of trust. **Motion/physics do not report force or torque; fluid (MPM) reports no fluid–structure force; LBM reports only an end-state fluid drag `physical.dragN`, not drive torque, power or efficiency; stress reports reactions and section forces, but that is not a safety factor, drive torque or power. None replaces certification.** Axial spring/snap statics are not in these five engines; they live in `spring-behaviour` on `cad_assembly` (`action: "check"`) / `snap-fit` static contract checks. That is not dynamics, contact or fatigue.
 
 ## Playback: how motion is shown
 

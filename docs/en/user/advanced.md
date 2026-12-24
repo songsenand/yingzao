@@ -4,7 +4,7 @@
 
 ## Install extra Python packages
 
-Tell the agent which library you need. Packages go into the **user overlay** (`$DSH_HOME/cad/runtime/user-site/`): it is your machine, your network, and upgrades of the runtime **do not wipe it**. All calculation tools can use it, and every verification records it in provenance.
+Tell the agent which library you need. Packages go into the **user overlay** (`$DSH_HOME/cad/user-site/`): it is your machine, your network, and upgrades of the runtime **do not wipe it**. All calculation tools can use it, and every verification records it in provenance.
 
 - **Default: add, do not override.** Packages already in the lock stay at the locked version, so numpy does not fork silently.
 - **Forcing a locked dependency to change**: say explicitly “override locked X because …”. The package goes into a separate directory placed first on `sys.path` (a real replacement, not just a report); the reason is written to the install record and to each verification's provenance.
@@ -19,20 +19,20 @@ If you have a self-contained GLB, the agent can attach it to a version (`appeara
 
 ## Import existing files
 
-The **📂** control at the top of the panel (or **Unregistered** in the category dropdown) lists geometry in the workspace that has no version (STL / STEP / 3MF / DXF).
+The **📂** control at the top of the panel lists geometry in the workspace that has no version (STL / STEP / 3MF / DXF).
 
 - Select to preview: no version, no measurement, no agent context.
 - When satisfied, fill in **part name and unit**, then “Import as version”. Only then can it be measured, assembled and delivered.
 - 3MF must contain exactly one object; DXF needs an extrusion depth.
 - If the file is outside the workspace, use “📂 Import by path…”.
 
-## Multiple projects / working directories
+## Multiple projects / switching projects
 
-When a large project has several components (`components/*/`) or several example corpora coexist, use the **working directory** dropdown at the top of the panel to switch what you are looking at.
+When a large project has several components (`components/*/`) or several example corpora coexist, use the **Project** dropdown at the top of the panel to switch what you are looking at.
 
 - This is **read-only browsing**: agent writes always stay in the session directory.
 - Switching does not change the session's corpus root; it only changes which corpus you view in the panel.
-- The panel does not pick a default project for you; after you select one it loads that corpus immediately instead of waiting for the next poll.
+- The panel follows the current conversation by default (bound project first, else the session's working directory); an explicit choice you make is kept. After you select one it loads that corpus immediately instead of waiting for the next poll.
 - The right-hand panel opens automatically only when CAD activity happens in the current conversation; writes from another conversation in the same project do not raise it.
 
 ## Put an external script's simulation result into the panel
@@ -53,4 +53,3 @@ dsh-cad-import-run --project . --trajectory sim/traj.json --kind physics \
 
 It writes through the **same RunWriter the tools use** (same lock, same index), so what the panel
 lists and what the delivery audit reads are the same kind of artifact — there is no side channel.
-

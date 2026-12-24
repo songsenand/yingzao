@@ -51,6 +51,13 @@ These are **known limits**, not bug reports waiting to be fixed. Knowing them is
 - **STEP is a native artifact, not design evidence.** Design checks still use the STL mesh; a valid B-rep is not a pass.
 - **Windows/macOS status:** the Linux-only `xvfb-run`/path assumptions were removed in code, but no real-machine smoke has been run; do not claim cross-platform verification.
 
+## Session permissions (DSH sandbox)
+
+- **CAD tools follow the session's permission preset.** Under `Read Only`, actions that write the project corpus are refused (generate / import / merge / rename / retire / revert, assembly write / validate / datums, checks and simulations, delivery, agreement writes, review records, ...). Pure reads (`cad_inspect versions/features/attention/hotspots`, `cad_deliver plan/affected/evidence`, `cad_assembly check/plan_paths/suggest`, ...) and actions that only write plugin host state (`cad_session bind`, `cad_deliver invite`, `cad_see reference`, the render cache of `cad_see render`) still work.
+- **Under `Workspace Write`, the project must be inside the session workspace.** After binding a session to a project outside the workspace, writes are refused; reads still work.
+- **`cad_python` / CadQuery scripts** are refused under `Read Only`; under `Workspace Write` they still run with your user privileges, not an OS sandbox (see the CadQuery section). Use a container / separate user if you need full isolation, or do not grant write permission in that session.
+- A permission switch takes effect on the next CAD tool call. Panel buttons and host-state operations such as `cad_session bind` are not project-write gated.
+
 ## Platform differences
 
 | Platform | Difference |
@@ -62,7 +69,7 @@ These are **known limits**, not bug reports waiting to be fixed. Knowing them is
 ## Other
 
 - **A session must explicitly select a project** (the agent selects or creates one) and stays there; `cd` does not switch it. Start a new session to change projects.
-- **No multi-user, permissions, cloud or mobile.** Local single-user tool.
+- **No multi-user, account permissions, cloud or mobile.** Local single-user tool; session-level file permissions come from the DSH preset (see above).
 - **Very image-heavy sessions may be rejected upstream.** Cad-preset sessions keep a 24-image window; sessions without a preset name (e.g. headless) need `DSH_CAD_IMAGE_WINDOW=1` to apply the same window.
 
 ## What to do at a limit

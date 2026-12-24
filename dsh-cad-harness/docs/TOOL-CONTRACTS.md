@@ -720,11 +720,35 @@ cad_part({ action: "rename", args: { part: "…", name: "…" } })
 returns: `partId`, `previousName`, `name`, `changed`, `effect`
 
 
+## `render_assembly`
+
+Model-facing call: `cad_see` action `assembly` (this section documents the internal op).
+
+One still image of the whole assembly from a ViewPose (the pose a sidebar screenshot carries): manifest nodes at their declared placements, with optional hidden/isolated nodes, exploded percentage and a free-plane (or axis) section. It mirrors the panel's static whole-machine preview, including its geometric/check-report explode ordering and floor guard; it is NOT a simulation frame. The caption of a machine screenshot prints the state needed here, and its copy-view call supplies manifest node ids for hidden/isolated. Hidden/isolated accept those node ids or a unique part name. The reply names the visible/hidden nodes and the resolved plane so a wrong selection is visible. Same state + same manifest renders the same image path.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `manifestPath` | string | — | Assembly manifest; default assembly/assembly.json. Do not combine with runId. |
+| `runId` | string | — | Static assembly run id (e.g. "r012") to render that run's parts/placements instead of the manifest machine. Do not combine with manifestPath. |
+| `pose` | object | **required** | Camera pose from a viewport screenshot (world Z-up mm). Required: this action exists to reproduce a view. |
+| `hiddenParts` | array | — | Manifest node ids (or unique part names) to hide. The screenshot copy-view call supplies node ids. |
+| `isolated` | string | — | Show only this manifest node id (or unique part name). |
+| `explodePct` | number | — | Exploded-view percentage 0..100. Omit or 0 for the authored assembly. |
+| `section` | object | — | Optional cross-section cut. Give a free plane {normal, pointMm, keep} or an axis with fraction (0..1 of the bbox) or atMm (absolute mm; atMm wins). plane wins over axis. |
+| `imgSize` | integer | — | Image height in px (default 512). Width follows pose.aspect. |
+
+```js
+cad_see({ action: "assembly", args: { pose: {} } })
+```
+
+returns: `status`, `error`, `manifestPath`, `runId`, `source`, `label`, `file`, `width`, `height`, `visiblePartIds`, `hiddenPartIds`, `isolated`, `explodePct`, `plane`, `requestId`, `warnings`
+
+
 ## `render_part`
 
 Model-facing call: `cad_see` action `render` (this section documents the internal op).
 
-One image of a saved version with explicit camera control: preset view, custom rotation, zoom, optional section cut. Sub-second, so request freely.
+One image of a saved version with explicit camera control: preset view, custom rotation, zoom, or a ViewPose from a sidebar screenshot, plus an optional section cut (axis or free plane). Sub-second, so request freely. A pose is the exact camera the panel showed (eye/target/up + fov + projection + aspect); it wins over view/rotate/zoom and reproduces the screenshot rather than a look-alike preset.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
@@ -732,14 +756,35 @@ One image of a saved version with explicit camera control: preset view, custom r
 | `view` | string | — | Preset view: front \| side \| top \| iso. Default iso. |
 | `rotate` | array | — | Custom camera rotation [rx,ry,rz] degrees — overrides view. |
 | `zoom` | number | — | Zoom over auto-fit: 2 = twice as close, 0.5 = further out. Default 1. |
-| `imgSize` | integer | — | Image size in px (default 512). |
-| `section` | object | — | Optional cross-section cut. Give fraction (0..1 of the bbox) or atMm (absolute mm along the axis); atMm wins. |
+| `imgSize` | integer | — | Image height in px (default 512). With a pose, width follows pose.aspect. |
+| `pose` | object | — | Camera pose from a viewport screenshot: world Z-up mm. eye/target/up are the camera basis; fovDeg defaults to 45, projection to persp, aspect to 1. Wins over view/rotate/zoom. |
+| `section` | object | — | Optional cross-section cut. Give a free plane {normal, pointMm, keep} or an axis with fraction (0..1 of the bbox) or atMm (absolute mm; atMm wins). plane wins over axis. |
 
 ```js
 cad_see({ action: "render", args: { versionId: "…" } })
 ```
 
 returns: `versionId`, `label`, `file`
+
+
+## `render_section`
+
+Model-facing call: `cad_see` action `section` (this section documents the internal op).
+
+One automatic cross-section of the whole assembly: choose 1-3 parts, an axis and an anchor (center | low | high), and the viewer computes the station. Returns ONE page with the cut, two locator panels showing where the cut is, an axis ruler, the part legend and a 3x3 cell grid (A1..C3). Use this before hand-aiming slices or render_part; do NOT pass a coordinate. center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and center for 内部/腔体/啮合/交界面 (select both sides for an interface). The reply echoes parts, axis, anchor and station so a wrong anchor or part set is visible. Same parts + same anchor always render the same image path (no duplicate image budget).
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `manifestPath` | string | — | Assembly manifest; default assembly/assembly.json. |
+| `parts` | array | **required** | 1-3 geometry part ids from the manifest (part ids, not version ids). Use the smallest relevant set: a whole part for an end feature; both sides for an interface. |
+| `axis` | string | **required** | Section normal: x \| y \| z (world axes). |
+| `anchor` | string | **required** | center \| low \| high. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap). |
+
+```js
+cad_see({ action: "section", args: { parts: [], axis: "…", anchor: "…" } })
+```
+
+returns: `status`, `error`, `project`, `parts`, `axis`, `anchor`, `stationMm`, `page`, `width`, `height`, `cells`, `sectionEmpty`, `sectionPartIds`, `partCount`, `manifestPath`, `file`, `requestId`, `warnings`
 
 
 ## `request_review`
@@ -826,13 +871,14 @@ returns: `dryRun`, `part`, `partId`, `fromVersion`, `newVersion`, `repointed`, `
 
 Model-facing call: `cad_see` action `review` (this section documents the internal op).
 
-MANDATORY before delivering a printed part (this is the AGENT visual review, not human acceptance): render the version from top and iso (plus an optional section), attach the images to THIS reply, and write a per-version visual-review record. `note` must say what you actually checked and what could be wrong — a bare "looks good" is not a review. A version changed after its last review is UNREVIEWED; call this again. delivery_audit blocks the newest printed part of every assembly whose version has no fresh top+iso review. The images are attached here, so this call spends image context by design; that is the point — do not save tokens by skipping it.
+MANDATORY before delivering a printed part (this is the AGENT visual review, not human acceptance): render the version from top and iso (plus an optional section or an extra pose view), attach the images to THIS reply, and write a per-version visual-review record. `note` must say what you actually checked and what could be wrong — a bare "looks good" is not a review. A version changed after its last review is UNREVIEWED; call this again. delivery_audit blocks the newest printed part of every assembly whose version has no fresh top+iso review. The images are attached here, so this call spends image context by design; that is the point — do not save tokens by skipping it.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
 | `items` | array | **required** | Versions to review, 1–8 per call. Each needs its own note: a batch shares the views, not the judgment. |
 | `views` | array | — | Views to render/attach. Default and minimum ["top","iso"]; both are required for the delivery gate. You may add front/side. |
 | `section` | object | — | Optional section cut applied to every item (adds one more image). Use it for an internal feature the outside views cannot show. Give fraction (0..1) or atMm (mm); atMm wins. |
+| `pose` | object | — | Optional extra view rendered with this camera pose (from a screenshot) in addition to the required top/iso. It never replaces the standard views. |
 | `imgSize` | integer | — | Image size in px (default 512). |
 
 ```js

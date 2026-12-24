@@ -3,7 +3,9 @@
   "image": "docker.m.daocloud.io/library/node:22-bookworm",
   "versions": [
     "0.2.1-rc.2",
-    "0.2.2-rc.5"
+    "0.2.2-rc.5",
+    "0.2.3-alpha.3",
+    "0.2.3-alpha.4"
   ],
   "markers": [
     "cad-harness-host",

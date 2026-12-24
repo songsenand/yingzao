@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (57 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (59 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -15,7 +15,9 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 | --- | --- | --- | --- | --- |
 | **Deliver** | Can this ship? | `cad_deliver` (`plan` / `preflight` / `audit`) · `cad_check` (`printability` / `sheet2d` / `turning` / `cnc` / `edm` / `parts`) · `cad_assembly` (`check`) | excluded / difficult / not-excluded + witness | can block delivery |
 | **Detect** | Where should I look? | `cad_check` (`sweep` / `appearance`) · `cad_inspect` (`analyze` / `attention`) · every tool's `attention` field | coordinates + \|u\| + an actionable observation | never blocks, never silent |
-| **Simulate** | What happens under this case? | `cad_simulate` (`stress` / `motion` / `physics` / `fluid` / `lbm`) | directional reading + reliability + evidence | produces evidence, does not decide delivery |
+| **Simulate** | What happens under this case? | `cad_simulate` (`stress` / `motion` / `physics` / `lbm` / `lbm-fluid` / `fluid`† / `hotspots`) | directional reading + reliability + evidence | produces evidence, does not decide delivery |
+
+† `fluid` (MPM) is deprecated; use `lbm-fluid` for new fluid questions.
 
 `instrument` groups the reading/coordinate/contract writers (`cad_inspect` (`measure` / `features`), `cad_part` (`generate`), `cad_see` (`render`), `cad_assembly` (`write`), …). It is not a delivery judgement; keep it separate from the three job groups when declaring `groups`.
 
@@ -24,7 +26,7 @@ Nine job surfaces, three job groups. Pick the group first: the group determines 
 0. **Discover from the tool, not from source.** `cad_session({ action: "help" })` with no `op` returns the compact index of all nine surfaces, their ops, required fields, one runnable example, the process catalog ids, the shipped profile ids, and the recurring traps. Use `cad_*` `help` with an `op` for that op's full fields/notes; do not read `dsh-cad-harness/src` to learn a call shape.
 1. **Start with the delivery checklist.** `cad_deliver` (`plan`) is read-only and derives one row per gap from the BOM/ICD, roles, claims and the run graph. Follow its `next`, then run `cad_deliver` (`audit`) with your claims. A plan pass is not a claim. The default reply keeps every hard row and groups attention by check (`rowGroups`); `includeDetails: true` returns the full board.
 2. **Read `not-excluded` as "no counterexample found".** `difficult` means the margin is inside measurement noise: state what you saw and why you accept or reject it. Report findings in those terms rather than as "ok" or "safe".
-3. **Make claims carry evidence.** Declare `strength` / `motion` / `assembly` / `manufacturability` / `appearance` / `review` through `cad_deliver` (`audit`). The newest version of every printed part gets a fresh top+iso `cad_see` (`review`) with a note. Mark bought or research geometry with `cad_part` (`role`): `stock` / `research`. The default audit reply keeps **every `blocked` finding** and caps the rest (`includeDetails: true` for the full list).
+3. **Make claims carry evidence.** Declare `strength` / `motion` / `retention` / `assembly` / `manufacturability` / `appearance` / `review` / `flow` through `cad_deliver` (`audit`). The newest version of every printed part gets a fresh top+iso `cad_see` (`review`) with a note. Mark geometry that is not made here with `cad_part` (`role`): `stock` / `purchased` / `research`. The default audit reply keeps **every `blocked` finding** and caps the rest (`includeDetails: true` for the full list).
 4. **Use detection to aim attention.** A location in `attention` or `nextLook` is where to look next; record what you saw there and let the check decide the verdict.
 5. **Declare the load case.** Stress needs material, supports and loads; motion needs joints and drive; fluid needs the medium and boundaries. Read directional trends and reliability, not a safety factor.
 6. **Register geometry that a human or a tool must see.** `cad_part` (`generate`) and `cad_part` (`import`) create versions; the panel and every geometric tool read versions, not loose STL files. Batch experiments may stay on disk when you state the path and reason; `cad_deliver` (`audit`) lists unregistered geometry.
@@ -99,7 +101,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "where should I look", "any sharp internal corner", "is this mesh clean" | `cad_inspect` (`attention`) |
 | "the whole set looks crude", "where are the razor edges / blunt ends", "is it the right proportion", "do the parts line up" | `cad_check` (`appearance`) — assembly manifest; add `budgetPath` for the declared envelope |
 | "I need to deliver this printed part", "is the D hole really a D hole" | `cad_see` (`review`) — top+iso, plus a section for an internal feature (`{axis:"y", atMm:18}` or `{axis:"y", fraction:0.68}`) |
-| "does liquid fill it", "where are the dead zones", "does it drain" | `cad_simulate` (`fluid`) |
+| "does liquid fill it", "where are the dead zones", "does it drain" | `cad_simulate` (`lbm-fluid`) — the current project-fluid entry; `fluid` (MPM) is deprecated for new questions |
 | "channel/duct flow numbers", "velocity profile vs Poiseuille at this Re" | `cad_simulate` (`lbm`) — box walls only |
 | "how big / how many holes / is it watertight", whole-part numbers | `cad_inspect` (`measure`) `kind="part"` |
 | "how long along a diagonal", "which point is the top" | `cad_inspect` (`measure`) `kind="part"` + `axis` / `axisVector` |
@@ -111,7 +113,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "what angle is this", "are these faces parallel", "how far off axis is this bore" | `cad_inspect` (`measure`) `kind="angle"` |
 | "does the declared interface hold", "check the BOM's tolerances" | `cad_assembly` (`check`) |
 | "the check says N pairs are undeclared", "which interfaces should I declare" | `cad_assembly` (`suggest`) — ready-to-edit templates from the adjacency pass; review the datums it picked, it never writes |
-| "is the evidence fresh?", "what is still unobserved?" | `verify` (read-only); depth in `../../docs/llm/verify.md` |
+| "is the evidence fresh?", "what is still unobserved?" | `cad_deliver` (`evidence`) — read-only evidence closure; the `verify` CLI for the six-row report; depth in `../../docs/llm/verify.md` |
 | "which checks did this change invalidate?", "what went stale after the new version" | `cad_deliver` (`affected`) — fresh vs stale per changed version, plus the calls that refresh them |
 | "write/update the assembly contract", "add an interface" | `cad_assembly` (`write`) |
 | "can this actually be printed", "is this wall too thin", "will it need supports" | `cad_check` (`printability`) |
@@ -123,6 +125,9 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "is this one part or floating fragments", "shells > 1 warning" | `cad_inspect` (`measure`) `kind="part"` (`bodies` / `bodySizes` / `bodyVerdict`) |
 | "what anchors does this version have", "I forgot a datum", "rename/add an anchor" | `cad_assembly` (`datums`) |
 | "look from another angle / cut it open" | `cad_see` (`render`) |
+| "reproduce this sidebar screenshot's exact view" | `cad_see` (`render`) — pass the caption's `pose` JSON (eye/target/up/fovDeg/projection/aspect) and, if present, `section.plane`; never guess a preset name for a rolled/free-orbit view |
+| "where exactly in the assembly is this flange / clip / gear mesh", "find a local feature" | `cad_see` (`section`) — 1–3 parts + axis + anchor (`center` / `low` / `high`); one page with locator, ruler, legend and 3×3 cells; no numeric coordinate from the model |
+| "re-render this whole-machine screenshot" | `cad_see` (`assembly`) — pose + optional hiddenParts / isolated / explodePct / section plane; static manifest or assembly-run preview, not a simulation frame |
 | "give this version a color/material design" | `cad_part` (`appearance`) — GLB sidecar; STL carries no color |
 | "the reference image is gone from my context" | `cad_see` (`reference`) |
 | "the user is only talking about a part", no geometry yet | `cad_part` (`create`) |
@@ -132,6 +137,7 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "the human should look at this", "ask them to review", "propose a rollback" | `cad_session` (`review`) |
 | "what parts exist", "which version is current", "where do I start in this project" | `cad_inspect` (`versions`) — read-only project index, one row per part; no verdict, nothing written |
 | "what must be decided before geometry", "space budget", "assembly/service order", "what is in evidence" | `cad_session` (`agreement`) — the design agreement, not the delivery checklist; write it before the second part type |
+| "which authoring kernel am I on", "switch this project to CadQuery" | `cad_session` (`info`) / `cad_session` (`kernel`) — see `../../docs/llm/cadquery.md` |
 | "what did v030 look like", "how did this change" | the panel's version gate + compare, or `cad_session` (`review`) with `items` |
 | "a check no CAD tool covers" (FEM, optimisation, a custom metric) | `cad_python` (`run`) |
 | "the runtime is missing / broken / I want it warm" | `cad_python` (`runtime`) |

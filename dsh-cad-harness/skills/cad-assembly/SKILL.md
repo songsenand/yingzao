@@ -19,11 +19,11 @@ Four decisions, once, then recorded in `assembly.json` → `brief`:
 3. **The verification set** — yours to derive, never the user's checklist (rules below). It decides which runs the delivery must carry.
 4. **The size box** — how wide / deep / tall it may be (drawer, shelf, enclosure, an existing part), in mm, as an outer extent: one axis is a real answer, all three is better — `limits: {maxX: 100, maxY: 100, maxZ: 100, by: "user"}`. No external limit is a decision too: `limits: {source: "none", note}` — a blank is not one.
 
-**Verification is derived, not asked — silence is a finding, not a pass.**
+**Verification is derived, not asked.**
   · Always: assembly (≥2 parts), manufacturability (every fabricated part), review (every printed part).
   · Moves: motion; retention for every assembly — every part's escape directions along its interfaces blocked, or one 1 g run with nothing leaving its place.
   · Function: strength when a load path ends in fracture or bending; flow when it moves fluid; appearance only when asked.
-  · Leaving one out needs mechanism + load + budget, or "no load path": the report prints it. "Display piece" is a usage fact, not a mechanism.
+  · Leaving one out needs mechanism + load + budget, or "no load path" — state it explicitly. The audit enforces the `brief.verify` kinds you declare (`motion` / `strength` / `flow` / `retention`); it does not infer an omitted kind. "Display piece" is a usage fact, not a mechanism.
 State the set before the first part; the user may add a must-run item, nobody removes one silently.
 
 Each entry carries `by: "user"` or `by: "assumed"`; `cad_deliver` (`action: "audit"`) prints the assumed ones. Write the brief whole (`merge` replaces it) — shapes, gate and worked example: `../../docs/llm/assembly.md`.

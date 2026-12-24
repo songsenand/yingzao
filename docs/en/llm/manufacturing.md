@@ -7,6 +7,17 @@ A manufacturing screen answers "does this violate a declared rule". It never ans
 
 > **Terminology (2026-10-29).** In this document "overhang" always means **print-overhang**: an FDM surface that is not self-supporting, a support/printability question. It is **not** structural overhang / self-weight stress (internal stress under gravity), which belongs to the **strength** question of `cad_simulate` (`action: "stress"`). That load case now exists (`includeSelfWeight` defaults true; `supports:[{ground:true}]` holds the lowest z face), but it is not physically validated. Do not use unqualified "overhang" for the strength layer.
 
+## Two different thin walls (2026-11-28)
+
+Do not conflate them:
+
+| check | rule | tool | `designException` |
+|---|---|---|---|
+| **printability thin wall** | 1.2 mm / process profile, FDM/additive; overhang area | `cad_check` (`action: "printability"`) | **no** — a printability failure is not a structural decision |
+| **load-bearing thin wall** | structural policy 1.6 mm on a stress support ring | `cad_simulate` (`action: "stress"`) | yes; it records the design decision, and does **not** waive printability |
+
+A 0.8 mm hub on a torque path needs the structural decision **and** may still fail the print screen; passing 1.2 mm does not prove load capacity.
+
 ## Printability checklist (volunteer it with the design, don't wait to be asked)
 
 - **Overhangs (print-overhang)**: holes, racks, threaded cavities with the axis along Z print
@@ -181,3 +192,45 @@ imposes and what the margins are, plus the non-geometric questions only they can
 numbers, and will not treat a missing number as "no constraint" — an undeclared rule comes
 back in `unevaluable`, and `not-excluded` always means "no geometric counter-example was
 found", never "this can be made".
+
+## Print frame and manufacturing evidence (2026-11-25)
+
+- **`cad_check` (`action: "printability"`) accepts `printOrientationDeg`.** It is the
+  print frame as `[rx,ry,rz]` degrees (Rz·Ry·Rx); a part printed upside down must be
+  screened in that frame, not the modelling pose. The report echoes the frame it used.
+- **The `manufacturability` delivery claim accepts any fresh manufacturing run, not
+  only `printability`.** `machinability` (CNC access), `turning`, `sheet2d` and `edm`
+  count per part, so a turned brass shaft, a laser-cut plate or an EDM electrode is
+  not forced through an FDM overhang screen. The process-specific evaluator is still
+  the deliver plan's job; `set_part_role` has `printed` / `stock` / `purchased` /
+  `research` (there is no `machined` role — the run kind is the evidence).
+
+## Batch screening (2026-11-25)
+
+- **`cad_check` (`action: "parts"`) is the family screen.** One call covers up to
+  12 saved versions: the measure half (watertight / bodies / volume / bbox) and the
+  same profile-aware printability job as `check_printability`. It writes one
+  printability run per version and returns each `runId`, so a batch is evidence, not
+  a shortcut around the evidence path.
+- **Use it before looping the single-part tools.** The CadQuery sewing session made
+  5 `printability` calls (all `fdm-pla-0.4`) and 4 `measure` calls that fit in one
+  `parts` call. The single tool remains right when one part's full findings/attention
+  are the question.
+- **Current scope is measure + printability.** CNC, turning and sheet2d have no
+  family-batch action yet; a batch that spans process kinds would need the same
+  per-version run writing, not a merged verdict.
+
+## Overhang policy (2026-11-25)
+
+- **Overhang is a support cost, not a feasibility failure.** `check_printability` still
+  measures the exact down-facing area and reports it as a finding; with a declared FDM
+  profile it no longer turns that finding into `difficult`. Supports are mature, and
+  "needs support" is not "cannot be made".
+- **A profile can still make it hard.** Set `overhangDeg.hard: true` when the process/
+  product cannot accept supports: no support allowed, a visible/sealing surface where
+  support marks are unacceptable, or a trapped cavity where support cannot be removed.
+  Then an overhang area >20mm² lowers the verdict to `difficult`, and the finding names
+  the profile that did it.
+- **No profile declared is still `difficult`.** The built-in fallback is not a process
+  choice; the tool says so. Overhang being advisory does not make the undeclared case a
+  pass.

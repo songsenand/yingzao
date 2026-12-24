@@ -6,7 +6,7 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 57 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 59 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
@@ -16,11 +16,13 @@ A production session exposes **9 surfaces / 57 ops**. The call form is `cad_<sur
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
-| `cad_see` | `render` · `review` · `reference` |
+| `cad_see` | `render` · `section` · `assembly` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
 | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 
 `catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters. `cad_session({ action: "help" })` without an `op` returns a compact index of all nine surfaces (required fields, runnable examples, process-catalog ids, shipped profile ids and recurring traps); use it before a per-op `help` or reading plugin source.
+
+Session permission follows DSH's `Read Only` / `Workspace Write` / `Full access` preset. Under `Read Only`, actions that write the project corpus (generate, assembly write, checks/simulations, delivery, review records, ...) are refused with `[sandbox: read-only]`; pure reads and `cad_session bind`, `cad_deliver invite`, `cad_see reference`/`render` still work. `Workspace Write` additionally requires the project to sit inside the session workspace. `cad_python` is refused under `Read Only` and still runs with user privileges under `Workspace Write`. A permission error is not a broken tool: ask the user to switch the session permission, then retry.
 
 Six actions added on 2026-11-25: `cad_session kernel` (switch the project authoring kernel), `cad_assembly suggest` (interface suggestions), `cad_check sweep` (pre-motion sweep screen), `cad_simulate hotspots` (gravity-direction hot spots), `cad_deliver affected` (which checks a change invalidated) / `retire` (retire a run). Parameters and return shapes are in `TOOL-CONTRACTS.md`; long form: `kernel` in `cadquery.md`, `suggest` / `sweep` in `assembly.md`, `hotspots` in `engines.md`, `affected` / `retire` in `delivery.md`.
 

@@ -7,8 +7,8 @@
 
 The session prompt states `CAD authoring kernel: cadquery|openscad` (from the project marker or global `backend.json`); `cad_session` action `info` confirms it. Do not guess.
 
-- OpenSCAD: `generate_part({ scadCode })`.
-- CadQuery: `generate_part({ code })`.
+- OpenSCAD: `cad_part({ action: "generate", args: { scadCode } })`.
+- CadQuery: `cad_part({ action: "generate", args: { code } })`.
 - Give exactly one. The version records `sourceFile: model.py` and
   `backend: {kernel:"cadquery"}`; switching kernels never rewrites old versions.
 - `cad_session` action `info` reports the effective kernel: a project's

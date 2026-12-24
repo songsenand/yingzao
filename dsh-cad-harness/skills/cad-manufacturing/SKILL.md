@@ -23,7 +23,7 @@ A screen answers "does this violate a declared rule". It never answers "which pr
 ## Rules
 
 - **Declare the process** via `profileIds` (e.g. `["fdm-pla-0.4"]`) or `profilesJson`. No profile → built-in fallback, every number `assumed`, and a pass is downgraded.
-- **Two verdicts, neither is "ok"**: `excluded` (with a witness: rule, location, measured vs required) or `not-excluded`. **`not-excluded` ≠ can be made.**
+- **A profile rule is two-valued, neither is "ok"**: `excluded` (with a witness: rule, location, measured vs required) or `not-excluded`; the run-level verdict adds `difficult` when the margin is inside the noise. **`not-excluded` ≠ can be made.**
 - **A missing number is not "no constraint".** Undeclared rules come back in `unevaluable`; not-applicable rules are named, not silently dropped.
 - **Never rank or recommend.** Give each profile's verdict and margins; the user decides.
 - **The wall half is sampled; `wallMeasured: false` means the ray half measured nothing — never a pass.** Overhang area is exact.
@@ -32,6 +32,6 @@ A screen answers "does this violate a declared rule". It never answers "which pr
 - **CNC tool reach is exact only for circular bores.** Non-circular slots/pockets are not covered, and the report says so.
 - **`judge` / `scan` / `both`**: `scan` returns the field and **no verdict**; `judge` returns `nextLook` (where to look) — the field is not a gate.
 - **Declare the print frame.** `cad_check` (`action: "printability"`) accepts `printOrientationDeg` (`[rx,ry,rz]`, Rz·Ry·Rx); a part printed upside down must be screened in that frame, not the modelling pose.
-- **The delivery claim is manufacturing evidence, not FDM evidence.** `manufacturability` accepts a fresh `printability`, `machinability` (CNC), `turning` or `sheet2d` run per part. A turned brass shaft or a laser-cut plate does not need an FDM overhang screen; `cad_part({ action: "role" })` still has only `printed` / `stock` / `research` (there is no `machined` role — the run kind is the evidence).
+- **The delivery claim is manufacturing evidence, not FDM evidence.** `manufacturability` accepts a fresh `printability`, `machinability` (CNC), `turning`, `sheet2d` or `edm` run per part. A turned brass shaft, a laser-cut plate or an EDM electrode does not need an FDM overhang screen; `cad_part({ action: "role" })` has `printed` / `stock` / `purchased` / `research` (there is no `machined` role — the run kind is the evidence).
 
 Full checklist, profile-authoring norms (direction, trust ladder, calibration coupons), and the sealed-cavity/tool-reach reasoning: `../../docs/llm/manufacturing.md`.

@@ -11070,6 +11070,27 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 
 **影响：** `src/client/panel.ts`（导航行条件）、`src/host/delivery-audit.ts`（通用整机仿真义务与 finding）、`src/host/verify/findings.ts`（why/next 文案）、`scripts/accept-whole-machine-sim.mjs`、`sandbox/preview/entry.tsx`（`sim-split`）、`docs/dev/VIEWPORT-CHROME.md` §2/§11.5、`docs/dev/ISSUES-2026-12-19.md` EVID-01、`README*.md`、`DESIGN.md` §43、`docs/llm/delivery.md` / `docs/llm/assembly.md` 及英文镜像。无 schema/数据模型或 run 产物变更；历史示例不补跑。
 
+## 2026-12-22：CAD 工具接入会话沙箱策略——只读拒绝项目写入，工作区限制项目边界
+
+**触发条件：** 第 1 条（用户在比较“profile 级 pre-execute 黑名单”与“插件内接入 `ctx.sandboxPolicy`”后，选择由插件作者在插件内修复）+ 第 4 条（影响全部 CAD 工具、版本/运行/零件/装配/交付/评审写入与用户文档）。
+
+**要解决的问题：** DSH 的 `read-only` 预设只约束经过 `ctx.fs` / `ctx.shell` 的内置文件与命令工具。CAD 插件通过 `node:fs` 直接写项目，`cad_part generate` 等写操作在只读会话中仍会成功；`workspace-write` 也没有限制项目必须位于会话工作区内。用户示例会话中，`write` 被拒并遭用户拒绝升级后，模型改走 `cad_part generate` 继续写入，正是这个缺口。
+
+**决策内容：**
+
+1. **在工具边界解析策略。** 每个 CAD 工具（legacy、surface 委托、surface-only delivery 工具）在执行前解析调用会话的 `ctx.sandboxPolicy`，把策略放进 AsyncLocalStorage 后运行工具体；无会话或无该服务的组合保持原有行为。
+2. **按 action 分类写入。** `read-only` 拒绝会写项目语料的 action（生成、装配写入/校验、检查/仿真、交付、设计约定写入、评审记录等）；纯读 action 和只写插件宿主状态的 action（`cad_session bind`、`cad_deliver invite`、`cad_see reference`、`cad_see render` 的渲染缓存）仍可用。未分类的新 action 按项目写入处理（fail closed）。
+3. **工作区限制。** `workspace-write` 下，项目必须位于会话工作区或额外可写根内；绑定到工作区外项目的写入被拒，读取仍可用。`danger-full-access` 不限制。
+4. **中心写入兜底。** `saveVersion`、`beginRun`、parts manifest、项目 marker/kernel、装配契约、设计约定、交付回执/defer/audit、评审队列与视觉评审记录在写入前再次检查当前策略；`ensureProjectDir` 在不可写根上不创建/不盖项目 marker。
+5. **`cad_python` 的边界如实保留。** 只读下拒绝；`workspace-write` 下仍以用户权限运行（插件没有逐调用 OS 沙箱），在 `docs/user/limits.md` 明示。
+6. **只读渲染不污染项目。** `cad_see render` 在项目不可写时把缓存放到 `$DSH_HOME/cad/render-cache/<session>/`，项目保持字节不变。
+
+**理由：** 在插件内接入统一策略，所有当前和未来的 CAD 写操作都受同一模式约束，不需要在 profile 维护 action 黑名单；工具边界负责拒绝，中心写入负责兜底，避免某个 action 漏分类时仍然落盘。宿主状态（绑定、关注、附件、渲染缓存）与项目语料分开，保证只读会话仍能选择和查看项目。
+
+**依据：** 用户 2026-12-22 指示（插件作者，要求由插件接入 `ctx.sandboxPolicy`）；`scripts/accept-sandbox-policy.mjs`（分类表、只读拒绝并确认无 manifest、切到 workspace-write 后同调用成功、工作区外拒绝、danger-full-access 放行、无策略兼容、surface/surface-only 路径、中心写入只读拒绝与工作区外拒绝全部 PASS）；`npx tsc --noEmit` 通过。
+
+**影响：** `dsh-cad-harness/src/host/sandbox-context.ts`、`sandbox-policy.ts`（新）、`tools.ts`、`register-with-surfaces.ts`、`project.ts`、`version.ts`、`runs.ts`、`parts.ts`、`assembly-contract.ts`、`agreement.ts`、`delivery-state.ts`、`delivery-audit.ts`、`review-queue.ts`、`visual-review.ts`、`scripts/accept-sandbox-policy.mjs`、`package.json`（接入 `accept`）；用户与模型文档（`docs/user/limits.md`、`docs/llm/README.md` 及英文镜像、插件 README）。无 schema/数据模型变更；`workspace-write` 下的 `cad_python` 完整沙箱仍是已知边界。
+
 ## 2026-12-22：标注框跨模式可清除，中断的框选不再留下幽灵框
 
 **触发条件：** 第 1 条（用户 2026-12-22 报告“UI 修改后视口标注框选无法清除”）+ 第 4 条（改变反馈行内标注操作的出现条件，并影响标注 UI 验收）。
@@ -11150,6 +11171,26 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 
 **影响：** `src/client/thickness.ts`（新，纯几何）、`src/client/panel.ts`（`pickThicknessPoint` 接法向测量，`ui.hint.oneFace` 换成 `thicknessNoExit`）、`src/client/i18n.ts`（壁厚标签/提示/帮助改法向）、`scripts/accept-thickness-normal.mjs`（新）、`package.json`（新增 `accept:thickness-normal` 并接入 `accept` 链）、`sandbox/preview/entry.tsx`（`probe-clear` 文案断言）、`DESIGN.md` 当前小节、`README*.md`、`docs/user/preview.md` 与英文镜像。无 schema/数据模型/交付协议变更；厚度仍由 STL 几何与所选两面定义，不引入第三方厚度分析。
 
+## 2026-12-24：局部聚焦采用“零件/特征优先 + 锚点自动截面 + 切面定位图”，固定 9 层 atlas 降为可选索引
+
+**触发条件：** 第 1 条（用户 2026-12-23 要求“再做下一步实验，然后确定最终方案”，2026-12-24 要求形成“后续方案落地的唯一依据”）+ 第 2 条（Round 1–3 共 104 次独立试次与审计数据）+ 第 4 条（影响查看器接口、agent 选站交互与后续评测规范）。
+
+**要解决的问题：** CAD/VLM agent 找局部目标时反复出图/读图/试错，图片多、步骤多；需要确定默认选站机制、图像预算、回退规则与精度路线。Round 2 在完整装配上发现固定 9 层 atlas 对居中/交界面目标无优势；Round 3 在固定 9 层全部打不到的端部目标上，验证端部锚点能否补覆盖，以及图数/时间/成本代价。
+
+**决策内容：**
+
+1. **主路径**：采用**零件/特征优先 + 锚点自动选站 + 单截面切面定位图**。agent 只选 1–3 个零件、截面法向与锚点，查看器算站位并返回一张含切面定位图、轴尺、零件图例、3×3 格子的全分辨率截面；不向模型暴露数值坐标。
+2. **锚点**：`center` / `low` / `high` 为 v1 锚点；`low`/`high` 取所选零件沿轴合并包围盒的 5% 内缩；`center` 先取重叠区中心、无重叠取并集中心。后续扩展特征锚点（交界面、最小间隙、质心/主轴、几何极值、特征点、空腔/占用）。
+3. **图像预算与回退**：主路径 2 张唯一图（全局 + 自动截面）；最多一次重切；回退直接查切片；任何试次硬上限 4 张唯一图；atlas 仅作可选索引且计入预算；取消无定位图视图。重复读同一图不增加信息，必须审计/限制。
+4. **规范权威**：全部证据、最终方案、接口/页面合同、验收门槛及 token/时间估算统一写入 `experiments/20261224_local_focus_experiment_report.md`；该报告是后续方案落地的**唯一依据**。此前三轮 `report.md` 加“历史过程材料”标注，旧 `20261223_local_focus_final_scheme.md` 改为指向新报告的历史指针。
+5. **当前边界**：本决策只确定方案与规范；产品代码、`examples-next`、README/DESIGN 未改。实现前必须补真实当前 `cad_see` 基线、盲测/大样本、负例、非端部特征与 ROI/最终精度验收。
+
+**理由：** 固定 9 层无法保证端部/层间目标覆盖（Round 2 卡簧、Round 3 全部 5 个端部目标在指定轴固定层上的目标面积均为 0）；纯中心规则在端部目标上仅 4/10，且在 Round 2 的优势受“目标居中/交界面”选样偏置支持；端部锚点把端部可解性提升到 8/10（放宽转子齿轮目标带 1 mm 后 10/10）。atlas 在 Round 2 没有表现出必需优势，Round 3 为 0/10；定位图与少图预算更符合用户“给一张截面图并说明它在整机哪里”的需求。但 Round 3 也暴露锚点/零件选择是新失败点（转子齿轮取 `center`+双件，差 0.5 mm；正确为 `rotor_hub`+`low`），故把最小零件集、锚点语义预览、一次重切写进规范。
+
+**依据：** Round 2（40 次）：P any 10/10、canonical 9/10、唯一图 2.0 张；A 9/10、7/10、3.0；S 10/10、6/10、2.3；N 9/10、4/10、2.3。Round 3（40 次，端部压力测试）：A/S any 0/10；C 4/10；G 8/10、canonical 8/10、唯一图 2.0 张；放宽转子目标带 1 mm 后 G 10/10；功能协议 40/40、严格协议 37/40（3 次重复读取允许图像，无额外图片/工具）。Round 1（24 次）证明单轴 CT 可行性，但存在船体真值事后修正，故不单独作为落地依据。完整方法与限制见报告。
+
+**影响：** 后续实现范围包括查看器 `section(parts, axis, anchor, locator)` 接口与锚点计算、页眉/定位图/图例/格子合同、agent 主路径与回退预算、重切/去重审计、ROI/特征锚点与验收测试；不改现有 CAD 几何工具与交付格式。产品化前不得宣称优于真实当前基线；设计若变更锚点公式、图预算、默认映射或目标语义，先改权威报告并重跑验收。
+
 ## 2026-12-24：契约和装配保持零件台，整机预览只属于整机演示
 
 **触发条件：** 第 1 条（用户 2026-12-24 报告：模型预览里对象选择器的「契约和装配」与「整机演示」看起来一致，之前的「摆盘然后装配」不见了）+ 第 4 条（影响机器视图切换、零件台入口与 UI 验收）。
@@ -11169,6 +11210,26 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 
 **影响：** `src/client/panel.ts`（`contractBenchVisible`、`machinePreviewVisible` 的视图条件）、`sandbox/preview/entry.tsx`（契约页不得出现整机预览）、`scripts/accept-ui.mjs`（新场景）；`DESIGN.md`、`README.md` / `README.en.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md` 中关于“宽视图才显示零件台”的当前描述改为不按栏宽退回。历史决策条目保留原样。无 host / schema / 数据模型变更。
 
+## 2026-12-24：视口截图携带 ViewPose，render_part 可按同一姿态与真实平面剖切重渲染
+
+**触发条件：** 第 1 条（用户 2026-12-24 对“侧边栏截图视角信息不足”的调研方案回复“这些都要做”）+ 第 4 条（跨面板、回放、整机预览、宿主 `render_part` 的相机/剖切契约）。
+
+**要解决的问题：** 侧栏截图只发 WebGL 像素和零件/版本/测量等事实，不带相机姿态、投影、宽高比；剖切说明把轴位置写成“保留百分比”且漏保留侧；回放/整机不带隐藏、隔离、爆炸；宿主 `render_part` 只接受预设/Euler 旋转，无法按截图视角重渲染。模型只能从像素猜方向，复现不了用户指定的视角。
+
+**决策内容：**
+
+1. **共享契约 `src/shared/view-pose.ts`**：`ViewPose = {frame:"world-z-up", unit:"mm", eye, target, up, fovDeg, projection, aspect}`；`up` 取相机世界矩阵（含 Trackball 滚转），不提供方位角/仰角。剖切统一为世界平面 `{normal, pointMm, keep}`，`keep` 相对法向定义正/负半空间。
+2. **面板/回放/整机截图**在捕捉瞬间读一次相机，随图说明追加一行紧凑 JSON；无状态时旧说明逐字不变。回放/整机另带隐藏、隔离、爆炸（回放还有标注数）。剖切说明改为真实平面，不再用百分比冒充保留侧。
+3. **`render_part` 接受同一 `pose`**：以 `target` 和 `|eye-target|` 为显式相机、按 `pose.aspect` 出图；内部把模型变换到相机视图坐标，用顶视相机 + 模型矩阵复现任意 up/滚转；OpenSCAD 固定 22.5° fov 由视图 X/Y 行按 `tan(22.5°/2)/tan(fov/2)` 补偿（深度不改）。剖切新增 `section.plane {normal, pointMm, keep}`，用定向半空间 cube 做 `intersection()`；旧 axis 形式保留且像素等价（保留 +axis 侧）。
+4. **截图草稿对话框增加「复制视角调用」**：复制带 `versionId + pose (+ section.plane)` 的可调用 `cad_see({action:"render", ...})`。整机/回放没有可复现的单版本调用，故按钮不出现，只带状态说明。
+5. **局部聚焦主路径已落地为 `cad_see action=section`**（上一轮规范）：零件 1–3 + 轴 + 锚点，查看器算站位并返回单页截面（定位图/轴尺/图例/3×3 格/页眉）；本决策不改它的锚点公式与图预算。
+
+**理由：** 像素里没有方位，DOM 角标不进 canvas；面板已换 TrackballControls（允许滚转），只用 az/el + 世界 up 不能唯一复现，因此必须传相机基。宿主 OpenSCAD 无命令行 fov，且 Euler 相机难以表达滚转；模型变换 + 顶视相机是唯一能同时保留 eye/target/up、投影和 fov 的路径。自由平面剖切让“按截图里的那一刀重看”与面板实际裁剪一致。
+
+**依据：** `node scripts/accept-view-pose.mjs`（29/29：pose 往返、相机基、滚转映射、fov 补偿、正交/透视、aspect、平面/轴切像素等价、负向 keep、面板坐标捕获、复制调用）；`node scripts/accept-shot-caption.mjs`（旧纯文本断言保持 + pose/剖切/隐藏/隔离/爆炸用例）；`node scripts/accept-render-section.mjs`（pose 与 section.plane schema）；`node scripts/accept-section-anchor.mjs`（局部聚焦 23/23）；`node scripts/accept-i18n.mjs`、`accept-ui-i18n.mjs`、`accept-tool-contracts.mjs`；`npx tsc --noEmit`；合成 STL 经 `renderStlFramePng` 验证 +X/+Y 方位、90° 滚转、fov 90 缩放、ortho 与透视在目标深度一致。
+
+**影响：** 新增 `src/shared/view-pose.ts`、`src/client/view-pose-capture.ts`、`scripts/accept-view-pose.mjs`；`src/client/shot-caption.ts`、`panel.ts`、`playback.ts`、`bench-view.tsx`、`i18n.ts`（相机/状态/按钮）；`src/host/compile.ts`（显式 distance/projection/imgsize）、`src/host/inspect.ts`（pose、平面剖切、模型矩阵）、`src/host/tools.ts`（render_part 参数/校验/文件名哈希），以及 `render_section` 工具与 worker `section_parts`（局部聚焦实现）；`docs/TOOL-CONTRACTS.md` 重新生成、DESIGN §30.9a、README/用户 preview、cad-toolbox skill。未改 `review_visual` 的固定视图门禁、未给整机/回放增加独立重渲染工具（说明如实带状态，按钮不出现）。历史决策条目保留原样。
+
 ## 2026-12-24：大装配 check 先做同次去重/缓存；跨 check 增量暂缓，优先做工具发现、证据批量与几何自检
 
 **触发条件：** 第 1 条（用户 2026-12-24 确认“先修复基础问题，再选最痛场景做小规模 A/B”并在评估成本/收益后同意暂缓跨 check 增量）+ 第 2 条（三个示例的会话审计与 check 修复前后实测）。
@@ -11186,3 +11247,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** [20261224_design_loop_remediation_report.md](../experiments/20261224_design_loop_remediation_report.md)；[20261224_design_repetition_audit_report.md](../experiments/20261224_design_repetition_audit_report.md)；check 修复前后实测（涡扇 14.4→7.3s、行星 538.2→24.9s、手摇 >605→41.5s）；`accept-tool-guide`、`accept-evidence-batch`、`accept-gross-feature-sanity` 通过；`accept-insert-path`、`accept-retired-runs`、`accept-delivery-audit`、`accept-tool-contracts`、`accept-error-copy`、`accept-cad-all-surfaces`、`accept-skill-tools` 通过；`tsc --noEmit` 通过。
 
 **影响：** `dsh-cad-harness/src/host/surface.ts`、`surface-session.ts`、`process-profiles.ts`、`tools.ts`、`deliver-audit-value.ts`、`inspect.ts`、`skills/cad-toolbox/SKILL.md`、`docs/TOOL-CONTRACTS.md`、`docs/dev/TODO.md`（P2-17）；新增三个验收脚本。无 schema 破坏性变更（新增字段均为可选/附加；`retire` 的旧 `runId` 仍可用）。
+
+## 2026-12-24：整机静态截图可按同一状态重渲染；review_visual 增加附加 pose 视图
+
+**触发条件：** 第 1 条（用户 2026-12-24 追问后确认“整机静态重渲染 + review_visual 附加 pose 视图”要做，并指出可扩展 `cad_see`）+ 第 4 条（新工具动作、跨面板/宿主渲染契约与交付评审记录）。
+
+**要解决的问题：** 整机/回放截图上一轮已随图携带 pose、隐藏/隔离/爆炸和剖切状态，但 `render_part` 只画单个版本，宿主没有工具能按这些状态重画整机；`review_visual` 只接受 top/front/side/iso，无法把用户指定的视角作为附加证据。
+
+**决策内容：**
+
+1. **新增 `cad_see` action `assembly`（旧工具名 `render_assembly`）**：输入 `manifestPath?` 或 `runId?`（二选一；后者画静态装配运行的 parts/placements）、必填 `pose`、`hiddenParts?`、`isolated?`、`explodePct?`（0–100）、`section?`（自由平面或轴）、`imgSize?`。它重画面板的**整机静态预览**：清单节点按 `translate ∘ rotate(Rz·Ry·Rx)` 放置，颜色为节点声明色否则位置调色板；隐藏/隔离/爆炸与面板同规则；爆炸复用客户端 `planExplosion` + `hintsFromCheck` 与装配检查报告 hints；保留面板的 floor guard。剖切是整机世界半空间，不是逐件切。显式标注“不是仿真帧”，回放帧重绘不在本次。
+2. **面板整机预览可复制重渲染调用**：截图的隐藏/隔离行仍显示零件名（人可读），复制调用另带 manifest node id（唯一），因此 `hiddenParts` / `isolated` 不依赖可能重复的 part 名；机器预览截图草稿的「复制视角调用」生成 `cad_see({ action: "assembly", args: { pose, hiddenParts?, isolated?, explodePct?, section? } })`。零件版本仍生成 `action:"render"`。静态装配运行（StaticPartsView）同样生成带 `runId` 的整机复制调用；**运动/物理/流体回放**仍无帧重绘调用，只带状态说明。
+3. **`review_visual` 增加可选 `pose`**：仍强制 `top + iso`；`pose` 只追加一张以该姿态渲染的附加图（标签 `pose-<hash>`），不替代标准视图。视觉评审记录新增可选 `poses[]`（保留审过的相机姿态）；文件与 images 仍逐一记录。门禁口径不变。
+4. **文档/计数**：`docs/llm/README` 的 surface 表加入 `cad_see assembly`，工具面计数 58→59（旧工具名 54→55）；`docs/TOOL-CONTRACTS` 与 `docs/TOOL-SURFACE-V1` 重新生成。DESIGN §30.9a 与用户 README/preview 的“复制视角调用”描述同步整机分支。
+
+**理由：** 截图要能复现，宿主必须拥有整机装配+显隐/爆炸的渲染入口；把状态放回面板的同一算法（而不是另写一个近似爆炸）才不会让重画与截图分叉。`review_visual` 的 top/iso 是交付证据的可比基准，不能被任意姿态替代，但可以把用户指定视角作为附加 look，并留下姿态供复核。node id 是 manifest 内唯一标识，part 名可以重复，所以复制调用以 node id 为准。
+
+**依据：** `scripts/accept-assembly-pose.mjs` 21/21（整机 pose/aspect/hidden/isolated/explode/平面/同路径复用/错误、check report hints、静态装配 run、review_visual top+iso+pose 与记录 poses）；`scripts/accept-view-pose.mjs` 31/31（含 manifest/run 两种 `renderAssemblyCall`）；`accept-render-section`、`accept-shot-caption`、`accept-tool-contracts`、`accept-tool-surface`、`accept-docs-consistency`、`accept-i18n` 通过；`tsc --noEmit`；合成双块装配经 `cad_see assembly` 实际出图。整机截图重画面板的静态预览（manifest 整机或静态装配 run），不渲染 ground/table、比较副视口或标注框；这些不在本次状态合同内。
+
+**影响：** 新增 `src/host/assembly-scene.ts`、`renderAssemblyPose`（`assembly-render.ts`）、`src/shared/part-colors.ts`、`scripts/accept-assembly-pose.mjs`；`tools.ts`（`render_assembly`、review_visual pose）、`visual-review.ts`（`poses`）、`panel.ts` / `playback.ts` / `shot-caption.ts`（copySubject、node id / runId、整机与静态 run 复制调用）、README/user preview/DESIGN/TOOL-CONTRACTS/TOOL-SURFACE 计数。未新增回放帧重绘工具；未改变 `review_visual` 的必选视图或交付门禁。

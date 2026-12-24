@@ -136,7 +136,7 @@ the statement. Default path: `<project>/claims.json`; or pass `--claims <file>`
 }
 ```
 
-Kinds: `strength`, `motion`, `assembly`, `manufacturability`, `appearance`, `review`.
+Kinds: `strength`, `motion`, `retention`, `assembly`, `manufacturability`, `appearance`, `review`, `flow`.
 
 `appearance` **produces no finding as of 2026-12-01**: declaring it in `brief.verify` is
 scope information only — no warning, no block. Run `check_appearance` on demand when you
@@ -345,7 +345,7 @@ records the check but does not run geometry: `checks[].status = "pending"` and
 **Claim link.** A claim can name a check as its witness:
 
 ```json
-{ "kind": "fit", "statement": "clearance >= 0.8 mm", "checkId": "fit-clearance" }
+{ "kind": "assembly", "statement": "clearance >= 0.8 mm", "checkId": "fit-clearance" }
 ```
 
 `checkId` wins over `runId`; the check must be **registered and not late**,

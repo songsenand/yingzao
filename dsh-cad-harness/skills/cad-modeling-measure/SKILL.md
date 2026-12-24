@@ -39,7 +39,7 @@ The hard part is naming the thing you want measured. `cad_inspect` (`action: "fe
 - **Appearance starts where it can be seen.** Chamfer or fillet visible exposed edges as needed; leave edges of a declared datum, mating face, or bed-contact face alone.
 - **`cad_part` (`action: "merge"`) is for "one rigid body", not tidying a corpus.** It reports **shells**: more than one means the merged parts do not all touch — a pile, not a machine.
 - **`genus` is meaningful only for ONE connected solid.** For multi-body use `cad_inspect` (`action: "measure"`) with `kind="part"` (`bodies` uses shared edges; two solids touching at a vertex are two bodies).
-- **`// PARAMS`** turns a top-level `name = number; // PARAMS <label>` into a panel tunable for that version.
+- **`// PARAMS` has no panel effect today.** The line is still parsed for the SCAD protocol parity test, but the parameter panel/slider and its three routes were removed (v2.13k); do not promise a panel tunable.
 
 ## Traps
 

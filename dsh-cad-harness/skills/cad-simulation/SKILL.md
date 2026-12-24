@@ -1,6 +1,6 @@
 ---
 name: cad-simulation
-description: "Simulation engines in short: motion (kinematics + interference), physics (rigid bodies + gravity), fluid (fixed-boundary MPM), LBM (lattice channel + project playback), stress (linear-elastic, the only one with a force). Full model boundaries: ../../docs/llm/engines.md."
+description: "Simulation engines in short: motion (kinematics + interference), physics (rigid bodies + gravity), LBM (channel + project playback), stress (linear-elastic, the only one with a force). `fluid` (MPM) is deprecated — use `lbm-fluid` for new questions. Full model boundaries: ../../docs/llm/engines.md."
 whenToUse: "Before running any `cad_simulate` action, or when asked whether a mechanism moves, topples, holds under friction, fills with fluid, or what the velocity profile in a duct looks like."
 ---
 
@@ -10,7 +10,7 @@ Router: `skills/cad-toolbox/SKILL.md` — this file assumes you loaded it.
 
 **A run is a VISUAL artifact: the panel plays its `trajectory.json` (pause, scrub, event markers, chart) — that is how motion is shown. An image is a snapshot; never export a GIF or frame sequence.** The reply carries `runId` + `playback`.
 
-Motion is kinematics + an exact interference timeline; physics is rigid bodies under gravity; fluid is a fixed-boundary MPM; LBM is a lattice channel (box walls, no embedded solids); stress is linear-elastic. **None of the first four reports a force; stress does, but it is not a safety factor.**
+Motion is kinematics + an exact interference timeline; physics is rigid bodies under gravity; LBM is a lattice channel (box walls, no embedded solids) and its part entry also reports an end-state `physical.dragN`; stress is linear-elastic. **None of them reports drive torque/power or a safety factor:** stress reports reactions/section forces, and LBM's drag is a fluid force on a fixed body, not drive torque.
 
 ## Motion (`cad_simulate` action `motion`)
 
@@ -47,9 +47,10 @@ Motion is kinematics + an exact interference timeline; physics is rigid bodies u
 - No force/torque output: a motor is an INPUT, not a measurement. For an axial spring's installed/travel-endpoint force, use `spring-behaviour` on `cad_assembly` (`action: "check"`) (a static contract check, not physics).
 - **The same geometry-sanity rule runs here** (`geometrySuspects`): a body dropped 500mm from everything reports a penetration number that describes nothing. Same criterion, same "fact, not a gate".
 
-## Fluid (`cad_simulate` action `fluid`)
+## Fluid (`cad_simulate` action `fluid`) — **DEPRECATED**
 
-- Fixed-boundary MPM: flow direction, dead zones, pressure trend. **No fluid–structure coupling**; split into a rigid check + a fluid check, or say the limitation.
+- **Frozen (2026-12-08): do not use it for new questions.** MPM has no place in internal flow (no free surface, noisy pressure, its only real case was unusable). The current project-fluid entry is `cad_simulate` (`action: "lbm-fluid"`); this entry stays callable for one minor, returns `metrics.deprecated`, and must not be quoted as current fluid capability.
+- Fixed-boundary MPM (legacy): flow direction, dead zones, pressure trend. **No fluid–structure coupling**; split into a rigid check + a fluid check, or say the limitation.
 - Trend, not industrial CFD.
 - **Give `versionId` for a registered solid; `pipeScad` is inline.** `versionId` records provenance and wins when both are given. The output carries `runId`; quote it.
 - **Arrival = escaped / initial particles, not a flow split.** Compare against a straight-pipe calibration; `active` particles are still trapped and `mass error` is particle bookkeeping, not a physical conservation proof.

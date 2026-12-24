@@ -327,11 +327,11 @@ the contract. Read its **`judgement`**, not `overallStatus`:
 
 **默认回复被裁过（2026-12-01）**：`cad_assembly` (`action: "validate"`) 在超过 8 对时默认只回最差 8 对 + `pairSummary`（总对数、干涉/过紧计数、最差间隙、最大干涉）+ `pairsOmitted`；不超过 8 对时原样返回；`includePairs: true` 才回全量，`maxPairs` 可调（1–50）。完整 `pairs` 仍在 run 的 `report.json`。裁的是 facade，legacy 工具契约不变。
 
-**`cad_deliver` (`action: "preflight"`) does not orchestrate this yet** (its contract evaluation lives inside the tool
-closure; extracting it is gated on this lane being quiet). Until then: run `cad_assembly` (`action: "check"`)
-yourself and declare the result as an `assembly` claim to `cad_deliver` (`action: "audit"`) / `cad_deliver` (`action: "preflight"`) —
-a claim with no fresh check comes back as `claim-without-evidence`, which is the gate
-working, not an error.
+**`cad_deliver` (`action: "preflight"`) runs the assembly job itself** — the same `runAssemblyCheckJob` as
+`check_assembly`, reusing a fresh assembly-check witness when the versions and manifest/contract hashes
+match the current contract. A missing manifest is not a pass. You can still run `cad_assembly` (`action: "check"`)
+yourself and cite it as an `assembly` claim; a claim with no fresh check comes back as
+`claim-without-evidence`, which is the gate working, not an error.
 
 ## Facts that are not obvious from the tool descriptions
 

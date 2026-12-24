@@ -19,9 +19,10 @@ The hard part is almost never the arithmetic — it is naming the thing you want
   declaration, applied once before measurement and recorded in the version's
   provenance. A 25.4x wrong part is the classic failure here, so check the
   reported `sizeMm` against what you expected before trusting anything else.
-  STEP, 3MF and DXF carry their own units: STEP self-declares and 3MF declares
-  `model@unit` (both accept only `mm`/omitted — the file wins; `scale` still
-  works); DXF `$INSUNITS` wins when set, otherwise your `unit`.
+  STEP, 3MF and DXF carry their own units: STEP self-declares, 3MF declares
+  `model@unit` (micron / millimeter / centimeter / inch / foot / meter, folded
+  to mm), and DXF `$INSUNITS` wins when set; otherwise your `unit` applies.
+  `scale` still works.
 - **Formats: STL / STEP / 3MF / DXF in — IGES and OBJ/OFF out.** `cad_part` (`action: "import"`)
   reads STEP/STP (tessellated through OpenCASCADE in the worker), 3MF (trimesh's
   reader: build transforms and `<components>` are baked; the result is a mesh, so
@@ -50,8 +51,9 @@ The hard part is almost never the arithmetic — it is naming the thing you want
 - **`genus` is only meaningful for ONE connected solid.** A multi-body mesh
   reports a negative genus; use `cad_inspect` (`action: "measure"`, `kind="part"`) (its `bodies` uses the shared-edge
   criterion — two solids touching at a single vertex are two bodies) for the count.
-- **`// PARAMS`** turns a top-level `name = number; // PARAMS <label>` line into a
-  panel tunable for that version.
+- **`// PARAMS` has no panel effect today.** The line is still parsed for the SCAD
+  protocol parity test, but the parameter panel/slider and its three routes were
+  removed (v2.13k); do not promise a panel tunable.
 
 ## Traps that have cost real iterations
 

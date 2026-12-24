@@ -410,11 +410,11 @@ the contract. Read its **`judgement`**, not `overallStatus`:
 
 **The default reply is trimmed (2026-12-01).** With more than 8 pairs, `cad_assembly` (`action: "validate"`) returns only the worst 8 + `pairSummary` (pair count, interference/too-tight counts, worst clearance, max interference) + `pairsOmitted`; `includePairs: true` returns every pair, and `maxPairs` changes the cap (1–50). With 8 or fewer it returns the legacy value unchanged. The full `pairs` list is still in the run's `report.json`. The trim is facade-side; the legacy tool contract is unchanged.
 
-**`cad_deliver` (`action: "preflight"`) does not orchestrate this yet** (its contract evaluation lives inside the tool
-closure; extracting it is gated on this lane being quiet). Until then: run `cad_assembly` (`action: "check"`)
-yourself and declare the result as an `assembly` claim to `cad_deliver` (`action: "audit"`) / `cad_deliver` (`action: "preflight"`) —
-a claim with no fresh check comes back as `claim-without-evidence`, which is the gate
-working, not an error.
+**`cad_deliver` (`action: "preflight"`) runs the assembly job itself** — the same `runAssemblyCheckJob` as
+`check_assembly`, reusing a fresh assembly-check witness when the versions and manifest/contract hashes
+match the current contract. A missing manifest is not a pass. You can still run `cad_assembly` (`action: "check"`)
+yourself and cite it as an `assembly` claim; a claim with no fresh check comes back as
+`claim-without-evidence`, which is the gate working, not an error.
 
 ## Facts that are not obvious from the tool descriptions
 

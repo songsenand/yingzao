@@ -200,11 +200,11 @@ found", never "this can be made".
   print frame as `[rx,ry,rz]` degrees (Rz·Ry·Rx); a part printed upside down must be
   screened in that frame, not the modelling pose. The report echoes the frame it used.
 - **The `manufacturability` delivery claim accepts any fresh manufacturing run, not
-  only `printability`.** `machinability` (CNC access), `turning` and `sheet2d` count
-  per part, so a turned brass shaft or a laser-cut plate is not forced through an FDM
-  overhang screen. The process-specific evaluator is still the deliver plan's job;
-  `set_part_role` has only `printed` / `stock` / `research` (there is no `machined`
-  role — the run kind is the evidence).
+  only `printability`.** `machinability` (CNC access), `turning`, `sheet2d` and `edm`
+  count per part, so a turned brass shaft, a laser-cut plate or an EDM electrode is
+  not forced through an FDM overhang screen. The process-specific evaluator is still
+  the deliver plan's job; `set_part_role` has `printed` / `stock` / `purchased` /
+  `research` (there is no `machined` role — the run kind is the evidence).
 
 ## Batch screening (2026-11-25)
 

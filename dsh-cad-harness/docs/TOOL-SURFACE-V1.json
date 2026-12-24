@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-16",
-  "revision": 15,
+  "updatedAt": "2026-12-24",
+  "revision": 17,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -59,9 +59,11 @@
       "runtime"
     ],
     "cad_see": [
+      "assembly",
       "reference",
       "render",
-      "review"
+      "review",
+      "section"
     ],
     "cad_session": [
       "agreement",
@@ -226,9 +228,17 @@
       "surface": "cad_part",
       "action": "rename"
     },
+    "render_assembly": {
+      "surface": "cad_see",
+      "action": "assembly"
+    },
     "render_part": {
       "surface": "cad_see",
       "action": "render"
+    },
+    "render_section": {
+      "surface": "cad_see",
+      "action": "section"
     },
     "request_review": {
       "surface": "cad_session",
