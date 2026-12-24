@@ -11149,6 +11149,26 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-23 对话；`node --experimental-strip-types scripts/accept-thickness-normal.mjs`（15/15 PASS，含对照：旧视线路径比真实厚度长 12%，测试可区分）；`accept-ui probe-clear`（模型标签 `法向`）、`annotation-clear`、`playback-ann`、`layout-380/320`、`views`、`measure-families` 回归；`tsc --noEmit`、`accept-i18n`、`accept-ui-i18n`、`accept-docs-consistency`。
 
 **影响：** `src/client/thickness.ts`（新，纯几何）、`src/client/panel.ts`（`pickThicknessPoint` 接法向测量，`ui.hint.oneFace` 换成 `thicknessNoExit`）、`src/client/i18n.ts`（壁厚标签/提示/帮助改法向）、`scripts/accept-thickness-normal.mjs`（新）、`package.json`（新增 `accept:thickness-normal` 并接入 `accept` 链）、`sandbox/preview/entry.tsx`（`probe-clear` 文案断言）、`DESIGN.md` 当前小节、`README*.md`、`docs/user/preview.md` 与英文镜像。无 schema/数据模型/交付协议变更；厚度仍由 STL 几何与所选两面定义，不引入第三方厚度分析。
+
+## 2026-12-24：契约和装配保持零件台，整机预览只属于整机演示
+
+**触发条件：** 第 1 条（用户 2026-12-24 报告：模型预览里对象选择器的「契约和装配」与「整机演示」看起来一致，之前的「摆盘然后装配」不见了）+ 第 4 条（影响机器视图切换、零件台入口与 UI 验收）。
+
+**要解决的问题：** 默认侧栏宽度小于 640px 时，`benchOn` 走窄栏的清单表默认值，契约和装配页的 `contractBenchVisible` 为 false；而 `machinePreviewVisible` 没有把 `machineView === 'contract'` 排除出去，于是整机演示的静态预览补位进来。用户看到两个入口同一张整机；零件台及其左侧「装配」按钮（装配演示的唯一入口）在默认栏宽下不可达。
+
+**决策内容：**
+
+1. **契约和装配页的舞台始终是零件台**（有最新装配检查报告且非几何 run 时），不再按栏宽退回；声明、检查与历史仍在下方关系/证据页签，不另设入口。
+2. **静态整机预览只允许 `kind==='part'` 或机器页 `machineView==='overview'`。** 契约和装配即使暂时没有可渲染的报告，也不能借用整机舞台。
+3. 检查运行页自身仍保留「宽栏默认振动台、窄栏默认清单表、手动切换优先」的既有规则；本次不改 run 页的表格/台面切换。
+4. 验收新增 `machine-contract-380`（同一条 `machine-contract` 断言跑 380px 栏宽），并断言契约页不存在 `[data-machine-stage]`。
+
+**理由：** 契约和装配的入口身份就是“契约证据 + 怎样装起来”；栏宽被迫退回清单表的分支原本属于检查运行页，那里有清单表可退，契约页没有。把它退给整机预览既丢掉了零件台，也丢掉了装配演示入口，还让两个一级入口看起来重复。
+
+**依据：** `node scripts/accept-ui.mjs machine contract-bench` 6/6 PASS（含新增 `machine-contract-380`：380×1000 下最新检查的零件台是契约舞台、无整机预览，且能进入装配播放器并返回零件台）；`npx tsc --noEmit` 通过。修复前同场景在默认栏宽下没有零件台、没有可点击的装配按钮。
+
+**影响：** `src/client/panel.ts`（`contractBenchVisible`、`machinePreviewVisible` 的视图条件）、`sandbox/preview/entry.tsx`（契约页不得出现整机预览）、`scripts/accept-ui.mjs`（新场景）；`DESIGN.md`、`README.md` / `README.en.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md` 中关于“宽视图才显示零件台”的当前描述改为不按栏宽退回。历史决策条目保留原样。无 host / schema / 数据模型变更。
+
 ## 2026-12-24：大装配 check 先做同次去重/缓存；跨 check 增量暂缓，优先做工具发现、证据批量与几何自检
 
 **触发条件：** 第 1 条（用户 2026-12-24 确认“先修复基础问题，再选最痛场景做小规模 A/B”并在评估成本/收益后同意暂缓跨 check 增量）+ 第 2 条（三个示例的会话审计与 check 修复前后实测）。

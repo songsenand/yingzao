@@ -51,6 +51,9 @@ const SCENARIOS = [
   { name: 'project-follow', query: 'w=380&h=900&assert=project-follow&debug=0', conversation: true },
   { name: 'machine', query: 'w=380&h=900&assert=machine&expect=显微镜&debug=0&slow=14000' },
   { name: 'machine-contract', query: 'w=863&h=1000&assert=machine-contract&debug=0&slow=12000' },
+  // The contract & assembly view must keep its parts bench at the dock width:
+  // falling back to 整机演示's static preview makes the two entries identical.
+  { name: 'machine-contract-380', query: 'w=380&h=1000&assert=machine-contract&debug=0&slow=12000', timeoutMs: 180000 },
   // The five tabs below the machine viewport are reading tabs. Clicking any of
   // them must keep the stage, scene, canvas and camera exactly as they were.
   { name: 'machine-tabs', query: 'w=863&h=1000&assert=machine-tabs&debug=0&slow=20000&freeze=0&t=v030' },

@@ -4693,11 +4693,18 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     kind === 'machine' && machineView === 'contract' && contractAssembly && contractRun && contractRuns.length > 0);
   const selectedBenchVisible = Boolean(run && run.kind === 'assembly-check' && !run.hasGeometry
     && bench && benchOn && !machineStageActive);
+  // 契约和装配 is the parts-bench view. Its bench and 装配 entry must not be
+  // gated by the dock width: the check-run page already has the table/bench
+  // choice, while this view has no table fallback and, at the default narrow
+  // dock, used to fall through to 整机演示's static preview instead.
   const contractBenchVisible = Boolean(kind === 'machine' && machineView === 'contract' && contractRun
-    && !contractRun.hasGeometry && bench && benchOn && !contractAssemblyVisible);
+    && !contractRun.hasGeometry && bench && !contractAssemblyVisible);
   const machineSimView = kind === 'machine' && (machineView === 'replay' || machineView === 'wholeSim');
   const machineSimEmpty = machineSimView && !machineReplayRun;
-  const machinePreviewVisible = machineStageActive && !contractBenchVisible && !contractAssemblyVisible
+  // The static whole-machine preview belongs to 整机演示 only. 契约和装配 may
+  // have no bench yet (no check/report), but it must never borrow that stage.
+  const machineOverviewView = machineStageActive && (kind !== 'machine' || machineView === 'overview');
+  const machinePreviewVisible = machineOverviewView && !contractBenchVisible && !contractAssemblyVisible
     && !machineReplayRun && !machineSimView;
   /**
    * The bench's stage children for one check run: the placard scene, its

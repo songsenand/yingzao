@@ -3145,6 +3145,10 @@ if (q.get('assert') === 'machine-contract') {
     const history = Boolean(document.querySelector('[data-contract-declaration]')) &&
       Array.from(document.querySelectorAll('#root button')).some((b) => /全部 \d+ 次检查/.test((b.textContent ?? '').trim()));
     const bench = await waitFor(() => Boolean(document.querySelector('[data-bench-mount]')), 15000);
+    // The static whole-machine preview is 整机演示's stage. 契约和装配 owns the
+    // parts bench (and the assembly player); showing the preview here makes the
+    // two navigation entries look identical and hides the bench at dock widths.
+    const machinePreviewInContract = Boolean(document.querySelector('[data-machine-stage]'));
     await waitFor(() => Boolean((document.querySelector('[data-bench-mount]') as any)?.__bench?.table), 10000);
     const benchHook = (document.querySelector('[data-bench-mount]') as any)?.__bench;
     const benchScale = Number(benchHook?.scale);
@@ -3387,6 +3391,7 @@ if (q.get('assert') === 'machine-contract') {
       && !document.querySelector('[data-assembly-toggle]'), 8000);
     const lines = [
       `契约和装配 page (dock ${w}×${h})`,
+      `${machinePreviewInContract ? 'FAIL' : 'PASS'}  the static whole-machine preview is not the contract stage`,
       `${declaration ? 'PASS' : 'FAIL'}  current declaration lists interfaces (${rows} rows)`,
       `${latest ? 'PASS' : 'FAIL'}  latest check is on the same page`,
       `${history ? 'PASS' : 'FAIL'}  check history entry is on the same page`,
