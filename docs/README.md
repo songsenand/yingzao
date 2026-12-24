@@ -5,7 +5,7 @@
 | 读者 | 入口 | 回答的问题 | 不写什么 |
 |---|---|---|---|
 | 用户 | `docs/user/` | 我怎么做、我该看什么、我该决定什么、它做不到什么 | 工具清单、字段、JSON、引擎内部 |
-| LLM / Agent | `skills/` → `docs/llm/` → `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 下一步用哪个工具、字段什么意思、什么不能声称 | 安装、营销、教程 |
+| LLM / Agent | `dsh-cad-harness/skills/` → `docs/llm/` → `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 下一步用哪个工具、字段什么意思、什么不能声称 | 安装、营销、教程 |
 | 维护者 | `docs/dev/` + `HARNESS.md` / `DESIGN.md` / `docs/DECISION-LOG.md` | 为什么这样设计、契约是什么、历史取舍 | 用户教程 |
 
 ## 权威顺序
@@ -13,7 +13,7 @@
 一个事实只在一个地方定义，其他地方链接：
 
 1. **工具 schema / `dsh-cad-harness/docs/TOOL-CONTRACTS.md`** —— 参数、字段、返回形状（生成物，不手改）。
-2. **`skills/`** —— Agent 的入口：路由、短规则、陷阱、停止条件。
+2. **`dsh-cad-harness/skills/`** —— Agent 的入口：路由、短规则、陷阱、停止条件。
 3. **`docs/llm/`** —— 长解释、引擎边界、交付纪律全文；skill 只留一句指针。
 4. **`HARNESS.md` / `DESIGN.md`** —— 为什么这样设计、当前架构。
 5. **`docs/DECISION-LOG.md`** —— 历史取舍（append-only，不回改）。
@@ -45,7 +45,7 @@
 | `docs/user/` | 用户指南：它是什么、工作流、审阅、边界、排错 |
 | `docs/llm/` | Agent 参考：引擎边界、陷阱、交付纪律、约定（长解释） |
 | `docs/dev/` | 维护者入口：架构、设计、决策历史、UI 计划、审计 |
-| `skills/` | Agent 的任务入口（短规则 + 路由 + 指针） |
+| `dsh-cad-harness/skills/` | Agent 的任务入口（短规则 + 路由 + 指针） |
 | `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 59 个内部 op 的参数/字段权威（生成表覆盖 55 个旧工具；surface-only `cad_deliver present` / `defer` / `invite` / `evidence` 见 `docs/llm/delivery.md`） |
 | `README.md` | 项目门面：安装、快速开始、常见问题 |
 
@@ -57,4 +57,4 @@
 - [x] `docs/llm/` 入口
 - [x] `docs/dev/` 入口
 - [x] 把 `README.md` 的安装/配置/首次准备/验证/排错迁入 `docs/user/`，README 只留门面 + 快速开始
-- [x] 把 `skills/` 的长解释（引擎、装配、制造、建模、交付、约定、陷阱）迁入 `docs/llm/`，skill 只留短规则 + 指针
+- [x] 把 `dsh-cad-harness/skills/` 的长解释（引擎、装配、制造、建模、交付、约定、陷阱）迁入 `docs/llm/`，skill 只留短规则 + 指针
