@@ -1688,6 +1688,12 @@ export function registerCadTools(
                     'fix this representative before generating parts that share the feature'
                   : `first-version additive wall screen: thinnest ${minWallMm}mm${where}`,
               );
+              if (minWallMm > 0 && minWallMm < 0.1) {
+                result.warnings.push(
+                  `geometry sanity: thinnest ${minWallMm}mm is far below any normal process (0.1mm gross floor) — ` +
+                  'this is more likely a units/parameter/generation error than a printability limit; inspect the generator before changing the profile',
+                );
+              }
             }
           } catch (e) {
             result.warnings.push(`first-version additive wall screen unavailable: ${String((e as Error).message ?? e)}`);
@@ -2190,6 +2196,12 @@ export function registerCadTools(
               ? `FDM wall screen (opt-in): thinnest ${minWallMm}mm${where} < 1.2mm`
               : `FDM wall screen (opt-in): thinnest ${minWallMm}mm${where}`,
           );
+          if (minWallMm > 0 && minWallMm < 0.1) {
+            warnings.push(
+              `geometry sanity: thinnest ${minWallMm}mm is far below any normal process (0.1mm gross floor) — ` +
+              'inspect the generator parameters/units before treating this as a printability limit',
+            );
+          }
         }
       } catch (e) {
         warnings.push(`FDM wall screen unavailable: ${String((e as Error).message ?? e)}`);
@@ -8882,6 +8894,17 @@ export function registerCadTools(
           // all three modes came to fail at once. The run record keeps both halves.
           verdict: { type: 'string', description: '"not-excluded" | "difficult" | "excluded" (absent in scan mode; canonical since 2026-10-20, was ok/check/unprintable). "not-excluded" is impossible when wallMeasured is false, and it never means "safe".' },
           minWallMm: { type: 'number' },
+          geometrySanity: {
+            type: 'object', additionalProperties: false,
+            description: 'Gross geometric sanity, independent of the process profile: a measured feature far below any normal process floor (0.1 mm). Suspicious is a fact to inspect (likely units/parameter/generation error), not a process verdict.',
+            properties: {
+              verdict: { type: 'string', required: true, description: '"suspicious".' },
+              rule: { type: 'string', required: true, description: '"gross-feature-floor".' },
+              measuredMm: { type: 'number', required: true },
+              floorMm: { type: 'number', required: true },
+              message: { type: 'string', required: true },
+            },
+          },
           wallMeasured: { type: 'boolean', required: true, description: 'False = the ray half measured nothing (typically a broken ray engine). Never trust the rest of the report then, and never read it as a pass.' },
           thinSamples: { type: 'number', required: true },
           sampled: { type: 'number', required: true },
@@ -9052,6 +9075,16 @@ export function registerCadTools(
                   properties: {
                     verdict: { type: 'string', required: true },
                     minWallMm: { type: 'number' },
+                    geometrySanity: {
+                      type: 'object', additionalProperties: false,
+                      properties: {
+                        verdict: { type: 'string', required: true },
+                        rule: { type: 'string', required: true },
+                        measuredMm: { type: 'number', required: true },
+                        floorMm: { type: 'number', required: true },
+                        message: { type: 'string', required: true },
+                      },
+                    },
                     minWallAtMm: { type: 'array', items: { type: 'number' } },
                     thinAreaPct: { type: 'number' },
                     overhangAreaMm2: { type: 'number' },
@@ -9148,6 +9181,7 @@ export function registerCadTools(
             row.printability = {
               verdict: screened.verdict,
               ...(report.minWallMm !== undefined ? { minWallMm: report.minWallMm } : {}),
+              ...(report.geometrySanity ? { geometrySanity: report.geometrySanity } : {}),
               ...(report.minWallAtMm ? { minWallAtMm: report.minWallAtMm } : {}),
               ...(report.thinAreaPct !== undefined ? { thinAreaPct: report.thinAreaPct } : {}),
               ...(report.overhangAreaMm2 !== undefined ? { overhangAreaMm2: report.overhangAreaMm2 } : {}),

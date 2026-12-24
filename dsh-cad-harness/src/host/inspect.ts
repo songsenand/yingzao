@@ -64,6 +64,23 @@ export interface AttentionFieldSamples {
   normalization: { [layerId: string]: { [key: string]: Json } };
 }
 
+/**
+ * Gross feature floor, independent of any process profile. A sampled wall below
+ * this is not "the process cannot do it" — it is far below any normal process
+ * limit and more likely a units / parameter / generation error (e.g. radians
+ * passed as degrees, wrong tooth thickness). It is a fact to inspect, not a
+ * verdict: the process verdict still comes from the declared profile.
+ */
+export const GROSS_FEATURE_FLOOR_MM = 0.1;
+
+export interface GeometrySanity {
+  verdict: 'suspicious';
+  rule: 'gross-feature-floor';
+  measuredMm: number;
+  floorMm: number;
+  message: string;
+}
+
 /** The screen's report — the tool's output schema, field for field. */
 export interface PrintabilityReport {
   versionId: string;
@@ -72,6 +89,9 @@ export interface PrintabilityReport {
   minWallMm?: number;
   /** Where the thinnest wall was found — the witness a human can go and look at. */
   minWallAtMm?: number[];
+  /** Gross geometric sanity, separate from the process verdict. Present only when a
+   *  measured feature is far below any normal process floor. */
+  geometrySanity?: GeometrySanity;
   /**
    * False = the ray half measured NOTHING. `ok` is then impossible: a screen that
    * could not run has not passed anything. The worker's guard exists because a
@@ -236,6 +256,20 @@ export async function checkPrintability(store: VersionStore, options: Printabili
     else findings.push(edgeFinding);
     if (verdict === 'difficult' && rest.watertight !== false) verdict = 'not-excluded';
   }
+  const geometrySanity: GeometrySanity | undefined =
+    typeof rest.minWallMm === 'number' && rest.minWallMm > 0 && rest.minWallMm < GROSS_FEATURE_FLOOR_MM
+      ? {
+          verdict: 'suspicious',
+          rule: 'gross-feature-floor',
+          measuredMm: rest.minWallMm,
+          floorMm: GROSS_FEATURE_FLOOR_MM,
+          message:
+            `几何自检：最薄特征 ${rest.minWallMm.toFixed(3)}mm，低于 ${GROSS_FEATURE_FLOOR_MM}mm 的粗检下限。` +
+            '这通常不是工艺阈值问题，而是单位/参数/生成逻辑错误（例如把弧度当度用、齿厚算错）。' +
+            '先检查生成参数，不要只把结论当成“打印不出来”。',
+        }
+      : undefined;
+  if (geometrySanity) findings.push(geometrySanity.message);
   // The worker measures but does not know which version it is reading; the caller
   // does. Every "go look here" command must be runnable as-is, so inject it once —
   // and the field's id carries the version, so a picture cannot outlive its geometry.
@@ -244,6 +278,7 @@ export async function checkPrintability(store: VersionStore, options: Printabili
     ...rest,
     verdict,
     findings,
+    ...(geometrySanity ? { geometrySanity } : {}),
     ...(edgeOnly ? { edgeOnlyThinPct: edgePct } : {}),
     ...(options.printOrientationDeg ? { printOrientationDeg: options.printOrientationDeg } : {}),
     // One normalisation point: the engine's own word (ok / check / unprintable, produced by

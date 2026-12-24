@@ -102,6 +102,8 @@ where the cutter rule is actually declared: a profile that merely caps hole aspe
 does, a deep narrow hole is a printing problem too — is making no claim about cutters,
 and `findings` must stay about the geometry.)
 
+**Geometry sanity is separate from the process verdict.** When the sampled thinnest wall is below **0.1 mm**, `check_printability` / `check_parts` add `geometrySanity` (verdict `suspicious`, rule `gross-feature-floor`, measured value and the 0.1 mm floor) plus a finding: this is far below any normal process and more likely a units/parameter/generation error (e.g. radians passed as degrees, wrong tooth thickness) than a printability decision. `cad_part generate` adds the same warning. The process verdict is unchanged; inspect the generator before changing a profile.
+
 ## Authoring a profile: where the numbers come from, and who signs them
 
 The screen judges geometry **against a profile**, so a profile is where the knowledge

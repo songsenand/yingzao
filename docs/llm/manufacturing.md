@@ -114,6 +114,8 @@ where the cutter rule is actually declared: a profile that merely caps hole aspe
 does, a deep narrow hole is a printing problem too — is making no claim about cutters,
 and `findings` must stay about the geometry.)
 
+**几何自检独立于工艺判定。** 当采样最薄壁低于 **0.1 mm** 时，`check_printability` / `check_parts` 会增加 `geometrySanity`（verdict `suspicious`、rule `gross-feature-floor`、实测值与 0.1 mm 下限）以及一条 finding：这远低于任何常见工艺，更像是单位/参数/生成逻辑错误（例如弧度当度用、齿厚算错），而不是打印性结论。`cad_part generate` 的首版壁厚屏也会追加同样的 warning。工艺 verdict 不变；先检查生成参数，再改 profile。
+
 ## Authoring a profile: where the numbers come from, and who signs them
 
 The screen judges geometry **against a profile**, so a profile is where the knowledge
