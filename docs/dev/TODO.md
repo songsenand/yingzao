@@ -213,6 +213,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 | G3 | P1 | planned | 计划驱动的并行实施（subagent） | 从一个真实大项目取 ≥2 个叶子 work item，按 `base: vNNN` brief 交给 subagent/workflow 并行；量墙钟、主会话峰值、返工轮数、契约漂移；目标墙钟 −30%、返工不增、`cad_deliver.audit` 仍绿；**插件只产出 parallelGroups + brief，不派 agent**；依赖 C4/G1；估 2–3d |
 | E1 | P1 | partial | 引擎×大项目量化 | 回顾已完成；余：受控 pilot（3 task × 5 会话/组，补 token/墙钟仪表），再决定是否扩到 40–60/组 |
 | U13 | P2 | triggered | 优化历史版本的选择与展示方式 | 占位，不预设做法；触发 = 想清楚用户在什么场景下要找旧版/对比/回看 |
+| P2-17 | P2 | triggered | 大装配 check 跨 check 增量模式（暂缓） | 只重算变更零件、复用旧结果；当前已做同 check 去重 + 有界缓存，真正的跨 check 增量未做。报告：[20261224_design_loop_remediation_report.md](../../experiments/20261224_design_loop_remediation_report.md)。当前全量 check 7–41s，收益上限约 10–25s/次、token 收益接近 0；成本（dirty-set/顺序依赖/证据 freshness/持久化/验收）远高于收益。**触发条件（满足任一再做）**：① 单次全量 check > 2–3 分钟；② 装配到几百件；③ 小改动重查非常频繁；④ UI 需要“改一个零件后实时插入性预览”。若做，先做“同请求持久缓存”或“明确标为非交付证据的增量预览”，不要直接做会污染证据的权威增量；先 A/B 证明每行与全量一致 |
 | U24 | P3 | triggered | 版本/运行备注 | 确有需要时再做：给版本/run 写一句人话，sidecar 存储、列表可见、可搜索 |
 
 ## 5. 中远期（不排期）
@@ -280,6 +281,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 | [HARNESS.md §10](../../HARNESS.md) | 开放化顺序 | L13 |
 | [20261215_cross_clamp_mode_compare.md](../../experiments/20261215_cross_clamp_mode_compare.md) | 标准模式 vs 营造模式：十字夹 v001/v002、1mm→5.4mm 啮合、剖面相机/`views: []` | P2-12–P2-14 |
 | [20261215_three_examples_plugin_stage_report.md](../../experiments/20261215_three_examples_plugin_stage_report.md) | 三个 CAD 示例的 plugin 视角对照、token/plan/证据缺口与 Evidence Core 提案 | E0a–E0c |
+| [20261224_design_loop_remediation_report.md](../../experiments/20261224_design_loop_remediation_report.md) | 工具契约发现（全局 help 索引）、交付门批量 retire、几何语义自检；大装配 check 性能与跨 check 增量成本/收益 | P2-17 |
 
 ## 7. 更新纪律
 

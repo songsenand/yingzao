@@ -11149,3 +11149,20 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-23 对话；`node --experimental-strip-types scripts/accept-thickness-normal.mjs`（15/15 PASS，含对照：旧视线路径比真实厚度长 12%，测试可区分）；`accept-ui probe-clear`（模型标签 `法向`）、`annotation-clear`、`playback-ann`、`layout-380/320`、`views`、`measure-families` 回归；`tsc --noEmit`、`accept-i18n`、`accept-ui-i18n`、`accept-docs-consistency`。
 
 **影响：** `src/client/thickness.ts`（新，纯几何）、`src/client/panel.ts`（`pickThicknessPoint` 接法向测量，`ui.hint.oneFace` 换成 `thicknessNoExit`）、`src/client/i18n.ts`（壁厚标签/提示/帮助改法向）、`scripts/accept-thickness-normal.mjs`（新）、`package.json`（新增 `accept:thickness-normal` 并接入 `accept` 链）、`sandbox/preview/entry.tsx`（`probe-clear` 文案断言）、`DESIGN.md` 当前小节、`README*.md`、`docs/user/preview.md` 与英文镜像。无 schema/数据模型/交付协议变更；厚度仍由 STL 几何与所选两面定义，不引入第三方厚度分析。
+## 2026-12-24：大装配 check 先做同次去重/缓存；跨 check 增量暂缓，优先做工具发现、证据批量与几何自检
+
+**触发条件：** 第 1 条（用户 2026-12-24 确认“先修复基础问题，再选最痛场景做小规模 A/B”并在评估成本/收益后同意暂缓跨 check 增量）+ 第 2 条（三个示例的会话审计与 check 修复前后实测）。
+
+**要解决的问题：** 原会话的大装配 `cad_assembly check` 曾多次撞 300/600s 工具超时；同一次 check 内同一 retention 请求按声明重复发送，且 `blocked-until` 子扫掠还计算完整 removal sequence。修复后全量 check 已降到 7–41s（涡扇 7.3s、行星 24.9s、手摇 41.5s）。此时再判断是否值得做“跨 check 的只重算变更零件”增量模式：收益上限约 10–25s/次，token 收益接近 0；成本包括 dirty-set、顺序依赖、分组/子装配/旋锁/压装等路径、证据 freshness、持久化、验收与误用旧行的风险。
+
+**决策内容：**
+
+1. 大装配检查保留当前修复：同一次 check 内共享 sweep、只算声明轴、子扫掠只算目标行并跳过 removal sequence、请求级有界缓存；不升级为跨 check 增量。
+2. 跨 check 增量暂缓，写入 `docs/dev/TODO.md` 的 P2-17，触发条件：全量 check >2–3 分钟、几百件规模、小改动重查频繁，或 UI 需要实时插入性预览。未来若做，先做“同请求持久缓存”或“明确标为非交付证据的增量预览”，不直接做权威增量。
+3. 先把审计中收益更高的三项落地：工具契约全局索引（`cad_session help` 无 op）、交付门批量 retire + audit `retireCandidates`、几何语义自检（`geometrySanity` 0.1mm 粗检下限）。
+
+**理由：** 当前全量 check 已不超时；增量只省少量工具等待，却要承担证据失效语义和大量路径覆盖。工具发现、证据批量、几何自检直接减少整轮 step/token，且风险更低。0.01mm 齿厚案例中工具已给出 `minWall 0.027mm`，缺的是把它标成“更像单位/参数错误”的语义信号；批量 retire 把 N 次调用压成一次。
+
+**依据：** [20261224_design_loop_remediation_report.md](../experiments/20261224_design_loop_remediation_report.md)；[20261224_design_repetition_audit_report.md](../experiments/20261224_design_repetition_audit_report.md)；check 修复前后实测（涡扇 14.4→7.3s、行星 538.2→24.9s、手摇 >605→41.5s）；`accept-tool-guide`、`accept-evidence-batch`、`accept-gross-feature-sanity` 通过；`accept-insert-path`、`accept-retired-runs`、`accept-delivery-audit`、`accept-tool-contracts`、`accept-error-copy`、`accept-cad-all-surfaces`、`accept-skill-tools` 通过；`tsc --noEmit` 通过。
+
+**影响：** `dsh-cad-harness/src/host/surface.ts`、`surface-session.ts`、`process-profiles.ts`、`tools.ts`、`deliver-audit-value.ts`、`inspect.ts`、`skills/cad-toolbox/SKILL.md`、`docs/TOOL-CONTRACTS.md`、`docs/dev/TODO.md`（P2-17）；新增三个验收脚本。无 schema 破坏性变更（新增字段均为可选/附加；`retire` 的旧 `runId` 仍可用）。

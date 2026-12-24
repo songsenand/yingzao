@@ -4978,3 +4978,14 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 **报告与门。** `AssemblyCheckReport` 增加 `operatorAccess?: OperatorAccessResult[]` 与 `summary.operatorAccess = {total, pass, fail, skipped}`；结果进入 `report.json`、run 的 `summary`/`judgement` 和 `check_assembly` 工具输出。`fail` 使检查 `overallStatus: fail` / `judgement: excluded`；`skipped` 使检查保持 `check`/`difficult`，不读作通过。它沿用现有 `assembly` 证据与交付门，不新增 claim 类型，也不改变 `motion` 覆盖/规则。契约页和运行报告会显示 `operatorAccess` 的计数与逐项结果（`data-operator-access`）。电气“能发电/LED/USB”仍是台架项，不由本检查或任何 CAD 运动证据承担。
 
 **验收。** `scripts/accept-operator-access.mjs`：开放前侧外壳内的手柄（未伸出外壳但前臂通道畅通）通过；加前壁后前臂通道被挡失败；手部环形体被近邻零件阻挡失败；只在后续扫掠相位发生的碰撞会在该相位被找到；缺 datum、BOM-only 返回 skipped 并让整体为 check；prismatic 扫掠也通过；清单结构错误（缺 hand、采样不足、零行程、part 引用 assembly/未知 id、零前臂方向、重复 id）被拒绝；`write_assembly` 保存声明并拒绝未知 datum。历史示例不改；合成夹具在临时目录生成并清理。
+## 47. 工具发现、证据批量退休与几何粗检（2026-12-24）
+
+**工具发现。** `cad_session({ action: "help" })` 不带 `op` 返回全部 9 个 surface 的紧凑索引：op、必需字段、一个可运行 example、process catalog id、shipped profile id 与常见陷阱；其他 surface 的 `help` 无 `op` 返回本 surface 的 op 索引，带 `op` 仍返回完整参数。`cad-toolbox` skill 把“先查工具、再查单个 op，不读插件源码学调用形状”写成规则 0。索引是只读的发现面，不替代 `help op`、`TOOL-CONTRACTS.md` 或深度文档。
+
+**证据批量退休。** `cad_deliver retire` 新增 `runIds[]`，一次调用退役/恢复多个 run，保留单 `runId` 兼容与同一 reason；`delivery_audit` 的 `runs.retireCandidates` 给出 stale run id 列表与一条已填好的批量调用。stale 是历史证据，批量退休即可；仍在描述当前设计的 run 应重跑而不是退休。没有自动退役；证据语义不因批处理改变。
+
+**几何粗检。** 当采样最薄壁低于 `GROSS_FEATURE_FLOOR_MM = 0.1` 时，`check_printability` / `check_parts` 增加 `geometrySanity`（`suspicious` / `gross-feature-floor` / 实测值 / 0.1mm 下限）与 finding，明确提示更像单位/参数/生成逻辑错误，而不是工艺阈值；`cad_part generate` 的首版/opt-in 壁厚屏追加同样 warning。工艺 verdict 不变，0.1mm 不是工艺阈值。它是对已有 `minWallMm` 信号的语义标注，不替代 profile 判定。
+
+**未做。** 大装配 check 的“跨 check 只重算变更零件”增量模式暂缓，触发条件与成本/收益见 `docs/dev/TODO.md` P2-17 与 `experiments/20261224_design_loop_remediation_report.md`。
+
+**验收。** `accept-tool-guide`、`accept-evidence-batch`、`accept-gross-feature-sanity`；既有 `accept-insert-path` / `accept-retired-runs` / `accept-delivery-audit` / `accept-tool-contracts` / `accept-error-copy` / `accept-cad-all-surfaces` / `accept-skill-tools` 回归；`docs/TOOL-CONTRACTS.md` 重新生成。
