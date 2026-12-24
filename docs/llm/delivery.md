@@ -196,5 +196,6 @@ is no N setting and no polling.
 `retire` 让一次运行不再算当前证据，但保留全部产物与历史；**不是删除**。用于：几何已被后续版本取代的失败 / 筛查运行，或声明错误已被重跑修正的运行。
 
 - `reason` 必填；`undo: true` 撤销退役。
+- 批量：用 `runIds: ["r006", "r007"]` 一次退役多个；`audit` 的 `runs.retireCandidates` 直接给出 stale run 列表和一条可复制的批量调用。
 - 退役运行从 `audit` 的 failing / latest / stale 判定中排除，仍出现在 `runs.retired`。
 - 几何仍是最新时，优先重跑同 subject 的 fresh run；只有这次运行永远不可能再成为当前证据时才退役。

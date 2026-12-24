@@ -790,16 +790,17 @@ Retire (or un-retire) a run: keep all artifacts and history, but stop counting i
 
 | parameter | type | default | meaning |
 |---|---|---|---|
-| `runId` | string | **required** | Run id, e.g. "r006". |
-| `reason` | string | **required** | Why this run is history, e.g. "v017 washer face overlap; fixed in v026". |
+| `runId` | string | — | Run id, e.g. "r006". Pass runId or runIds; runIds is the batch form. |
+| `runIds` | array | — | Batch: retire several runs with one reason in ONE call, e.g. the stale runs from delivery_audit. Artifacts and history stay; only the current-evidence status changes. |
+| `reason` | string | — | Why these runs are history, e.g. "v017 washer face overlap; fixed in v026". Required for retirement. |
 | `by` | string | — | Who/what approved the retirement (default: the calling session). |
-| `undo` | boolean | — | true = clear an existing retirement (the artifacts were never changed). |
+| `undo` | boolean | — | true = clear an existing retirement (the artifacts were never changed). Works with runIds too. |
 
 ```js
-cad_deliver({ action: "retire", args: { runId: "…", reason: "…" } })
+cad_deliver({ action: "retire", args: { runId: "…" } })
 ```
 
-returns: `runId`, `kind`, `status`, `retiredAt`, `reason`, `retiredCount`, `activeCount`
+returns: `runId`, `runIds`, `kind`, `status`, `retiredAt`, `reason`, `retiredCount`, `activeCount`, `results`
 
 
 ## `revert_part_version`

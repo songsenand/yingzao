@@ -10405,54 +10405,108 @@ export function registerCadTools(
       'This is not deletion: nothing is moved or removed. Prefer a fresh run with the same subject when the geometry ' +
       'is still current; retire only when the run can never become current again.',
     parameters: {
-      runId: { type: 'string', required: true, description: 'Run id, e.g. "r006".' },
-      reason: { type: 'string', required: true, description: 'Why this run is history, e.g. "v017 washer face overlap; fixed in v026".' },
+      runId: { type: 'string', description: 'Run id, e.g. "r006". Pass runId or runIds; runIds is the batch form.' },
+      runIds: {
+        type: 'array', items: { type: 'string' },
+        description: 'Batch: retire several runs with one reason in ONE call, e.g. the stale runs from delivery_audit. Artifacts and history stay; only the current-evidence status changes.',
+      },
+      reason: { type: 'string', description: 'Why these runs are history, e.g. "v017 washer face overlap; fixed in v026". Required for retirement.' },
       by: { type: 'string', description: 'Who/what approved the retirement (default: the calling session).' },
-      undo: { type: 'boolean', description: 'true = clear an existing retirement (the artifacts were never changed).' },
+      undo: { type: 'boolean', description: 'true = clear an existing retirement (the artifacts were never changed). Works with runIds too.' },
     },
     output: {
       schema: {
         type: 'object', additionalProperties: false,
         properties: {
-          runId: { type: 'string', required: true },
+          runId: { type: 'string', required: true, description: 'First (or only) run id; kept for single-call compatibility.' },
+          runIds: { type: 'array', items: { type: 'string' }, description: 'Every run id this call retired/un-retired.' },
           kind: { type: 'string', required: true },
           status: { type: 'string', required: true },
           retiredAt: { type: 'string', required: true },
           reason: { type: 'string', required: true },
           retiredCount: { type: 'integer', required: true, description: 'Retired runs now in the corpus.' },
           activeCount: { type: 'integer', required: true, description: 'Runs still counted as evidence.' },
+          results: {
+            type: 'array', items: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                runId: { type: 'string', required: true },
+                kind: { type: 'string', required: true },
+                status: { type: 'string', required: true },
+                retiredAt: { type: 'string', required: true },
+                reason: { type: 'string', required: true },
+              },
+            },
+          },
         },
       },
       render: (_args: unknown, value: any) => [{
         type: 'text',
-        text: `${value.retiredAt ? 'retired' : 'un-retired'} ${value.runId} (${value.kind}, ${value.status}) — ${value.reason}\n` +
-          `  active ${value.activeCount} · retired ${value.retiredCount}`,
+        text: ((value.runIds?.length ?? 1) > 1
+          ? `${value.retiredAt ? 'retired' : 'un-retired'} ${value.runIds.length} runs (${value.runIds.join(', ')}) — ${value.reason}`
+          : `${value.retiredAt ? 'retired' : 'un-retired'} ${value.runId} (${value.kind}, ${value.status}) — ${value.reason}`) +
+          `\n  active ${value.activeCount} · retired ${value.retiredCount}`,
       }],
     },
     timeoutMs: 15_000,
     async execute(args: unknown, exec: unknown) {
-      const a = args as { runId?: string; reason?: string; by?: string; undo?: boolean };
+      const a = args as { runId?: string; runIds?: string[]; reason?: string; by?: string; undo?: boolean };
       const { runStore } = await allStores(exec);
-      if (!a.runId?.trim()) throw argError('retire_run', 'runId', 'is required', 'a run id such as "r006"', { received: a?.runId });
+      const ids = [...new Set([...(Array.isArray(a.runIds) ? a.runIds : []), ...(a.runId ? [a.runId] : [])]
+        .map((id) => typeof id === 'string' ? id.trim() : '')
+        .filter(Boolean))];
+      if (ids.length === 0) {
+        throw argError('retire_run', 'runIds', 'needs at least one run id',
+          'one or more run ids, e.g. ["r006", "r007"] (delivery_audit.runs.stale lists the candidates)',
+          { received: { runId: a.runId, runIds: a.runIds } });
+      }
       if (!a.undo && !a.reason?.trim()) {
-        throw argError('retire_run', 'reason', 'is required', 'why the run is history, e.g. "geometry replaced by v026"', { received: a?.reason });
+        throw argError('retire_run', 'reason', 'is required', 'why these runs are history, e.g. "geometry replaced by v026"', { received: a?.reason });
+      }
+      const before = await listRuns(runStore);
+      const known = new Set(before.map((r) => r.id));
+      const missing = ids.filter((id) => !known.has(id));
+      if (missing.length > 0) {
+        throw argError('retire_run', 'runIds', 'names unknown run(s)',
+          'run ids from this project, e.g. r001, r002',
+          { received: missing });
       }
       const by = a.by?.trim() || sessionIdOf(exec) || 'cad_deliver.retire';
-      const entry = a.undo
-        ? await unretireRun(runStore, a.runId.trim())
-        : await retireRun(runStore, a.runId.trim(), { reason: a.reason!, by });
+      const results = [];
+      for (const id of ids) {
+        const entry = a.undo
+          ? await unretireRun(runStore, id)
+          : await retireRun(runStore, id, { reason: a.reason!, by });
+        results.push({
+          runId: entry.id,
+          kind: entry.kind,
+          status: entry.status,
+          retiredAt: entry.retiredAt ?? '',
+          reason: entry.retiredReason ?? (a.undo ? 'un-retired' : ''),
+        });
+      }
       const all = await listRuns(runStore);
+      const first = results[0]!;
       return {
-        runId: entry.id,
-        kind: entry.kind,
-        status: entry.status,
-        retiredAt: entry.retiredAt ?? '',
-        reason: entry.retiredReason ?? (a.undo ? 'un-retired' : ''),
+        runId: first.runId,
+        runIds: ids,
+        kind: results.every((r) => r.kind === first.kind) ? first.kind : 'mixed',
+        status: results.every((r) => r.status === first.status) ? first.status : 'mixed',
+        retiredAt: first.retiredAt,
+        reason: a.undo ? 'un-retired' : a.reason!.trim(),
         retiredCount: all.filter((r) => r.retiredAt).length,
         activeCount: all.filter((r) => !r.retiredAt).length,
+        results,
       };
     },
-  }), { id: 'cad_deliver', action: 'retire' });
+  }), {
+    id: 'cad_deliver', action: 'retire',
+    helpExample: { runIds: ['r006', 'r007'], reason: 'superseded geometry; kept as history' },
+    helpNotes: [
+      'Batch form: runIds[] retires every listed run in ONE call. `delivery_audit` lists stale/failed runs under runs.stale / runs.failing; do not call retire once per id.',
+      'Retire only history that can never become current again (superseded geometry, a wrong declaration fixed by a rerun). A run that still describes the current design should be re-run, not retired. Artifacts stay.',
+    ],
+  });
 
 
   // --- affected_checks: what did this change invalidate? ---

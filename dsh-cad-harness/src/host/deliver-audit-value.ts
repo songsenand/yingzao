@@ -34,8 +34,24 @@ export async function deliveryAuditValue(project: Parameters<typeof auditDeliver
   const warn = report.findings.filter((f) => f.severity === 'warn').length;
   const info = report.findings.filter((f) => f.severity === 'info').length;
   const currentFailing = report.runs.failing.filter((r) => r.current).length;
+  const staleRunIds = report.runs.stale.map((run) => run.id);
   return {
     ...report,
+    // One batch call instead of N retire calls: stale runs are history by
+    // definition (they cite superseded versions), and the audit already knows
+    // exactly which ids they are. The artifacts stay; this only stops counting
+    // them as current evidence. A run that still describes the current design
+    // is NOT a retire candidate (it belongs in runs.failing / refresh instead).
+    ...(staleRunIds.length > 0 ? {
+      runs: {
+        ...report.runs,
+        retireCandidates: {
+          runIds: staleRunIds,
+          call: `cad_deliver({ action: "retire", args: { runIds: ${JSON.stringify(staleRunIds)}, reason: "superseded geometry; kept as history" } })`,
+          note: 'Stale runs cite superseded versions. Retire them in one batch; artifacts/history stay. Do not retire a run that still describes the current design — re-run that instead.',
+        },
+      },
+    } : {}),
     // The single key management and the delivery audit read (DESIGN §25.7).
     judgement: asJudgement(report.verdict),
     // Lead with the verdict, not with "0 blocked": the latter is true but reads as

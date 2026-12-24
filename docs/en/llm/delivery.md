@@ -195,5 +195,6 @@ is no N setting and no polling.
 `retire` stops a run from counting as current evidence while keeping every artifact and its history; **it is not deletion**. Use it for a failure/screen whose geometry a later version replaced, or a declaration error that a re-run fixed.
 
 - `reason` is required; `undo: true` clears the retirement.
+- Batch form: `runIds: ["r006", "r007"]` retires several runs in one call; `audit` exposes `runs.retireCandidates` with the stale run ids and a ready-to-copy batch call.
 - Retired runs are excluded from `audit`'s failing/latest/stale verdicts and still appear in `runs.retired`.
 - When the geometry is still current, prefer a fresh run with the same subject; retire only when the run can never become current evidence again.
