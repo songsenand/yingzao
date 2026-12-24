@@ -10089,6 +10089,21 @@ def op_retention(params: dict) -> dict:
                       assembled pose (the seat); beyond it, a first contact blocks
       directions      optional extra world directions [[x,y,z], ...]
       includePartAxes default true: add each part's principal axes
+      onlyDeclaredDirections default false: the assembled-pose row may test only
+                      the explicitly passed `directions` (the insertion path
+                      layer knows its declared axis; testing six unrelated world
+                      axes is wasted work). The removal sequence still uses the
+                      full direction set so a part without a declaration can be
+                      ordered by geometry.
+      skipSequence   default false: skip the removal-sequence search. The path
+                      layer uses this for its "what if these parts are already
+                      removed" sub-sweeps, where only one part's clearance row
+                      matters; the sequence is the expensive half and is not read.
+      rowParts       optional names: compute assembled-pose rows only for these
+                      parts (all solids are still loaded and swept against). Use
+                      with skipSequence:true for a single-part sub-sweep; without
+                      it the sequence indexes rows by part position and the
+                      omitted rows would not exist.
     returns:
       {travelMm, stepMm, marginMm, toOutside, bandMm, ground, freeParts, nonRemovable, core, sequence, parts, note}
     """
@@ -10103,6 +10118,10 @@ def op_retention(params: dict) -> dict:
     if travel <= 0 or step <= 0 or step > travel:
         raise ValueError(f"travelMm (={travel}) and stepMm (={step}) must be positive, with stepMm <= travelMm")
     include_axes = bool(params.get("includePartAxes", True))
+    only_declared_directions = bool(params.get("onlyDeclaredDirections", False))
+    skip_sequence = bool(params.get("skipSequence", False))
+    row_parts = params.get("rowParts")
+    row_wanted = {str(name) for name in (row_parts or [])} if row_parts is not None else None
     extra = [np.array([float(v) for v in d], dtype=float) for d in (params.get("directions") or [])]
     accepted_free = {str(name) for name in (params.get("acceptedFree") or [])}
     # Printed in place: never removable, never an assembly step. Keeping them
@@ -10415,6 +10434,15 @@ def op_retention(params: dict) -> dict:
                     add_unique(dirs, -axis)
         part_dirs.append(dirs)
 
+    # The assembled-pose rows are the expensive `toOutside` sweeps. The insertion
+    # path layer asks only about the declared axis, so let it skip the six world
+    # axes and the principal axes here. It still gets the full direction set for
+    # the removal sequence below.
+    row_dirs = [
+        [d.copy() for d in extra] if only_declared_directions else part_dirs[index]
+        for index in range(len(parts))
+    ]
+
     def sweep_declared(m, skip, present, direction, cap, band=0.0, snap=None):
         """Can `m` (a moved/twisted manifold) travel along `direction` past `present`?
 
@@ -10571,10 +10599,15 @@ def op_retention(params: dict) -> dict:
         return by
 
     ground_idx = {i for i, p in enumerate(parts) if str(p["name"]) in ground}
+    declared = {str(k): v for k, v in (params.get("declared") or {}).items()}
 
     # 1) The assembled pose: free / blocked, and the first blocker per part.
+    if row_wanted is not None and not skip_sequence:
+        raise ValueError("rowParts requires skipSequence: the sequence indexes rows by part position")
     rows = []
     for index, part in enumerate(parts):
+        if row_wanted is not None and str(part["name"]) not in row_wanted:
+            continue
         if index in ground_idx:
             rows.append({"name": part["name"], "verdict": "ground", "tested": 0,
                          "freeDirections": [], "cleared": [], "interference": [], "snapPeaks": [], "blocked": [], "removableAtStep": None})
@@ -10585,8 +10618,12 @@ def op_retention(params: dict) -> dict:
             extent = float(np.linalg.norm(np.asarray(aabbs[index][1]) - np.asarray(aabbs[index][0])))
             cap_row = diagonal + extent
         free, blocked, cleared, interference, snap_peaks = [], [], [], [], []
-        for direction in part_dirs[index]:
-            at, clear_at, fit, snap_peak = sweep_until(index, present, direction, cap_row, band, snap_mm3)
+        row_decl = declared.get(str(part["name"])) or {}
+        row_band = float(row_decl.get("bandMm") or band)
+        row_snap_raw = row_decl.get("snapMm3", snap_mm3)
+        row_snap = None if row_snap_raw is None else float(row_snap_raw)
+        for direction in row_dirs[index]:
+            at, clear_at, fit, snap_peak = sweep_until(index, present, direction, cap_row, row_band, row_snap)
             if snap_peak > contact_eps:
                 snap_peaks.append({"direction": [round(float(c), 4) for c in direction], "maxVolumeMm3": round(float(snap_peak), 3)})
             if fit["maxVolumeMm3"] > 1e-3:
@@ -10605,7 +10642,7 @@ def op_retention(params: dict) -> dict:
         rows.append({
             "name": part["name"],
             "verdict": "free" if free else "retained",
-            "tested": len(part_dirs[index]),
+            "tested": len(row_dirs[index]),
             "freeDirections": free,
             "cleared": cleared,
             "interference": interference,
@@ -10616,11 +10653,10 @@ def op_retention(params: dict) -> dict:
         })
 
     # 2) The removal sequence: take out anything free given what is still there.
-    declared = {str(k): v for k, v in (params.get("declared") or {}).items()}
     removed = set()
     sequence = []
     step_index = 0
-    while True:
+    while not skip_sequence:
         # A PASS removes everything that is free AT THE START of the pass. Removing
         # inside the scan would let one pass cascade (lid and boxed both "step 0"),
         # which hides the very ordering this answer exists to show.

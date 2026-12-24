@@ -301,6 +301,9 @@ export async function partWorldAffine(
   if (!anchor || !dir) {
     return { ...noPose(), poseError: `pose datum "${pose.datum ?? '?'}" not found in version ${node.version ?? '?'}` };
   }
+  if (!anchor.every(Number.isFinite) || !dir.every(Number.isFinite) || !Number.isFinite(pose.angleDeg)) {
+    return { ...noPose(), poseError: `pose "${pose.datum ?? '?'}" has a non-finite angle/direction` };
+  }
   const poseA = axisAngleAffine(anchor, dir, pose.angleDeg);
   const rotM = rot ? eulerMatrix(rot) : IDENTITY;
   const rotA: Affine = { m: rotM, t: [0, 0, 0] };

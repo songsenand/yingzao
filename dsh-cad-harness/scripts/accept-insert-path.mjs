@@ -218,6 +218,13 @@ putVersion('v128', join(generated, 'retract_base.stl'), zAxis('轴'));
 putVersion('v129', join(generated, 'retract_part.stl'), zAxis('轴'));
 putVersion('v130', join(generated, 'retract_wall.stl'), zAxis('轴'));
 putVersion('v131', join(generated, 'retract_frame.stl'), zAxis('轴'));
+// A two-component datum direction: the old norm() produced NaN and the tool
+// output guard rejected the whole report. The manifest schema does not inspect
+// datums.json, so this is a valid way to reach the insertion boundary.
+putVersion('v132', join(generated, 'shaft.stl'), {
+  points: [], planes: [], cylinders: [],
+  axes: [{ name: '轴', point: [0, 0, 2], dir: [0, 0] }],
+});
 
 // ── universal joint (1): real versions + real transforms ───────────────────
 const UJ = join(REPO, 'examples', 'universal-joint');
@@ -928,6 +935,22 @@ const withWarn = fake();
 applyInsertionResults(withWarn, [pr3]);
 check(withWarn.overallStatus === 'pass' && withWarn.summary.insertions?.warnings === 1,
   'an over-cap seat stays pass but counts one warning', JSON.stringify(withWarn.summary.insertions));
+
+// A two-component axis used to make norm() return NaN, which JSON turned into
+// `axisWorld: [null, ...]` and the tool output guard rejected the whole report.
+// The path must become a skipped row with a readable reason, never a null vector.
+const overflowPath = writeManifest('short-axis.json', manifest('short-axis', [
+  { id: 'base', kind: 'part', version: 'v003', insertions: [{ along: '孔轴', travelMm: 20 }] },
+  { id: 'rotor', kind: 'part', version: 'v132', insertions: [{ along: '轴', travelMm: 13 }] },
+]));
+const overflowCheck = await checkManifestInsertionsDetailed(store, overflowPath);
+const overflowRow = overflowCheck.results.find((r) => r.part === 'rotor');
+check(overflowRow?.verdict === 'skipped' && overflowRow.axisWorld.every(Number.isFinite) &&
+  /finite|zero[- ]length|zero direction/i.test(overflowRow.reason ?? ''),
+  'a short/non-finite axis is a skipped row, not a null axisWorld',
+  JSON.stringify(overflowRow));
+check(overflowCheck.results.every((r) => r.axisWorld.every(Number.isFinite)),
+  'every insertion row keeps a finite axisWorld after the guard');
 
 // The tool path: cad_assembly check must carry report.insertions for the manifest.
 const { registerCadTools } = await import('../src/host/tools.ts');

@@ -320,12 +320,67 @@ interface SweepPart {
   translate: [number, number, number];
 }
 
+interface SweepReport {
+  parts: {
+    name: string;
+    freeDirections?: number[][];
+    cleared?: { direction: number[]; atMm: number }[];
+    interference?: { direction: number[]; maxVolumeMm3: number; atMm: number | null }[];
+    snapPeaks?: { direction: number[]; maxVolumeMm3: number }[];
+    blocked?: { direction: number[]; atMm: number; by?: string | null }[];
+  }[];
+  sequence?: { step: number; name: string; direction: number[]; removedBefore?: string[] }[];
+}
+
+// A check calls the worker many times for the same scene (once per declaration,
+// once per "what if these parts are removed" sub-sweep). The answers are pure
+// functions of the request, so keep a bounded process-level cache. Re-running a
+// check after only a README/claim edit is then free, and a check interrupted by
+// the tool timeout can reuse whatever already completed. The key includes every
+// input that changes an answer (the scene files/transforms, the declared paths,
+// the band/snap values and the requested directions).
+const sweepCache = new Map<string, SweepReport>();
+const SWEEP_CACHE_LIMIT = 32;
+
 const dot = (a: readonly number[], b: readonly number[]): number =>
   a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
 const norm = (v: readonly number[]): [number, number, number] => {
+  // NaN/Infinity must not leak into a report: JSON serializes them as null and
+  // the tool-output guard then rejects the whole value. A non-finite input is
+  // returned as the zero vector, which the callers already report as a readable
+  // "zero-length direction" instead of a schema violation.
+  if (![0, 1, 2].every((i) => Number.isFinite(v[i]))) return [0, 0, 0];
   const l = Math.hypot(v[0]!, v[1]!, v[2]!);
-  return l < 1e-12 ? [0, 0, 0] : [v[0]! / l, v[1]! / l, v[2]! / l];
+  return Number.isFinite(l) && l >= 1e-12 ? [v[0]! / l, v[1]! / l, v[2]! / l] : [0, 0, 0];
 };
+const finite3 = (v: readonly number[]): boolean =>
+  v.length >= 3 && [0, 1, 2].every((i) => Number.isFinite(v[i]));
+
+/** Last line of defence for the report boundary: a non-finite vector must never
+ *  reach JSON (it serializes as null and the output guard rejects the whole
+ *  report). A path whose geometry is not finite is not evidence — mark it skipped
+ *  with the reason instead of shipping a `null` axis. */
+function sanitizeInsertionResult(result: InsertionResult): InsertionResult {
+  const axisBad = !finite3(result.axisWorld);
+  const removal = (result as { removalDirection?: unknown }).removalDirection;
+  const removalBad = Array.isArray(removal) && !removal.every(Number.isFinite);
+  const clearedBad = typeof result.clearedAt === 'number' && !Number.isFinite(result.clearedAt);
+  if (!axisBad && !removalBad && !clearedBad) return result;
+  const bad = [
+    ...(axisBad ? ['axisWorld'] : []),
+    ...(removalBad ? ['removalDirection'] : []),
+    ...(clearedBad ? ['clearedAt'] : []),
+  ];
+  const out = {
+    ...result,
+    verdict: 'skipped' as const,
+    reason: `non-finite geometry in ${bad.join('/')} — the path cannot be trusted (${result.reason ?? 'no detail'})`,
+    axisWorld: [0, 0, 0] as [number, number, number],
+    ...(removalBad ? { removalDirection: [0, 0, 0] as [number, number, number] } : {}),
+  };
+  if (clearedBad) delete (out as { clearedAt?: number }).clearedAt;
+  return out;
+}
 const sideOf = (v: readonly number[], axis: readonly number[]): InsertionSide =>
   dot(v, axis) >= 0 ? '+' : '-';
 
@@ -634,7 +689,127 @@ async function checkOneLevel(
     }
   }
 
+  // One sweep request answers every part in `parts` (the worker's retention op
+  // returns a row per part). The previous loop sent the SAME scene once per
+  // declaration and kept only one row, so a 21-part check paid 21 full sweeps;
+  // on a 55-part flat manifest that is what hit the 300 s tool timeout. Key the
+  // request by everything that changes its answer and reuse the full report.
+  const sweepDirections = async (
+    parts: SweepPart[],
+    toOutside: boolean,
+    declaration: ManifestInsertion,
+    directions: [number, number, number][],
+    skipSequence = false,
+    rowParts?: string[],
+  ): Promise<SweepReport> => {
+    const key = JSON.stringify({
+      parts,
+      toOutside,
+      declared: declaredPaths,
+      travelMm: declaration.travelMm,
+      bandMm: declaration.pressFit?.bandMm ?? 0,
+      snapMm3: declaration.snapFit?.maxVolumeMm3 ?? null,
+      directions,
+      nonRemovable,
+      skipSequence,
+      rowParts: rowParts ?? null,
+    });
+    const cached = sweepCache.get(key);
+    if (cached) return cached;
+    const worker = await ensurePythonWorker();
+    const report = await worker.request('retention', {
+      parts,
+      ground: [],
+      acceptedFree: [],
+      declared: declaredPaths,
+      travelMm: declaration.travelMm,
+      stepMm: 0.5,
+      // margin 0 (decided 2026-12-10): "cleared" is geometric separation,
+      // not a process gap. A process gap is a separate declaration.
+      marginMm: 0,
+      bandMm: declaration.pressFit?.bandMm ?? 0,
+      // A declared straight snap tolerates transient interference along the
+      // pull; the worker records the peak and still requires the part to clear.
+      ...(declaration.snapFit ? { snapMm3: declaration.snapFit.maxVolumeMm3 } : {}),
+      // Contact noise (a sliver of overlap) is not an obstruction; a real
+      // seat is >> this and is judged by the declared volume.
+      contactEpsMm3: CONTACT_EPS_MM3,
+      ...(nonRemovable.length > 0 ? { nonRemovable } : {}),
+      toOutside,
+      // The op tries the six world axes by default; the insertion layer names
+      // the axes it cares about and the worker restricts the row sweeps to them.
+      directions,
+      includePartAxes: false,
+      onlyDeclaredDirections: true,
+      skipSequence,
+      ...(rowParts ? { rowParts } : {}),
+    }) as SweepReport;
+    if (sweepCache.size >= SWEEP_CACHE_LIMIT) {
+      const oldest = sweepCache.keys().next().value;
+      if (oldest !== undefined) sweepCache.delete(oldest);
+    }
+    sweepCache.set(key, report);
+    return report;
+  };
+  const sweep = (
+    parts: SweepPart[],
+    toOutside: boolean,
+    declaration: ManifestInsertion,
+    axis: [number, number, number],
+    skipSequence = false,
+    rowParts?: string[],
+  ): Promise<SweepReport> => sweepDirections(
+    parts,
+    toOutside,
+    declaration,
+    [axis, [-axis[0], -axis[1], -axis[2]]],
+    skipSequence,
+    rowParts,
+  );
+
   const results: InsertionResult[] = [];
+
+  // A row's clearance and snap/seat measurements do not depend on the global
+  // travel: `toOutside` sweeps to the assembly diagonal, and the per-part
+  // pressFit/snap values now travel with `declared`. One report therefore
+  // answers every declaration whose geometry is not modified before its sweep
+  // (twist/unseat/retract/openedBy still need their own request). On the
+  // hand-crank assembly this turns eight travel-keyed full sweeps into one.
+  const batchable = (decl: ManifestInsertion): boolean =>
+    decl.twistDeg === undefined
+    && decl.unseatMm === undefined
+    && decl.retract === undefined
+    && (decl.openedBy?.length ?? 0) === 0;
+  const batchEntries: { flat: FlatPart; decl: ManifestInsertion; axis: [number, number, number] }[] = [];
+  for (const flat of targets) {
+    for (const decl of flat.node.insertions ?? []) {
+      if (!batchable(decl)) continue;
+      const axis = declaredPaths[flat.node.id]?.axis;
+      if (axis) batchEntries.push({ flat, decl, axis });
+    }
+  }
+  // Sharing the sequence is only sound when every swept body has a declared
+  // path: then the global travel is unused and the per-part travel drives the
+  // order. Otherwise the per-target fallback preserves the old semantics.
+  const allDeclared = sweepParts.every((part) => part.name in declaredPaths);
+  let sharedReport: Promise<SweepReport> | null = null;
+  if (batchEntries.length > 1 && allDeclared) {
+    const axes: [number, number, number][] = [];
+    for (const entry of batchEntries) {
+      if (!axes.some((axis) => dot(axis, entry.axis) > 0.999)) axes.push(entry.axis);
+    }
+    const maxTravel = Math.max(
+      ...batchEntries.map((entry) => entry.decl.travelMm),
+      ...Object.values(declaredPaths).map((path) => path.travelMm),
+    );
+    sharedReport = sweepDirections(
+      sweepParts,
+      true,
+      { travelMm: maxTravel } as ManifestInsertion,
+      axes,
+    );
+  }
+
   for (const flat of targets) {
     const node = flat.node;
     for (const decl of node.insertions ?? []) {
@@ -879,50 +1054,15 @@ async function checkOneLevel(
         twist = { angleDeg: decl.twistDeg, axisPoint, axisDir: axis };
       }
 
-      type SweepReport = {
-        parts: {
-          name: string;
-          freeDirections?: number[][];
-          cleared?: { direction: number[]; atMm: number }[];
-          interference?: { direction: number[]; maxVolumeMm3: number; atMm: number | null }[];
-          snapPeaks?: { direction: number[]; maxVolumeMm3: number }[];
-          blocked?: { direction: number[]; atMm: number; by?: string | null }[];
-        }[];
-        sequence?: { step: number; name: string; direction: number[]; removedBefore?: string[] }[];
-      };
-      const sweep = async (parts: SweepPart[], toOutside: boolean): Promise<SweepReport> => {
-        const worker = await ensurePythonWorker();
-        return await worker.request('retention', {
-          parts,
-          ground: [],
-          acceptedFree: [],
-          declared: declaredPaths,
-          travelMm: decl.travelMm,
-          stepMm: 0.5,
-          // margin 0 (decided 2026-12-10): "cleared" is geometric separation,
-          // not a process gap. A process gap is a separate declaration.
-          marginMm: 0,
-          bandMm: decl.pressFit?.bandMm ?? 0,
-          // A declared straight snap tolerates transient interference along the
-          // pull; the worker records the peak and still requires the part to clear.
-          ...(decl.snapFit ? { snapMm3: decl.snapFit.maxVolumeMm3 } : {}),
-          // Contact noise (a sliver of overlap) is not an obstruction; a real
-          // seat is >> this and is judged by the declared volume.
-          contactEpsMm3: CONTACT_EPS_MM3,
-          ...(nonRemovable.length > 0 ? { nonRemovable } : {}),
-          toOutside,
-          // The op always tries the six world axes; these add the declared axis
-          // when it is not axis-aligned. Both signs: the entry side is unknown.
-          directions: [axis, [-axis[0], -axis[1], -axis[2]]],
-          includePartAxes: false,
-        }) as SweepReport;
-      };
       let report: SweepReport;
       try {
         // Sweep to OUTSIDE, not to the declared travel: a declaration that stops
         // short can hide a blocker (the welded-canopy fixture read `free` at
-        // travel 10.5 and `blocked @18.5` at 33 — same geometry).
-        report = await sweep(posed, true);
+        // travel 10.5 and `blocked @18.5` at 33 — same geometry). Simple paths
+        // share one report; geometry-changing paths get their own request.
+        report = sharedReport && batchable(decl)
+          ? await sharedReport
+          : await sweep(posed, true, decl, axis);
         if ((report.sequence?.length ?? 0) > removalSequence.length) removalSequence = report.sequence ?? [];
       } catch (error) {
         results.push(skip(`the sweep failed: ${(error as Error).message}`));
@@ -940,7 +1080,7 @@ async function checkOneLevel(
       // A path that only clears WITH the pose: the order/explosion must pose first.
       let needsPose = false;
       if (opened.length > 0) {
-        const plain = await sweep(sweepParts, true);
+        const plain = await sweep(sweepParts, true, decl, axis, true, [node.id]);
         const plainRow = plain.parts.find((p) => p.name === node.id);
         const plainCleared = new Set<InsertionSide>();
         for (const c of plainRow?.cleared ?? []) {
@@ -1065,7 +1205,7 @@ async function checkOneLevel(
             return { direction: [axis[0], axis[1], axis[2]], atMm: 0.5 };
           }
           try {
-            const again = await sweep(reduced, true);
+            const again = await sweep(reduced, true, decl, axis, true, [node.id]);
             const row2 = again.parts.find((p) => p.name === node.id);
             return (row2?.cleared ?? []).find((c) =>
               onAxis(c.direction) && wanted.includes(sideOf(c.direction, axis)));
@@ -1143,7 +1283,7 @@ async function checkOneLevel(
       if (seqRemoved.length > 0) {
         const reduced = posed.filter((p) => !seqRemoved.includes(p.name));
         try {
-          const again = reduced.length < 2 ? null : await sweep(reduced, true);
+          const again = reduced.length < 2 ? null : await sweep(reduced, true, decl, axis, true, [node.id]);
           const row2 = again?.parts.find((p) => p.name === node.id);
           const still = (row2?.blocked ?? []).filter((b) =>
             onAxis(b.direction) && wanted.includes(sideOf(b.direction, axis)));
@@ -1201,20 +1341,35 @@ async function resolveDeclaredAxis(
   if (decl.along) {
     const raw = await resolveAxis(store, flat.node, decl.along);
     if ('error' in raw) return raw;
+    if (!finite3(raw.dir) || !finite3(raw.point)) {
+      return { error: `datum "${decl.along}" must have a finite 3-vector direction and point` };
+    }
     const affine = poseAffines.get(flat.node.id);
     if (affine) {
-      return {
-        dir: norm(applyAffine({ m: affine.m, t: [0, 0, 0] }, raw.dir)),
-        point: applyAffine(affine, raw.point),
-      };
+      const dir = norm(applyAffine({ m: affine.m, t: [0, 0, 0] }, raw.dir));
+      const point = applyAffine(affine, raw.point);
+      if (!finite3(dir) || !finite3(point) || (dir[0] === 0 && dir[1] === 0 && dir[2] === 0)) {
+        return { error: `datum "${decl.along}" produced a non-finite or zero direction after its pose` };
+      }
+      return { dir, point };
     }
     const rot = (flat.transform?.rotate ?? [0, 0, 0]) as [number, number, number];
     const tr = (flat.transform?.translate ?? [0, 0, 0]) as [number, number, number];
-    return { dir: norm(rotateVec(raw.dir, rot)), point: add3(rotateVec(raw.point, rot), tr) };
+    if (!finite3(rot) || !finite3(tr)) {
+      return { error: `part "${flat.node.id}" has a non-finite rotate/translate` };
+    }
+    const dir = norm(rotateVec(raw.dir, rot));
+    const point = add3(rotateVec(raw.point, rot), tr);
+    if (!finite3(dir) || !finite3(point) || (dir[0] === 0 && dir[1] === 0 && dir[2] === 0)) {
+      return { error: `datum "${decl.along}" produced a non-finite or zero direction after its transform` };
+    }
+    return { dir, point };
   }
   if (decl.axis) {
+    if (!finite3(decl.axis)) return { error: 'the declared axis must be three finite numbers' };
     const dir = norm(decl.axis);
     if (dir[0] === 0 && dir[1] === 0 && dir[2] === 0) return { error: 'the declared axis is zero-length' };
+    if (decl.point && !finite3(decl.point)) return { error: 'the declared axis point must be three finite numbers' };
     return { dir, point: decl.point ? [...decl.point] as [number, number, number] : [0, 0, 0] };
   }
   return { error: 'the declaration has neither along nor axis' };
@@ -1539,7 +1694,7 @@ export async function checkManifestInsertionsDetailed(
     rootLevel.assemblySequence = level.assemblySequence;
   }
   return {
-    results,
+    results: results.map(sanitizeInsertionResult),
     coverage: level.coverage,
     ...(level.assemblySequence ? { assemblySequence: level.assemblySequence } : {}),
     assemblyLevels,
