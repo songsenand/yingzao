@@ -292,6 +292,35 @@ export function renderViewCall(versionId: string, pose: ViewPose, section?: Sect
   return `cad_see({ action: "render", args: ${JSON.stringify(args)} })`;
 }
 
+export interface AssemblyCallOptions {
+  manifestPath?: string;
+  runId?: string;
+  hiddenParts?: readonly string[];
+  isolated?: string | null;
+  explodePct?: number;
+  section?: SectionPlaneFacts;
+}
+
+/** A ready-to-paste cad_see call that re-renders a whole-machine screenshot. */
+export function renderAssemblyCall(pose: ViewPose, opts: AssemblyCallOptions = {}): string {
+  const args: Record<string, unknown> = { pose: JSON.parse(compactViewPose(pose)) };
+  if (opts.runId) args.runId = opts.runId;
+  else if (opts.manifestPath) args.manifestPath = opts.manifestPath;
+  if (opts.hiddenParts?.length) args.hiddenParts = [...opts.hiddenParts];
+  if (opts.isolated) args.isolated = opts.isolated;
+  if (opts.explodePct !== undefined) args.explodePct = opts.explodePct;
+  if (opts.section) {
+    args.section = {
+      plane: {
+        normal: roundVec(opts.section.normal, 3),
+        pointMm: roundVec(opts.section.pointMm, 2),
+        keep: opts.section.keep,
+      },
+    };
+  }
+  return `cad_see({ action: "assembly", args: ${JSON.stringify(args)} })`;
+}
+
 /** Translate a section plane into a keep-half-space test for a point (used by tests/UI). */
 export function planeKeeps(plane: SectionPlaneFacts, point: Vec3): boolean {
   const d = dot(plane.normal, sub(point, plane.pointMm));

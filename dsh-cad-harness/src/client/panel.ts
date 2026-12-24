@@ -25,7 +25,7 @@ import { measureNormalThickness } from './thickness';
 import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec, type PlaybackExportApi } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame, type ShotStateFacts } from './shot-caption';
 import { captureViewPose } from './view-pose-capture';
-import { compactSectionPlane, compactViewPose, normalizedSectionPlane, renderViewCall, type SectionPlaneFacts, type ViewPose } from '../shared/view-pose';
+import { compactSectionPlane, compactViewPose, normalizedSectionPlane, renderAssemblyCall, renderViewCall, type SectionPlaneFacts, type ViewPose } from '../shared/view-pose';
 import { downloadName } from '../shared/download-name';
 import { simulationCoverage } from '../shared/sim-coverage';
 import { bomFileName, bomGaps, buildBomCsv } from './bom-csv';
@@ -2652,7 +2652,8 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     /** Camera pose and plane at capture time, for the copy-view call. */
     view?: ViewPose;
     section?: SectionPlaneFacts;
-    versionId?: string;
+    /** Ready-to-paste cad_see call that re-renders this view. */
+    copyCall?: string;
   } | null>(null);
   /**
    * Mode instructions ("click a surface", "pick two faces") stay in the
@@ -3563,6 +3564,21 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       ...(view ? { view } : {}),
       ...(sectionFacts ? { section: sectionFacts } : {}),
     };
+    let copyCall: string | undefined;
+    if (view) {
+      if (isPartViewport && version) {
+        copyCall = renderViewCall(version.id, view, sectionFacts);
+      } else if (extra?.copySubject?.kind === 'assembly') {
+        copyCall = renderAssemblyCall(view, {
+          runId: extra.copySubject.runId,
+          manifestPath: extra.copySubject.manifestPath,
+          hiddenParts: extra.hiddenPartIds ?? extra.hiddenParts,
+          isolated: extra.isolatedId ?? extra.isolated,
+          explodePct: extra.explodePct,
+          section: extra.section ?? sectionFacts,
+        });
+      }
+    }
     const auto = shotPrompt(label, frame, state);
     // Capture-time staleness: a screenshot of an old revision that later gets
     // sent as "this is the part" is exactly the confusion the banner exists
@@ -3574,7 +3590,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
       canvas, url: canvas.toDataURL('image/png'), label, auto, text: noteOverride ?? '', noteOverride, stale,
       ...(view ? { view } : {}),
       ...(sectionFacts ? { section: sectionFacts } : {}),
-      ...(isPartViewport && version ? { versionId: version.id } : {}),
+      ...(copyCall ? { copyCall } : {}),
     });
   };
 
@@ -3607,12 +3623,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
 
   /** Copy a ready-to-paste cad_see call that re-renders this exact view. */
   const copyViewCall = async () => {
-    const d = shotDraft;
-    if (!d?.versionId || !d.view) {
+    const call = shotDraft?.copyCall;
+    if (!call) {
       setHint(tr('ui.shot.copyViewUnavailable'));
       return;
     }
-    const call = renderViewCall(d.versionId, d.view, d.section);
     try {
       await navigator.clipboard.writeText(call);
       setHint(tr('ui.shot.copyViewDone'));
@@ -6631,7 +6646,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             title: tr('ui.shot.parkTitle'),
             ...btn({ size: 'xs' }),
           }, tr('ui.shot.park')),
-          shotDraft.versionId && shotDraft.view && React.createElement('button', {
+          shotDraft.copyCall && React.createElement('button', {
             type: 'button', 'data-copy-view': '1',
             onClick: () => void copyViewCall(),
             title: tr('ui.shot.copyViewTitle'),
@@ -6991,6 +7006,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           // a pile. Latent until now only because every corpus part so far was
           // modelled in world coordinates.
           placements: stageRun.placements,
+          copySubject: { kind: 'assembly', runId: stageRun.id },
           onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
         }),
       // The contract as a place (DECISION-LOG 2026-12-15): a check run has no
@@ -7162,6 +7178,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             },
             shotLabel: tr('ui.machine.shot'),
             fileBase: 'machine',
+            copySubject: { kind: 'assembly' },
             // One 3D view: the rail's 爆炸 toggle starts/stops the explosion and
             // its slider appears while on. The 装配 demo now lives in
             // 契约和装配, under that bench's 截图 chip.

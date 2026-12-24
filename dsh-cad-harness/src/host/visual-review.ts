@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { writeJsonAtomic } from './file-lock.ts';
 import { assertCadProjectWrite } from './sandbox-context.ts';
 import type { VersionStore } from './version.ts';
+import { compactViewPose, type ViewPose } from '../shared/view-pose.ts';
 
 /** Views a delivery review must contain. Top catches cuts/notches in plan; iso
  *  catches the 3D relationship that a flat projection hides. */
@@ -44,6 +45,8 @@ export interface VisualReviewRecord {
   /** Union of section cuts; a section is often the only view that shows an
    *  internal feature (a D hole's flat, a pocket's floor). */
   sections: { axis: 'x' | 'y' | 'z'; fraction: number }[];
+  /** Union of explicit camera poses reviewed in addition to the standard views. */
+  poses?: ViewPose[];
   /** One note per review call, in order. The model's words, not a verdict. */
   notes: string[];
   images: VisualReviewImage[];
@@ -66,6 +69,7 @@ export async function readVisualReview(
       ...raw,
       views: Array.isArray(raw.views) ? raw.views : [],
       sections: Array.isArray(raw.sections) ? raw.sections : [],
+      ...(Array.isArray(raw.poses) ? { poses: raw.poses } : {}),
       notes: Array.isArray(raw.notes) ? raw.notes : [],
       images: Array.isArray(raw.images) ? raw.images : [],
     };
@@ -102,6 +106,7 @@ export async function recordVisualReview(input: {
   versionId: string;
   views: string[];
   sections?: { axis: 'x' | 'y' | 'z'; fraction: number }[];
+  poses?: ViewPose[];
   note: string;
   images?: VisualReviewImage[];
   source: VisualReviewSource;
@@ -115,6 +120,11 @@ export async function recordVisualReview(input: {
     if (!sections.some((x) => x.axis === s.axis && Math.abs(x.fraction - s.fraction) < 1e-6)) {
       sections.push({ axis: s.axis, fraction: +s.fraction.toFixed(4) });
     }
+  }
+  const poses = [...(existing?.poses ?? [])];
+  for (const pose of input.poses ?? []) {
+    const key = compactViewPose(pose);
+    if (!poses.some((p) => compactViewPose(p) === key)) poses.push(pose);
   }
   const notes = [...(existing?.notes ?? []), input.note].filter((n) => n.trim().length > 0);
   const images = [...(existing?.images ?? [])];
@@ -133,6 +143,7 @@ export async function recordVisualReview(input: {
     reviewedAt: at,
     views,
     sections,
+    ...(poses.length ? { poses } : {}),
     notes,
     images,
     source: sources.size === 1 ? [...sources][0]! : 'mixed',

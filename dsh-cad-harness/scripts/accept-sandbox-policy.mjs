@@ -84,6 +84,7 @@ section('classification (unknown actions fail closed)');
     ['cad_inspect', 'versions', 'list_versions', {}, 'none'],
     ['cad_inspect', 'measure', 'measure', {}, 'project'],
     ['cad_see', 'render', 'render_part', {}, 'host'],
+    ['cad_see', 'assembly', 'render_assembly', {}, 'host'],
     ['cad_python', 'run', 'run_python', {}, 'unsandboxed'],
     ['cad_python', 'runtime', 'python_runtime', { action: 'status' }, 'none'],
     ['cad_python', 'runtime', 'python_runtime', { action: 'install' }, 'unsandboxed'],

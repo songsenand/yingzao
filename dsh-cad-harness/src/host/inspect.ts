@@ -503,7 +503,7 @@ export interface RenderPartRequest extends StlFrameOptions {
 }
 
 /** Row-major 4×4 matrix as SCAD multmatrix argument. */
-function scadMatrixStr(m: readonly (readonly number[])[]): string {
+export function scadMatrixStr(m: readonly (readonly number[])[]): string {
   return `[${m.map((row) => `[${row.map((v) => Number(v.toFixed(6))).join(', ')}]`).join(', ')}]`;
 }
 
@@ -526,7 +526,7 @@ function cross3(a: readonly number[], b: readonly number[]): [number, number, nu
  * so its n-range is [0, BIG] over the plane — the kept side. A negative keep
  * negates the normal and therefore keeps the other half.
  */
-function halfSpaceScad(plane: SectionPlaneFacts, big: number): string {
+export function halfSpaceScad(plane: SectionPlaneFacts, big: number): string {
   const sign = plane.keep === 'negative' ? -1 : 1;
   const n: [number, number, number] = [
     plane.normal[0] * sign, plane.normal[1] * sign, plane.normal[2] * sign,

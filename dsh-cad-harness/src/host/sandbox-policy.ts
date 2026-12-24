@@ -82,7 +82,7 @@ export function cadActionMutation(
     return 'unsandboxed';
   }
   if (s === 'cad_see') {
-    if (act === 'reference' || act === 'render') return 'host';
+    if (act === 'reference' || act === 'render' || act === 'assembly') return 'host';
     return 'project';
   }
   if (s === 'cad_session') {

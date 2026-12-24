@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import {
-  SCAD_FOV_DEG, cameraBasis, compactViewPose, renderViewCall, scadModelMatrix,
+  SCAD_FOV_DEG, cameraBasis, compactViewPose, renderAssemblyCall, renderViewCall, scadModelMatrix,
   viewPoseOf,
 } from '../src/shared/view-pose.ts';
 import { renderStlFramePng, resolveSectionCut } from '../src/host/inspect.ts';
@@ -257,6 +257,20 @@ check(call.startsWith('cad_see({ action: "render", args: {') && call.endsWith(' 
 check(call.includes('"versionId":"v069"') && call.includes('"pose":') && call.includes('"section":{"plane":'),
   'it carries versionId, pose and the section plane');
 check(call.includes('"eye":[0,0,100]') && call.includes('"normal":[0,0,1]'), 'the values are the captured ones');
+const assemblyCall = renderAssemblyCall(top, {
+  hiddenParts: ['n_tower'], isolated: 'n_base', explodePct: 60,
+  section: { normal: [0, 1, 0], pointMm: [0, 0, 0], keep: 'positive' },
+});
+check(assemblyCall.startsWith('cad_see({ action: "assembly", args: {')
+  && assemblyCall.includes('"hiddenParts":["n_tower"]')
+  && assemblyCall.includes('"isolated":"n_base"')
+  && assemblyCall.includes('"explodePct":60')
+  && assemblyCall.includes('"plane":{'),
+  'the whole-machine copy call carries pose and visibility/explode/section state');
+const runCall = renderAssemblyCall(top, { runId: 'r012', hiddenParts: ['tower'], explodePct: 60 });
+check(runCall.includes('"runId":"r012"') && runCall.includes('"hiddenParts":["tower"]'),
+  'the static-run copy call names the run instead of a manifest');
+
 console.log(`\naccept-view-pose: ${passed} passed, ${failed} failed`);
 await rm(dir, { recursive: true, force: true });
 process.exit(failed === 0 ? 0 : 1);

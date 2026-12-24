@@ -97,7 +97,8 @@ import { renderFluidSnapshot, gridBounds } from './fluid-render.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { registerPythonTools } from './python-tools.ts';
 import { anchorStation, colorFromManifest, renderSectionPage, type SectionAnchor, type SectionAxis, type SectionPagePart } from './section-page.ts';
-import { viewPoseFrom, type ViewPoseInput } from '../shared/view-pose.ts';
+import { renderAssemblyScene } from './assembly-scene.ts';
+import { compactViewPose, viewPoseFrom, type ViewPoseInput, type ViewPose } from '../shared/view-pose.ts';
 import { rememberLegacyRoute } from './legacy-route.ts';
 import { pythonRuntimeStatus } from './python-runtime.ts';
 import { readBackendConfig } from './backend.ts';
@@ -240,6 +241,49 @@ const pendingRenderRefs = new Map<string, { view: string; ref: unknown }[]>();
 /** Section-page refs stashed by execute() for finalizeContent, keyed by requestId. */
 interface PendingSectionImage { ref: unknown; file: string; }
 const pendingSectionRefs = new Map<string, PendingSectionImage>();
+
+/** Whole-assembly still refs stashed by execute() for finalizeContent. */
+interface PendingAssemblyImage { ref: unknown; file: string; label: string; }
+const pendingAssemblyRefs = new Map<string, PendingAssemblyImage>();
+
+/** The one ViewPose parameter shape shared by render_part, render_assembly and review_visual. */
+const VIEW_POSE_PARAMETER = {
+  type: 'object',
+  description: 'Camera pose from a viewport screenshot: world Z-up mm. eye/target/up are the camera basis; fovDeg defaults to 45, projection to persp, aspect to 1.',
+  additionalProperties: false,
+  properties: {
+    frame: { type: 'string', description: 'Must be "world-z-up" when present.' },
+    unit: { type: 'string', description: 'Must be "mm" when present.' },
+    eye: { type: 'array', required: true, items: { type: 'number' }, description: 'Camera position [x,y,z] in world mm.' },
+    target: { type: 'array', required: true, items: { type: 'number' }, description: 'Look-at point [x,y,z] in world mm.' },
+    up: { type: 'array', required: true, items: { type: 'number' }, description: 'Camera up direction (includes roll).' },
+    fovDeg: { type: 'number', description: 'Vertical field of view in degrees (default 45).' },
+    projection: { type: 'string', description: 'persp | ortho (default persp).' },
+    aspect: { type: 'number', description: 'Viewport width/height (default 1); sets the output width.' },
+  },
+} as const;
+
+/** Free plane / axis section shared by render_part and render_assembly. */
+const SECTION_PARAMETER = {
+  type: 'object',
+  description: 'Optional cross-section cut. Give a free plane {normal, pointMm, keep} or an axis with fraction (0..1 of the bbox) or atMm (absolute mm; atMm wins). plane wins over axis.',
+  additionalProperties: false,
+  properties: {
+    axis: { type: 'string', description: 'x | y | z' },
+    fraction: { type: 'number', description: 'Cut plane position as 0..1 fraction of the bounding box along the axis. Optional when atMm is given.' },
+    atMm: { type: 'number', description: 'Cut plane position as an absolute mm coordinate along the axis (e.g. 18 for y=18mm); wins over fraction.' },
+    plane: {
+      type: 'object',
+      description: 'Free world plane; keep is the half-space on the normal side (positive) or the opposite side (negative).',
+      additionalProperties: false,
+      properties: {
+        normal: { type: 'array', required: true, items: { type: 'number' }, description: 'Plane normal [x,y,z]; need not be unit.' },
+        pointMm: { type: 'array', required: true, items: { type: 'number' }, description: 'A point on the plane [x,y,z], world mm.' },
+        keep: { type: 'string', required: true, description: 'positive | negative.' },
+      },
+    },
+  },
+} as const;
 
 /**
  * The one sentence that turns "look at my simulation" into a place the user can
@@ -6328,6 +6372,243 @@ export function registerCadTools(
     },
   }), { id: 'cad_see', action: 'section' });
 
+  // --- render_assembly: the whole-machine screenshot, re-rendered ---------
+  //
+  // WHY: the panel's 整机演示 is a static preview of the assembly manifest; a
+  // screenshot of it now carries a ViewPose and the visibility/explode state,
+  // but `render_part` only draws one version and cannot reproduce the machine.
+  // This action takes the same state back: manifest nodes at their placements
+  // (translate after Rz·Ry·Rx), hidden/isolated nodes, exploded positions
+  // (same planExplosion + check-report hints the panel uses), and a world-plane
+  // section. It is NOT a simulation frame: use the run's playback for that.
+  registerTool(defineTool({
+    name: 'render_assembly',
+    description:
+      'One still image of the whole assembly from a ViewPose (the pose a sidebar screenshot carries): '
+      + 'manifest nodes at their declared placements, with optional hidden/isolated nodes, exploded '
+      + 'percentage and a free-plane (or axis) section. It mirrors the panel\'s static whole-machine '
+      + 'preview, including its geometric/check-report explode ordering and floor guard; it is NOT a '
+      + 'simulation frame. The caption of a machine screenshot prints the state needed here, and its '
+      + 'copy-view call supplies manifest node ids for hidden/isolated. Hidden/isolated accept those '
+      + 'node ids or a unique part name. The reply names the visible/hidden nodes and the resolved '
+      + 'plane so a wrong selection is visible. Same state + same manifest renders the same image path.',
+    parameters: {
+      manifestPath: { type: 'string', description: 'Assembly manifest; default assembly/assembly.json. Do not combine with runId.' },
+      runId: { type: 'string', description: 'Static assembly run id (e.g. "r012") to render that run\'s parts/placements instead of the manifest machine. Do not combine with manifestPath.' },
+      pose: { ...VIEW_POSE_PARAMETER, required: true, description: 'Camera pose from a viewport screenshot (world Z-up mm). Required: this action exists to reproduce a view.' },
+      hiddenParts: {
+        type: 'array', items: { type: 'string' },
+        description: 'Manifest node ids (or unique part names) to hide. The screenshot copy-view call supplies node ids.',
+      },
+      isolated: { type: 'string', description: 'Show only this manifest node id (or unique part name).' },
+      explodePct: { type: 'number', description: 'Exploded-view percentage 0..100. Omit or 0 for the authored assembly.' },
+      section: SECTION_PARAMETER,
+      imgSize: { type: 'integer', description: 'Image height in px (default 512). Width follows pose.aspect.' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true },
+          error: {
+            type: 'object', additionalProperties: false,
+            properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
+          },
+          manifestPath: { type: 'string' },
+          runId: { type: 'string' },
+          source: { type: 'string' },
+          label: { type: 'string' },
+          file: { type: 'string' },
+          width: { type: 'integer' },
+          height: { type: 'integer' },
+          visiblePartIds: { type: 'array', items: { type: 'string' } },
+          hiddenPartIds: { type: 'array', items: { type: 'string' } },
+          isolated: { type: 'string' },
+          explodePct: { type: 'number' },
+          plane: {
+            type: 'object', additionalProperties: false,
+            properties: {
+              normal: { type: 'array', required: true, items: { type: 'number' } },
+              pointMm: { type: 'array', required: true, items: { type: 'number' } },
+              keep: { type: 'string', required: true },
+            },
+          },
+          requestId: { type: 'string' },
+          warnings: {
+            type: 'array',
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
+            },
+          },
+        },
+      },
+      render: (_args: unknown, value: any) => {
+        if (value?.status === 'error') {
+          return [{ type: 'text', text: `ASSEMBLY ERROR [${value.error?.code}]: ${value.error?.message}` }];
+        }
+        const state = [
+          value.explodePct ? `explode ${value.explodePct}%` : 'authored pose',
+          (value.hiddenPartIds ?? []).length ? `hidden ${value.hiddenPartIds.join(', ')}` : '',
+          value.isolated ? `only ${value.isolated}` : '',
+        ].filter(Boolean).join(' | ');
+        return [{ type: 'text', text: `Assembly still — ${state} | ${value.label}` }];
+      },
+    },
+    timeoutMs: 120_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as {
+        manifestPath?: string;
+        runId?: string;
+        pose?: ViewPoseInput;
+        hiddenParts?: unknown;
+        isolated?: unknown;
+        explodePct?: unknown;
+        section?: SectionCut;
+        imgSize?: unknown;
+      };
+      const fail = (code: string, message: string) => ({ status: 'error' as const, error: { code, message }, warnings: [] });
+      if (a.pose === undefined) {
+        throw argError('render_assembly', 'pose', 'is required',
+          'a ViewPose object { eye:[3], target:[3], up:[3], fovDeg?, projection?, aspect? } — copy it from the screenshot caption',
+          { received: a.pose });
+      }
+      let pose;
+      try { pose = viewPoseFrom(a.pose); } catch {
+        throw argError('render_assembly', 'pose', 'is not a valid ViewPose',
+          'a world Z-up mm pose { eye:[3], target:[3], up:[3], fovDeg?, projection?, aspect? } with a non-zero view direction and an up not parallel to it',
+          { example: 'cad_see({ action: "assembly", args: { pose: { eye: [100,-50,60], target: [0,0,0], up: [0,0,1] } } })', received: a.pose });
+      }
+      if (a.runId !== undefined && (typeof a.runId !== 'string' || !a.runId.trim())) {
+        throw argError('render_assembly', 'runId', 'must be a run id string',
+          'a run id such as "r012"', { received: a.runId });
+      }
+      if (a.runId && a.manifestPath) {
+        throw argError('render_assembly', 'runId', 'cannot be combined with manifestPath',
+          'give either runId (a static assembly run) or manifestPath (the manifest machine), not both',
+          { received: { runId: a.runId, manifestPath: a.manifestPath } });
+      }
+      if (a.hiddenParts !== undefined && (!Array.isArray(a.hiddenParts) || a.hiddenParts.some((p) => typeof p !== 'string' || !p.trim()))) {
+        throw argError('render_assembly', 'hiddenParts', 'must be an array of node id strings',
+          'an array of manifest node ids (or unique part names)', { received: a.hiddenParts });
+      }
+      if (a.isolated !== undefined && (typeof a.isolated !== 'string' || !a.isolated.trim())) {
+        throw argError('render_assembly', 'isolated', 'must be a node id string',
+          'one manifest node id (or unique part name)', { received: a.isolated });
+      }
+      if (a.explodePct !== undefined && (typeof a.explodePct !== 'number' || !Number.isFinite(a.explodePct) || a.explodePct < 0 || a.explodePct > 100)) {
+        throw argError('render_assembly', 'explodePct', 'must be a number within 0..100',
+          'a percentage 0..100; omit for the authored pose', { received: a.explodePct });
+      }
+      if (a.imgSize !== undefined && (typeof a.imgSize !== 'number' || !Number.isFinite(a.imgSize) || a.imgSize <= 0)) {
+        throw argError('render_assembly', 'imgSize', 'must be a positive integer',
+          'image height in px (default 512)', { received: a.imgSize });
+      }
+      if (a.section) {
+        const plane = a.section.plane;
+        if (plane) {
+          const badNormal = !Array.isArray(plane.normal) || plane.normal.length !== 3
+            || plane.normal.some((v) => !Number.isFinite(v)) || Math.hypot(...plane.normal) < 1e-9;
+          const badPoint = !Array.isArray(plane.pointMm) || plane.pointMm.length !== 3
+            || plane.pointMm.some((v) => !Number.isFinite(v));
+          if (badNormal || badPoint || (plane.keep !== 'positive' && plane.keep !== 'negative')) {
+            throw argError('render_assembly', 'section.plane', 'needs a non-zero normal, a point and keep positive|negative',
+              'a free plane {normal:[3], pointMm:[3], keep:"positive"|"negative"}',
+              { example: 'cad_see({ action: "assembly", args: { pose: {...}, section: { plane: { normal: [0,1,0], pointMm: [0,18,0], keep: "positive" } } } })', received: a.section });
+          }
+        } else {
+          if (!a.section.axis || !['x', 'y', 'z'].includes(a.section.axis)) {
+            throw argError('render_assembly', 'section.axis', 'is required unless section.plane is given',
+              'x | y | z, or a section.plane object',
+              { example: 'cad_see({ action: "assembly", args: { pose: {...}, section: { axis: "y", atMm: 18 } } })', received: a.section });
+          }
+          if (a.section.fraction === undefined && a.section.atMm === undefined) {
+            throw argError('render_assembly', 'section', 'needs fraction (0..1) or atMm (mm)',
+              'a section object with axis plus one of fraction / atMm (or a section.plane)',
+              { example: 'cad_see({ action: "assembly", args: { pose: {...}, section: { axis: "y", atMm: 18 } } })', received: a.section });
+          }
+        }
+      }
+      const project = await allStores(exec);
+      let scene;
+      try {
+        scene = await renderAssemblyScene(project, {
+          manifestPath: a.manifestPath,
+          runId: a.runId,
+          pose,
+          hiddenParts: a.hiddenParts as string[] | undefined,
+          isolated: typeof a.isolated === 'string' ? a.isolated : null,
+          explodePct: typeof a.explodePct === 'number' ? a.explodePct : 0,
+          section: a.section,
+          imgSize: typeof a.imgSize === 'number' ? a.imgSize : undefined,
+        });
+      } catch (e) {
+        const message = (e as Error).message;
+        const code = /^unknown part/.test(message) ? 'unknown_part'
+          : /^ambiguous part/.test(message) ? 'ambiguous_part'
+          : /no drawable geometry/.test(message) ? 'empty_assembly'
+          : /no visible part/.test(message) ? 'nothing_visible'
+          : /^unknown run/.test(message) ? 'unknown_run'
+          : /^no assembly manifest|not readable JSON|contract-tampered/.test(message) ? 'manifest_unavailable'
+          : 'render_failed';
+        return fail(code, message);
+      }
+      const renderDir = !cadPathWritable(project.store.root)
+        ? join(projectsHome(), 'render-cache', safeSessionId(sessionIdOf(exec) ?? 'anonymous'))
+        : join(project.store.root, 'render');
+      await mkdir(renderDir, { recursive: true });
+      const digest = createHash('sha256')
+        .update(JSON.stringify({
+          manifest: scene.manifestPath ?? null, run: scene.runId ?? null, pose,
+          hidden: scene.hiddenPartIds, isolated: scene.isolatedId ?? null,
+          explodePct: scene.explodePct, plane: scene.plane ?? null, imgSize: a.imgSize ?? null,
+        }))
+        .digest('hex').slice(0, 12);
+      const file = join(renderDir, `assembly-${digest}.png`);
+      await writeFile(file, scene.png);
+      const requestId = `assembly-${digest}`;
+      try {
+        const [ref] = await ctx.attachments.saveImages([{
+          data: scene.png, mediaType: 'image/png', name: 'assembly-still',
+        }]);
+        pendingAssemblyRefs.set(requestId, { ref, file, label: scene.label });
+      } catch { /* the metadata reply still stands without the image */ }
+      return {
+        status: 'ok',
+        ...(scene.manifestPath ? { manifestPath: scene.manifestPath } : {}),
+        ...(scene.runId ? { runId: scene.runId } : {}),
+        source: scene.source,
+        label: scene.label,
+        file,
+        width: scene.width,
+        height: scene.height,
+        visiblePartIds: scene.visiblePartIds,
+        hiddenPartIds: scene.hiddenPartIds,
+        ...(scene.isolatedId ? { isolated: scene.isolatedId } : {}),
+        explodePct: scene.explodePct,
+        ...(scene.plane ? { plane: { normal: [...scene.plane.normal], pointMm: [...scene.plane.pointMm], keep: scene.plane.keep } } : {}),
+        warnings: scene.warnings,
+        requestId,
+      };
+    },
+    finalizeContent(_exec, result) {
+      const value = (result as { value?: { status?: string; requestId?: string; label?: string; explodePct?: number; hiddenPartIds?: string[]; isolated?: string; runId?: string } }).value;
+      if (!value || value.status !== 'ok' || !value.requestId) return undefined;
+      const pending = pendingAssemblyRefs.get(value.requestId);
+      pendingAssemblyRefs.delete(value.requestId);
+      const hidden = value.hiddenPartIds ?? [];
+      const state = [
+        value.runId ? `run ${value.runId}` : 'manifest machine',
+        value.explodePct ? `explode ${value.explodePct}%` : 'authored pose',
+        hidden.length ? `hidden ${hidden.join(', ')}` : '',
+        value.isolated ? `only ${value.isolated}` : '',
+      ].filter(Boolean).join(' | ');
+      const blocks: unknown[] = [{ type: 'text', text: `Assembly still — ${state} | ${value.label ?? ''}` }];
+      if (pending?.ref) blocks.push({ type: 'image', attachment: pending.ref });
+      return blocks as never;
+    },
+  }), { id: 'cad_see', action: 'assembly' });
+
   // --- review_visual: the delivery gate's "the model has LOOKED" record ------
   //
   // WHY this is its own tool: `generate_part` is an authoring step, and an author
@@ -6344,7 +6625,7 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'review_visual',
     description:
-      'MANDATORY before delivering a printed part (this is the AGENT visual review, not human acceptance): render the version from top and iso (plus an optional section), attach the images to THIS reply, and write a per-version visual-review record. ' +
+      'MANDATORY before delivering a printed part (this is the AGENT visual review, not human acceptance): render the version from top and iso (plus an optional section or an extra pose view), attach the images to THIS reply, and write a per-version visual-review record. ' +
       '`note` must say what you actually checked and what could be wrong — a bare "looks good" is not a review. ' +
       'A version changed after its last review is UNREVIEWED; call this again. ' +
       'delivery_audit blocks the newest printed part of every assembly whose version has no fresh top+iso review. ' +
@@ -6376,6 +6657,10 @@ export function registerCadTools(
           atMm: { type: 'number', description: 'Absolute mm along the axis (e.g. 18 for y=18mm); wins over fraction.' },
         },
       },
+      pose: {
+        ...VIEW_POSE_PARAMETER,
+        description: 'Optional extra view rendered with this camera pose (from a screenshot) in addition to the required top/iso. It never replaces the standard views.',
+      },
       imgSize: { type: 'integer', description: 'Image size in px (default 512).' },
     },
     output: {
@@ -6405,6 +6690,7 @@ export function registerCadTools(
         items?: { versionId?: string; note?: string }[];
         views?: string[];
         section?: SectionCut;
+        pose?: ViewPoseInput;
         imgSize?: number;
       };
       const items = (a.items ?? []).filter((it) => it?.versionId?.trim());
@@ -6431,6 +6717,14 @@ export function registerCadTools(
           'a section object with axis plus one of fraction / atMm',
           { example: 'review_visual({ items: [...], section: { axis: "y", atMm: 18 } })', received: a.section });
       }
+      let pose: ViewPose | undefined;
+      if (a.pose !== undefined) {
+        try { pose = viewPoseFrom(a.pose); } catch {
+          throw argError('review_visual', 'pose', 'is not a valid ViewPose',
+            'a world Z-up mm pose { eye:[3], target:[3], up:[3], fovDeg?, projection?, aspect? } with a non-zero view direction and an up not parallel to it',
+            { example: 'review_visual({ items: [...], pose: { eye: [100,-50,60], target: [0,0,0], up: [0,0,1] } })', received: a.pose });
+        }
+      }
       const project = await allStores(exec);
       const { store } = project;
       const reviewId = randomUUID();
@@ -6444,15 +6738,20 @@ export function registerCadTools(
         const images: VisualReviewImage[] = [];
         const views: string[] = [];
         const reviewedSections: { axis: 'x' | 'y' | 'z'; fraction: number }[] = [];
-        const toRender: { view?: string; section?: SectionCut; label: string }[] = [];
+        const toRender: { view?: string; pose?: ViewPose; section?: SectionCut; label: string }[] = [];
         for (const v of requested) toRender.push({ view: v, label: v });
-        // The section is an EXTRA look, not a replacement: the gate still needs the
-        // full top/iso, and a section-only record is not a delivery review.
+        // The section and the pose view are EXTRA looks, not replacements: the gate
+        // still needs the full top/iso, and an extra-view-only record is not a review.
+        if (pose) {
+          const poseLabel = `pose-${createHash('sha256').update(compactViewPose(pose)).digest('hex').slice(0, 8)}`;
+          toRender.push({ pose, label: poseLabel });
+        }
         if (a.section) toRender.push({ section: a.section, label: `section-${a.section.axis ?? 'cut'}` });
         for (const spec of toRender) {
           const frame = await renderVersionFrame(store, {
             versionId,
             ...(spec.view ? { view: spec.view as 'top' | 'front' | 'side' | 'iso' } : {}),
+            ...(spec.pose ? { pose: spec.pose } : {}),
             ...(spec.section ? { section: spec.section } : {}),
             ...(a.imgSize ? { imgSize: a.imgSize } : {}),
           }, `${Date.now()}-${reviewId.slice(0, 8)}-${spec.label}`);
@@ -6486,6 +6785,7 @@ export function registerCadTools(
           versionId,
           views,
           ...(reviewedSections.length ? { sections: reviewedSections } : {}),
+          ...(pose ? { poses: [pose] } : {}),
           note: it.note!.trim(),
           images,
           source: 'review_visual',

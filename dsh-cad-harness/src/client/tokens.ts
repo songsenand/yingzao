@@ -345,7 +345,7 @@ export const BACKDROP = {
 export const ANN_PALETTE = ['#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6', '#1abc9c'] as const;
 
 /** Simulated bodies without a declared colour, in cycle order. */
-export const PART_PALETTE = ['#4a7dbd', '#c0392b', '#2ecc71', '#f39c12', '#9b59b6', '#1abc9c'] as const;
+export { PART_PALETTE } from '../shared/part-colors.ts';
 
 /** Chart series, in cycle order. */
 export const CHART_PALETTE = ['#2f6fdb', '#c0392b', '#27ae60'] as const;

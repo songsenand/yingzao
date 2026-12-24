@@ -53,11 +53,25 @@ export type CaptionRun = Pick<RunProduct, 'id' | 'sourceVersionIds'> & {
  * fields are optional: a caption without them stays exactly as before, and
  * only facts that are actually on are printed.
  */
+export interface ShotCopySubject {
+  kind: 'assembly';
+  /** Manifest path when the caller uses a non-default one; omit for assembly.json. */
+  manifestPath?: string;
+  /** Static assembly run's id; use instead of manifestPath. */
+  runId?: string;
+}
+
 export interface ShotStateFacts {
+  /** Informational for the caption; tells the panel which tool can re-render it. */
+  copySubject?: ShotCopySubject;
   view?: ViewPose;
   section?: SectionPlaneFacts;
   hiddenParts?: readonly string[];
+  /** Manifest node ids matching hiddenParts, for a re-render call; the caption
+   *  itself stays human-readable with the display names. */
+  hiddenPartIds?: readonly string[];
   isolated?: string | null;
+  isolatedId?: string;
   explodePct?: number;
   annotations?: number;
 }

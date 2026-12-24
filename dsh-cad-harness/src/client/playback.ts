@@ -38,7 +38,7 @@ import {
 import { groundPadding, type BenchGroundLayout, type BenchTable } from './contract-bench';
 import { disposeAssemblyTable, makeAssemblyTable } from './assembly-table';
 import { sharedMeshCache } from './mesh-cache';
-import type { ShotFrame, ShotStateFacts, ShotStateCallback } from './shot-caption';
+import type { ShotFrame, ShotStateFacts, ShotStateCallback, ShotCopySubject } from './shot-caption';
 import { captureAxisSectionPlane, captureViewPose } from './view-pose-capture';
 import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
 // The button primitive, aliased: this module has its own legacy `btn(active, color)`
@@ -2390,6 +2390,9 @@ export function PartsPreview(props: {
   retired?: number;
   /** Extra viewport-rail controls (e.g. the back-to-part button). */
   extraControls?: React.ReactNode[];
+  /** Tells the panel this still is the manifest machine, so it can copy an
+   *  assembly re-render call instead of a part-version call. */
+  copySubject?: ShotCopySubject;
   onScreenshot?: ShotStateCallback;
 }): React.ReactElement {
   const [err, setErr] = useState<string | null>(null);
@@ -2829,11 +2832,17 @@ export function PartsPreview(props: {
       .map((index) => props.parts[index]?.name)
       .filter((name): name is string => typeof name === 'string' && name.length > 0);
     if (hiddenNames.length) state.hiddenParts = hiddenNames;
+    const hiddenIds = [...hiddenParts]
+      .map((index) => props.parts[index]?.nodeId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (hiddenIds.length) state.hiddenPartIds = hiddenIds;
     if (isolated !== null) {
       const part = props.parts[isolated];
       if (part?.name) state.isolated = part.name;
+      if (part?.nodeId) state.isolatedId = part.nodeId;
     }
     if (explode) state.explodePct = explodePct;
+    if (props.copySubject) state.copySubject = props.copySubject;
     props.onScreenshot(
       canvas,
       explode ? tr('playback.explodeShot', { pct: explodePct }) : (props.shotLabel ?? tr('playback.staticShot')),
@@ -4732,6 +4741,8 @@ export function StaticPartsView(props: {
   background?: string;
   /** part name → #rrggbb from the assembly manifest (identity, not decoration). */
   partColors?: Record<string, string>;
+  /** Tells the panel this still is an assembly run, so its copy-view call names runId. */
+  copySubject?: ShotCopySubject;
   onScreenshot?: ShotStateCallback;
 }): React.ReactElement {
   const specs: PartSpec[] = props.parts.map((name, i) => {
@@ -4750,6 +4761,7 @@ export function StaticPartsView(props: {
     label: tr('playback.staticAssembly', { count: props.parts.length }),
     shotLabel: tr('playback.staticShot'),
     fileBase: `${props.runId}_assembly`,
+    ...(props.copySubject ? { copySubject: props.copySubject } : {}),
     onScreenshot: props.onScreenshot,
   });
 }

@@ -18,9 +18,14 @@
 //
 // mm, z-up.
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderScadPng } from './compile.ts';
+import { halfSpaceScad, scadMatrixStr } from './inspect.ts';
+import {
+  cameraBasis, compactViewPose, poseRenderSize, scadModelMatrix, type SectionPlaneFacts, type ViewPose,
+} from '../shared/view-pose.ts';
 
 export interface AssemblyRenderPart {
   name: string;
@@ -124,4 +129,92 @@ export async function renderAssemblyViews(
 /** Directory a run keeps its render frames in (same place the simulators use). */
 export function assemblyFrameDir(runDir: string): string {
   return join(runDir, 'frames');
+}
+
+/** One placed part of a whole-assembly still. `matrix` is row-major 4×4 world. */
+export interface AssemblyPosePart {
+  id: string;
+  stlPath: string;
+  matrix: readonly (readonly number[])[];
+  color: readonly [number, number, number];
+  /** Local geometry box, used only to size the section half-space cube. */
+  bboxMin: readonly [number, number, number];
+  bboxMax: readonly [number, number, number];
+}
+
+/**
+ * Render a whole assembly from an explicit ViewPose, with optional visibility
+ * (caller omits hidden parts) and a world-plane section.
+ *
+ * This is the host twin of the panel's static PartsPreview: the same node
+ * placement/colour/explode state, drawn once. The camera uses the same model
+ * transform + canonical top camera as `renderStlFramePng`, so the screenshot's
+ * roll/up/fov/projection are preserved. A section is a trimmed world half-space
+ * around the whole scene, not a per-part cut.
+ */
+export async function renderAssemblyPose(
+  parts: readonly AssemblyPosePart[],
+  opts: { pose: ViewPose; section?: SectionPlaneFacts; imgSize?: number },
+): Promise<{ png: Uint8Array; label: string; width: number; height: number }> {
+  if (parts.length === 0) throw new Error('renderAssemblyPose: no visible parts');
+  const worldMin: [number, number, number] = [Infinity, Infinity, Infinity];
+  const worldMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const part of parts) {
+    for (const x of [part.bboxMin[0], part.bboxMax[0]]) for (const y of [part.bboxMin[1], part.bboxMax[1]]) {
+      for (const z of [part.bboxMin[2], part.bboxMax[2]]) {
+        const m = part.matrix;
+        const p = [
+          m[0]![0]! * x + m[0]![1]! * y + m[0]![2]! * z + m[0]![3]!,
+          m[1]![0]! * x + m[1]![1]! * y + m[1]![2]! * z + m[1]![3]!,
+          m[2]![0]! * x + m[2]![1]! * y + m[2]![2]! * z + m[2]![3]!,
+        ];
+        for (let i = 0; i < 3; i++) {
+          worldMin[i] = Math.min(worldMin[i]!, p[i]!);
+          worldMax[i] = Math.max(worldMax[i]!, p[i]!);
+        }
+      }
+    }
+  }
+  const diagonal = Math.hypot(worldMax[0] - worldMin[0], worldMax[1] - worldMin[1], worldMax[2] - worldMin[2]);
+  const big = Math.max(
+    ...worldMin.map((v) => Math.abs(v)), ...worldMax.map((v) => Math.abs(v)), diagonal,
+  ) * 10 + 100;
+  const lines = parts.map((part) => {
+    const [r, g, b] = part.color;
+    return `color([${(r / 255).toFixed(4)}, ${(g / 255).toFixed(4)}, ${(b / 255).toFixed(4)}]) `
+      + `multmatrix(${scadMatrixStr(part.matrix)}) import("${part.stlPath}");`;
+  });
+  let body = lines.join('\n');
+  if (opts.section) {
+    body = `intersection() {\n${body}\n  ${halfSpaceScad(opts.section, big)}\n}`;
+  }
+  const scad = `multmatrix(${scadMatrixStr(scadModelMatrix(opts.pose))}) ${body}\n`;
+  const dir = await mkdtemp(join(tmpdir(), 'cad-assembly-pose-'));
+  try {
+    const scadPath = join(dir, 'assembly_pose.scad');
+    const pngPath = join(dir, 'assembly_pose.png');
+    await writeFile(scadPath, scad, 'utf8');
+    const size = poseRenderSize(opts.pose, opts.imgSize ?? 512);
+    const ok = await renderScadPng(scadPath, pngPath, {
+      rotate: [0, 0, 0],
+      target: [0, 0, 0],
+      distance: cameraBasis(opts.pose).distance,
+      projection: opts.pose.projection,
+      imgWidth: size.width,
+      imgHeight: size.height,
+    });
+    if (!ok) throw new Error('assembly render failed');
+    const sectionLabel = opts.section
+      ? ` section:plane n=(${opts.section.normal.map((v) => +v.toFixed(3)).join(',')}) `
+        + `p=(${opts.section.pointMm.map((v) => +v.toFixed(2)).join(',')}) keep=${opts.section.keep}`
+      : '';
+    return {
+      png: await readFile(pngPath),
+      label: `assembly pose ${compactViewPose(opts.pose)}${sectionLabel}`,
+      width: size.width,
+      height: size.height,
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
