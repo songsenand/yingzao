@@ -15,6 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { writeJsonAtomic } from './file-lock.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 import { flattenParts, loadAssemblyManifest, resolveAssemblyManifestPath, type AssemblyManifest } from './manifest.ts';
 import { listParts, normalizeName, partRoleOf } from './parts.ts';
 import { listRuns, type RunEntry } from './runs.ts';
@@ -1397,6 +1398,7 @@ export async function persistDeliveryAudit(
   claims: DeliveryClaim[] = [],
 ): Promise<string> {
   const path = join(project.cwd, 'assembly/delivery-audit.json');
+  assertCadProjectWrite(path, 'delivery audit');
   await writeJsonAtomic(path, {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),

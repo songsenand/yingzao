@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { readPythonOverlay } from './python-runtime.ts';
 import { readCounter, withFileLock, writeCounter, writeJsonAtomic } from './file-lock.ts';
 import { originSessionId } from './provenance.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 import { currentCheckerFingerprint } from './checker-fingerprint.ts';
 import type { RunJudgement, RunKind, RunProduct, RunStatus, RunWitness } from '../shared/types.ts';
 
@@ -338,6 +339,7 @@ export async function beginRun(
   store: RunStore,
   init: { kind: RunKind; title: string; timestamp?: string },
 ): Promise<RunWriter> {
+  assertCadProjectWrite(store.root, 'beginRun');
   const id = await nextRunId(store);
   const dir = join(store.root, id);
   let dirReady: Promise<void> | null = null;

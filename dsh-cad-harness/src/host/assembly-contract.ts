@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { withFileLock } from './file-lock.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 import { ensureBudgetSkeleton, missingGroupNotes } from './budget-bootstrap.ts';
 import type { AssemblyManifest, ManifestNode } from './manifest.ts';
 import type { ProjectStores } from './project.ts';
@@ -446,6 +447,7 @@ export async function writeAssemblyContract(
 ): Promise<ContractWriteResult> {
   const reason = assertReason(input.reason);
   const target = resolveContractPath(project.cwd, input.manifestPath);
+  assertCadProjectWrite(target, 'write_assembly');
   const state = await readContractState(target);
   const currentRevision = state.seal?.revision ?? 0;
   const currentHash = state.text ? sha256(state.text) : null;

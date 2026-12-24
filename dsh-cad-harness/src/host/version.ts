@@ -17,6 +17,7 @@ import { withFileLock, writeJsonAtomic } from './file-lock.ts';
 import { newestVersionPerPart } from './latest.ts';
 import { readBackendConfig } from './backend.ts';
 import { originSessionId } from './provenance.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 import type { LibraryRef } from './library.ts';
 
 /**
@@ -342,6 +343,7 @@ async function snapshotLoaderDeps(
 }
 
 export async function saveVersion(store: VersionStore, input: SaveVersionInput): Promise<string> {
+  assertCadProjectWrite(store.root, 'saveVersion');
   // The id, the version directory and the index row are ONE critical section.
   //   * allocate the id outside the lock -> two writers get the same id and write
   //     into the same directory;

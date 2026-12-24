@@ -33,6 +33,7 @@ import { openPartStore, type PartStore } from './parts.ts';
 import { writeJsonAtomic } from './file-lock.ts';
 import { openRunStore, type RunStore } from './runs.ts';
 import { openVersionStore, type VersionStore } from './version.ts';
+import { assertCadProjectWrite, cadPathWritable } from './sandbox-context.ts';
 
 /** `$DSH_HOME`, or `~/.dsh` — the same root session logs and attachments live under. */
 export function dshHome(): string {
@@ -590,6 +591,7 @@ export async function setProjectKernel(
 ): Promise<{ root: string; key: string; previous: string | null; kernel: string }> {
   const root = canonicalDir(dir);
   const markerPath = join(root, 'cad-data', 'project.json');
+  assertCadProjectWrite(markerPath, 'setProjectKernel');
   if (!existsSync(markerPath)) {
     throw new Error(`no project marker at ${markerPath}; create or select the project first: ${cadSessionCall('init', root)}`);
   }
@@ -607,6 +609,7 @@ export async function createProjectMarker(
   defaultKernel?: 'openscad' | 'cadquery',
 ): Promise<{ root: string; key: string; created: boolean; inheritedFrom: string | null; note: string }> {
   const root = canonicalDir(dir);
+  assertCadProjectWrite(join(root, 'cad-data'), 'createProjectMarker');
   // Resolve the ANCESTOR before creating anything: a bare `cad-data/` made here
   // would look like a legacy marker at `root` and hide the ancestor we need to
   // name in `inheritedFrom`.
@@ -758,13 +761,20 @@ const ensured = new Set<string>();
  */
 export async function ensureProjectDir(project: ProjectStores): Promise<void> {
   if (ensured.has(project.root)) return;
-  await mkdir(project.root, { recursive: true });
   const markerPath = join(project.root, 'project.json');
+  const rootExists = existsSync(project.root);
+  const markerExists = existsSync(markerPath);
+  // A read-only session may READ a project, but must not stamp its identity or
+  // create the directory. The same holds in workspace-write when the project
+  // sits outside the writable roots: reads still work, the marker is not
+  // written. Existing projects read as empty/valid normally.
+  if ((!rootExists || !markerExists) && !cadPathWritable(project.root)) return;
+  if (!rootExists) await mkdir(project.root, { recursive: true });
   // The marker is USER STATE now (title, defaultKernel, and future fields). A
   // write-time stamp must create it, never re-stamp it: this used to overwrite
   // init_project({defaultKernel:"cadquery"}) on the first generate_part and
   // silently send the session back to the global OpenSCAD default.
-  if (!existsSync(markerPath)) {
+  if (!markerExists) {
     try {
       await writeFile(markerPath, `${JSON.stringify({
         schemaVersion: 1,

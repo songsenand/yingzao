@@ -38,7 +38,7 @@ import { flattenParts, loadAssemblyManifest, resolveAssemblyManifestPath } from 
 import { processCapability } from './process-catalog.ts';
 import { buildAssemblyStl, buildProjectZip, planProjectExport } from './project-export.ts';
 import { registerUsageObserver, usageReport } from './usage.ts';
-import { projectStores, projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, resolveProjectCwd, readSessionBindingRecord, type ProjectStores } from './project.ts';
+import { projectStores, projectStoresFor, requestStores, ensureProjectDir, takeBindingNotice, projectInfoFor, createProjectMarker, bindSessionToProject, liveCwdOf, sessionIdOf, setProjectKernel, resolveProjectCwd, readSessionBindingRecord, projectsHome, safeSessionId, type ProjectStores } from './project.ts';
 import { assertAgreementForNewPart, buildAgreementReport, generateTargetsNewPart, writeAgreement } from './agreement.ts';
 import { pinRunAttention } from './run-attention.ts';
 import { discoverWorkspaces, workspaceRootOf } from './workspaces.ts';
@@ -87,6 +87,8 @@ import { withDeadline } from './deadline.ts';
 import { loadVerifyProject } from './verify/project.ts';
 import { argError } from './arg-error.ts';
 import { withOutputContract } from './tool-contract.ts';
+import { guardCadToolDefinition } from './sandbox-policy.ts';
+import { cadPathWritable } from './sandbox-context.ts';
 import type { SurfaceMeta } from './surface.ts';
 import { withOriginSession } from './provenance.ts';
 import { nextLookFor } from './next-look.ts';
@@ -613,7 +615,7 @@ export function registerCadTools(
           withOriginSession(sessionIdOf(exec), () => (execute as (a: unknown, e: unknown) => unknown)(args, exec)),
       }
       : withLimit;
-    return register(withOutputContract(scoped));
+    return register(guardCadToolDefinition(ctx, withOutputContract(scoped)));
   };
 
   /** Does this project declare an assembly manifest? (U14's assembly-check precondition.) */
@@ -5945,7 +5947,11 @@ export function registerCadTools(
       // leave `versions/vNNN/inspect_<ts>.png` behind forever, and a version is supposed to
       // hold the artifacts of its own creation, not every look anybody took at it
       // (2026-10-23, E4 follow-up). Same version + same camera => same path, overwritten.
-      const renderDir = join(store.root, 'render');
+      // A read-only session may still LOOK at a version: keep the render cache
+      // out of the project in that mode (the project must stay byte-identical).
+      const renderDir = !cadPathWritable(store.root)
+        ? join(projectsHome(), 'render-cache', safeSessionId(sessionIdOf(exec) ?? 'anonymous'))
+        : join(store.root, 'render');
       await mkdir(renderDir, { recursive: true });
       const pngPath = join(renderDir, `${safeArtifactName(`${a.versionId}-${label}`) ?? `${a.versionId}-${label}`}.png`);
       await writeFile(pngPath, png);

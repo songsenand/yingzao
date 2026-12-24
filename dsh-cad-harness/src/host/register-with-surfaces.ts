@@ -21,6 +21,7 @@ import { registerPresentDelivery } from './deliver-present.ts';
 import { registerDeferDelivery } from './deliver-defer.ts';
 import { registerInvite } from './deliver-attention.ts';
 import { registerEvidenceInspection } from './deliver-evidence.ts';
+import { guardCadToolDefinition } from './sandbox-policy.ts';
 
 export interface SurfaceRegisterScope {
   toolScope?: string;
@@ -61,6 +62,13 @@ export function registerCadToolsWithSurfaces(ctx: any, scope?: SurfaceRegisterSc
   registerInvite(captured, ctx);
   // E0c: read-only evidence closure inspection, also a surface action.
   registerEvidenceInspection(captured, ctx);
+  // Legacy tools were already wrapped by `registerCadTools`; the surface-only
+  // delivery tools above were not. Wrap the map now so every delegated op
+  // carries the session's sandbox policy.
+  for (const [name, definition] of captured) {
+    const guarded = guardCadToolDefinition(ctx, definition);
+    if (guarded !== definition) captured.set(name, guarded as LegacyTool);
+  }
   const enabled = new Set(scope?.toolSurfaces ?? []);
   const surfaces = [
     enabled.has('session') ? buildCadSessionSurface(captured) : null,

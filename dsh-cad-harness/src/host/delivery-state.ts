@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { auditExport } from './export-gate.ts';
 import { projectStores } from './project.ts';
 import { writeJsonAtomic } from './file-lock.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 import { listActiveParts, partRoleOf } from './parts.ts';
 import { loadClaims } from './verify/claims.ts';
 import { loadVerifyProject } from './verify/project.ts';
@@ -218,6 +219,7 @@ export async function writeDeliveryReceipt(
   channel: DeliveryReceipt['channel'],
   extra: { files?: DeliveryFile[]; exportId?: string; warnings?: DeliveryGap[] } = {},
 ): Promise<DeliveryReceipt> {
+  assertCadProjectWrite(projectRoot, 'delivery receipt');
   // Best-effort: a closure snapshot must never turn a successful delivery act
   // into a failed one. Only snapshot when the caller's revision is the current
   // declaration revision; an old-revision record must not carry a newer
@@ -257,6 +259,7 @@ export async function writeDeliveryReceiptForState(
 }
 
 export async function writeDeliveryDefer(projectRoot: string, revision: string, reason: string): Promise<DeliveryDefer> {
+  assertCadProjectWrite(projectRoot, 'delivery defer');
   const defer: DeliveryDefer = { schemaVersion: 1, revision, at: new Date().toISOString(), reason };
   await writeJsonAtomic(deliveryRecordPath(projectRoot, DELIVERY_DEFER_FILE), defer);
   return defer;

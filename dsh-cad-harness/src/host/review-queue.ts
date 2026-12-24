@@ -18,6 +18,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { withFileLock, writeJsonAtomic } from './file-lock.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 
 /** At most this many items are accepted from ONE call; the rest are reported. */
 export const MAX_PER_CALL = 3;
@@ -97,6 +98,7 @@ export async function enqueueReviews(
   incoming: readonly IncomingReview[],
   now: number = Date.now(),
 ): Promise<EnqueueResult> {
+  assertCadProjectWrite(root, 'review queue');
   const file = queuePath(root);
   await mkdir(dirname(file), { recursive: true });
   return withFileLock(file, async () => {

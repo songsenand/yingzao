@@ -20,6 +20,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { suggestPartName } from '../shared/part-name.ts';
 import { withFileLock, writeJsonAtomic } from './file-lock.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 
 // G4 (2026-10-29): parts carry an optional ROLE. The roberval delivery audit demanded
 // a fresh printability run for merged kinematic research bodies and for M3 hardware
@@ -130,6 +131,7 @@ async function nextPartId(store: PartStore): Promise<string> {
 
 /** Write the index through a unique temp + rename (the lock is the caller's). */
 async function writeManifest(store: PartStore, manifest: PartManifest): Promise<void> {
+  assertCadProjectWrite(store.root, 'parts manifest');
   await writeJsonAtomic(join(store.root, MANIFEST), manifest);
 }
 

@@ -17,6 +17,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeJsonAtomic } from './file-lock.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 import type { VersionStore } from './version.ts';
 
 /** Views a delivery review must contain. Top catches cuts/notches in plan; iso
@@ -136,6 +137,7 @@ export async function recordVisualReview(input: {
     images,
     source: sources.size === 1 ? [...sources][0]! : 'mixed',
   };
+  assertCadProjectWrite(input.store.root, 'visual review');
   await writeJsonAtomic(visualReviewPath(input.store, input.versionId), record);
   return record;
 }

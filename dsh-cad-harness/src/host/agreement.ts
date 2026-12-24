@@ -31,6 +31,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeJsonAtomic, withFileLock } from './file-lock.ts';
+import { assertCadProjectWrite } from './sandbox-context.ts';
 import { readManifest, type VersionManifestEntry } from './version.ts';
 import { findPartByName, listActiveParts } from './parts.ts';
 import type { ProjectStores } from './project.ts';
@@ -834,6 +835,7 @@ export async function writeAgreement(
   input: { agreement: unknown; expectedRevision: number; reason: string },
   meta: { at?: string } = {},
 ): Promise<AgreementReport> {
+  assertCadProjectWrite(join(root, 'agreement.json'), 'agreement write');
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 0) {
     throw new Error('agreement write: expectedRevision must be a non-negative integer (0 for create)');
   }
