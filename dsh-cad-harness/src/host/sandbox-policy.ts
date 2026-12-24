@@ -60,7 +60,9 @@ export function cadActionMutation(
     return 'project';
   }
   if (s === 'cad_assembly') {
-    if (act === 'check' || act === 'plan_paths' || act === 'suggest') return 'none';
+    // `check` writes a run (runAssemblyCheckJob → beginRun); only the search/read
+    // actions are pure reads.
+    if (act === 'plan_paths' || act === 'suggest') return 'none';
     if (act === 'datums') return Array.isArray(a.datums) && a.datums.length > 0 ? 'project' : 'none';
     return 'project';
   }

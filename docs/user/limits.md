@@ -53,7 +53,7 @@
 
 ## 会话权限（DSH 沙箱）
 
-- **CAD 工具遵循当前会话的权限预设。** `仅可查看` 下，会写入项目语料的 action 会被拒绝（生成 / 导入 / 合并 / 改名 / 退役 / 回退、装配写入 / 校验 / 设置 datum、各类检查与仿真、交付、设计约定写入、评审记录等）；纯读 action（`cad_inspect versions/features/attention/hotspots`、`cad_deliver plan/affected/evidence`、`cad_assembly check/plan_paths/suggest` 等）和只写插件宿主状态的 action（`cad_session bind`、`cad_deliver invite`、`cad_see reference`、`cad_see render` 的渲染缓存）仍可用。
+- **CAD 工具遵循当前会话的权限预设。** `仅可查看` 下，会写入项目语料的 action 会被拒绝（生成 / 导入 / 合并 / 改名 / 退役 / 回退、装配写入 / 校验 / 设置 datum、各类检查与仿真、交付、设计约定写入、评审记录等）；纯读 action（`cad_inspect versions/features/attention`、`cad_deliver plan/affected/evidence`、`cad_assembly plan_paths/suggest` 等）和只写插件宿主状态的 action（`cad_session bind`、`cad_deliver invite`、`cad_see reference`、`cad_see render` 的渲染缓存）仍可用。
 - **`工作区内修改` 下，项目必须位于会话工作区内。** 把会话绑定到工作区外的项目后，写入会被拒绝，读取仍可用。
 - **`cad_python` / CadQuery 脚本**在 `仅可查看` 下被拒绝；在 `工作区内修改` 下仍以你的用户权限运行，不是 OS 沙箱（见上一节）。需要完全隔离时请用容器 / 独立用户，或不要在该会话里放开写权限。
 - 切换权限后，下一次 CAD 工具调用生效；面板里的按钮和 `cad_session bind` 等宿主状态操作不受项目写入限制。

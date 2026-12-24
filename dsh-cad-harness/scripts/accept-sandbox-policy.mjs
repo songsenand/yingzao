@@ -73,7 +73,8 @@ section('classification (unknown actions fail closed)');
     ['cad_part', 'library', 'library_part', { op: 'import' }, 'project'],
     ['cad_assembly', 'datums', 'set_datums', {}, 'none'],
     ['cad_assembly', 'datums', 'set_datums', { datums: [{ name: 'a', point: [0, 0, 0] }] }, 'project'],
-    ['cad_assembly', 'check', 'check_assembly', {}, 'none'],
+    // check writes a run (runAssemblyCheckJob → beginRun), so it is a project write.
+    ['cad_assembly', 'check', 'check_assembly', {}, 'project'],
     ['cad_session', 'info', 'project_info', {}, 'none'],
     ['cad_session', 'bind', 'bind_project', {}, 'host'],
     ['cad_session', 'agreement', 'design_agreement', { op: 'show' }, 'none'],
