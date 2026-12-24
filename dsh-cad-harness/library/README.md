@@ -4,15 +4,16 @@ v0 core: **99 specs / 14 families**, each with a `fit` LOD and a `visual` LOD.
 Geometry is generated and committed; the files are self-contained (STEP/STL +
 `part.json`), and no CAD kernel is needed to inspect or import them.
 
-## Access status (2026-12-02)
+## Access status (2026-12-24)
 
 The catalogue **ships** and has a first-class entry: `cad_part` (`action: "library"`)
-with `op: "list" | "get" | "import"`. Import writes a `fit` stock version (no LOD
-choice) with the catalogue datums and a structured `libraryRef` (`specId` +
-`lod: "fit"` + `catalogVersion`); every display consumer automatically reads the
-same spec's `visual` artifact, and contracts/checks refuse legacy visual-LOD
-versions. There is still no `library.lock`; `stockRef` in the assembly manifest
-remains free text. See `docs/llm/library.md` for the calls.
+with `op: "list" | "get" | "import"`. Import defaults to a `fit` stock version and
+accepts an explicit `lod: "visual"`; it writes the catalogue datums and a structured
+`libraryRef` (`specId` + `lod` + `catalogVersion`). Every display consumer automatically
+reads the same spec's `visual` artifact; simulation/checks/delivery use the LOD recorded
+on the version (both `fit` and `visual` are accepted; no forced rejection). There is
+still no `library.lock`; `stockRef` in the assembly manifest remains free text. See
+`docs/llm/library.md` for the calls.
 
 ## File count
 
@@ -43,6 +44,7 @@ library/
   generator/generate.py        # CadQuery authoring tool (not runtime)
   generator/dimensions.py      # nominal v0 dimension tables
   generator/requirements.txt   # cadquery==2.8.0
+  generator/requirements.lock  # exact transitive pins for regeneration
 ```
 
 Every generated spec has `status: "generated"`; `lod.fit.model` and
@@ -52,19 +54,20 @@ the datums and measured bbox/volume.
 ## What v0 is
 
 - **Core = 99 specs**, under the `core.maxSpecs: 100` budget.
-- **fit** is the assembly/contract representation: simplified, nominal
+- **fit** is the default nominal/assembly representation: simplified, nominal
   dimensions, no helical threads, no bearing balls, spring envelope.
-- **visual** is display-only: full display geometry with thread relief
+- **visual** is the display geometry and can also be explicitly chosen for
+  simulation/checks/delivery: full display geometry with thread relief
   (external helical grooves for bolts/screws/set screws, internal helical ridges
   for nuts), hex sockets/ends, chamfers, collar set-screw holes, retaining-ring
   lug holes, offset split spring washers, bearing balls and real spring coils;
   a visual bbox must stay inside the fit envelope. Fastener `fit` models stay
-  smooth by design, so renders that need threads must use the `visual` LOD;
-  checks and contracts always use `fit`.
-- **LOD is intended to be chosen by the agent at use time**, not by package membership. That is
-  a design target for the future catalogue action, not a capability of 0.1.2-preview.1. When the
-  action lands, checks default to fit, rendering to visual; explicit selection wins; a missing
-  LOD is an error, not a silent fallback.
+  smooth by design, so renders that need threads must use the `visual` LOD.
+- **LOD is chosen by the agent at import time**, not by package membership. `import` defaults to
+  `fit`; pass `lod: "visual"` for the detailed geometry. Display always resolves the spec's
+  `visual` artifact; checks/simulation/delivery use the LOD recorded in `libraryRef`; `list` /
+  `get` return both LOD paths and reject `lod`. A catalogue spec missing the requested LOD is an
+  error, not a silent fallback.
 - `frequency.source: "assumed"` on every spec. This is an experience baseline,
   not usage data. No score is invented.
 - `package` is metadata, never part of the ID: `iso4014.M16x60` is stable;

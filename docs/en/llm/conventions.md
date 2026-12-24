@@ -47,7 +47,7 @@
   `gears.scad`, `walls.scad`, `threading.scad`, `sliders.scad`,
   `ball_bearings.scad`). Use it instead of hand-rolling a thread, a gear or a fillet.
   The 99 pre-generated catalogue in `library/` is a different thing; see
-  `docs/en/llm/library.md` for its fit/visual rules and current tool gap.
+  `docs/en/llm/library.md` for its fit/visual rules and the live `cad_part` (`library`) calls.
 - **`judge` / `scan` / `both`.** The judgement tools (`cad_check` (`action: "printability"`),
   `cad_simulate` (`action: "stress"`)) take `mode`: `judge` (default) returns the verdict and NO
   field, `scan` returns the field and NO verdict, `both` returns both as separate
