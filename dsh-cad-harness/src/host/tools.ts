@@ -3334,8 +3334,10 @@ export function registerCadTools(
       root: { children: [], interfaces: [] },
     },
     helpNotes: [
+      'root: { id*, name?, kind: "assembly", children: [...], interfaces?: [...] }.',
       'root.children[]: part/assembly node { id*, name?, kind: "part"|"assembly", version?, part?, source?, role?, process?, transform?, insertions?, ... }.',
-      'root.interfaces[]: { id*, a*: "part.datum", b*: "part.datum", type*, check*, severity*, nominal?: { quantity, value }, tolerance?: { min, max }, params?, evidence?, note? }.',
+      'root.children[].insertions[]: { along?: datum-name-on-THIS-part | axis?: [x,y,z], point?: [x,y,z], travelMm*, from?: "+"|"-", by?, twistDeg?, unseatMm?, snapFit?, pressFit?, openedBy? }; exactly one of along/axis. Example: { along: "轴", travelMm: 80, from: "+" }.',
+      'root.interfaces[]: { id*, a*: "<direct-child-id>.<datum>", b*: "<direct-child-id>.<datum>", type*, check*, severity*, nominal?: { quantity, value }, tolerance?: { min, max }, params?, evidence?, note? }. Endpoints are direct children at the level that owns the interface; a nested child is addressed at its own level.',
       'check values: distance | diameter-match | coaxial | motion-clearance | spring-preload | spring-behaviour | snap-fit | ...; tolerance is required for a checkable interface; an unknown check or missing tolerance is reported in skipped, not passed.',
       'top-level operatorAccess[]: manual-control hand/forearm clearance; each entry references a part node, a grip datum, user-declared hand/forearm sizes, and a revolute/prismatic sweep. check_assembly reports pass/fail/skipped separately from motion.',
       'root.brief: { processes: string[], verify: string[], buyVsMake: string[], limits: { source: "none", note } | {...} } is replaced WHOLE by merge; partial brief is refused.',

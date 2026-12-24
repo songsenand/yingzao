@@ -507,7 +507,23 @@ export async function prepareAssemblyWrite(project: ProjectStores, input: WriteA
   await assertNoNewRetiredNodes(project, existing, next);
   const issues = validateManifest(next);
   if (issues.length) {
-    throw new Error(`schema validation failed:\n${issues.map((i) => `- ${i.path}: expected ${i.expected}, got ${i.got}`).join('\n')}`);
+    const fixes: string[] = [];
+    if (issues.some((i) => i.path === '/root/id' || i.path === '/root/kind')) {
+      fixes.push('root needs { id, name?, kind: "assembly", children: [...] }');
+    }
+    if (issues.some((i) => i.path.includes('/insertions['))) {
+      fixes.push('each insertions[] item needs exactly one of along (a datum name on THIS part) or axis (world [x,y,z]); example: { along: "轴", travelMm: 80, from: "+" }');
+    }
+    if (issues.some((i) => i.path.includes('/interfaces['))) {
+      fixes.push('interface endpoints are "<direct-child-id>.<datum>"; a nested child is addressed at its own level, not through its parent');
+    }
+    if (issues.some((i) => i.path.includes('/children[') && i.path.endsWith('/kind'))) {
+      fixes.push('each child node discriminates with kind: "part" | "assembly" (not type)');
+    }
+    throw new Error(
+      `schema validation failed:\n${issues.map((i) => `- ${i.path}: expected ${i.expected}, got ${i.got}`).join('\n')}` +
+      (fixes.length ? `\nhow to fix:\n${fixes.map((line) => `- ${line}`).join('\n')}` : ''),
+    );
   }
   assertBriefComplete(next.root, existing?.root);
   warnings.push(...insertionCoverageWarnings(next));
