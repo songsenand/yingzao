@@ -229,6 +229,7 @@ The panel gives you:
 - **Layered assembly**: every component (`kind:"assembly"` subassembly node) in the manifest may have its own internal `assemblySequence` and insertion paths. The contract bench's parts list groups by assembly step (`N groups / M parts`) and expands to the parts inside each group. The assembly view offers **Continuous assembly** (first assemble each component on its own local bench, then move components to the main bench for inter-component assembly), **Machine (between components)**, or one **Component**'s internal assembly; the step tree expands the component's real internal steps and jumps the timeline. Old reports without per-level data still play through the flat fallback but are prominently labelled “legacy report fallback”; re-run the assembly check to get the hierarchy;
 - **Operator accessibility**: the manifest may declare `operatorAccess` (grip cylinder, user-declared hand clearance, forearm direction/radius, operating sweep). `check_assembly` tests the hand and forearm clearance against real geometry at every sampled pose and writes the result into the assembly-check report and delivery evidence. It is independent of mechanism motion/interference, does not require the handle to protrude, and uses no stick figure or skeleton. A failure names the first blocking part and pose; missing geometry/datum is skipped, never a pass;
 - **The project follows the conversation**: opening the panel defaults the project selector to the current conversation (bound project first, else its working directory); you can still pick another corpus. The agent's write path still requires an explicit project.
+- **Reference parts and assemblies with `@`**: in a Yingzao-mode composer, type `@` to pick a part or assembly run from the current working directory's corpus; the draft and sent message show a readable attribute label, and clicking it locates the object in the panel. See “Pick parts and assemblies with `@`” below; standard-mode sessions do not show these candidates.
 - **One viewport chrome**: every 3D viewport shares the same tool names and order (Shot / Save → Annotate → Measure → Thickness → Section → Heatmap, subsets by capability); View / Background / Restore share one corner; floating part lists are translucent at rest and opaque under the pointer. The old generic 「More (export / display / analysis)」 fold is gone; the area below the viewport no longer reserves a blank band behind a disclosure.
 - **Measure and annotate**: two-point distance, three-point angle, section area, hole diameter, wall thickness and section cuts, red-box annotations (an `×` inside each box removes that box; several boxes add a Clear all control below the viewport); measurement and thickness read-outs sit on the model with their own `×` to clear them in place, and the value/button are not repeated below the viewport; thickness is measured **along the clicked face's normal** through the material (independent of viewing angle, not the old slanted view-ray distance); measured entries can be renamed and deleted, and travel with the screenshot note.
 - **Screenshots are reproducible**: a sidebar screenshot's automatic caption carries the camera pose (`eye/target/up`, fov, projection, aspect) and the real section plane; whole-machine/replay shots also carry hidden, isolated and exploded state. **Copy view call** in the shot dialog copies a ready-to-paste `cad_see` call (part versions use `render`, whole-machine stills use `assembly`) that re-renders the same view/visibility/explode state.
@@ -266,6 +267,21 @@ Before a multi-part project generates its second distinct part type, the agent w
 A failed check is a `conflict`, not a pass: change the design, or accept it explicitly and record it as a `user` decision. Only a `ready` agreement opens the gate for the second distinct part type; `DSH_CAD_AGREEMENT_GATE=off` disables it temporarily. It is **not** the delivery evidence checklist `cad_deliver.plan` — that answers "what evidence is still missing before delivery".
 
 Full schema and examples: [docs/llm/agreement.md](docs/en/llm/agreement.md).
+
+### Pick parts and assemblies with `@`
+
+Type `@` in the composer of a Yingzao-mode session to pick from the **current working directory's** project corpus:
+
+- **Parts**: one row per live part with a version, showing its human name and latest version;
+- **Assemblies**: one row per live assembly run (the `validate_assembly` assembly-gap check), showing the assembly subject, verdict and metric summary.
+
+After picking, the composer shows a readable reference label — for example
+`Part “stool top” · latest v003` or `Assembly “Assembly gap · stool top + leg” · Pass · 21 pairs · 0 interference` —
+instead of exposing store ids such as `p001` to the human and the model; the sent message shows the same
+attribute text. The underlying reference is still a stable `@pNNN` / `@rNNN` token for the agent, and clicking
+the label locates that part or assembly run in the **Model & checks** panel. The scope is deliberate: only in
+Yingzao mode, and only objects in the current working directory; standard-mode sessions do not see these
+candidates.
 
 ## Verification
 
