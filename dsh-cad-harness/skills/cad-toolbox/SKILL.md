@@ -1,6 +1,6 @@
 ---
 name: cad-toolbox
-description: "CAD router: the three job groups, the 9-surface map (59 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
+description: "CAD router: the three job groups, the 9-surface map (60 ops), conventions, and the delivery rule. Load first; depth lives in the four job skills and ../../docs/llm/."
 whenToUse: "Any CAD work, before choosing a tool. Start here even when you think you know which tool you need."
 ---
 
@@ -134,7 +134,8 @@ If a task needs two projects, a moved project, or a shared corpus, stop and tell
 | "what anchors does this version have", "I forgot a datum", "rename/add an anchor" | `cad_assembly` (`datums`) |
 | "look from another angle / cut it open" | `cad_see` (`render`) |
 | "reproduce this sidebar screenshot's exact view" | `cad_see` (`render`) — pass the caption's `pose` JSON (eye/target/up/fovDeg/projection/aspect) and, if present, `section.plane`; never guess a preset name for a rolled/free-orbit view |
-| "where exactly in the assembly is this flange / clip / gear mesh", "find a local feature" | `cad_see` (`section`) — 1–3 parts + axis + anchor (`center` / `low` / `high`); one page with locator, ruler, legend and 3×3 cells; no numeric coordinate from the model |
+| "where exactly in the assembly is this flange / clip / gear mesh", "find a local feature" | `cad_see` (`section`) — 1–3 parts + axis + anchor (`center` / `low` / `high`); one page with locator, ruler, legend and 3×3 cells; no numeric coordinate from the model. After reading the page, pass `cell: "A1".."C3"` on the same call to get that cell enlarged 3× as an ROI page |
+| "the auto section missed; try the fixed layers" | `cad_see` (`slice`) — axis + `layer` 1..9 (10%..90% of the assembly extent; labels like `Y5`), no coordinate; same page contract, optional `cell` for a 3× ROI |
 | "re-render this whole-machine screenshot" | `cad_see` (`assembly`) — pose + optional hiddenParts / isolated / explodePct / section plane; static manifest or assembly-run preview, not a simulation frame |
 | "give this version a color/material design" | `cad_part` (`appearance`) — GLB sidecar; STL carries no color |
 | "the reference image is gone from my context" | `cad_see` (`reference`) |

@@ -771,7 +771,7 @@ returns: `versionId`, `label`, `file`
 
 Model-facing call: `cad_see` action `section` (this section documents the internal op).
 
-One automatic cross-section of the whole assembly: choose 1-3 parts, an axis and an anchor (center | low | high), and the viewer computes the station. Returns ONE page with the cut, two locator panels showing where the cut is, an axis ruler, the part legend and a 3x3 cell grid (A1..C3). Use this before hand-aiming slices or render_part; do NOT pass a coordinate. center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and center for 内部/腔体/啮合/交界面 (select both sides for an interface). The reply echoes parts, axis, anchor and station so a wrong anchor or part set is visible. Same parts + same anchor always render the same image path (no duplicate image budget).
+One automatic cross-section of the whole assembly: choose 1-3 parts, an axis and an anchor (center | low | high), and the viewer computes the station. Returns ONE page with the cut, two locator panels showing where the cut is, an axis ruler, the part legend and a 3x3 cell grid (A1..C3). Use this before hand-aiming slices or render_part; do NOT pass a coordinate. center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and center for 内部/腔体/啮合/交界面 (select both sides for an interface). The reply echoes parts, axis, anchor and station so a wrong anchor or part set is visible. To enlarge one cell from that page, repeat the same call with cell = A1..C3: the main view zooms that cell 3x at the same station, with locators/ruler/legend kept and no 3x3 grid. Same parts + same anchor + same cell always render the same image path.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
@@ -779,12 +779,33 @@ One automatic cross-section of the whole assembly: choose 1-3 parts, an axis and
 | `parts` | array | **required** | 1-3 geometry part ids from the manifest (part ids, not version ids). Use the smallest relevant set: a whole part for an end feature; both sides for an interface. |
 | `axis` | string | **required** | Section normal: x \| y \| z (world axes). |
 | `anchor` | string | **required** | center \| low \| high. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap). |
+| `cell` | string | — | Optional ROI: a cell A1..C3 from the same-section page; re-renders that cell enlarged 3x at the same station (page section_roi, cells empty). |
 
 ```js
 cad_see({ action: "section", args: { parts: [], axis: "…", anchor: "…" } })
 ```
 
-returns: `status`, `error`, `project`, `parts`, `axis`, `anchor`, `stationMm`, `page`, `width`, `height`, `cells`, `sectionEmpty`, `sectionPartIds`, `partCount`, `manifestPath`, `file`, `requestId`, `warnings`
+returns: `status`, `error`, `project`, `mode`, `parts`, `axis`, `anchor`, `sliceLabel`, `cell`, `stationMm`, `page`, `width`, `height`, `cells`, `sectionEmpty`, `sectionPartIds`, `partCount`, `manifestPath`, `file`, `requestId`, `warnings`
+
+
+## `render_slice`
+
+Model-facing call: `cad_see` action `slice` (this section documents the internal op).
+
+One fixed cross-section of the whole assembly along an axis: pick axis x | y | z and layer 1..9 (10%..90% of the assembly extent, labels like Y5). Use this as the explicit fallback when the automatic section did not show the target; do NOT pass a coordinate. The page has the cut, two locators, axis ruler, full legend and 3x3 cells (A1..C3); pass cell to get that cell enlarged 3x as an ROI page at the same station. The reply echoes axis, sliceLabel and station.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `manifestPath` | string | — | Assembly manifest; default assembly/assembly.json. |
+| `axis` | string | **required** | Section normal: x \| y \| z (world axes). |
+| `layer` | integer | **required** | Fixed slice index 1..9 (10%..90% of the assembly extent along the axis). |
+| `cell` | string | — | Optional ROI: a cell A1..C3 from the same-slice page; re-renders that cell enlarged 3x at the same station (page section_roi, cells empty). |
+
+```js
+cad_see({ action: "slice", args: { axis: "…", layer: 0 } })
+```
+
+returns: `status`, `error`, `project`, `mode`, `parts`, `axis`, `anchor`, `sliceLabel`, `cell`, `stationMm`, `page`, `width`, `height`, `cells`, `sectionEmpty`, `sectionPartIds`, `partCount`, `manifestPath`, `file`, `requestId`, `warnings`
 
 
 ## `request_review`

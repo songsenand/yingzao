@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-24",
-  "revision": 17,
+  "updatedAt": "2026-12-25",
+  "revision": 18,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -63,7 +63,8 @@
       "reference",
       "render",
       "review",
-      "section"
+      "section",
+      "slice"
     ],
     "cad_session": [
       "agreement",
@@ -239,6 +240,10 @@
     "render_section": {
       "surface": "cad_see",
       "action": "section"
+    },
+    "render_slice": {
+      "surface": "cad_see",
+      "action": "slice"
     },
     "request_review": {
       "surface": "cad_session",

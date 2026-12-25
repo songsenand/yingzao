@@ -11326,3 +11326,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-25 对话；`node scripts/accept-part-mention.mjs` 覆盖预设门、cwd 范围（含 cwd 变更）、零件/装配体行、可读标签、chip pick、`@pNNN`/`@rNNN` 规则、点击/解析；`npx tsc --noEmit` 通过。
 
 **影响：** `src/client/part-mention.ts`（`createMentionSource` / 结构化 chip / 两个 user-text 规则与渲染器 / 稳定 source 名）、`src/client/i18n.ts`（新文案键）、`scripts/accept-part-mention.mjs`、`skills/cad-toolbox/SKILL.md`、`docs/dev/ATTENTION.md`、`DESIGN.md`。不新增 host 路由或 schema，不迁移数据；2026-12-04“绑定优先 cwd”与 2026-12-04“只插裸 `@pNNN`”两条历史决策的对应口径由本条取代，2026-12-07 零件命名规范继续有效。客户端 bundle 更新后需重启宿主并刷新页面（或 `pnpm run dev:web` 热更新）生效；面板自身的会话绑定/默认项目行为未改。
+
+## 2026-12-25：局部聚焦补固定切片回退与格内 ROI 放大；不设每会话 4 张图硬上限、暂缓特征锚点
+
+**触发条件：** 第 1 条（用户 2026-12-25 指出强制 4 张上限没必要；特征锚点收益若明确可顺手做，确认此前未验证后决定先落 `slice` 回退与 ROI 放大）+ 第 4 条（新增 `cad_see` action、页面合同、工具契约与验收）。
+
+**要解决的问题：** 2026-12-24 只落地了自动截面 P0（`cad_see section`）：1–3 个零件 + 轴 + `center/low/high` 自动选站，返回带 3×3 格的 1200×1716 页。报告 LF-EXP-20261224 的 P2 回退与 P3 格内精度仍未落地：自动截面未命中时只能由模型再猜一次锚点，页面上的一格仍是 400 px 级别的粗格；报告把“每试次 2 张主路径 / 一次重切 ≤3 / 回退 ≤4 唯一图”写成验收合同，但那是受控试次的评分口径，不是产品会话的自然边界。
+
+**决策内容：**
+
+1. **新增 `cad_see` action `slice`（内部 op `render_slice`）**作为显式固定切片回退：`axis` + `layer` 1..9，站位由宿主按整机世界 bbox 的 10%–90% 等分计算，标签如 `Y5`；不接受模型给数值坐标。返回与自动截面相同合同（1200×1716 页、切面定位图、轴尺、图例、3×3 格、页眉/响应回显 `axis/sliceLabel/station`、同参数复用路径）。
+2. **`section` 与 `slice` 增加可选 `cell: "A1".."C3"`**：对同一站位把原 3×3 网格中该格的主视图放大 3× 成 ROI 页（`page: "section_roi"`、`cells: []`、页眉含 `baseTitle + ROI <cell>` 与 `VIEW SPAN ... MM`、轴尺标站、定位图/图例保留）；不引入自由 ROI 坐标或数值输入，避免与“模型不传坐标”冲突。
+3. **不实现每试次/每会话 4 张唯一图硬上限**：报告的唯一图预算保留为实验/评测的审计口径，不进产品门禁。现有 24 张会话图片窗口继续负责上下文防爆；重复同参数请求继续复用同一文件路径但不额外阻止模型查看（可在评测/遥测中统计）。
+4. **特征锚点暂缓**：报告 §5.2/§6.11 明确只验证了 `center/low/high` 对中心/交界面/端部目标有效；叶片前缘窄带、键槽、齿根、内部通道、偏心孔等非端部特征未测，`feature:*` 属 Phase 2/R-09，当前不实现也不宣称支持。
+5. **契约与测试**：`accept-section-anchor` 扩展为 47 项（锚点、固定层、ROI 域、ROI 页面像素、section/slice/ROI 工具调用、去重复用、错误码与工具面）；工具面 59→60 op（旧工具名 55→56），`TOOL-CONTRACTS` / `TOOL-SURFACE-V1` / `TOOL-SURFACE-MAP` 重新生成；SKILL、README/README.en、docs/llm 与 DESIGN 同步。
+
+**理由：** 回退路径必须是一个和自动截面同构、可解释的工具，而不是让模型自己猜数值坐标；层号是报告 S 臂的允许接口，保留“模型不传坐标”。放大现有格而不是让模型自由给坐标，既提升小目标分辨率又不破坏接口约束。4 张上限依赖“一个试次”的外层边界，产品里没有这个边界，做成硬限制会阻断正常的连续局部查看；因此只在评测侧保留。特征锚点没有已验证的收益，先把等价于查看器增强的回退/放大做完。
+
+**依据：** 用户 2026-12-25 对话；报告 LF-EXP-20261224 §5.2/§6.11/§6.13；`node scripts/accept-section-anchor.mjs` 47/47；`npx tsc --noEmit`；`accept-tool-contracts`、`accept-tool-surface`、`accept-tool-groups`、`accept-skill-tools`、`accept-docs-consistency`、`accept-sandbox-policy` 等通过；合成 fixture 验证 `section`/`slice`/ROI 像素映射与同一请求复用路径。
+
+**影响：** `src/host/section-page.ts`、`src/host/tools.ts`（`render_section`/`render_slice`、共享页面构建、ROI/cell 校验）、`src/host/tool-groups.ts`、`scripts/accept-section-anchor.mjs`、`scripts/accept-docs-consistency.mjs`、`scripts/accept-error-copy.mjs`、`scripts/audit-return-volume.mjs`、生成文档（`TOOL-CONTRACTS.md`/`TOOL-SURFACE-V1.json`/`TOOL-SURFACE-MAP.md`）、`skills/cad-toolbox/SKILL.md`、README/README.en、docs/llm 与 DESIGN。无新增数值坐标输入；现有 `section` 自动路径的无 `cell` 行为与输出字段保持兼容，新增 `mode`/`sliceLabel`/`cell` 为可选/附加。

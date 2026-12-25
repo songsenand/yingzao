@@ -6,7 +6,7 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 59 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 60 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
@@ -16,7 +16,7 @@ A production session exposes **9 surfaces / 59 ops**. The call form is `cad_<sur
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
-| `cad_see` | `render` · `section` · `assembly` · `review` · `reference` |
+| `cad_see` | `render` · `section` · `slice` · `assembly` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
 | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 
@@ -31,6 +31,8 @@ Six actions added on 2026-11-25: `cad_session kernel` (switch the project author
 Added on 2026-12-15: `cad_session agreement` (design agreement) — the project-level `<project>/agreement.json` with four tables (space budget / assembly sequence / scope and acceptance / decisions), evaluable `space.checks`, and a gate before the second generated part type. It is **not** `cad_deliver.plan` (the delivery evidence checklist). See `agreement.md`.
 
 Added on 2026-12-16: `cad_deliver evidence` — read-only recomputation of the evidence closure, returning obligations, selected witnesses, status and why anything is open. It runs no check and writes nothing. See `delivery.md`.
+
+Local-focus sections (2026-12-24/25): `cad_see section` takes 1–3 parts + axis + a `center/low/high` anchor, lets the viewer compute the station, and returns one page with cut-plane locators, axis ruler, legend and 3×3 cells. Passing `cell: "A1".."C3"` on the same call enlarges that cell 3× as an ROI page. When the auto cut misses, `cad_see slice` (axis + `layer` 1..9) checks the fixed 10%–90% layers, optionally with `cell`. Neither accepts a model-supplied numeric coordinate; there is no per-session 4-image unique budget and no `feature:*` feature anchor yet (not validated).
 
 ## Reading order
 

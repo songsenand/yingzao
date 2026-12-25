@@ -6,7 +6,7 @@
 
 ## 调用面（2026-11-16 起）
 
-生产会话只暴露 **9 个 surface / 59 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
+生产会话只暴露 **9 个 surface / 60 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
 
 | surface | actions |
 |---|---|
@@ -16,7 +16,7 @@
 | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
-| `cad_see` | `render` · `section` · `assembly` · `review` · `reference` |
+| `cad_see` | `render` · `section` · `slice` · `assembly` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
 | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 
@@ -31,6 +31,8 @@
 2026-12-15 新增 `cad_session agreement`（设计约定）：项目级 `<project>/agreement.json`，四张表（空间预算 / 装配顺序 / 范围验收 / 决策）、可求值的 `space.checks` 和第二个生成件类型前的门。它**不是** `cad_deliver.plan`（交付检查清单）。见 `agreement.md`。
 
 2026-12-16 新增 `cad_deliver evidence`：只读重算证据闭包，返回义务、选中 witness、状态与未闭合原因；不跑检查、不写文件。见 `delivery.md`。
+
+2026-12-24/25 本地聚焦截面：`cad_see section` 用 1–3 个零件 + 轴 + `center/low/high` 锚点让查看器算站位，返回带切面定位图、轴尺、图例和 3×3 格的一页；对同调用传 `cell: "A1".."C3"` 把该格放大 3× 成 ROI 页。自动截面未命中时用 `cad_see slice`（轴 + `layer` 1..9）查固定 10%–90% 层，也可带 `cell`。两者都不接受模型给数值坐标；没有每会话 4 张唯一图上限，也没有 `feature:*` 特征锚点（尚未验证）。
 
 ## 阅读顺序
 

@@ -172,7 +172,7 @@ for (const [name, def] of surfaceTools) {
     if (!refused.ok && missing.length === 0) wired++;
   }
 }
-check(opCount === 59, 'the surfaces expose all 59 ops (no orphan tool)', `${opCount}`);
+check(opCount === 60, 'the surfaces expose all 60 ops (no orphan tool)', `${opCount}`);
 check(wired > 0, 'the wired-op check looked at something', `${wired} op(s) with required fields`);
 
 // ---------------------------------------------------------------- 2. fixture

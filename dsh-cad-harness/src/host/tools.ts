@@ -96,7 +96,11 @@ import { analyzeVersion, withPeakActions, type BandNorm, type SuspectLike } from
 import { renderFluidSnapshot, gridBounds } from './fluid-render.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { registerPythonTools } from './python-tools.ts';
-import { anchorStation, colorFromManifest, renderSectionPage, type SectionAnchor, type SectionAxis, type SectionPagePart } from './section-page.ts';
+import {
+  anchorStation, colorFromManifest, fixedSliceStation, isSectionCell, renderSectionPage,
+  type SectionAnchor, type SectionAxis, type SectionCell, type SectionPageKind,
+  type SectionPagePart,
+} from './section-page.ts';
 import { renderAssemblyScene } from './assembly-scene.ts';
 import { compactViewPose, viewPoseFrom, type ViewPoseInput, type ViewPose } from '../shared/view-pose.ts';
 import { rememberLegacyRoute } from './legacy-route.ts';
@@ -241,6 +245,21 @@ const pendingRenderRefs = new Map<string, { view: string; ref: unknown }[]>();
 /** Section-page refs stashed by execute() for finalizeContent, keyed by requestId. */
 interface PendingSectionImage { ref: unknown; file: string; }
 const pendingSectionRefs = new Map<string, PendingSectionImage>();
+
+interface SectionWarning { code: string; message: string }
+
+/** A structured failure the section tools return as {status:'error', error, warnings}. */
+class SectionRequestError extends Error {
+  readonly code: string;
+  readonly warnings: SectionWarning[];
+
+  constructor(code: string, message: string, warnings: SectionWarning[] = []) {
+    super(message);
+    this.name = 'SectionRequestError';
+    this.code = code;
+    this.warnings = warnings;
+  }
+}
 
 /** Whole-assembly still refs stashed by execute() for finalizeContent. */
 interface PendingAssemblyImage { ref: unknown; file: string; label: string; }
@@ -6081,15 +6100,355 @@ export function registerCadTools(
     },
   }), { id: 'cad_see', action: 'render' });
 
-  // --- render_section: the local-focus main path (report LF-EXP-20261224) ----
+  // --- section pages: local-focus AUTO main path, FIXED-slice fallback, ROI --
   //
-  // WHY: "find this local feature" failed because the station came from a fixed
-  // 9-layer grid and the target sat between layers / at an end. The adopted
-  // scheme lets the caller name 1-3 parts, an axis and an anchor; the viewer
-  // computes the station from those parts' world bounding boxes and returns ONE
-  // page: the cut, the two locator panels that say where the cut is, an axis
-  // ruler, the full legend and a 3x3 cell grid. The model never sends a numeric
-  // coordinate; station comes back in the reply so a mis-selection is visible.
+  // WHY (report LF-EXP-20261224): "find this local feature" failed because the
+  // station came from a fixed 9-layer grid and the target sat between layers or
+  // at an end. `section` lets the caller name 1-3 parts + axis + anchor and the
+  // viewer computes the station; the returned page shows the cut, locators,
+  // axis ruler, legend and 3x3 cells. `slice` is the report's explicit fallback:
+  // a fixed 10%..90% layer named by axis+layer (no numeric coordinate input).
+  // Both accept `cell` to enlarge one cell as an ROI page (P3) at the same
+  // station. No per-session image budget is enforced: the report's 4-image cap
+  // was a trial-scoring contract, not a product control.
+  const sectionOutputSchema = {
+    type: 'object', additionalProperties: false,
+    properties: {
+      status: { type: 'string', required: true },
+      error: {
+        type: 'object', additionalProperties: false,
+        properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
+      },
+      project: { type: 'string' },
+      mode: { type: 'string' },
+      parts: { type: 'array', items: { type: 'string' } },
+      axis: { type: 'string' },
+      anchor: { type: 'string' },
+      sliceLabel: { type: 'string' },
+      cell: { type: 'string' },
+      stationMm: { type: 'number' },
+      page: { type: 'string' },
+      width: { type: 'integer' },
+      height: { type: 'integer' },
+      cells: { type: 'array', items: { type: 'string' } },
+      sectionEmpty: { type: 'boolean' },
+      sectionPartIds: { type: 'array', items: { type: 'string' } },
+      partCount: { type: 'integer' },
+      manifestPath: { type: 'string' },
+      file: { type: 'string' },
+      requestId: { type: 'string' },
+      warnings: {
+        type: 'array',
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
+        },
+      },
+    },
+  } as const;
+
+  function sectionHeadline(value: any): string {
+    const warn = (value.warnings ?? []).map((w: any) => `${w.code}: ${w.message}`);
+    const modeLine = value.mode === 'fixed'
+      ? `FIXED slice — ${value.project} | axis ${String(value.axis).toUpperCase()} | slice ${value.sliceLabel} | `
+        + `station ${Number(value.stationMm).toFixed(2)} mm`
+      : `AUTO section — ${value.project} | axis ${String(value.axis).toUpperCase()} | anchor=${value.anchor} | `
+        + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`;
+    return modeLine
+      + (value.sectionEmpty ? ' | section is EMPTY' : '')
+      + (value.cell ? ` | ROI ${value.cell}` : '')
+      + (warn.length ? `\nwarnings:\n  ${warn.join('\n  ')}` : '');
+  }
+
+  function sectionRenderBlocks(value: any): unknown[] {
+    const blocks: unknown[] = [{ type: 'text', text: sectionHeadline(value) }];
+    const pending = value?.requestId ? pendingSectionRefs.get(value.requestId) : undefined;
+    if (value?.requestId) pendingSectionRefs.delete(value.requestId);
+    if (pending?.ref) blocks.push({ type: 'image', attachment: pending.ref });
+    return blocks;
+  }
+
+  function sectionError(error: unknown): { status: 'error'; error: { code: string; message: string }; warnings: SectionWarning[] } {
+    if (error instanceof SectionRequestError) {
+      return { status: 'error', error: { code: error.code, message: error.message }, warnings: error.warnings };
+    }
+    return { status: 'error', error: { code: 'render_failed', message: (error as Error).message }, warnings: [] };
+  }
+
+  function parseSectionAxis(raw: unknown): SectionAxis {
+    const axisRaw = typeof raw === 'string' ? raw.toLowerCase() : '';
+    if (!['x', 'y', 'z'].includes(axisRaw)) {
+      throw new SectionRequestError('invalid_axis',
+        `axis must be one of x, y, z (received ${JSON.stringify(raw)}); the section normal is a world axis.`);
+    }
+    return axisRaw as SectionAxis;
+  }
+
+  function parseSectionAnchor(raw: unknown): SectionAnchor {
+    const anchorRaw = typeof raw === 'string' ? raw.toLowerCase() : '';
+    if (!['center', 'low', 'high'].includes(anchorRaw)) {
+      throw new SectionRequestError('invalid_anchor',
+        `anchor must be one of center, low, high (received ${JSON.stringify(raw)}).`);
+    }
+    return anchorRaw as SectionAnchor;
+  }
+
+  function parseSectionParts(raw: unknown): string[] {
+    if (!Array.isArray(raw) || raw.some((p) => typeof p !== 'string' || !p.trim())) {
+      throw new SectionRequestError('invalid_parts', 'parts must be an array of non-empty part id strings.');
+    }
+    const partIds = [...new Set((raw as string[]).map((p) => p.trim()))];
+    if (partIds.length !== (raw as string[]).length) {
+      throw new SectionRequestError('invalid_parts', 'parts contains a duplicate id; name each selected part once.');
+    }
+    if (partIds.length === 0) throw new SectionRequestError('empty_parts', 'select at least one part (1-3).');
+    if (partIds.length > 3) {
+      throw new SectionRequestError('too_many_parts',
+        `at most 3 parts can define an anchor (received ${partIds.length}); use the smallest relevant set.`);
+    }
+    return partIds;
+  }
+
+  function parseSectionCell(raw: unknown): SectionCell | undefined {
+    if (raw === undefined) return undefined;
+    const cell = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+    if (!isSectionCell(cell)) {
+      throw new SectionRequestError('invalid_cell', `cell must be one of A1..C3 (received ${JSON.stringify(raw)}).`);
+    }
+    return cell;
+  }
+
+  function parseSectionLayer(raw: unknown): number {
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 9) {
+      throw new SectionRequestError('invalid_layer',
+        `layer must be an integer 1..9 for the fixed 10%..90% slices (received ${JSON.stringify(raw)}).`);
+    }
+    return raw;
+  }
+
+  /**
+   * Shared implementation of `cad_see section` and `cad_see slice`: build the
+   * whole-assembly page at an AUTO or FIXED station and (when `cell` is given)
+   * enlarge that one cell as an ROI page. Validation is done by the callers so
+   * their error vocabulary stays action-specific.
+   */
+  async function buildSectionPage(opts: {
+    exec: unknown;
+    manifestPath?: string;
+    axis: SectionAxis;
+    kind: SectionPageKind;
+    parts: string[];
+    anchor?: SectionAnchor;
+    layer?: number;
+    cell?: SectionCell;
+  }): Promise<any> {
+    const warnings: SectionWarning[] = [];
+    const project = await allStores(opts.exec);
+    let resolved: { path: string };
+    let manifest: Awaited<ReturnType<typeof loadAssemblyManifest>>;
+    try {
+      resolved = await resolveAssemblyManifestPath(opts.manifestPath, { workspace: project.cwd, dataRoot: project.store.root });
+      manifest = await loadAssemblyManifest(resolved.path);
+    } catch (e) {
+      throw new SectionRequestError('manifest_unavailable', (e as Error).message, warnings);
+    }
+    const flat = flattenParts(manifest.root);
+    const geometry = flat.filter((f) => f.node.version);
+    const byId = new Map(geometry.map((f) => [f.id, f]));
+    const partIds = opts.parts;
+    if (opts.kind === 'auto') {
+      const unknown = partIds.filter((id) => !byId.has(id));
+      if (unknown.length > 0) {
+        const available = geometry.map((f) => f.id);
+        throw new SectionRequestError(
+          'unknown_part',
+          `not a geometry part of this manifest: ${unknown.join(', ')}. Available ids (${available.length}): `
+          + `${available.slice(0, 24).join(', ')}${available.length > 24 ? ', …' : ''}. `
+          + 'BOM-only nodes have no version and cannot be sectioned.',
+          warnings,
+        );
+      }
+    }
+
+    // Every placed geometry part goes in the page: the section must not hide
+    // neighbours (the report's rule), and the locator needs each part's box.
+    interface WorkerPart { id: string; path: string; transform: unknown }
+    const workerParts: WorkerPart[] = [];
+    const pageParts: SectionPagePart[] = [];
+    for (const f of geometry) {
+      const world = await loadPartWorld(project.store, f.node);
+      for (const w of world.warnings) warnings.push({ code: 'part_geometry_warning', message: `${f.id}: ${w}` });
+      const wm = world.workerMesh;
+      if (!wm) {
+        warnings.push({ code: 'part_geometry_unavailable', message: `${f.id}: the version has no usable STL; it is omitted from the page.` });
+        continue;
+      }
+      const geo = await partWorldAffine(project.store, f.node);
+      if (geo.poseError) warnings.push({ code: 'pose_unresolved', message: `${f.id}: ${geo.poseError}` });
+      // Local bbox → world bbox by transforming the 8 corners with the same
+      // affine the checks use (world = translate ∘ rotate ∘ pose).
+      let localBox: { min: [number, number, number]; max: [number, number, number] };
+      try {
+        localBox = boundingBoxOf(parseBinaryStl(await readFile(wm.path)));
+      } catch (e) {
+        warnings.push({ code: 'part_geometry_unavailable', message: `${f.id}: STL unreadable (${(e as Error).message}); omitted.` });
+        continue;
+      }
+      const xs = [localBox.min[0], localBox.max[0]];
+      const ys = [localBox.min[1], localBox.max[1]];
+      const zs = [localBox.min[2], localBox.max[2]];
+      let min: [number, number, number] = [Infinity, Infinity, Infinity];
+      let max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+      for (const x of xs) for (const y of ys) for (const z of zs) {
+        const p = applyAffine(geo.affine, [x, y, z]);
+        min = [Math.min(min[0], p[0]), Math.min(min[1], p[1]), Math.min(min[2], p[2])];
+        max = [Math.max(max[0], p[0]), Math.max(max[1], p[1]), Math.max(max[2], p[2])];
+      }
+      const color = colorFromManifest((f.node as unknown as { color?: unknown }).color, pageParts.length);
+      workerParts.push({ id: f.id, path: wm.path, transform: wm.transform });
+      pageParts.push({ id: f.id, color, bboxMin: min, bboxMax: max, shells: [] });
+    }
+    if (pageParts.length === 0) {
+      throw new SectionRequestError('render_failed', 'no placed geometry could be read from this manifest.', warnings);
+    }
+
+    // A selected id can still have no usable geometry (no STL and no source):
+    // do not let the anchor silently fall back to some other part.
+    if (opts.kind === 'auto') {
+      const missingGeometry = partIds.filter((id) => !pageParts.some((p) => p.id === id));
+      if (missingGeometry.length > 0) {
+        throw new SectionRequestError(
+          'part_geometry_unavailable',
+          `selected part(s) have no usable geometry: ${missingGeometry.join(', ')}. `
+          + warnings.filter((w) => w.message.includes(':')).map((w) => w.message).join(' '),
+          warnings,
+        );
+      }
+    }
+
+    const bbox = {
+      min: [0, 1, 2].map((i) => Math.min(...pageParts.map((p) => p.bboxMin[i]!))),
+      max: [0, 1, 2].map((i) => Math.max(...pageParts.map((p) => p.bboxMax[i]!))),
+    };
+    let stationMm: number;
+    let sliceLabel: string | undefined;
+    if (opts.kind === 'fixed') {
+      stationMm = fixedSliceStation(bbox, opts.axis, opts.layer!);
+      sliceLabel = `${opts.axis.toUpperCase()}${opts.layer}`;
+    } else {
+      // Anchor arithmetic is the host's (pure, tested) job; the worker only cuts.
+      const anchorBoxes = pageParts.map((p) => ({ id: p.id, min: p.bboxMin, max: p.bboxMax }));
+      const anchored = anchorStation(anchorBoxes, partIds, opts.axis, opts.anchor!);
+      warnings.push(...anchored.warnings);
+      stationMm = anchored.stationMm;
+    }
+
+    const tmp = await mkdtemp(join(tmpdir(), 'cad-section-'));
+    let data: { sections: Record<string, any[]>; parts?: any[] };
+    try {
+      const outPath = join(tmp, 'section.json');
+      await (await ensurePythonWorker()).request('section_parts', {
+        parts: workerParts,
+        axis: opts.axis,
+        stationMm,
+        outPath,
+      });
+      data = JSON.parse(await readFile(outPath, 'utf8'));
+    } catch (e) {
+      throw new SectionRequestError('render_failed', `section geometry failed: ${(e as Error).message}`, warnings);
+    } finally {
+      await rm(tmp, { recursive: true, force: true }).catch(() => {});
+    }
+    const sections = data.sections ?? {};
+    for (const p of pageParts) p.shells = sections[p.id] ?? [];
+
+    // The page font is ASCII: use the project directory id (stable, ASCII)
+    // rather than a human name that may be Chinese and would print as '????'.
+    const manifestDir = basename(resolved.path);
+    const projectDir = basename(join(resolved.path, '..', '..'));
+    const projectId = /^[\x20-\x7e]+$/.test(projectDir) && projectDir !== manifestDir && projectDir !== '.'
+      ? projectDir
+      : (/^[\x20-\x7e]+$/.test(manifest.name ?? '') ? manifest.name!.trim() : 'project');
+    const rendered = renderSectionPage({
+      project: projectId,
+      parts: opts.kind === 'fixed' ? [] : partIds,
+      axis: opts.axis,
+      anchor: opts.kind === 'auto' ? opts.anchor : undefined,
+      kind: opts.kind,
+      sliceLabel,
+      cell: opts.cell,
+      stationMm,
+      bbox,
+      partsData: pageParts,
+      warnings,
+    });
+    if (rendered.sectionEmpty) {
+      warnings.push({
+        code: 'section_empty',
+        message: `the plane at ${stationMm.toFixed(2)} mm cuts no material; check the anchor, layer and selected parts.`,
+      });
+    }
+    const sectionPartIds = pageParts.filter((p) => p.shells.length > 0).map((p) => p.id);
+
+    // Same request → same path: a repeated call reuses the artifact instead of
+    // spending another unique image; a different manifest/selection is a new file.
+    const digest = createHash('sha256')
+      .update(JSON.stringify({
+        manifest: manifest.manifestHash,
+        kind: opts.kind,
+        parts: partIds,
+        anchor: opts.anchor,
+        layer: opts.layer,
+        axis: opts.axis,
+        stationMm: +stationMm.toFixed(4),
+        cell: opts.cell,
+      }))
+      .digest('hex').slice(0, 12);
+    const renderDir = !cadPathWritable(project.store.root)
+      ? join(projectsHome(), 'render-cache', safeSessionId(sessionIdOf(opts.exec) ?? 'anonymous'))
+      : join(project.store.root, 'render');
+    await mkdir(renderDir, { recursive: true });
+    const cellPart = opts.cell ? `-${opts.cell}` : '';
+    const file = join(renderDir, opts.kind === 'fixed'
+      ? `slice-${opts.axis}-${sliceLabel}${cellPart}-${digest}.png`
+      : `section-${opts.axis}-${opts.anchor}${cellPart}-${digest}.png`);
+    await writeFile(file, rendered.png);
+    const requestId = `section-${digest}`;
+    try {
+      const [ref] = await ctx.attachments.saveImages([{
+        data: rendered.png,
+        mediaType: 'image/png',
+        name: opts.kind === 'fixed'
+          ? `slice-${opts.axis}-${sliceLabel}${cellPart}`
+          : `section-${opts.axis}-${opts.anchor}${cellPart}`,
+      }]);
+      pendingSectionRefs.set(requestId, { ref, file });
+    } catch { /* the numeric/meta reply still stands if attachment upload fails */ }
+
+    const page = opts.cell ? 'section_roi' : opts.kind === 'fixed' ? 'section_fixed' : 'section_auto';
+    return {
+      status: 'ok',
+      project: projectId,
+      mode: opts.kind,
+      parts: opts.kind === 'fixed' ? [] : partIds,
+      axis: opts.axis,
+      ...(opts.kind === 'auto' ? { anchor: opts.anchor } : { sliceLabel }),
+      ...(opts.cell ? { cell: opts.cell } : {}),
+      stationMm: +stationMm.toFixed(4),
+      page,
+      width: rendered.width,
+      height: rendered.height,
+      cells: rendered.cells,
+      sectionEmpty: rendered.sectionEmpty,
+      sectionPartIds,
+      partCount: pageParts.length,
+      manifestPath: resolved.path,
+      file,
+      requestId,
+      warnings,
+    };
+  }
+
   registerTool(defineTool({
     name: 'render_section',
     description:
@@ -6100,8 +6459,10 @@ export function registerCadTools(
       + 'center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the '
       + 'selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and '
       + 'center for 内部/腔体/啮合/交界面 (select both sides for an interface). The reply echoes '
-      + 'parts, axis, anchor and station so a wrong anchor or part set is visible. Same parts + same '
-      + 'anchor always render the same image path (no duplicate image budget).',
+      + 'parts, axis, anchor and station so a wrong anchor or part set is visible. To enlarge one '
+      + 'cell from that page, repeat the same call with cell = A1..C3: the main view zooms that cell '
+      + '3x at the same station, with locators/ruler/legend kept and no 3x3 grid. Same parts + same '
+      + 'anchor + same cell always render the same image path.',
     parameters: {
       manifestPath: { type: 'string', description: 'Assembly manifest; default assembly/assembly.json.' },
       parts: {
@@ -6113,264 +6474,95 @@ export function registerCadTools(
         type: 'string', required: true,
         description: 'center | low | high. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap).',
       },
+      cell: {
+        type: 'string',
+        description: 'Optional ROI: a cell A1..C3 from the same-section page; re-renders that cell enlarged 3x at the same station (page section_roi, cells empty).',
+      },
     },
     output: {
-      schema: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          status: { type: 'string', required: true },
-          error: {
-            type: 'object', additionalProperties: false,
-            properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
-          },
-          project: { type: 'string' },
-          parts: { type: 'array', items: { type: 'string' } },
-          axis: { type: 'string' },
-          anchor: { type: 'string' },
-          stationMm: { type: 'number' },
-          page: { type: 'string' },
-          width: { type: 'integer' },
-          height: { type: 'integer' },
-          cells: { type: 'array', items: { type: 'string' } },
-          sectionEmpty: { type: 'boolean' },
-          sectionPartIds: { type: 'array', items: { type: 'string' } },
-          partCount: { type: 'integer' },
-          manifestPath: { type: 'string' },
-          file: { type: 'string' },
-          requestId: { type: 'string' },
-          warnings: {
-            type: 'array',
-            items: {
-              type: 'object', additionalProperties: false,
-              properties: { code: { type: 'string', required: true }, message: { type: 'string', required: true } },
-            },
-          },
-        },
-      },
+      schema: sectionOutputSchema,
       render: (_args: unknown, value: any) => {
         if (value?.status === 'error') {
           return [{ type: 'text', text: `SECTION ERROR [${value.error?.code}]: ${value.error?.message}` }];
         }
-        const warn = (value.warnings ?? []).map((w: any) => `${w.code}: ${w.message}`);
-        const text = `AUTO section — ${value.project} | axis ${String(value.axis).toUpperCase()} | anchor=${value.anchor} | `
-          + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`
-          + (value.sectionEmpty ? ' | section is EMPTY' : '')
-          + (warn.length ? `\nwarnings:\n  ${warn.join('\n  ')}` : '');
-        return [{ type: 'text', text }];
+        return [{ type: 'text', text: sectionHeadline(value) }];
       },
     },
     timeoutMs: 120_000,
     async execute(args: unknown, exec: unknown) {
-      const a = args as {
-        manifestPath?: string;
-        parts?: unknown;
-        axis?: unknown;
-        anchor?: unknown;
-      };
-      const warnings: { code: string; message: string }[] = [];
-      const fail = (code: string, message: string) => ({ status: 'error' as const, error: { code, message }, warnings });
-      const axisRaw = typeof a.axis === 'string' ? a.axis.toLowerCase() : '';
-      if (!['x', 'y', 'z'].includes(axisRaw)) {
-        return fail('invalid_axis', `axis must be one of x, y, z (received ${JSON.stringify(a.axis)}); the section normal is a world axis.`);
-      }
-      const anchorRaw = typeof a.anchor === 'string' ? a.anchor.toLowerCase() : '';
-      if (!['center', 'low', 'high'].includes(anchorRaw)) {
-        return fail('invalid_anchor', `anchor must be one of center, low, high (received ${JSON.stringify(a.anchor)}).`);
-      }
-      if (!Array.isArray(a.parts) || a.parts.some((p) => typeof p !== 'string' || !p.trim())) {
-        return fail('invalid_parts', 'parts must be an array of non-empty part id strings.');
-      }
-      const partIds = [...new Set((a.parts as string[]).map((p) => p.trim()))];
-      if (partIds.length !== (a.parts as string[]).length) {
-        return fail('invalid_parts', 'parts contains a duplicate id; name each selected part once.');
-      }
-      if (partIds.length === 0) return fail('empty_parts', 'select at least one part (1-3).');
-      if (partIds.length > 3) {
-        return fail('too_many_parts', `at most 3 parts can define an anchor (received ${partIds.length}); use the smallest relevant set.`);
-      }
-      const axis = axisRaw as SectionAxis;
-      const anchor = anchorRaw as SectionAnchor;
-
-      const project = await allStores(exec);
-      let resolved: { path: string };
-      let manifest: Awaited<ReturnType<typeof loadAssemblyManifest>>;
+      const a = args as { manifestPath?: string; parts?: unknown; axis?: unknown; anchor?: unknown; cell?: unknown };
       try {
-        resolved = await resolveAssemblyManifestPath(a.manifestPath, { workspace: project.cwd, dataRoot: project.store.root });
-        manifest = await loadAssemblyManifest(resolved.path);
-      } catch (e) {
-        return fail('manifest_unavailable', (e as Error).message);
-      }
-      const flat = flattenParts(manifest.root);
-      const geometry = flat.filter((f) => f.node.version);
-      const byId = new Map(geometry.map((f) => [f.id, f]));
-      const unknown = partIds.filter((id) => !byId.has(id));
-      if (unknown.length > 0) {
-        const available = geometry.map((f) => f.id);
-        return fail(
-          'unknown_part',
-          `not a geometry part of this manifest: ${unknown.join(', ')}. Available ids (${available.length}): `
-          + `${available.slice(0, 24).join(', ')}${available.length > 24 ? ', …' : ''}. `
-          + 'BOM-only nodes have no version and cannot be sectioned.',
-        );
-      }
-
-      // Every placed geometry part goes in the page: the section must not hide
-      // neighbours (the report's rule), and the locator needs each part's box.
-      interface WorkerPart { id: string; path: string; transform: unknown }
-      const workerParts: WorkerPart[] = [];
-      const pageParts: SectionPagePart[] = [];
-      for (const f of geometry) {
-        const world = await loadPartWorld(project.store, f.node);
-        for (const w of world.warnings) warnings.push({ code: 'part_geometry_warning', message: `${f.id}: ${w}` });
-        const wm = world.workerMesh;
-        if (!wm) {
-          warnings.push({ code: 'part_geometry_unavailable', message: `${f.id}: the version has no usable STL; it is omitted from the page.` });
-          continue;
-        }
-        const geo = await partWorldAffine(project.store, f.node);
-        if (geo.poseError) warnings.push({ code: 'pose_unresolved', message: `${f.id}: ${geo.poseError}` });
-        // Local bbox → world bbox by transforming the 8 corners with the same
-        // affine the checks use (world = translate ∘ rotate ∘ pose).
-        let localBox: { min: [number, number, number]; max: [number, number, number] };
-        try {
-          localBox = boundingBoxOf(parseBinaryStl(await readFile(wm.path)));
-        } catch (e) {
-          warnings.push({ code: 'part_geometry_unavailable', message: `${f.id}: STL unreadable (${(e as Error).message}); omitted.` });
-          continue;
-        }
-        const xs = [localBox.min[0], localBox.max[0]];
-        const ys = [localBox.min[1], localBox.max[1]];
-        const zs = [localBox.min[2], localBox.max[2]];
-        let min: [number, number, number] = [Infinity, Infinity, Infinity];
-        let max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-        for (const x of xs) for (const y of ys) for (const z of zs) {
-          const p = applyAffine(geo.affine, [x, y, z]);
-          min = [Math.min(min[0], p[0]), Math.min(min[1], p[1]), Math.min(min[2], p[2])];
-          max = [Math.max(max[0], p[0]), Math.max(max[1], p[1]), Math.max(max[2], p[2])];
-        }
-        const color = colorFromManifest((f.node as unknown as { color?: unknown }).color, pageParts.length);
-        workerParts.push({ id: f.id, path: wm.path, transform: wm.transform });
-        pageParts.push({ id: f.id, color, bboxMin: min, bboxMax: max, shells: [] });
-      }
-      if (pageParts.length === 0) {
-        return fail('render_failed', 'no placed geometry could be read from this manifest.');
-      }
-
-      // A selected id can still have no usable geometry (no STL and no source):
-      // do not let the anchor silently fall back to some other part.
-      const missingGeometry = partIds.filter((id) => !pageParts.some((p) => p.id === id));
-      if (missingGeometry.length > 0) {
-        return fail(
-          'part_geometry_unavailable',
-          `selected part(s) have no usable geometry: ${missingGeometry.join(', ')}. `
-          + warnings.filter((w) => w.message.includes(':')).map((w) => w.message).join(' '),
-        );
-      }
-
-      // Anchor arithmetic is the host's (pure, tested) job; the worker only cuts.
-      const anchorBoxes = pageParts.map((p) => ({ id: p.id, min: p.bboxMin, max: p.bboxMax }));
-      const anchored = anchorStation(anchorBoxes, partIds, axis, anchor);
-      warnings.push(...anchored.warnings);
-      const stationMm = anchored.stationMm;
-
-      const tmp = await mkdtemp(join(tmpdir(), 'cad-section-'));
-      let data: { sections: Record<string, any[]>; parts?: any[] };
-      try {
-        const outPath = join(tmp, 'section.json');
-        await (await ensurePythonWorker()).request('section_parts', {
-          parts: workerParts,
-          axis,
-          stationMm,
-          outPath,
+        const axis = parseSectionAxis(a.axis);
+        const anchor = parseSectionAnchor(a.anchor);
+        const partIds = parseSectionParts(a.parts);
+        const cell = parseSectionCell(a.cell);
+        return await buildSectionPage({
+          exec, manifestPath: a.manifestPath, axis, kind: 'auto', parts: partIds, anchor, cell,
         });
-        data = JSON.parse(await readFile(outPath, 'utf8'));
       } catch (e) {
-        return fail('render_failed', `section geometry failed: ${(e as Error).message}`);
-      } finally {
-        await rm(tmp, { recursive: true, force: true }).catch(() => {});
+        return sectionError(e);
       }
-      const sections = data.sections ?? {};
-      for (const p of pageParts) p.shells = sections[p.id] ?? [];
-
-      const bbox = {
-        min: [0, 1, 2].map((i) => Math.min(...pageParts.map((p) => p.bboxMin[i]!))),
-        max: [0, 1, 2].map((i) => Math.max(...pageParts.map((p) => p.bboxMax[i]!))),
-      };
-      // The page font is ASCII: use the project directory id (stable, ASCII)
-      // rather than a human name that may be Chinese and would print as '????'.
-      const manifestDir = basename(resolved.path);
-      const projectDir = basename(join(resolved.path, '..', '..'));
-      const projectId = /^[\x20-\x7e]+$/.test(projectDir) && projectDir !== manifestDir && projectDir !== '.'
-        ? projectDir
-        : (/^[\x20-\x7e]+$/.test(manifest.name ?? '') ? manifest.name!.trim() : 'project');
-      const rendered = renderSectionPage({
-        project: projectId,
-        parts: partIds,
-        axis,
-        anchor,
-        stationMm,
-        bbox,
-        partsData: pageParts,
-        warnings,
-      });
-      if (rendered.sectionEmpty) {
-        warnings.push({ code: 'section_empty', message: `the plane at ${stationMm.toFixed(2)} mm cuts no material; check the anchor and the selected parts.` });
-      }
-      const sectionPartIds = pageParts.filter((p) => p.shells.length > 0).map((p) => p.id);
-
-      // Same request → same path: a repeated call reuses the artifact instead of
-      // spending another unique image; a different manifest/selection is a new file.
-      const digest = createHash('sha256')
-        .update(JSON.stringify({ manifest: manifest.manifestHash, parts: partIds, axis, anchor, stationMm: +stationMm.toFixed(4) }))
-        .digest('hex').slice(0, 12);
-      const renderDir = !cadPathWritable(project.store.root)
-        ? join(projectsHome(), 'render-cache', safeSessionId(sessionIdOf(exec) ?? 'anonymous'))
-        : join(project.store.root, 'render');
-      await mkdir(renderDir, { recursive: true });
-      const file = join(renderDir, `section-${axis}-${anchor}-${digest}.png`);
-      await writeFile(file, rendered.png);
-      const requestId = `section-${digest}`;
-      try {
-        const [ref] = await ctx.attachments.saveImages([{
-          data: rendered.png, mediaType: 'image/png', name: `section-${axis}-${anchor}`,
-        }]);
-        pendingSectionRefs.set(requestId, { ref, file });
-      } catch { /* the numeric/meta reply still stands if attachment upload fails */ }
-
-      return {
-        status: 'ok',
-        project: projectId,
-        parts: partIds,
-        axis,
-        anchor,
-        stationMm: +stationMm.toFixed(4),
-        page: 'section_auto',
-        width: rendered.width,
-        height: rendered.height,
-        cells: rendered.cells,
-        sectionEmpty: rendered.sectionEmpty,
-        sectionPartIds,
-        partCount: pageParts.length,
-        manifestPath: resolved.path,
-        file,
-        requestId,
-        warnings,
-      };
     },
     finalizeContent(_exec, result) {
-      const value = (result as { value?: { status?: string; requestId?: string; project?: string; axis?: string; anchor?: string; stationMm?: number; parts?: string[]; warnings?: { code: string; message: string }[] } }).value;
+      const value = (result as { value?: any }).value;
       if (!value || value.status !== 'ok' || !value.requestId) return undefined;
-      const pending = pendingSectionRefs.get(value.requestId);
-      pendingSectionRefs.delete(value.requestId);
-      const warn = (value.warnings ?? []).map((w) => `${w.code}: ${w.message}`);
-      const head = `AUTO section — ${value.project} | axis ${String(value.axis).toUpperCase()} | anchor=${value.anchor} | `
-        + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`
-        + (warn.length ? `\nwarnings:\n  ${warn.join('\n  ')}` : '');
-      const blocks: unknown[] = [{ type: 'text', text: head }];
-      if (pending?.ref) blocks.push({ type: 'image', attachment: pending.ref });
-      return blocks as never;
+      return sectionRenderBlocks(value) as never;
     },
   }), { id: 'cad_see', action: 'section' });
+
+  // --- render_slice: explicit FIXED-slice fallback for the local-focus flow --
+  //
+  // The report's fallback S path lets the caller read a fixed 10%..90% layer
+  // along the named axis (labels Y1..Y9) when an automatic station did not hit.
+  // The layer is an index, never a coordinate; the viewer computes the station
+  // from the whole-assembly world bbox. It returns the same page contract and
+  // accepts `cell` for a 3x ROI of that slice.
+  registerTool(defineTool({
+    name: 'render_slice',
+    description:
+      'One fixed cross-section of the whole assembly along an axis: pick axis x | y | z and layer 1..9 '
+      + '(10%..90% of the assembly extent, labels like Y5). Use this as the explicit fallback when the '
+      + 'automatic section did not show the target; do NOT pass a coordinate. The page has the cut, '
+      + 'two locators, axis ruler, full legend and 3x3 cells (A1..C3); pass cell to get that cell '
+      + 'enlarged 3x as an ROI page at the same station. The reply echoes axis, sliceLabel and station.',
+    parameters: {
+      manifestPath: { type: 'string', description: 'Assembly manifest; default assembly/assembly.json.' },
+      axis: { type: 'string', required: true, description: 'Section normal: x | y | z (world axes).' },
+      layer: { type: 'integer', required: true, description: 'Fixed slice index 1..9 (10%..90% of the assembly extent along the axis).' },
+      cell: {
+        type: 'string',
+        description: 'Optional ROI: a cell A1..C3 from the same-slice page; re-renders that cell enlarged 3x at the same station (page section_roi, cells empty).',
+      },
+    },
+    output: {
+      schema: sectionOutputSchema,
+      render: (_args: unknown, value: any) => {
+        if (value?.status === 'error') {
+          return [{ type: 'text', text: `SLICE ERROR [${value.error?.code}]: ${value.error?.message}` }];
+        }
+        return [{ type: 'text', text: sectionHeadline(value) }];
+      },
+    },
+    timeoutMs: 120_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as { manifestPath?: string; axis?: unknown; layer?: unknown; cell?: unknown };
+      try {
+        const axis = parseSectionAxis(a.axis);
+        const layer = parseSectionLayer(a.layer);
+        const cell = parseSectionCell(a.cell);
+        return await buildSectionPage({
+          exec, manifestPath: a.manifestPath, axis, kind: 'fixed', parts: [], layer, cell,
+        });
+      } catch (e) {
+        return sectionError(e);
+      }
+    },
+    finalizeContent(_exec, result) {
+      const value = (result as { value?: any }).value;
+      if (!value || value.status !== 'ok' || !value.requestId) return undefined;
+      return sectionRenderBlocks(value) as never;
+    },
+  }), { id: 'cad_see', action: 'slice' });
 
   // --- render_assembly: the whole-machine screenshot, re-rendered ---------
   //

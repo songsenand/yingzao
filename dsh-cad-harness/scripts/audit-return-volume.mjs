@@ -127,6 +127,7 @@ const LEGACY = new Map(Object.entries({
   measure: 'cad_inspect.measure',
   render_part: 'cad_see.render',
   render_section: 'cad_see.section',
+  render_slice: 'cad_see.slice',
   render_assembly: 'cad_see.assembly',
   review_visual: 'cad_see.review',
   recall_reference_image: 'cad_see.reference',

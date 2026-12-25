@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 59 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 60 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -211,7 +211,7 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
 
 ### 5.3 Host/Client 接线（当前实作）
 
-- **工具**：59 个内部 op（其中 55 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` / `evidence` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
+- **工具**：60 个内部 op（其中 56 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` / `evidence` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
   `docs/TOOL-CONTRACTS.md`（由 `scripts/audit-tool-contracts.mjs --write` 生成，`--check` 比对全文）。
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
@@ -285,7 +285,7 @@ emptyDatumSet(): DatumSet   /   datumPrelude(): Promise<string>
 - 命令：`--camera=0,0,0,<rot>,0 --imgsize=512,512 --viewall --autocenter --projection=p --colorscheme=Tomorrow`
 - `renderScadPng` 支持 `rotate / zoom / target + modelDiagonal / imgSize / colorscheme`，并可按剖切渲染（`render_part` 工具的面板/模型双向入口）
 - 产物：`data/versions/vNNN/render_{front,side,top,iso}.png`；`render_part` 的一次性帧走 `data/` 临时目录
-- **局部聚焦主路径（2026-12-24，LF-EXP-20261224）**：`cad_see({ action: "section", args: { parts, axis, anchor } })` 由宿主从 1–3 个零件的世界包围盒算站位（`center` 取重叠区间中点、无重叠取并集中点；`low`/`high` 取合并范围 5% 内缩；span < 0.1 mm 退化到中心并给 warning），Python worker 用 trimesh + shapely 切出各件二维材料环并写到文件，宿主渲染一张 1200×1716 页（截面 + 切面定位图 + 轴尺 + 全图例 + 3×3 格 + 页眉回显 parts/axis/anchor/station）。模型不传坐标；相同清单摘要与选择复用同一 PNG 路径。实现：`src/host/section-page.ts`、`render_section` 工具、worker `section_parts`
+- **局部聚焦主路径（2026-12-24，LF-EXP-20261224；2026-12-25 补 `slice`/`cell`）**：`cad_see({ action: "section", args: { parts, axis, anchor, cell? } })` 由宿主从 1–3 个零件的世界包围盒算站位（`center` 取重叠区间中点、无重叠取并集中点；`low`/`high` 取合并范围 5% 内缩；span < 0.1 mm 退化到中心并给 warning），Python worker 用 trimesh + shapely 切出各件二维材料环并写到文件，宿主渲染一张 1200×1716 页（截面 + 切面定位图 + 轴尺 + 全图例 + 3×3 格 + 页眉回显 parts/axis/anchor/station）。`slice` 是报告的回退路径：按 `axis + layer(1..9)` 取整机包围盒 10%–90% 等分固定层（标签如 `Y5`），同样不接收数值坐标；`section`/`slice` 的 `cell` 参数把原 3×3 中该格的主视图放大 3× 成 ROI 页（`page:"section_roi"`，无 3×3 格，保留定位图/轴尺/图例与页眉回显 `cell`）。模型不传坐标；相同清单摘要与选择/层/格复用同一 PNG 路径。按用户 2026-12-25 决定，不实现每试次/会话 4 张唯一图的强制预算，也不在本次实现未验证的特征锚点。实现：`src/host/section-page.ts`、`render_section`/`render_slice` 工具、worker `section_parts`
 - MPM/流体快照**不走本路径**（`union(sphere)` 会超时）——用零依赖点云渲染器（§6.6）
 
 **验收**：任意 STL 秒级出四视角 PNG，形状特征可判读（模型判读 + 人复核）。
@@ -3617,7 +3617,7 @@ cad / standard / 无 preset / 未知 preset / 无 session ID 五种解析结果�
 > 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范），2026-12-08 再增
 > `cad_check retention`（装配可装入性：按声明序列判零件能否取出）；2026-12-15 再增
 > `cad_session agreement`（设计约定：空间预算/装配顺序/范围验收/决策，第二个生成件类型前的门）；
-> 当前是 **9 个 surface / 59 个 op**；
+> 当前是 **9 个 surface / 60 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -3629,7 +3629,7 @@ cad / standard / 无 preset / 未知 preset / 无 session ID 五种解析结果�
 > | `cad_check` | `printability` · `sheet2d` · `turning` · `cnc` · `edm` · `parts` · `appearance` · `sweep` · `retention` |
 > | `cad_simulate` | `physics` · `motion` · `fluid` · `lbm` · `lbm-fluid` · `stress` · `hotspots` |
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
-> | `cad_see` | `render` · `section` · `assembly` · `review` · `reference` |
+> | `cad_see` | `render` · `section` · `slice` · `assembly` · `review` · `reference` |
 > | `cad_python` | `run` · `runtime` |
 > | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
 >
@@ -4454,7 +4454,7 @@ GLB viewer，只需加 client GLTFLoader + 路由 + 版本元数据，不必恢�
 ### 33.3 验收
 
 ```bash
-node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 59 个 op
+node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 60 个 op
 npm run typecheck
 ```
 

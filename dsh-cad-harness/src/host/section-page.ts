@@ -23,6 +23,9 @@ import { deflateSync } from 'node:zlib';
 
 export type SectionAxis = 'x' | 'y' | 'z';
 export type SectionAnchor = 'center' | 'low' | 'high';
+export type SectionPageKind = 'auto' | 'fixed';
+export const SECTION_CELLS = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'] as const;
+export type SectionCell = (typeof SECTION_CELLS)[number];
 export type Rgb = readonly [number, number, number];
 
 export interface SectionAnchorBox {
@@ -90,6 +93,25 @@ export function anchorStation(
     stationMm = U - 0.05 * span;
   }
   return { stationMm, L, U, span, warnings };
+}
+
+/** The report's explicit fallback: fixed layers at 10%, 20%, … 90% of the extent. */
+export function fixedSliceStation(
+  bbox: { min: readonly number[]; max: readonly number[] },
+  axis: SectionAxis,
+  layer: number,
+): number {
+  if (!Number.isInteger(layer) || layer < 1 || layer > 9) {
+    throw new Error('fixedSliceStation: layer must be an integer 1..9');
+  }
+  const idx = AXIS_INDEX[axis];
+  const lo = bbox.min[idx]!;
+  const hi = bbox.max[idx]!;
+  return lo + ((hi - lo) * layer) / 10;
+}
+
+export function isSectionCell(value: string): value is SectionCell {
+  return (SECTION_CELLS as readonly string[]).includes(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +391,18 @@ export interface SectionPageInput {
   /** The parts the caller selected for the anchor (1–3 ids). */
   parts: readonly string[];
   axis: SectionAxis;
-  anchor: SectionAnchor;
+  /** Required for an AUTO page; absent on a FIXED slice page. */
+  anchor?: SectionAnchor;
+  /** Station rule that produced the page. Defaults to 'auto' (back-compat). */
+  kind?: SectionPageKind;
+  /** Fixed-slice label, e.g. "Y5" (required when kind is 'fixed'). */
+  sliceLabel?: string;
+  /**
+   * When set, the main view is exactly this cell of the original 3×3 grid,
+   * enlarged 3×, with no 3×3 grid of its own. The locator/ruler/legend stay
+   * full-assembly so a wrong cell or station is still visible.
+   */
+  cell?: SectionCell;
   stationMm: number;
   bbox: { min: readonly number[]; max: readonly number[] };
   /** Every placed geometry part: bbox for the locator/legend, shells for the cut. */
@@ -399,6 +432,25 @@ function domainFor(
   const cu = (u0 + u1) / 2;
   const cv = (v0 + v1) / 2;
   return { u0: cu - side / 2, u1: cu + side / 2, v0: cv - side / 2, v1: cv + side / 2 };
+}
+
+/** The square view domain of one named 3×3 cell, using the same mapping as the grid. */
+export function sectionCellDomain(
+  bbox: { min: readonly number[]; max: readonly number[] },
+  axis: SectionAxis,
+  cell: SectionCell,
+): { u0: number; u1: number; v0: number; v1: number } {
+  const base = domainFor(bbox, axis);
+  const row = 'ABC'.indexOf(cell[0]);
+  const col = Number(cell[1]) - 1;
+  const du = (base.u1 - base.u0) / 3;
+  const dv = (base.v1 - base.v0) / 3;
+  return {
+    u0: base.u0 + col * du,
+    u1: base.u0 + (col + 1) * du,
+    v0: base.v1 - (row + 1) * dv,
+    v1: base.v1 - row * dv,
+  };
 }
 
 function partColor(raw: unknown): Rgb {
@@ -521,7 +573,11 @@ function drawRuler(
   }
   const x = xOf(input.stationMm);
   r.line(x, yLine - 14, x, yLine + 14, [200, 20, 20], 2);
-  r.text('AUTO ' + input.stationMm.toFixed(2), Math.min(xb - 80, x + 6), yLine - 26, 1, [200, 20, 20]);
+  const stationLabel = (input.kind === 'fixed'
+    ? (input.sliceLabel ?? 'FIXED')
+    : 'AUTO') + ' ' + input.stationMm.toFixed(2);
+  const labelX = Math.max(x0 + 4, Math.min(xb - r.textWidth(stationLabel, 1), x + 6));
+  r.text(stationLabel, labelX, yLine - 26, 1, [200, 20, 20]);
 }
 
 function drawLegend(
@@ -547,8 +603,8 @@ function drawLegend(
 }
 
 /**
- * Draw the complete AUTO section page. Returns PNG bytes plus the size/checks
- * the tool echoes in its metadata.
+ * Draw the complete section page (AUTO, fixed-slice fallback, or an enlarged
+ * ROI cell). Returns PNG bytes plus the size/checks the tool echoes.
  */
 export function renderSectionPage(input: SectionPageInput): {
   png: Uint8Array;
@@ -560,23 +616,40 @@ export function renderSectionPage(input: SectionPageInput): {
   const width = SECTION_PAGE_WIDTH;
   const height = SECTION_PAGE_HEIGHT;
   const r = new Raster(width, height, [248, 248, 248]);
+  const kind = input.kind ?? 'auto';
+  const focusCell = input.cell;
 
   // ---- header -------------------------------------------------------------
   r.fillRect(0, 0, width, HEADER_H, [28, 34, 44]);
-  const title = `${input.project} | AUTO SECTION | ANCHOR=${input.anchor} | AXIS ${input.axis}`;
+  const baseTitle = kind === 'fixed'
+    ? `FIXED SLICE ${input.sliceLabel ?? '?'}`
+    : `AUTO SECTION | ANCHOR=${input.anchor ?? '?'}`;
+  const title = focusCell
+    ? `${input.project} | ROI ${focusCell} | ${baseTitle} | AXIS ${input.axis}`
+    : kind === 'fixed'
+      ? `${input.project} | ${baseTitle} | AXIS ${input.axis}`
+      : `${input.project} | AUTO SECTION | ANCHOR=${input.anchor} | AXIS ${input.axis}`;
   r.text(title.length <= 96 ? title : title.slice(0, 96), 18, 8, 2, HEADER_INK);
-  const partsLine = `PARTS: ${input.parts.join(', ')} | STATION ${input.stationMm.toFixed(2)} MM | `
-    + `SECTIONS ${input.partsData.filter((p) => p.shells.length > 0).length}/${input.partsData.length}`;
+  const partsLine = (kind === 'fixed'
+    ? `PARTS: ALL ${input.partsData.length}`
+    : `PARTS: ${input.parts.join(', ')}`)
+    + ` | STATION ${input.stationMm.toFixed(2)} MM | `
+    + `SECTIONS ${input.partsData.filter((p) => p.shells.length > 0).length}/${input.partsData.length}`
+    + (focusCell ? ` | CELL ${focusCell}` : '');
   r.text(partsLine.length <= 190 ? partsLine : partsLine.slice(0, 190), 18, 32, 1, HEADER_INK);
   const [uAxis, vAxis] = UV_AXES[input.axis].map((i) => 'XYZ'[i]!);
-  const note = `WHITE GAP = NO MATERIAL | 3X3 CELLS A1..C3 (ROWS TOP->BOTTOM, COLS LEFT->RIGHT) | `
-    + `U=${uAxis} -> V=${vAxis} UP`;
+  const mainDomain = focusCell ? sectionCellDomain(input.bbox, input.axis, focusCell) : domainFor(input.bbox, input.axis);
+  const note = focusCell
+    ? `ROI ${focusCell} | 3X ZOOM OF 3X3 CELL | VIEW SPAN ${(mainDomain.u1 - mainDomain.u0).toFixed(2)} MM | `
+      + `WHITE GAP = NO MATERIAL | U=${uAxis} -> V=${vAxis} UP`
+    : `WHITE GAP = NO MATERIAL | 3X3 CELLS A1..C3 (ROWS TOP->BOTTOM, COLS LEFT->RIGHT) | `
+      + `U=${uAxis} -> V=${vAxis} UP`;
   r.text(note, 18, 58, 1, SUB_INK);
 
   // ---- main section -------------------------------------------------------
   const mainTop = HEADER_H;
   r.fillRect(0, mainTop, MAIN_SIZE, MAIN_SIZE, [255, 255, 255]);
-  const domain = domainFor(input.bbox, input.axis);
+  const domain = mainDomain;
   const map = (u: number, v: number): Pt => ({
     x: ((u - domain.u0) / (domain.u1 - domain.u0)) * MAIN_SIZE,
     y: mainTop + ((domain.v1 - v) / (domain.v1 - domain.v0)) * MAIN_SIZE,
@@ -601,21 +674,27 @@ export function renderSectionPage(input: SectionPageInput): {
       }
     }
   }
-  // 3×3 cell grid and labels (a coarse locator; never a precision claim).
-  for (const k of [1, 2]) {
-    const x = Math.round((k / 3) * MAIN_SIZE);
-    const y = mainTop + Math.round((k / 3) * MAIN_SIZE);
-    r.line(x, mainTop, x, mainTop + MAIN_SIZE, [30, 30, 30], 2, 0.45);
-    r.line(0, y, MAIN_SIZE, y, [30, 30, 30], 2, 0.45);
-  }
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      const label = 'ABC'[row]! + String(col + 1);
-      const cx0 = Math.round((col / 3) * MAIN_SIZE) + 4;
-      const cy0 = mainTop + Math.round((row / 3) * MAIN_SIZE) + 4;
-      const tw = (label.length * 6 - 1) * 2;
-      r.fillRect(cx0, cy0, tw + 16, 22, [255, 255, 255], 0.82);
-      r.text(label, cx0 + 8, cy0 + 4, 2, INK);
+  if (focusCell) {
+    const tag = `ROI ${focusCell}`;
+    r.fillRect(4, mainTop + 4, r.textWidth(tag, 2) + 16, 26, [255, 255, 255], 0.85);
+    r.text(tag, 12, mainTop + 8, 2, INK);
+  } else {
+    // 3×3 cell grid and labels (a coarse locator; never a precision claim).
+    for (const k of [1, 2]) {
+      const x = Math.round((k / 3) * MAIN_SIZE);
+      const y = mainTop + Math.round((k / 3) * MAIN_SIZE);
+      r.line(x, mainTop, x, mainTop + MAIN_SIZE, [30, 30, 30], 2, 0.45);
+      r.line(0, y, MAIN_SIZE, y, [30, 30, 30], 2, 0.45);
+    }
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const label = 'ABC'[row]! + String(col + 1);
+        const cx0 = Math.round((col / 3) * MAIN_SIZE) + 4;
+        const cy0 = mainTop + Math.round((row / 3) * MAIN_SIZE) + 4;
+        const tw = (label.length * 6 - 1) * 2;
+        r.fillRect(cx0, cy0, tw + 16, 22, [255, 255, 255], 0.82);
+        r.text(label, cx0 + 8, cy0 + 4, 2, INK);
+      }
     }
   }
 
@@ -633,6 +712,6 @@ export function renderSectionPage(input: SectionPageInput): {
     width,
     height,
     sectionEmpty,
-    cells: ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'],
+    cells: focusCell ? [] : [...SECTION_CELLS],
   };
 }

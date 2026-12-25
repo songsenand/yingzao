@@ -22,7 +22,7 @@ export const CAD_TOOL_GROUPS: Record<CadToolGroup, readonly string[]> = {
   // truth: numbers + coordinates, neither gates nor points
   instrument: [
     'generate_part', 'create_part', 'import_part', 'library_part', 'merge_parts', 'set_datums', 'write_assembly', 'design_agreement', 'validate_assembly',
-    'render_part', 'render_section', 'render_assembly', 'measure', 'measure_part', 'measure_gap', 'measure_thickness', 'list_features',
+    'render_part', 'render_section', 'render_slice', 'render_assembly', 'measure', 'measure_part', 'measure_gap', 'measure_thickness', 'list_features',
     'measure_section', 'measure_angle', 'check_parts', 'recall_reference_image', 'attach_appearance', 'cad_inspect',
     'set_part_role', 'retire_part', 'check_appearance', 'project_info', 'list_versions', 'init_project', 'bind_project', 'run_python', 'python_runtime', 'set_project_kernel', 'retire_run', 'plan_paths', 'rename_part', 'revert_part_version', 'check_retention',
   ],
