@@ -218,7 +218,7 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
   `ctx.reflect.get('connection')` 取得（不声明 inject；headless 无该服务则整段跳过）。
   当前 53 条（`src/host/*.ts` 去重后的 path 数；含经 `latestFileRoute` / `partRoute` / `runFileRoute` helper 注册的 17 条），按用途分七类：
   - **产物浏览**：`/products`、`/manifest`、`/run`、`/run/frame`、`/run/report`、`/run/attention`、`/run/trajectory`、`/run/field`、`/run/stl`、`/run/image`、`/run/fluid-manifest`、`/stl`、`/file`、`/unregistered`、`/projects`、`/attention`；旧版“最新一份”别名 `/assembly`、`/physics`、`/motion`、`/fluid`、`/physics/trajectory`、`/motion/trajectory`、`/fluid/manifest`、`/fluid/wall`、`/physics/stl`、`/motion/stl`
-  - **会话与注意力**：`/binding`（会话绑定到哪个语料，`@` 组据此取零件）、`/attention-pins`（+ `/attention-pins/spend`）
+  - **会话与注意力**：`/binding`（会话绑定到哪个语料，面板默认跟随用；`@` 菜单不取它）、`/attention-pins`（+ `/attention-pins/spend`）
   - **交付与审查**：`/deliver/state`、`/deliver/audit`、`/review/queue`、`/review/status`、`/review/approve`
   - **导出与导入**：`/export`（单版本）、`/project/export`（整项目：ZIP / 装配 STL）、`/import`
   - **人工发起**（三发起路径②）：`/physics/run`、`/motion/run`、`/fluid/run`、`/fluid/frame`、`/fluid/job`（+ `/fluid/job/cancel`）、`/assembly/run`、`/check/rerun`、`/jobs`（+ `/jobs/one`、`/jobs/compile`、`/jobs/cancel`）
@@ -1266,9 +1266,9 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 - **拒绝**：存储 id（`p003`/`v010`/`r044`）、下划线/驼峰（`hook_body`/`barrelFront`）、过程词（`测试/临时/最终/副本/未命名/test/tmp/final/copy`）、版本后缀（`齿轮 v2`）、请求句（`做一个底座`）、纯数字/纯符号、`part1` 这类占位。
 - **校验点**：`cad_part` 的 `create`/`rename`、`generate`/`import`/`merge` 声明的 `part`、`library` 的默认名（改为 `<spec> <familyName>`，不再用 `iso4762.M5x16`）。不合规**拒绝并给建议**（`测试-凳面` → `凳面`，`hook_body` → `hook body`）。底层 store 保持宽松，迁移/旧语料仍可读。
 - **旧名不回写**：新规范只拦新声明；已有语料用 `cad_part`（`rename`）修。改名保留 `pNNN`，版本/运行/装配节点仍指向它；**历史运行标题与契约节点名不改**——它们记录的是当时的名字，改它等于改证据。
-- **聊天显示**：消息里的 `@pNNN` 由 `conversation.user.text.node` 渲染成零件名（`title` 保留原始 token，未知 id 或路由失败回落原 token）。菜单行本来就显示 name；这一步让已发送的消息也读得懂。
+- **聊天显示**：消息里的 `@pNNN` 由 `conversation.user.text.node` 渲染成零件名（`title` 保留原始 token，未知 id 或路由失败回落原 token）。**2026-12-25 更新**：显示扩为说明属性的可读标签（`零件「凳面」· 最新 v003`），并新增 `@rNNN` 装配体运行引用（`装配体「…」· 通过 · summary`）；`@` 菜单只在营造模式出现，且只列会话当前工作目录的语料，不再取会话绑定或面板项目（详见 `docs/DECISION-LOG.md` 2026-12-25）。
 
-**依据**：`accept-part-name`（校验器 + 工具门 + 改名 + 库默认名）、`accept-part-mention`（`@pNNN` 规则与 `resolveName`）；`tsc` 无输出。**非目标**：不迁移 `examples/` 的旧英文名（`hook_body` 等仍按历史保留），不把颜色/材料塞进名字，不做自动改名。
+**依据**：`accept-part-name`（校验器 + 工具门 + 改名 + 库默认名）、`accept-part-mention`（`@pNNN`/`@rNNN` 规则、可读标签、范围与 `resolveLabel`）；`tsc` 无输出。**非目标**：不迁移 `examples/` 的旧英文名（`hook_body` 等仍按历史保留），不把颜色/材料塞进名字，不做自动改名。
 
 
 **版式收口（同日追问：把零件、记录、跟随最新放一行）**：零件与记录的选择器合并成一行，去掉两个文字标签，跟随按钮缩成 `●`/`○` 图标（语义进 tooltip），零件选项只留 `名字 · N版`（验证次数与名字来源进 tooltip）。**两个下拉等宽**（`flex:1 1 0`）——零件与它的记录是同一层级的两种选择，不该由内容长度决定谁占宽；零件名短时空出的宽度归记录，320px 下两者各 ≈118px。理由：省下的竖向空间归视口（当时视口是 `aspect-ratio:1` 的方框、宽度定高，见下方 v2.14b 的修正——**"突出视图"靠减 chrome，不靠改方框**）。截断顺序也设计过：记录标签把可识别信息放前面（`v030 · 最新 · 09-28…`），窄到 320px 也只截掉描述，不会截成 `v030 · 版4` 这种歧义串。实测见 `docs/images/design/row-{320,380,520}.png`。

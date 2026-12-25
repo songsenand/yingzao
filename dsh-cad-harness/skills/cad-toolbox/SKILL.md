@@ -52,14 +52,22 @@ Attention act: `cad_deliver` (`invite`) pins ONE version for the human's eyes wi
 
 Delivery acts: `cad_deliver` (`present`) takes `{versionId, format}`, generates the file through the gate and hands it to the user; `cad_deliver` (`defer`) says "not delivering yet" for the current revision and stops the reminder. Core `present` of a CAD path is rejected unless it is the plugin's one-shot handoff. A single-version export of a version outside the current assembly is unverified: it needs confirm and carries the unverified mark. The gate is on the artifact: a blocked design cannot be presented or exported; `warnings` travel with a ready delivery and are recorded, but `difficult` is not a separate state. The panel shows undelivered / deferred / escalated.
 
-## Part mentions in the chat box
+## Part and assembly mentions in the chat box
 
-A user message may carry `@pNNN` (for example `@p003`). It is a **part reference**, not a file path and not a version.
-The `@` menu lists the parts of the corpus THIS CONVERSATION is bound to (`cad_session bind`), so a session bound to a
-sub-project sees that sub-project's ids — resolve `@pNNN` in that same corpus (the bound project root), and through
+A user message may carry `@pNNN` (for example `@p003`) or `@rNNN` (for example `@r012`). The `@` menu exists only in
+营造模式 (`cad` preset), lists only the objects of the session's CURRENT WORKING DIRECTORY corpus (never a bound
+sub-project or another project browsed in the panel), and shows readable labels for humans; the token sent to the model
+is still the stable id.
+
+`@pNNN` is a **part reference**, not a file path and not a version. Resolve it in the current working directory's
 `cad-data/manifest.json` — the version whose `partId` is `pNNN` with the newest `timestamp` — then read
-`cad-data/versions/<versionId>/model.scad` if you need the geometry. The panel's `@` menu inserts one per part and always
-points at the head, so a message that names a version explicitly means the human picked history on purpose.
+`cad-data/versions/<versionId>/model.scad` if you need the geometry. The menu always points at the head version, so a
+message that names a version explicitly means the human picked history on purpose.
+
+`@rNNN` is an **assembly run reference** (`kind: "assembly"`, e.g. a `cad_assembly check` run): resolve it in that
+same corpus's run store (`cad-data/runs/rNNN/run.json` or the run listing), not as a part or version. Its visible label
+states the assembly subject, verdict and summary (e.g. `装配体「装配间隙 · 底座 + 立板」· 通过 · …`). Clicking either
+kind of reference opens that part or assembly run in the panel.
 
 ## Project selection
 

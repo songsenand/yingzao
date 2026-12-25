@@ -1,36 +1,49 @@
-// The `@` menu's third group: one row per PART, resolved to its head version.
+// The `@` menu's CAD groups: live parts and assembly runs from the session's
+// CURRENT WORKING DIRECTORY corpus, only inside the Yingzao (`cad`) preset.
 //
-// WHY A ROW PER PART, NOT PER VERSION. The human's unit of work is the part
+// WHY CWD, NOT THE SESSION BINDING. A CAD session may be bound to a sub-project
+// for tool writes, and the panel may browse another discovered project. The
+// composer's `@` menu is the human's file-local picker: it lists only the
+// current working directory (2026-12-25 user fix). The binding stays a
+// tool-side fact; the menu never follows it or the panel's view.
+//
+// WHY PRESET-SCOPED. `@` sources are registered globally in DSH's trigger
+// pipeline. Another preset's conversation must not see CAD part/assembly rows
+// at all, so every hook checks the session's live `agentPreset` projection and
+// answers empty unless it is `cad`.
+//
+// WHY ROW PER LIVE PART / ASSEMBLY RUN. The human's unit of work is the part
 // ("测试-凳腿"), the agent's unit is the artifact. A row per version would make
 // every message carry `v010` — a revision pinned by accident, and stale the
-// moment the part is regenerated. The row names the part and shows its head
-// version as a hint; the reference itself stays a pointer to the part.
+// moment the part is regenerated. Assemblies are the panel's `装配体` runs
+// (`kind: "assembly"`): one row per run, named by its subject and summarised by
+// its status/metrics.
 //
-// WHY PLAIN TEXT, NOT A COMPOSER CHIP. DSH's reference chips own exactly three
-// appearances (file / folder / session); dressing a part as a file would claim
-// the file icon for something that is not a file. Instead this source inserts
-// `@pNNN` text and declares a lexicon: DSH's text-ref layer styles an
-// exactly-matching `@name` token with no icon, and a click on it routes back to
-// this source's `openReference` (see ui-input-trigger's reference activation).
-//
-// WHY SESSION-SCOPED. `@` sources are global in the trigger pipeline, so
-// without a filter every conversation in every workspace would list THIS
-// project's parts. `candidates()` reads the session's own cwd and answers
-// nothing when that workspace has no CAD corpus: in a non-CAD conversation the
-// group does not exist at all (an empty source renders no header).
+// WHY A STRUCTURED CHIP WITH A STABLE REF TOKEN. The draft must show a readable
+// label describing the part/assembly (kind + name + head version, or assembly
+// subject + status + summary), never a bare `p003`/`r002`. The reference node
+// still serializes to the stable token `@pNNN` / `@rNNN` the model and tools
+// resolve against the same corpus; sent messages render the same readable
+// label through `conversation.user.text.node`. The raw token stays in the
+// hover title so the exact reference is never lost.
 //
 // WHY THE PANEL IS OPENED BY KIND + PARAMS. The CAD viewer is one sidebar tab
 // (the same one the "模型预览" button opens). `openTab(kind, { params })`
-// navigates that tab; the body reads `navigation.params` and selects the part.
-// No new tab type, no resource address, no host route.
+// navigates that tab; the body reads `navigation.params` and selects the part
+// or run. No new tab type, no resource address, no host route.
 
-import type { ProductsResponse } from '../shared/types.ts';
+import type { ProductsResponse, RunProduct } from '../shared/types.ts';
 import { coerceProducts } from '../shared/products-wire.ts';
 import { t } from './i18n.ts';
 import { requestPanelTarget } from './panel-target.ts';
-import { currentProject } from './project.ts';
 import React from 'react';
 import { T } from './tokens.ts';
+
+/** Every CAD reference chip is owned by this one source. */
+export const MENTION_SOURCE_NAME = 'cad-harness';
+
+/** The preset whose sessions may select CAD parts/assemblies from `@`. */
+export const CAD_PRESET_ID = 'cad';
 
 /** After DSH's own `@` source (files, then sessions: order 30). */
 const SOURCE_ORDER = 40;
@@ -43,14 +56,36 @@ export interface MentionPart {
   readonly head: string;
 }
 
+/** An assembly run (`kind: "assembly"`) as the menu offers it. */
+export interface MentionAssembly {
+  readonly id: string;
+  /** Human title, e.g. `装配间隙 · 底座 + 立板`. */
+  readonly title: string;
+  /** Run status: pass / fail / check. */
+  readonly status: string;
+  /** One-line metrics, e.g. `21 对 · 干涉 0 · 过紧 0`. */
+  readonly summary: string;
+  /** ISO timestamp of the run. */
+  readonly timestamp: string;
+}
+
+/** One reference id parsed from a token or chip (`p003` / `r012`). */
+export interface MentionRef {
+  readonly kind: 'part' | 'assembly';
+  readonly id: string;
+}
+
 /** One menu row, in the shape the trigger pipeline reads. */
 export interface PartMentionCandidate {
-  /** Identity: menu key, search key, and the pick payload. */
+  /** Human identity: menu title, search key, and the fallback label. */
   name: string;
-  /** Display title (the part's human name). */
-  label: string;
-  /** Right-aligned hint: which version this row currently points at. */
-  description: string;
+  /** Optional explicit title; absent = `name`. */
+  label?: string;
+  /** Right-aligned hint: version or assembly status/metrics. */
+  description?: string;
+  /** Section heading (`零件` / `装配体`), so both groups share one source. */
+  section?: string;
+  /** Pick payload (JSON: kind + id + readable label). */
   value: string;
 }
 
@@ -65,48 +100,63 @@ export interface PartMentionRequest {
   readonly signal: AbortSignal;
 }
 
+/** A reference insertion returned by `onPick`. */
+export interface MentionInsert {
+  readonly source: string;
+  readonly ref: string;
+  readonly label: string;
+  readonly clipboardText: string;
+}
+
+/** What a pick can return. */
+export type MentionPickOutcome =
+  | { readonly text: string; readonly continue?: boolean }
+  | { readonly insert: MentionInsert }
+  | undefined;
+
 export interface PartMentionDeps {
   /** cwd of the session that owns the composer; '' when the session is unknown. */
   cwdOf(sessionId: string): string;
-  /**
-   * The corpus this CONVERSATION is bound to (`cad_session bind`), else its cwd.
-   *
-   * Why not the cwd: a session can be bound to a sub-project, and the group must
-   * list THAT corpus's parts. The binding lives on the host, so this is async.
-   */
-  projectOf(sessionId: string): Promise<string>;
+  /** Session's live agent preset id (`cad` is Yingzao mode), or null when unknown. */
+  presetOf(sessionId: string): string | null;
   /** One workspace's products payload (read-only host route). */
   fetchParts(cwd: string): Promise<unknown>;
   /** Open the CAD tab on one part. The body resolves the head version itself. */
   openPart(target: { project: string; partId: string }): void;
+  /** Open the CAD tab on one assembly run. */
+  openRun(target: { project: string; runId: string }): void;
 }
 
 export interface PartMentionSource {
   readonly trigger: '@';
+  /** Stable owner name for reference chips (`cad-part-ref`). */
   readonly name: string;
   readonly order: number;
   readonly showGroupTitle: boolean;
+  readonly codec: {
+    clipboardText(ref: string): string;
+    serialize(ref: string, signal: AbortSignal): Promise<string>;
+  };
   warm(session: PartMentionSession): void;
   candidates(session: PartMentionSession, req: PartMentionRequest): Promise<readonly PartMentionCandidate[]>;
-  onPick(pick: { readonly candidate: { readonly name: string; readonly value?: string; readonly label?: string } }): { text: string };
+  onPick(pick: { readonly candidate: { readonly name: string; readonly value?: string } }): MentionPickOutcome;
   lexicon(session: PartMentionSession): readonly string[] | undefined;
   subscribeLexicon(session: PartMentionSession, listener: () => void): () => void;
   openReference(session: PartMentionSession, reference: { readonly ref: string }): boolean;
   /**
-   * The human name behind a part id, for the chat renderer.
+   * The readable label behind a part or assembly id, for the chat renderer.
    *
-   * Reads the same cached products tree the menu uses; an unknown id or a
-   * corpus that cannot be read answers '' (the renderer falls back to the raw
-   * token). Never throws: a message must render even when the host route is down.
+   * Reads the same cached corpus the menu uses; an unknown id, a non-CAD
+   * session or a corpus that cannot be read answers '' (the renderer falls back
+   * to the raw token). Never throws: a message must render even when the host
+   * route is down.
    */
-  resolveName(session: PartMentionSession, partId: string): Promise<string>;
+  resolveLabel(session: PartMentionSession, id: string): Promise<string>;
 }
 
 /** How long a good read is reused; a menu keystroke must not refetch the tree. */
 const TTL_READY = 15_000;
 /** A failed read retries sooner: the host may just have restarted. */
-const TTL_SESSION = 10_000;
-/** Failure TTL */
 const TTL_FAILED = 3_000;
 
 /**
@@ -137,6 +187,52 @@ export function mentionPartsOf(payload: unknown): readonly MentionPart[] {
   return out;
 }
 
+/** Human title of one run (same convention as the panel's `runTitle`). */
+export function mentionAssemblyTitle(run: Pick<RunProduct, 'id' | 'title' | 'displayTitle'>): string {
+  return (run.displayTitle ?? run.title ?? '').replace(/\s*·\s*undefined\b/g, '').trim() || run.id;
+}
+
+/**
+ * Fold a products payload into one row per live assembly run.
+ *
+ * Both the compact wire (`runs[]`) and the inflated tree (`scene` +
+ * `parts[].runs`) carry the same records; de-duplicate by id. Retired runs and
+ * other run kinds (motion/contract/check) are not assemblies.
+ *
+ * @param payload - wire or inflated `/api/cad/products` body.
+ * @returns the assembly runs in newest-first order.
+ */
+export function mentionAssembliesOf(payload: unknown): readonly MentionAssembly[] {
+  let tree: ProductsResponse | null = null;
+  try {
+    tree = coerceProducts(payload);
+  } catch {
+    tree = null;
+  }
+  const runs = new Map<string, RunProduct>();
+  const add = (value: unknown): void => {
+    const run = value as Partial<RunProduct> | null | undefined;
+    if (!run || typeof run.id !== 'string' || !run.id || runs.has(run.id)) return;
+    runs.set(run.id, run as RunProduct);
+  };
+  const raw = payload as { runs?: unknown } | null;
+  if (Array.isArray(raw?.runs)) for (const run of raw.runs) add(run);
+  if (tree) {
+    for (const run of tree.scene ?? []) add(run);
+    for (const part of tree.parts ?? []) for (const run of part.runs ?? []) add(run);
+  }
+  return [...runs.values()]
+    .filter((run) => run.kind === 'assembly' && !(run as RunProduct & { retiredAt?: string }).retiredAt)
+    .sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0))
+    .map((run) => ({
+      id: run.id,
+      title: mentionAssemblyTitle(run),
+      status: typeof run.status === 'string' ? run.status : '',
+      summary: typeof run.summary === 'string' ? run.summary : '',
+      timestamp: typeof run.timestamp === 'string' ? run.timestamp : '',
+    }));
+}
+
 /**
  * The project root a products payload names, when it echoes one.
  *
@@ -152,7 +248,7 @@ export function projectOf(payload: unknown): string {
 }
 
 /**
- * Filter rows by the typed query: id or name, case-insensitive substring.
+ * Filter part rows by the typed query: id or name, case-insensitive substring.
  *
  * @param parts - one row per part.
  * @param query - text between `@` and the caret.
@@ -166,74 +262,148 @@ export function matchMentionParts(parts: readonly MentionPart[], query: string):
 }
 
 /**
- * Build one menu row.
+ * Filter assembly rows by the typed query: id, title or summary.
  *
- * The title is the human name and the id rides along as the alias the pipeline
- * prints beside it, so the row reads `测试-凳腿 p003` — both units of work in
- * one line.
+ * @param assemblies - one row per assembly run.
+ * @param query - text between `@` and the caret.
+ * @returns the matching rows in their original order.
+ */
+export function matchMentionAssemblies(
+  assemblies: readonly MentionAssembly[],
+  query: string,
+): readonly MentionAssembly[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return assemblies;
+  return assemblies.filter((run) =>
+    run.id.toLowerCase().includes(needle)
+    || run.title.toLowerCase().includes(needle)
+    || run.summary.toLowerCase().includes(needle));
+}
+
+/** Human status word for an assembly run (UI glossary keys). */
+export function mentionStatus(status: string): string {
+  if (status === 'pass') return t('ui.verdict.pass');
+  if (status === 'fail') return t('ui.verdict.fail');
+  if (status === 'check') return t('ui.verdict.check');
+  return status;
+}
+
+/** The readable label example: `零件「凳面」· 最新 v003`. */
+export function partLabel(part: Pick<MentionPart, 'name' | 'head'>): string {
+  return t('mention.partLabel', { name: part.name, version: part.head });
+}
+
+/** The readable label example: `装配体「装配间隙 · …」· 通过 · 21 对 …`. */
+export function assemblyLabel(assembly: MentionAssembly): string {
+  const base = t('mention.assemblyLabel', {
+    title: assembly.title,
+    status: mentionStatus(assembly.status),
+  });
+  return assembly.summary ? `${base} · ${assembly.summary}` : base;
+}
+
+/** Parse a token (`@p003`, `p003`, `@r012`, `r012`) into a reference. */
+export function parseMentionRef(text: string): MentionRef | null {
+  const raw = typeof text === 'string' ? text.trim() : '';
+  const token = raw.startsWith('@') ? raw.slice(1) : raw;
+  if (/^p\d{3,}$/.test(token)) return { kind: 'part', id: token };
+  if (/^r\d{3,}$/.test(token)) return { kind: 'assembly', id: token };
+  return null;
+}
+
+/** The stable token serialized to the model for one reference. */
+export function referenceToken(kind: MentionRef['kind'], id: string): string {
+  return `@${id}`;
+}
+
+/** The part id inside a clicked `@pNNN` token, or '' when the text is not one. */
+export function partIdOf(text: string): string {
+  const ref = parseMentionRef(text);
+  return ref?.kind === 'part' ? ref.id : '';
+}
+
+/** The assembly run id inside a clicked `@rNNN` token, or '' when it is not one. */
+export function assemblyIdOf(text: string): string {
+  const ref = parseMentionRef(text);
+  return ref?.kind === 'assembly' ? ref.id : '';
+}
+
+/** Pick payload carried in `candidate.value`. */
+function makeCandidateValue(kind: MentionRef['kind'], id: string, label: string): string {
+  return JSON.stringify({ kind, id, label });
+}
+
+function parseCandidateValue(value: string | undefined): { kind: MentionRef['kind']; id: string; label: string } | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const parsed = JSON.parse(value) as { kind?: unknown; id?: unknown; label?: unknown };
+    if ((parsed?.kind === 'part' || parsed?.kind === 'assembly')
+      && typeof parsed.id === 'string' && parsed.id
+      && typeof parsed.label === 'string' && parsed.label) {
+      return { kind: parsed.kind, id: parsed.id, label: parsed.label };
+    }
+  } catch { /* not our JSON */ }
+  return null;
+}
+
+/**
+ * Build one part menu row.
+ *
+ * The title is the human name and the description is the head version; neither
+ * prints the store id. The pick value carries the kinds + id + full label.
  *
  * @param part - the part to offer.
  * @returns the row in trigger-candidate shape.
  */
 export function mentionRow(part: MentionPart): PartMentionCandidate {
   return {
-    name: part.id,
-    label: part.name,
+    name: part.name,
     description: t('mention.latest', { version: part.head }),
-    value: part.id,
+    section: t('mention.sourceName'),
+    value: makeCandidateValue('part', part.id, partLabel(part)),
   };
 }
 
 /**
- * What a pick inserts: `@p003` plus one trailing space for the next word.
+ * Build one assembly menu row.
  *
- * DELIBERATELY NO NAME. DSH scans a text reference as `@` + `[\w-]+`: a space —
- * or any CJK character — ends the token, so `@p003 两 个 词` renders as one
- * styled token plus stray plain text. The name therefore lives in the menu row
- * and the panel, where it is free-form; the draft keeps the stable identity.
+ * The title is the run subject (what the assembly check covers) and the
+ * description states the verdict and measured outcome; the run id is carried
+ * only in the opaque pick value.
  *
- * @param id - part id.
- * @returns the draft text.
+ * @param assembly - the assembly run to offer.
+ * @returns the row in trigger-candidate shape.
  */
-export function mentionText(id: string): string {
-  return `@${id} `;
+export function assemblyRow(assembly: MentionAssembly): PartMentionCandidate {
+  const status = mentionStatus(assembly.status);
+  const description = [status, assembly.summary].filter(Boolean).join(' · ');
+  return {
+    name: assembly.title,
+    ...(description ? { description } : {}),
+    section: t('mention.assemblySourceName'),
+    value: makeCandidateValue('assembly', assembly.id, assemblyLabel(assembly)),
+  };
 }
 
 /**
- * The part id inside a clicked `@pNNN` token, or '' when the text is not one.
- *
- * Deliberately narrow: the lexicon already guarantees `p003` is a part, and a
- * broad parser would claim file tokens that merely start with `@`.
- *
- * @param text - the clicked token, e.g. `@p003`.
- * @returns the id, or ''.
- */
-export function partIdOf(text: string): string {
-  const match = /^@(\S+)/.exec(typeof text === 'string' ? text : '');
-  return match ? match[1] : '';
-}
-
-/**
- * Assemble the source. Split from `installPartMention` so the cache, the hide
- * rule, the pick text and the click path can be exercised with fake deps (see
+ * Assemble the source. Split from `installPartMention` so the cache, the scope
+ * rules, the labels and the click path can be exercised with fake deps (see
  * scripts/accept-part-mention.mjs).
  *
- * @param deps - cwd lookup, the products read, and the panel open.
+ * @param deps - cwd/preset lookup, the products read, and panel open.
  * @returns the trigger source.
  */
-export function createPartMentionSource(deps: PartMentionDeps): PartMentionSource {
+export function createMentionSource(deps: PartMentionDeps): PartMentionSource {
   interface Entry {
     readonly at: number;
     readonly ok: boolean;
     /** Resolved corpus root; the panel must address this, not the session cwd. */
     readonly project: string;
     readonly parts: readonly MentionPart[];
+    readonly assemblies: readonly MentionAssembly[];
   }
   const settled = new Map<string, Entry>();
   const inflight = new Map<string, Promise<Entry>>();
-  /** Session → its corpus + when we learned it (a re-bind must be picked up). */
-  const projects = new Map<string, { at: number; cwd: string }>();
-  const resolving = new Map<string, Promise<string>>();
   const listeners = new Set<() => void>();
 
   const alive = (entry: Entry): boolean =>
@@ -245,36 +415,12 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
     }
   };
 
-  const projectNow = (session: PartMentionSession): string => {
-    const hit = projects.get(session.sessionId);
-    return hit && Date.now() - hit.at < TTL_SESSION ? hit.cwd : '';
+  const cwdOf = (session: PartMentionSession): string => {
+    try { return deps.cwdOf(session.sessionId) || ''; } catch { return ''; }
   };
 
-  /**
-   * Resolve (and cache) the corpus this session is bound to.
-   *
-   * The binding is what the agent bound the conversation to; the cwd is only the
-   * fallback for sessions that never bound one. A re-bind lands within
-   * `TTL_SESSION` because a cached answer expires instead of living forever.
-   */
-  const resolveProject = (session: PartMentionSession): Promise<string> => {
-    const hit = projects.get(session.sessionId);
-    if (hit && Date.now() - hit.at < TTL_SESSION) return Promise.resolve(hit.cwd);
-    const running = resolving.get(session.sessionId);
-    if (running) return running;
-    const fallback = ((): string => { try { return deps.cwdOf(session.sessionId) || ''; } catch { return ''; } })();
-    const request = Promise.resolve()
-      .then(() => deps.projectOf(session.sessionId))
-      .catch(() => fallback)
-      .then((value) => {
-        const cwd = typeof value === 'string' && value ? value : fallback;
-        projects.set(session.sessionId, { at: Date.now(), cwd });
-        notify();
-        return cwd;
-      })
-      .finally(() => { resolving.delete(session.sessionId); });
-    resolving.set(session.sessionId, request);
-    return request;
+  const allowed = (session: PartMentionSession): boolean => {
+    try { return deps.presetOf(session.sessionId) === CAD_PRESET_ID; } catch { return false; }
   };
 
   /** One read per cwd per TTL, shared by every session looking at that corpus. */
@@ -290,13 +436,14 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
           ok: true,
           project: projectOf(payload) || cwd,
           parts: mentionPartsOf(payload),
+          assemblies: mentionAssembliesOf(payload),
         };
         settled.set(cwd, entry);
         return entry;
       }, () => {
         // A route that is down or older than this build is not an error row:
-        // the group simply stays absent, and the retry is the next keystroke.
-        const entry: Entry = { at: Date.now(), ok: false, project: cwd, parts: [] };
+        // the groups simply stay absent, and the retry is the next keystroke.
+        const entry: Entry = { at: Date.now(), ok: false, project: cwd, parts: [], assemblies: [] };
         settled.set(cwd, entry);
         return entry;
       })
@@ -308,92 +455,131 @@ export function createPartMentionSource(deps: PartMentionDeps): PartMentionSourc
     return request;
   };
 
+  const cached = (session: PartMentionSession): Entry | null => {
+    if (!allowed(session)) return null;
+    const cwd = cwdOf(session);
+    if (!cwd) return null;
+    const hit = settled.get(cwd);
+    return hit && alive(hit) ? hit : null;
+  };
+
+  const openEntry = (entry: Entry, ref: MentionRef): boolean => {
+    if (!entry.ok) return false;
+    if (ref.kind === 'part') {
+      if (!entry.parts.some((part) => part.id === ref.id)) return false;
+      deps.openPart({ project: entry.project, partId: ref.id });
+      return true;
+    }
+    if (!entry.assemblies.some((run) => run.id === ref.id)) return false;
+    deps.openRun({ project: entry.project, runId: ref.id });
+    return true;
+  };
+
+  const labelOf = (entry: Entry, ref: MentionRef): string => {
+    if (!entry.ok) return '';
+    if (ref.kind === 'part') {
+      const part = entry.parts.find((row) => row.id === ref.id);
+      return part ? partLabel(part) : '';
+    }
+    const assembly = entry.assemblies.find((row) => row.id === ref.id);
+    return assembly ? assemblyLabel(assembly) : '';
+  };
+
   return {
     trigger: '@',
-    // The trigger contract has no separate label field: the source `name` IS the
-    // group header, so it goes through the glossary like every other label.
-    name: t('mention.sourceName'),
+    // Stable owner name for chips; the visible section titles come from each
+    // row's `section` (`零件` / `装配体`) so localization cannot break a saved
+    // chip's source lookup.
+    name: MENTION_SOURCE_NAME,
     order: SOURCE_ORDER,
-    // The title row is what makes it read as a group of parts, not stray rows.
-    showGroupTitle: true,
+    // The section headings are what makes one source read as two groups.
+    showGroupTitle: false,
+    codec: {
+      clipboardText: (ref) => ref,
+      serialize: async (ref) => ref,
+    },
 
     warm(session: PartMentionSession): void {
-      void resolveProject(session).then((cwd) => { if (cwd) void load(cwd); });
+      if (!allowed(session)) return;
+      const cwd = cwdOf(session);
+      if (cwd) void load(cwd);
     },
 
     async candidates(session: PartMentionSession, req: PartMentionRequest): Promise<readonly PartMentionCandidate[]> {
-      const cwd = await resolveProject(session);
-      // No cwd = cannot name a corpus; no corpus = no rows (see module note).
+      if (!allowed(session)) return [];
+      const cwd = cwdOf(session);
+      // No cwd = cannot name a corpus; no corpus = no rows.
       if (!cwd) return [];
       const entry = await load(cwd);
-      if (req.signal.aborted) return [];
-      return matchMentionParts(entry.parts, req.query).map(mentionRow);
+      if (req.signal.aborted || !entry.ok) return [];
+      const parts = matchMentionParts(entry.parts, req.query).map(mentionRow);
+      const assemblies = matchMentionAssemblies(entry.assemblies, req.query).map(assemblyRow);
+      return [...parts, ...assemblies];
     },
 
-    onPick({ candidate }): { text: string } {
-      return { text: mentionText(candidate.value ?? candidate.name) };
+    onPick({ candidate }): MentionPickOutcome {
+      const value = parseCandidateValue(candidate?.value);
+      if (!value) return undefined;
+      return {
+        insert: {
+          source: MENTION_SOURCE_NAME,
+          ref: referenceToken(value.kind, value.id),
+          label: value.label,
+          clipboardText: `@${value.label}`,
+        },
+      };
     },
 
     lexicon(session: PartMentionSession): readonly string[] | undefined {
-      const cwd = projectNow(session);
-      const entry = cwd ? settled.get(cwd) : undefined;
+      if (!allowed(session)) return [];
+      const cwd = cwdOf(session);
+      if (!cwd) return [];
+      const entry = settled.get(cwd);
       // Undefined = not read yet: no decoration, never a fetch (render path).
       if (!entry) return undefined;
-      return entry.ok ? entry.parts.map((part) => part.id) : [];
+      if (!entry.ok) return [];
+      return [...entry.parts.map((part) => part.id), ...entry.assemblies.map((run) => run.id)];
     },
 
     subscribeLexicon(_session: PartMentionSession, listener: () => void): () => void {
-      // Not keyed by corpus: the corpus may only resolve after the subscribe, and
-      // a re-bind must wake the decoration too. There are one or two composers.
+      // Not keyed by corpus: the corpus may only load after the subscribe, and
+      // a cwd/preset change must wake the decoration too. There are one or two
+      // composers.
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
 
     /**
-     * A click on the draft's `@p003` token: open the CAD tab on that part.
+     * A click on a chip or a draft's `@p003` / `@r012` token: open the CAD tab
+     * on that part or assembly run.
      *
-     * The click can arrive before the first read (a session opened on a warm
-     * cache gets it instantly; a cold one must not silently swallow the
-     * gesture), so a cold cache loads first and opens only if the part is real.
+     * The click can arrive before the first read, so a cold cache loads first
+     * and opens only if the record is real.
      *
      * @param session - the session owning the composer.
-     * @param reference - the clicked token text, e.g. `@p003`.
+     * @param reference - the clicked reference (`@p003`, `p003`, `@r012`, …).
      * @returns whether this source claims the gesture.
      */
     openReference(session: PartMentionSession, reference: { readonly ref: string }): boolean {
-      const id = partIdOf(reference?.ref ?? '');
-      if (!id) return false;
-      const open = (entry: Entry): void => {
-        if (!entry.parts.some((part) => part.id === id)) return;
-        deps.openPart({ project: entry.project, partId: id });
-      };
-      const cached = projectNow(session);
-      if (cached) {
-        const hit = settled.get(cached);
-        if (hit && alive(hit)) {
-          if (!hit.parts.some((part) => part.id === id)) return false;
-          open(hit);
-          return true;
-        }
-        void load(cached).then(open, () => { /* nothing to open */ });
-        return true;
-      }
-      // Cold: without any workspace this session has no corpus to claim.
-      let fallback = '';
-      try { fallback = deps.cwdOf(session.sessionId) || ''; } catch { fallback = ''; }
-      if (!fallback) return false;
-      void resolveProject(session)
-        .then((cwd) => (cwd ? load(cwd).then(open) : undefined))
-        .catch(() => { /* nothing to open */ });
+      const ref = parseMentionRef(reference?.ref ?? '');
+      if (!ref || !allowed(session)) return false;
+      const cwd = cwdOf(session);
+      if (!cwd) return false;
+      const hit = cached(session);
+      if (hit) return openEntry(hit, ref);
+      void load(cwd).then((entry) => { openEntry(entry, ref); }, () => { /* nothing to open */ });
       return true;
     },
 
-    async resolveName(session: PartMentionSession, partId: string): Promise<string> {
+    async resolveLabel(session: PartMentionSession, id: string): Promise<string> {
       try {
-        const cwd = await resolveProject(session);
+        if (!allowed(session)) return '';
+        const ref = parseMentionRef(id);
+        if (!ref) return '';
+        const cwd = cwdOf(session);
         if (!cwd) return '';
         const entry = await load(cwd);
-        return entry.parts.find((part) => part.id === partId)?.name ?? '';
+        return labelOf(entry, ref);
       } catch {
         return '';
       }
@@ -424,48 +610,26 @@ function sessionCwd(ctx: any, sessionId: string): string {
 }
 
 /**
- * The corpus this conversation is bound to (`cad_session bind`), else its cwd.
+ * The live agent preset of one session from the sessions list snapshot.
  *
- * MUST be the binding, not the cwd: a conversation can be bound to a sub-project
- * and the `@` group has to list that sub-project's parts (2026-12-04 report).
+ * Mirrors `currentSessionPreset` in project.ts: the `agentPreset` projection is
+ * authoritative (it advances when a blank session switches preset); an unknown
+ * session or preset yields null, which never counts as Yingzao mode.
  *
- * @param ctx - the injected scope (sessions list for the cwd fallback).
- * @param sessionId - the session owning the composer.
- * @returns the bound project root, or the cwd when nothing is bound (or the
- *   host predates the binding route).
+ * @param ctx - the injected scope.
+ * @param sessionId - the session that owns the composer.
+ * @returns the preset id, or null when unknown.
  */
-async function sessionProject(ctx: any, sessionId: string): Promise<string> {
-  const cwd = sessionCwd(ctx, sessionId);
-  const panel = currentProject();
-  let resolved = '';
-  let source = 'cwd';
+function sessionPreset(ctx: any, sessionId: string): string | null {
   try {
-    const response = await fetch(`/api/cad/binding?session=${encodeURIComponent(sessionId)}`, {
-      headers: { accept: 'application/json' },
-    });
-    if (response.ok) {
-      const data = await response.json();
-      const root = typeof data?.projectRoot === 'string' ? data.projectRoot.trim() : '';
-      if (root) {
-        resolved = root;
-        source = 'binding';
-      }
-    } else {
-      source = `binding-route-${response.status}`;
-    }
+    const list = ctx.sessions?.list?.getSnapshot?.()
+      ?? ctx.sessions?.list?.get?.()
+      ?? ctx.sessions?.list?.value;
+    const value = list?.byId?.[sessionId]?.projectionValues?.agentPreset;
+    return typeof value === 'string' && value ? value : null;
   } catch {
-    source = 'binding-route-down';
+    return null;
   }
-  // A host that predates the binding route cannot answer "which corpus is this
-  // conversation bound to"; the panel's own selection is the next best answer
-  // (in a CAD conversation the human is looking at exactly that corpus).
-  if (!resolved && panel) {
-    resolved = panel;
-    source = 'panel';
-  }
-  if (!resolved) resolved = cwd;
-  console.info('[cad-harness] mention corpus', source, resolved);
-  return resolved;
 }
 
 /** Read one workspace's products tree. Same route the panel polls. */
@@ -477,16 +641,16 @@ async function fetchProducts(cwd: string): Promise<unknown> {
   return response.json();
 }
 
-/** The user-text rule id and the slot key that renders it. */
+/** The user-text rule id and the slot key that renders part references. */
 export const PART_REFERENCE_RULE_ID = 'cad-part';
+/** The user-text rule id and the slot key that renders assembly references. */
+export const ASSEMBLY_REFERENCE_RULE_ID = 'cad-assembly';
 
 /**
  * Match `@pNNN` in a sent message and hand the id to the part renderer.
  *
- * The token grammar is DSH's: `@` + `[\w-]+`, so the draft can only carry the
- * stable id (see `mentionText`). The NAME is resolved at render time, which is
- * why this rule exists at all: without it a message keeps saying `@p003` long
- * after the menu and the panel started saying `凳面`.
+ * The token grammar is DSH's: `@` + `[\w-]+`. The visible label is resolved at
+ * render time from the current corpus; the raw token stays in the hover title.
  *
  * `@pNNN` is deliberately narrow. It must not claim a file token that merely
  * starts with `@`, and a bare `@p003abc` is not one of ours.
@@ -515,43 +679,54 @@ export function partReferenceRule(): {
   };
 }
 
-/** Props the slot hands the renderer (see `conversation.user.text.node`). */
-export interface PartReferenceProps {
-  node: { data: { partId: string } };
-  raw: string;
-  interactive?: boolean;
-  resolveName?: (partId: string) => Promise<string>;
-  openPart?: (partId: string) => void;
+/**
+ * Match `@rNNN` in a sent message and hand the id to the assembly renderer.
+ *
+ * Same narrow boundary as parts: a run id is not a file token and must not be
+ * claimed inside a word or path.
+ */
+export function assemblyReferenceRule(): {
+  id: string;
+  order: number;
+  match(text: string, from: number): { id: string; start: number; end: number; data: { runId: string } } | undefined;
+} {
+  return {
+    id: ASSEMBLY_REFERENCE_RULE_ID,
+    order: 30,
+    match(text: string, from: number) {
+      const token = /(?<![\w/])@(r\d{3,})\b/g;
+      token.lastIndex = from;
+      const hit = token.exec(text);
+      if (!hit) return undefined;
+      return {
+        id: ASSEMBLY_REFERENCE_RULE_ID,
+        start: hit.index,
+        end: hit.index + hit[0].length,
+        data: { runId: hit[1]! },
+      };
+    },
+  };
 }
 
-/**
- * Render one `@pNNN` as the part's human name.
- *
- * The raw token is kept in `title`, so hovering still shows the exact reference
- * that will be sent. Until the products read answers — or when it cannot — the
- * raw token is shown unchanged; a message must never disappear because a host
- * route is down. No chip primitive is imported on purpose: this is a label, and
- * a plain span keeps the plugin's client bundle free of a UI package it does not
- * otherwise depend on.
- */
-export function PartReference({ node, raw, interactive, resolveName, openPart }: PartReferenceProps) {
-  const partId = node?.data?.partId ?? '';
-  const [name, setName] = React.useState('');
-  React.useEffect(() => {
-    let alive = true;
-    if (!partId || !resolveName) return () => { alive = false; };
-    resolveName(partId)
-      .then((value) => { if (alive) setName(value); })
-      .catch(() => { /* the raw token is the fallback */ });
-    return () => { alive = false; };
-  }, [partId, resolveName]);
-  const label = name || raw;
-  const title = name ? `${name} (${raw})` : raw;
-  const open = interactive && name && openPart ? () => openPart(partId) : undefined;
+/** Shared span presentation for a resolved part/assembly reference. */
+function ReferenceSpan({
+  raw, label, open, dataAttr, refId,
+}: {
+  readonly raw: string;
+  readonly label: string;
+  readonly open?: () => void;
+  readonly dataAttr: string;
+  readonly refId: string;
+}) {
+  const text = label || raw;
+  const title = label ? `${label} (${raw})` : raw;
+  // Unresolved, unknown, non-CAD, or host-down references stay plain text
+  // until a readable label exists; never dress a bare token as a chip.
+  if (!label) return React.createElement('span', { title }, text);
   return React.createElement('span', {
     title,
     onClick: open,
-    'data-cad-part-ref': partId || undefined,
+    [dataAttr]: refId || undefined,
     style: {
       display: 'inline-flex',
       alignItems: 'center',
@@ -563,11 +738,70 @@ export function PartReference({ node, raw, interactive, resolveName, openPart }:
       cursor: open ? 'pointer' : 'default',
       whiteSpace: 'nowrap',
     },
-  }, label);
+  }, text);
+}
+
+/** Props the slot hands the part renderer (`conversation.user.text.node`). */
+export interface PartReferenceProps {
+  node: { data: { partId: string } };
+  raw: string;
+  interactive?: boolean;
+  resolveLabel?: (partId: string) => Promise<string>;
+  openPart?: (partId: string) => void;
 }
 
 /**
- * Register the group in the client `@` pipeline.
+ * Render one `@pNNN` as the part's readable label (`零件「凳面」· 最新 v003`).
+ *
+ * Until the products read answers — or when it cannot — the raw token is shown
+ * unchanged; a message must never disappear because a host route is down.
+ */
+export function PartReference({ node, raw, interactive, resolveLabel, openPart }: PartReferenceProps) {
+  const partId = node?.data?.partId ?? '';
+  const [label, setLabel] = React.useState('');
+  React.useEffect(() => {
+    let alive = true;
+    if (!partId || !resolveLabel) return () => { alive = false; };
+    resolveLabel(partId)
+      .then((value) => { if (alive) setLabel(value); })
+      .catch(() => { /* the raw token is the fallback */ });
+    return () => { alive = false; };
+  }, [partId, resolveLabel]);
+  const open = interactive && label && openPart ? () => openPart(partId) : undefined;
+  return ReferenceSpan({ raw, label, open, dataAttr: 'data-cad-part-ref', refId: partId });
+}
+
+/** Props the slot hands the assembly renderer (`conversation.user.text.node`). */
+export interface AssemblyReferenceProps {
+  node: { data: { runId: string } };
+  raw: string;
+  interactive?: boolean;
+  resolveLabel?: (runId: string) => Promise<string>;
+  openRun?: (runId: string) => void;
+}
+
+/**
+ * Render one `@rNNN` as the assembly run's readable label
+ * (`装配体「装配间隙 · …」· 通过 · …`), with the same raw fallback as parts.
+ */
+export function AssemblyReference({ node, raw, interactive, resolveLabel, openRun }: AssemblyReferenceProps) {
+  const runId = node?.data?.runId ?? '';
+  const [label, setLabel] = React.useState('');
+  React.useEffect(() => {
+    let alive = true;
+    if (!runId || !resolveLabel) return () => { alive = false; };
+    resolveLabel(runId)
+      .then((value) => { if (alive) setLabel(value); })
+      .catch(() => { /* the raw token is the fallback */ });
+    return () => { alive = false; };
+  }, [runId, resolveLabel]);
+  const open = interactive && label && openRun ? () => openRun(runId) : undefined;
+  return ReferenceSpan({ raw, label, open, dataAttr: 'data-cad-run-ref', refId: runId });
+}
+
+/**
+ * Register the `@` source and the sent-message renderers in the client
+ * pipeline.
  *
  * Injected on `inputTriggers` rather than added to the plugin's required list:
  * this source is an addition to the panel, and a host without the trigger
@@ -578,9 +812,9 @@ export function PartReference({ node, raw, interactive, resolveName, openPart }:
  */
 export function installPartMention(ctx: any, options: { tabKind: string }): void {
   ctx.inject(['inputTriggers', 'sidebarRight'], (scope: any) => {
-    const source = createPartMentionSource({
+    const source = createMentionSource({
       cwdOf: (sessionId) => sessionCwd(scope, sessionId),
-      projectOf: (sessionId) => sessionProject(scope, sessionId),
+      presetOf: (sessionId) => sessionPreset(scope, sessionId),
       fetchParts: (cwd) => fetchProducts(cwd),
       openPart: ({ project, partId }) => {
         // Two channels on purpose: params navigate a mounted body, the queued
@@ -588,16 +822,20 @@ export function installPartMention(ctx: any, options: { tabKind: string }): void
         requestPanelTarget({ project, partId });
         scope.sidebarRight.openTab(options.tabKind, { params: { project, partId } });
       },
+      openRun: ({ project, runId }) => {
+        requestPanelTarget({ project, runId });
+        scope.sidebarRight.openTab(options.tabKind, { params: { project, runId } });
+      },
     });
     scope.effect(
       () => scope.inputTriggers.registerSource(source),
       'cad-harness: @part mention source',
     );
 
-    // The other half of the same idea: a sent `@p003` is a reference a human
-    // has to read, so render the part's name instead of the store id. Optional
-    // on `uiConversation`: a host without the user-text pipeline keeps the `@`
-    // menu (and loses only the decoration).
+    // The other half of the same idea: a sent `@pNNN` / `@rNNN` is a reference
+    // a human has to read, so render its readable label instead of the store
+    // id. Optional on `uiConversation`: a host without the user-text pipeline
+    // keeps the `@` menu (and loses only the decoration).
     const uiConversation = scope.get?.('uiConversation') ?? scope.uiConversation;
     const slots = scope.get?.('slots') ?? scope.slots;
     if (uiConversation?.userText?.register && slots?.inject) {
@@ -605,22 +843,35 @@ export function installPartMention(ctx: any, options: { tabKind: string }): void
         const disposers: (() => void)[] = [];
         try {
           disposers.push(uiConversation.userText.register(partReferenceRule()));
+          disposers.push(uiConversation.userText.register(assemblyReferenceRule()));
         } catch (error) {
           console.warn('[cad-harness] part reference rule not registered:', error);
         }
         try {
-          const disposeSlot = slots.inject('conversation.user.text.node', () => slots.register({
+          const disposePart = slots.inject('conversation.user.text.node', () => slots.register({
             name: 'conversation.user.text.node',
             key: PART_REFERENCE_RULE_ID,
             priority: 100,
             inject: (sessionId: string) => ({
-              resolveName: (partId: string) => source.resolveName({ sessionId }, partId),
-              openPart: (partId: string) => {
-                source.openReference({ sessionId }, { ref: `@${partId}` });
+              resolveLabel: (id: string) => source.resolveLabel({ sessionId }, id),
+              openPart: (id: string) => {
+                source.openReference({ sessionId }, { ref: `@${id}` });
               },
             }),
           }, PartReference));
-          if (typeof disposeSlot === 'function') disposers.push(disposeSlot);
+          if (typeof disposePart === 'function') disposers.push(disposePart);
+          const disposeAssembly = slots.inject('conversation.user.text.node', () => slots.register({
+            name: 'conversation.user.text.node',
+            key: ASSEMBLY_REFERENCE_RULE_ID,
+            priority: 100,
+            inject: (sessionId: string) => ({
+              resolveLabel: (id: string) => source.resolveLabel({ sessionId }, id),
+              openRun: (id: string) => {
+                source.openReference({ sessionId }, { ref: `@${id}` });
+              },
+            }),
+          }, AssemblyReference));
+          if (typeof disposeAssembly === 'function') disposers.push(disposeAssembly);
         } catch (error) {
           console.warn('[cad-harness] part reference renderer not registered:', error);
         }

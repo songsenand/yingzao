@@ -39,6 +39,9 @@ export const zh = {
   'action.analysis.title': '查看曲线与关键帧（在视口内打开，不改变布局）',
   'mention.latest': '最新 {version}',
   'mention.sourceName': '零件',
+  'mention.assemblySourceName': '装配体',
+  'mention.partLabel': '零件「{name}」· 最新 {version}',
+  'mention.assemblyLabel': '装配体「{title}」· {status}',
 
   'missing.blank': '预设没生效：本会话是「{preset}」 · 会话还没开始，现在重新选一次「{wanted}」还能生效',
   'missing.locked': '预设没生效：本会话以「{preset}」开始，已锁定 · 新建会话，或在设置里把「{wanted}」设为默认预设',
@@ -974,6 +977,9 @@ export const en: Record<CadKey, string> = {
   'action.analysis.title': 'View curves and keyframes (opens over the viewport without changing layout)',
   'mention.latest': 'latest {version}',
   'mention.sourceName': 'Parts',
+  'mention.assemblySourceName': 'Assemblies',
+  'mention.partLabel': 'Part “{name}” · latest {version}',
+  'mention.assemblyLabel': 'Assembly “{title}” · {status}',
 
   'missing.blank': 'Preset not active: this session is “{preset}” · It has not started yet, so re-selecting “{wanted}” now still works',
   'missing.locked': 'Preset not active: this session started as “{preset}” and is locked · Start a new session, or make “{wanted}” the default preset in Settings',

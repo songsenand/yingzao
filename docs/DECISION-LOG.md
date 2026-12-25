@@ -11306,3 +11306,23 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-24 对话；`docs/DECISION-LOG.md` 2026-12-24“功能仿真与整机仿真缺一不可”条；`src/host/deliver-defer.ts`、`src/host/delivery-gate.ts`、`src/client/i18n.ts`；`node scripts/accept-delivery-gate.mjs`（54 passed，新增 4 条 defer 语义断言）。
 
 **影响：** `src/host/deliver-defer.ts`、`src/host/delivery-gate.ts`、`src/client/i18n.ts`、`scripts/accept-delivery-gate.mjs`、`docs/llm/delivery.md`、`docs/en/llm/delivery.md`、`DESIGN.md`、`docs/DECISION-LOG.md`。无新工具/action、无 schema 变更；不改变 defer 对提醒阶梯的静默规则。
+
+## 2026-12-25：`@` 引用限定营造模式与当前工作目录，显示改为可读的属性标签
+
+**触发条件：** 第 1 条（用户 2026-12-25 直接指出两点：“范围没有限制好，只有是营造模式里面才能使用 `@` 选择零件，营造模式也只能选择当前工作目录里面的零件”；“在对话框中的显示有问题，显示的是代号，我需要明确使用能够说明零件或装配体属性的文本”）+ 第 4 条（影响客户端 `@` 源、草稿引用、已发送消息渲染、模型技能与文档）。
+
+**要解决的问题：** 2026-12-04/07 的零件引用有三处与用户预期不符：① `@` 源对所有会话全局注册，标准模式等非营造模式也会看到 CAD 零件；② 语料优先取会话绑定（`/api/cad/binding`），其次面板项目，最后才回落 cwd，于是 `@` 可能列出当前工作目录以外的零件；③ 草稿选完只插 `@p001` 文本，菜单行也带 id 别名，已发送消息只显示零件名，没有装配体分组/引用，人和模型看到的都是代号或过少的信息。
+
+**决策内容：**
+
+1. **模式范围**：`@` 源只在会话实时 `agentPreset` 投影为 `cad`（营造模式）时响应；其他预设下 `candidates` 为空、`lexicon` 为空、`openReference` 返回 false、`resolveLabel` 为空，且 `warm` 不发请求。非营造模式不显示“零件/装配体”分组。
+2. **语料范围**：固定取会话当前工作目录（`cwdOf`）去读 `/api/cad/products?project=<cwd>`，不再读 `/api/cad/binding`，也不跟随面板正在浏览的项目；host 侧仍按既有规则把 cwd 解析到最近的项目根。面板默认跟随会话绑定/ cwd 的规则不变（那是浏览默认，本次只改 `@` 选择范围）。
+3. **分组与对象**：同一 `@` 源内用 section 分两组——`零件`：每件未退役且有版本的零件一行（名称 + `最新 vNNN`）；`装配体`：每个未退役的 `kind:"assembly"` 运行一行（运行人类标题 + 状态 + 指标摘要）。行文本不显示 `pNNN`/`rNNN` 代号。
+4. **草稿与消息显示**：选择后插入结构化引用 chip，标签为 `零件「{name}」· 最新 {version}` 或 `装配体「{title}」· {status} · {summary}`；草稿、消息气泡与复制文本均显示该可读标签。底层引用仍序列化为 `@pNNN` / `@rNNN` 发给模型（稳定身份、不随显示文案变），原始 token 保留在 `title`，未知 id 或路由失败回落原文。点击引用分别打开面板中的零件或装配运行（`partId` / `runId` 目标）。
+5. **模型技能与文档**：`skills/cad-toolbox/SKILL.md` 说明 `@pNNN` 与 `@rNNN` 的解析范围（当前工作目录）与各自对象类型；`docs/dev/ATTENTION.md`、`DESIGN.md` 的当前描述同步。
+
+**理由：** 营造模式与非 CAD 会话的职责不同，`@` 是输入区全局能力，必须按会话预设收口；当前工作目录是人对“这里有什么”的直觉边界，会话绑定是工具写路径（`cad_session bind`）的事实，二者语义不同，不能拿来当 `@` 的选择范围。代号是存储键，不是给人读的属性；用可读 chip + 消息渲染器同时保留人读文本和模型稳定 token，既满足显示要求，也不破坏模型按 id 解析与点击定位。
+
+**依据：** 用户 2026-12-25 对话；`node scripts/accept-part-mention.mjs` 覆盖预设门、cwd 范围（含 cwd 变更）、零件/装配体行、可读标签、chip pick、`@pNNN`/`@rNNN` 规则、点击/解析；`npx tsc --noEmit` 通过。
+
+**影响：** `src/client/part-mention.ts`（`createMentionSource` / 结构化 chip / 两个 user-text 规则与渲染器 / 稳定 source 名）、`src/client/i18n.ts`（新文案键）、`scripts/accept-part-mention.mjs`、`skills/cad-toolbox/SKILL.md`、`docs/dev/ATTENTION.md`、`DESIGN.md`。不新增 host 路由或 schema，不迁移数据；2026-12-04“绑定优先 cwd”与 2026-12-04“只插裸 `@pNNN`”两条历史决策的对应口径由本条取代，2026-12-07 零件命名规范继续有效。客户端 bundle 更新后需重启宿主并刷新页面（或 `pnpm run dev:web` 热更新）生效；面板自身的会话绑定/默认项目行为未改。
