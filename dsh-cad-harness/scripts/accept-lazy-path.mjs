@@ -38,6 +38,10 @@ const WORK = mkdtempSync(join(tmpdir(), 'cad-lazy-path-work-'));
 process.env.DSH_HOME = HOME;
 process.env.DSH_CAD_PYTHON_ROOT = INHERITED_RUNTIME;
 if (INHERITED_OPENSCAD) process.env.CAD_OPENSCAD_BIN = INHERITED_OPENSCAD;
+// The agreement gate (2026-12-15) blocks newPart:true after the first generated
+// part type. This suite owns the lazy-path contract, while accept-agreement
+// owns the gate, so keep the gate out of this fixture.
+process.env.DSH_CAD_AGREEMENT_GATE = 'off';
 const PROJ = join(WORK, 'project');
 mkdirSync(PROJ, { recursive: true });
 
