@@ -96,15 +96,16 @@ jobs:
       run:
         working-directory: dsh-cad-harness
     steps:
-      # accept-docs-consistency decides "released" vs "preparing" from
-      # `git tag -l v<version>`; the default depth-1 checkout fetches no tags, so
-      # a released README was being judged against an empty tag list. Ask for tags
-      # only on branch refs: checkout cannot fetch tags into a tag ref it is already
-      # fetching ("Cannot fetch both <sha> and refs/tags/<tag>",
-      # actions/checkout#1467), and a tag run already has its tag.
       - uses: actions/checkout@v4
-        with:
-          fetch-tags: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      # accept-docs-consistency decides "released" vs "preparing" from
+      # `git tag -l v<version>`. actions/checkout's `fetch-tags: true` is a
+      # no-op with the default depth-1 fetch once main has moved past the
+      # tagged commit (actions/checkout#1471, #1662): the tag only comes along
+      # when it points at the checked-out commit. Fetch tag refs explicitly;
+      # a tag run already has its own tag.
+      - name: Fetch release tags for the docs gate
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: git fetch --tags --no-recurse-submodules --depth=1 origin
       - uses: actions/setup-node@v4
         with:
           node-version: 22
