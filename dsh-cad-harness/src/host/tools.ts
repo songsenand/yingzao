@@ -6100,17 +6100,18 @@ export function registerCadTools(
     },
   }), { id: 'cad_see', action: 'render' });
 
-  // --- section pages: local-focus AUTO main path, FIXED-slice fallback, ROI --
+  // --- section pages: local-focus AUTO/exact main path, FIXED fallback, ROI --
   //
   // WHY (report LF-EXP-20261224): "find this local feature" failed because the
   // station came from a fixed 9-layer grid and the target sat between layers or
-  // at an end. `section` lets the caller name 1-3 parts + axis + anchor and the
-  // viewer computes the station; the returned page shows the cut, locators,
-  // axis ruler, legend and 3x3 cells. `slice` is the report's explicit fallback:
-  // a fixed 10%..90% layer named by axis+layer (no numeric coordinate input).
-  // Both accept `cell` to enlarge one cell as an ROI page (P3) at the same
-  // station. No per-session image budget is enforced: the report's 4-image cap
-  // was a trial-scoring contract, not a product control.
+  // at an end. `section` lets the caller name 1-3 parts + axis and either an
+  // anchor (viewer computes the station) or stationMm (a plane already known,
+  // e.g. a seam); the returned page shows the cut, locators, axis ruler, legend
+  // and 3x3 cells. `slice` is the report's explicit fallback: a fixed 10%..90%
+  // layer named by axis+layer (still no numeric input). Both accept `cell` to
+  // enlarge one cell as an ROI page (P3) at the same station. No per-session
+  // image budget is enforced: the report's 4-image cap was a trial-scoring
+  // contract, not a product control.
   const sectionOutputSchema = {
     type: 'object', additionalProperties: false,
     properties: {
@@ -6152,8 +6153,11 @@ export function registerCadTools(
     const modeLine = value.mode === 'fixed'
       ? `FIXED slice — ${value.project} | axis ${String(value.axis).toUpperCase()} | slice ${value.sliceLabel} | `
         + `station ${Number(value.stationMm).toFixed(2)} mm`
-      : `AUTO section — ${value.project} | axis ${String(value.axis).toUpperCase()} | anchor=${value.anchor} | `
-        + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`;
+      : value.mode === 'exact'
+        ? `EXACT section — ${value.project} | axis ${String(value.axis).toUpperCase()} | `
+          + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`
+        : `AUTO section — ${value.project} | axis ${String(value.axis).toUpperCase()} | anchor=${value.anchor} | `
+          + `parts ${(value.parts ?? []).join(', ')} | station ${Number(value.stationMm).toFixed(2)} mm`;
     return modeLine
       + (value.sectionEmpty ? ' | section is EMPTY' : '')
       + (value.cell ? ` | ROI ${value.cell}` : '')
@@ -6191,6 +6195,14 @@ export function registerCadTools(
         `anchor must be one of center, low, high (received ${JSON.stringify(raw)}).`);
     }
     return anchorRaw as SectionAnchor;
+  }
+
+  function parseSectionStation(raw: unknown): number {
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+      throw new SectionRequestError('invalid_station',
+        `stationMm must be a finite number in mm (received ${JSON.stringify(raw)}).`);
+    }
+    return raw;
   }
 
   function parseSectionParts(raw: unknown): string[] {
@@ -6239,6 +6251,7 @@ export function registerCadTools(
     kind: SectionPageKind;
     parts: string[];
     anchor?: SectionAnchor;
+    stationMm?: number;
     layer?: number;
     cell?: SectionCell;
   }): Promise<any> {
@@ -6256,7 +6269,7 @@ export function registerCadTools(
     const geometry = flat.filter((f) => f.node.version);
     const byId = new Map(geometry.map((f) => [f.id, f]));
     const partIds = opts.parts;
-    if (opts.kind === 'auto') {
+    if (opts.kind !== 'fixed') {
       const unknown = partIds.filter((id) => !byId.has(id));
       if (unknown.length > 0) {
         const available = geometry.map((f) => f.id);
@@ -6313,8 +6326,8 @@ export function registerCadTools(
     }
 
     // A selected id can still have no usable geometry (no STL and no source):
-    // do not let the anchor silently fall back to some other part.
-    if (opts.kind === 'auto') {
+    // do not let the anchor/page silently fall back to some other part.
+    if (opts.kind !== 'fixed') {
       const missingGeometry = partIds.filter((id) => !pageParts.some((p) => p.id === id));
       if (missingGeometry.length > 0) {
         throw new SectionRequestError(
@@ -6335,6 +6348,19 @@ export function registerCadTools(
     if (opts.kind === 'fixed') {
       stationMm = fixedSliceStation(bbox, opts.axis, opts.layer!);
       sliceLabel = `${opts.axis.toUpperCase()}${opts.layer}`;
+    } else if (opts.kind === 'exact') {
+      // The caller already knows the plane (e.g. a seam at x=146). Echo a
+      // warning if the number lies outside the placed geometry so a typo is
+      // visible on the page instead of silently producing an empty cut.
+      stationMm = opts.stationMm!;
+      const idx = opts.axis === 'x' ? 0 : opts.axis === 'y' ? 1 : 2;
+      if (stationMm < bbox.min[idx]! || stationMm > bbox.max[idx]!) {
+        warnings.push({
+          code: 'station_outside_assembly',
+          message: `${opts.axis.toUpperCase()}=${stationMm.toFixed(3)} is outside the assembly extent `
+            + `${bbox.min[idx]!.toFixed(3)}..${bbox.max[idx]!.toFixed(3)} mm; check the station`,
+        });
+      }
     } else {
       // Anchor arithmetic is the host's (pure, tested) job; the worker only cuts.
       const anchorBoxes = pageParts.map((p) => ({ id: p.id, min: p.bboxMin, max: p.bboxMax }));
@@ -6385,7 +6411,7 @@ export function registerCadTools(
     if (rendered.sectionEmpty) {
       warnings.push({
         code: 'section_empty',
-        message: `the plane at ${stationMm.toFixed(2)} mm cuts no material; check the anchor, layer and selected parts.`,
+        message: `the plane at ${stationMm.toFixed(2)} mm cuts no material; check the anchor, station, layer and selected parts.`,
       });
     }
     const sectionPartIds = pageParts.filter((p) => p.shells.length > 0).map((p) => p.id);
@@ -6409,30 +6435,38 @@ export function registerCadTools(
       : join(project.store.root, 'render');
     await mkdir(renderDir, { recursive: true });
     const cellPart = opts.cell ? `-${opts.cell}` : '';
-    const file = join(renderDir, opts.kind === 'fixed'
-      ? `slice-${opts.axis}-${sliceLabel}${cellPart}-${digest}.png`
-      : `section-${opts.axis}-${opts.anchor}${cellPart}-${digest}.png`);
+    const stem = opts.kind === 'fixed'
+      ? `slice-${opts.axis}-${sliceLabel}${cellPart}`
+      : opts.kind === 'exact'
+        ? `section-${opts.axis}-exact${cellPart}`
+        : `section-${opts.axis}-${opts.anchor}${cellPart}`;
+    const file = join(renderDir, `${stem}-${digest}.png`);
     await writeFile(file, rendered.png);
     const requestId = `section-${digest}`;
     try {
       const [ref] = await ctx.attachments.saveImages([{
         data: rendered.png,
         mediaType: 'image/png',
-        name: opts.kind === 'fixed'
-          ? `slice-${opts.axis}-${sliceLabel}${cellPart}`
-          : `section-${opts.axis}-${opts.anchor}${cellPart}`,
+        name: stem,
       }]);
       pendingSectionRefs.set(requestId, { ref, file });
     } catch { /* the numeric/meta reply still stands if attachment upload fails */ }
 
-    const page = opts.cell ? 'section_roi' : opts.kind === 'fixed' ? 'section_fixed' : 'section_auto';
+    const page = opts.cell
+      ? 'section_roi'
+      : opts.kind === 'fixed'
+        ? 'section_fixed'
+        : opts.kind === 'exact'
+          ? 'section_exact'
+          : 'section_auto';
     return {
       status: 'ok',
       project: projectId,
       mode: opts.kind,
       parts: opts.kind === 'fixed' ? [] : partIds,
       axis: opts.axis,
-      ...(opts.kind === 'auto' ? { anchor: opts.anchor } : { sliceLabel }),
+      ...(opts.kind === 'auto' ? { anchor: opts.anchor } : {}),
+      ...(opts.kind === 'fixed' ? { sliceLabel } : {}),
       ...(opts.cell ? { cell: opts.cell } : {}),
       stationMm: +stationMm.toFixed(4),
       page,
@@ -6452,17 +6486,19 @@ export function registerCadTools(
   registerTool(defineTool({
     name: 'render_section',
     description:
-      'One automatic cross-section of the whole assembly: choose 1-3 parts, an axis and an anchor '
-      + '(center | low | high), and the viewer computes the station. Returns ONE page with the cut, '
+      'One cross-section page of the whole assembly: choose 1-3 parts, an axis, and how the station '
+      + 'is set — an anchor (center | low | high) for the viewer to compute it, OR stationMm when '
+      + 'the exact plane is already known (e.g. a seam at x=146). Returns ONE page with the cut, '
       + 'two locator panels showing where the cut is, an axis ruler, the part legend and a 3x3 cell '
-      + 'grid (A1..C3). Use this before hand-aiming slices or render_part; do NOT pass a coordinate. '
-      + 'center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the '
-      + 'selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and '
-      + 'center for 内部/腔体/啮合/交界面 (select both sides for an interface). The reply echoes '
-      + 'parts, axis, anchor and station so a wrong anchor or part set is visible. To enlarge one '
-      + 'cell from that page, repeat the same call with cell = A1..C3: the main view zooms that cell '
-      + '3x at the same station, with locators/ruler/legend kept and no 3x3 grid. Same parts + same '
-      + 'anchor + same cell always render the same image path.',
+      + 'grid (A1..C3). Use this before hand-aiming slices or render_part. center = overlap midpoint '
+      + '(or union midpoint when the parts do not overlap); low/high = the selected parts merged '
+      + 'extent inset by 5% - use low/high for 前/后/底/顶/端部 features and center for '
+      + '内部/腔体/啮合/交界面 (select both sides for an interface). Give exactly one of anchor or '
+      + 'stationMm; the reply echoes parts, axis and the anchor/station so a wrong selection or '
+      + 'number is visible, and a station outside the assembly gets a warning. To enlarge one cell '
+      + 'from that page, repeat the same call with cell = A1..C3: the main view zooms that cell 3x '
+      + 'at the same station, with locators/ruler/legend kept and no 3x3 grid. Same parts + same '
+      + 'station rule + same cell always render the same image path.',
     parameters: {
       manifestPath: { type: 'string', description: 'Assembly manifest; default assembly/assembly.json.' },
       parts: {
@@ -6471,8 +6507,12 @@ export function registerCadTools(
       },
       axis: { type: 'string', required: true, description: 'Section normal: x | y | z (world axes).' },
       anchor: {
-        type: 'string', required: true,
-        description: 'center | low | high. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap).',
+        type: 'string',
+        description: 'center | low | high. Required unless stationMm is given. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap).',
+      },
+      stationMm: {
+        type: 'number',
+        description: 'Exact world-mm station along the axis (e.g. 146 for X=146). Use when the plane is already known; give instead of anchor. The reply echoes it and warns when it lies outside the placed geometry.',
       },
       cell: {
         type: 'string',
@@ -6490,14 +6530,29 @@ export function registerCadTools(
     },
     timeoutMs: 120_000,
     async execute(args: unknown, exec: unknown) {
-      const a = args as { manifestPath?: string; parts?: unknown; axis?: unknown; anchor?: unknown; cell?: unknown };
+      const a = args as {
+        manifestPath?: string; parts?: unknown; axis?: unknown;
+        anchor?: unknown; stationMm?: unknown; cell?: unknown;
+      };
       try {
         const axis = parseSectionAxis(a.axis);
-        const anchor = parseSectionAnchor(a.anchor);
+        const hasAnchor = a.anchor !== undefined;
+        const hasStation = a.stationMm !== undefined;
+        if (hasAnchor && hasStation) {
+          throw new SectionRequestError('invalid_station',
+            'give either anchor (center | low | high) or stationMm (mm), not both.');
+        }
+        if (!hasAnchor && !hasStation) {
+          throw new SectionRequestError('invalid_anchor',
+            'give anchor (center | low | high) or stationMm (mm).');
+        }
+        const stationMm = hasStation ? parseSectionStation(a.stationMm) : undefined;
+        const anchor = hasStation ? undefined : parseSectionAnchor(a.anchor);
         const partIds = parseSectionParts(a.parts);
         const cell = parseSectionCell(a.cell);
         return await buildSectionPage({
-          exec, manifestPath: a.manifestPath, axis, kind: 'auto', parts: partIds, anchor, cell,
+          exec, manifestPath: a.manifestPath, axis, kind: hasStation ? 'exact' : 'auto',
+          parts: partIds, anchor, stationMm, cell,
         });
       } catch (e) {
         return sectionError(e);
@@ -6508,7 +6563,15 @@ export function registerCadTools(
       if (!value || value.status !== 'ok' || !value.requestId) return undefined;
       return sectionRenderBlocks(value) as never;
     },
-  }), { id: 'cad_see', action: 'section' });
+  }), {
+    id: 'cad_see',
+    action: 'section',
+    helpExample: { parts: ['<part id>'], axis: 'x', stationMm: 146 },
+    helpNotes: [
+      'anchor and stationMm are alternatives: anchor = center|low|high (viewer computes the station); stationMm = an exact known world-mm plane. Give exactly one.',
+      'slice remains the fixed 10%..90% layer fallback: axis + layer 1..9, no coordinate.',
+    ],
+  });
 
   // --- render_slice: explicit FIXED-slice fallback for the local-focus flow --
   //

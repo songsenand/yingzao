@@ -32,7 +32,7 @@ Added on 2026-12-15: `cad_session agreement` (design agreement) — the project-
 
 Added on 2026-12-16: `cad_deliver evidence` — read-only recomputation of the evidence closure, returning obligations, selected witnesses, status and why anything is open. It runs no check and writes nothing. See `delivery.md`.
 
-Local-focus sections (2026-12-24/25): `cad_see section` takes 1–3 parts + axis + a `center/low/high` anchor, lets the viewer compute the station, and returns one page with cut-plane locators, axis ruler, legend and 3×3 cells. Passing `cell: "A1".."C3"` on the same call enlarges that cell 3× as an ROI page. When the auto cut misses, `cad_see slice` (axis + `layer` 1..9) checks the fixed 10%–90% layers, optionally with `cell`. Neither accepts a model-supplied numeric coordinate; there is no per-session 4-image unique budget and no `feature:*` feature anchor yet (not validated).
+Local-focus sections (2026-12-24/25/28): `cad_see section` takes 1–3 parts + axis and either a `center/low/high` anchor, letting the viewer compute the station, or `stationMm` for a known plane (for example a seam at x=146). It returns one page with cut-plane locators, axis ruler, legend and 3×3 cells. Passing `cell: "A1".."C3"` on the same call enlarges that cell 3× as an ROI page. When the auto cut misses, `cad_see slice` (axis + `layer` 1..9) checks the fixed 10%–90% layers, optionally with `cell`; `slice` still takes no coordinate. There is no per-session 4-image unique budget and no `feature:*` feature anchor yet (not validated).
 
 ## Reading order
 

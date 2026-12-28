@@ -771,18 +771,19 @@ returns: `versionId`, `label`, `file`
 
 Model-facing call: `cad_see` action `section` (this section documents the internal op).
 
-One automatic cross-section of the whole assembly: choose 1-3 parts, an axis and an anchor (center | low | high), and the viewer computes the station. Returns ONE page with the cut, two locator panels showing where the cut is, an axis ruler, the part legend and a 3x3 cell grid (A1..C3). Use this before hand-aiming slices or render_part; do NOT pass a coordinate. center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and center for 内部/腔体/啮合/交界面 (select both sides for an interface). The reply echoes parts, axis, anchor and station so a wrong anchor or part set is visible. To enlarge one cell from that page, repeat the same call with cell = A1..C3: the main view zooms that cell 3x at the same station, with locators/ruler/legend kept and no 3x3 grid. Same parts + same anchor + same cell always render the same image path.
+One cross-section page of the whole assembly: choose 1-3 parts, an axis, and how the station is set — an anchor (center | low | high) for the viewer to compute it, OR stationMm when the exact plane is already known (e.g. a seam at x=146). Returns ONE page with the cut, two locator panels showing where the cut is, an axis ruler, the part legend and a 3x3 cell grid (A1..C3). Use this before hand-aiming slices or render_part. center = overlap midpoint (or union midpoint when the parts do not overlap); low/high = the selected parts merged extent inset by 5% - use low/high for 前/后/底/顶/端部 features and center for 内部/腔体/啮合/交界面 (select both sides for an interface). Give exactly one of anchor or stationMm; the reply echoes parts, axis and the anchor/station so a wrong selection or number is visible, and a station outside the assembly gets a warning. To enlarge one cell from that page, repeat the same call with cell = A1..C3: the main view zooms that cell 3x at the same station, with locators/ruler/legend kept and no 3x3 grid. Same parts + same station rule + same cell always render the same image path.
 
 | parameter | type | default | meaning |
 |---|---|---|---|
 | `manifestPath` | string | — | Assembly manifest; default assembly/assembly.json. |
 | `parts` | array | **required** | 1-3 geometry part ids from the manifest (part ids, not version ids). Use the smallest relevant set: a whole part for an end feature; both sides for an interface. |
 | `axis` | string | **required** | Section normal: x \| y \| z (world axes). |
-| `anchor` | string | **required** | center \| low \| high. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap). |
+| `anchor` | string | — | center \| low \| high. Required unless stationMm is given. low/high follow the selected parts merged extent along the axis; center uses the overlap interval (union centre when they do not overlap). |
+| `stationMm` | number | — | Exact world-mm station along the axis (e.g. 146 for X=146). Use when the plane is already known; give instead of anchor. The reply echoes it and warns when it lies outside the placed geometry. |
 | `cell` | string | — | Optional ROI: a cell A1..C3 from the same-section page; re-renders that cell enlarged 3x at the same station (page section_roi, cells empty). |
 
 ```js
-cad_see({ action: "section", args: { parts: [], axis: "…", anchor: "…" } })
+cad_see({ action: "section", args: { parts: [], axis: "…" } })
 ```
 
 returns: `status`, `error`, `project`, `mode`, `parts`, `axis`, `anchor`, `sliceLabel`, `cell`, `stationMm`, `page`, `width`, `height`, `cells`, `sectionEmpty`, `sectionPartIds`, `partCount`, `manifestPath`, `file`, `requestId`, `warnings`

@@ -10,8 +10,9 @@
 //      degenerate span rule) — pure, checked against analytic numbers here;
 //   2. the page actually shows the cut (holes are holes, the header is there,
 //      the 3×3 cells are named) — checked by decoding the PNG;
-//   3. the tool is reachable as cad_see action=section and does NOT accept a
-//      free numeric station from the model.
+//   3. the tool is reachable as cad_see action=section, accepts an explicit
+//      station only for a known plane (stationMm), and the fixed fallback
+//      `slice` still takes layers rather than coordinates.
 //
 // The worker half cuts a real synthetic cube (a hole-free 20mm box at z=10)
 // and checks the rings are in world coordinates after a manifest translation.
@@ -149,6 +150,17 @@ check(materialPixel[0] > 150 && materialPixel[1] < 90 && materialPixel[2] < 90,
 const header = img.pixel(600, 20);
 check(header[0] < 60 && header[1] < 60 && header[2] < 60, 'header band is dark', header.join(','));
 
+const exactPage = renderSectionPage({
+  project: 'p', parts: ['plate'], axis: 'z', kind: 'exact', stationMm: 5,
+  bbox: { min: [0, 0, 0], max: [10, 10, 10] },
+  partsData: [{
+    id: 'plate', color: [200, 30, 30], bboxMin: [0, 0, 0], bboxMax: [10, 10, 10],
+    shells: [{ exterior: square, holes: [hole] }],
+  }],
+});
+check(exactPage.sectionEmpty === false && exactPage.cells.length === 9,
+  'an exact-station page renders the same cut and 3x3 grid without an anchor');
+
 // ROI page: same polygons, main view exactly one cell (no 3x3 grid).
 const roi = renderSectionPage({
   project: 'p', parts: ['plate'], axis: 'z', anchor: 'center', stationMm: 5,
@@ -247,11 +259,14 @@ check(tool?.surface?.id === 'cad_see' && tool?.surface?.action === 'section',
   'render_section is exposed as cad_see action=section');
 const params = tool?.parameters?.properties ?? {};
 const required = Array.isArray(tool?.parameters?.required) ? tool.parameters.required : [];
-check(['parts', 'axis', 'anchor'].every((k) => required.includes(k)),
-  'parts, axis and anchor are required');
+check(['parts', 'axis'].every((k) => required.includes(k))
+  && !required.includes('anchor') && !required.includes('stationMm'),
+  'parts and axis are required; anchor and stationMm are alternative station rules');
 const paramNames = Object.keys(params);
-check(!paramNames.some((n) => /station|coord|atMm|mm$/i.test(n)),
-  'the model cannot pass a numeric station on the main path', paramNames.join(','));
+check(params.stationMm?.type === 'number',
+  'the model can pass an exact stationMm for a known plane', paramNames.join(','));
+check(!paramNames.some((n) => /^(coord|coordinate|atMm)$/i.test(n)),
+  'the exact-plane entry is stationMm, not an ambiguous coordinate alias', paramNames.join(','));
 const sliceTool = tools.get('render_slice');
 check(Boolean(sliceTool), 'render_slice is registered');
 check(sliceTool?.surface?.id === 'cad_see' && sliceTool?.surface?.action === 'slice',
@@ -362,6 +377,47 @@ if (existsSync(venvPython)) {
   const c1Pixel = roiC1Img.pixel(600, 86 + 600);
   check(roiC1.status === 'ok' && c1Pixel[0] > 150 && c1Pixel[1] < 90 && c1Pixel[2] < 90,
     'ROI C1 shows plate material at its centre', `${roiC1.status} ${c1Pixel.join(',')}`);
+
+  const exact = await seeTool.execute({
+    action: 'section', args: { parts: ['n_marker'], axis: 'z', stationMm: 2.5 },
+  }, exec);
+  check(exact.status === 'ok' && exact.mode === 'exact' && exact.page === 'section_exact'
+    && exact.stationMm === 2.5 && exact.anchor === undefined && exact.cells.length === 9,
+  'section + stationMm cuts the known plane exactly, without an anchor',
+  JSON.stringify(exact).slice(0, 260));
+  const exactAgain = await seeTool.execute({
+    action: 'section', args: { parts: ['n_marker'], axis: 'z', stationMm: 2.5 },
+  }, exec);
+  check(exactAgain.file === exact.file, 'same exact station reuses the same image path');
+  const exactRoi = await seeTool.execute({
+    action: 'section', args: { parts: ['n_marker'], axis: 'z', stationMm: 2.5, cell: 'a3' },
+  }, exec);
+  check(exactRoi.status === 'ok' && exactRoi.page === 'section_roi' && exactRoi.mode === 'exact'
+    && exactRoi.cell === 'A3' && exactRoi.stationMm === 2.5,
+  'exact station + cell keeps the mode and station on the ROI page',
+  JSON.stringify(exactRoi).slice(0, 240));
+  const bothStation = await seeTool.execute({
+    action: 'section', args: { parts: ['n_marker'], axis: 'z', anchor: 'center', stationMm: 2.5 },
+  }, exec);
+  check(bothStation.status === 'error' && bothStation.error.code === 'invalid_station',
+    'anchor + stationMm is rejected instead of silently choosing one',
+    JSON.stringify(bothStation).slice(0, 200));
+  let badStationError = null;
+  try {
+    await seeTool.execute({
+      action: 'section', args: { parts: ['n_marker'], axis: 'z', stationMm: '2.5' },
+    }, exec);
+  } catch (e) { badStationError = e; }
+  check(badStationError?.code === 'invalid-input' && /stationMm/.test(badStationError?.message ?? ''),
+    'a non-numeric stationMm is rejected by the input contract',
+    String(badStationError?.message ?? 'no error'));
+  const outside = await seeTool.execute({
+    action: 'section', args: { parts: ['n_marker'], axis: 'z', stationMm: 50 },
+  }, exec);
+  check(outside.status === 'ok' && outside.stationMm === 50 && outside.sectionEmpty === true
+    && outside.warnings.some((w) => w.code === 'station_outside_assembly'),
+  'a station outside the assembly warns instead of looking like a valid cut',
+  JSON.stringify(outside).slice(0, 240));
 
   const fixed = await seeTool.execute({ action: 'slice', args: { axis: 'z', layer: 1 } }, exec);
   check(fixed.status === 'ok' && fixed.page === 'section_fixed' && fixed.mode === 'fixed'

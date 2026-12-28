@@ -11365,3 +11365,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-28 对话；DSH `sidebar.right.pane.tab` 的标准 prop `inputActions`（`dsh-client-ui-conversation` 的 `SessionStandardProps`）与 `SessionInput.addAttachments` / `focus`；现有 `sendImageToSession` 的 composer 兜底路径；沙箱断言 `ui-shot-insert.png` / `ui-shot-insert-fallback.png` 与 `accept-ui shot-insert` 2/2 PASS；`accept-i18n` 18/18；`tsc --noEmit` exit 0。
 
 **影响：** `dsh-cad-harness/src/client/panel.ts`（新增 `insertImageIntoComposer`、`buildShotDraft`、`handleShot`、`shotFileName`；`CadPanel` 读取 `inputActions`）、`src/client/i18n.ts`（截图工具提示、帮助、托盘文案与两个新键，中英同步）、`sandbox/preview/entry.tsx` 的 `?assert=insert`、`scripts/accept-ui.mjs`、`README.md`/`README.en.md`、`docs/user/preview.md` 及英文镜像、`DESIGN.md` §48。无宿主路由/schema/工具面变化；需要重新构建客户端 bundle 并重启宿主/刷新页面才生效。
+
+## 2026-12-28：局部聚焦 `section` 增加已知平面 `stationMm` 入口，撤回“不向模型暴露数值坐标”的绝对限制
+
+**触发条件：** 第 1 条（用户 2026-12-28 指出：精确已知平面覆盖不了，“这个要改……是我们之前忽视掉的，觉得 agent 不擅长给数字，所以连入口都没给，这个要反思”）+ 第 4 条（改变 `section` 的输入契约、页面模式、输出字段和文档/验收）。
+
+**要解决的问题：** 2026-12-24 的局部聚焦方案只让模型给 `parts + axis + anchor`，由查看器算站位；这适合“不知道目标在哪”的搜索，但覆盖不了“已知精确平面”（如快艇接缝 x=145.5、后隔断半高 z=11.5、上突耳 y=±16）。快艇会话真实发生时，`cad_see section` 调用 0 次：agent 读过 `help section` 后，因为预览件不在清单且三个锚点取不到接缝平面，只能改用手工剖面和 `render + section.plane`。这是入口覆盖缺口，不是 agent 不擅长给数字。
+
+**决策内容：**
+
+1. **`cad_see action=section` 新增可选 `stationMm`（世界 mm，沿 `axis`）**：与 `anchor` 二选一；给 `stationMm` 时宿主直接切该平面，`mode:"exact"`、`page:"section_exact"`（带 `cell` 时仍为 `section_roi`，`mode` 保留 `exact`），响应回显 `stationMm`。`stationMm` 超出放置几何范围时加 `station_outside_assembly` warning，但页面仍可生成并标 `section_empty`。
+2. **锚点路径与 `slice` 不变**：`parts + axis + center/low/high` 的自动选站、固定 9 层 `slice` 与 `cell` ROI 全部保留；`slice` 仍不接受坐标。`anchor` 与 `stationMm` 同时给报 `invalid_station`；非数值由输入契约拒绝。
+3. **不新增工具面 op**：仍是 `cad_see` 的 `section` 动作；工具计数不变。
+4. 本次只补“已知平面”入口，不等同于回归 `feature:*` 特征锚点或自由 ROI 坐标；未知目标仍用锚点/固定层搜索，已知平面才用 `stationMm`。
+
+**理由：** 已知平面是产品和真实项目里最常见的一类局部查看需求；让 agent 从设计已知的 x=146 重新“猜锚点”只会把确定性需求变成一次选站抽奖，并把它逼回 `render` + 手工剖面，失去定位图/轴尺/图例/格子的合同。旧决定的动机（agent 不擅长数字）本身成立但不是普适约束：模型可以给错，查看器回显并给范围外 warning 就能证伪；不能因为可能给错就把已存在的确定性入口去掉。
+
+**依据：** 用户 2026-12-28 对话；快艇会话日志（`cad_see` 去重 36 次：`render` 26、`assembly` 7、`help` 3；`section`/`slice`/`cell` 各 0 次）；2026-12-25 手摇发电机定向考试 O4 同样记录 `section`/`slice`/`cell` 未触发；`node scripts/accept-section-anchor.mjs` **55/55 PASS**（新增 exact 页、`stationMm` 入口、二选一错误、越界 warning 等）；`npx tsc --noEmit` 通过。
+
+**影响：** `dsh-cad-harness/src/host/tools.ts`（`render_section` 输入/校验/回显/命名）、`src/host/section-page.ts`（`SectionPageKind` 加 `exact`、页眉/标题）、`scripts/accept-section-anchor.mjs`、`dsh-cad-harness/skills/cad-toolbox/SKILL.md`、`README.md`/`README.en.md`、`docs/llm/README.md` 及英文镜像、`DESIGN.md`、`dsh-cad-harness/docs/TOOL-CONTRACTS.md`（重新生成）；不新增工具、不改 `slice` 的坐标限制、不改 CAD 几何/装配格式。`docs/DECISION-LOG.md` 2026-12-24/25 条目保留原文，由本条覆盖“不传坐标”的绝对口径。

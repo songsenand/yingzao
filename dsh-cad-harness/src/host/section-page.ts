@@ -5,8 +5,9 @@
 // cannot show it" — it was "the station was chosen by a fixed 9-layer grid and
 // the target was between layers / at an end". The adopted scheme lets the
 // caller name 1–3 parts, an axis and an anchor; the viewer computes the station
-// from those parts' world bounding boxes and returns ONE page that shows the
-// cut, where the cut is in the whole assembly, the legend and a 3×3 cell grid.
+// from those parts' world bounding boxes (or takes a known station directly as
+// stationMm; see tools.ts) and returns ONE page that shows the cut, where the
+// cut is in the whole assembly, the legend and a 3×3 cell grid.
 //
 // This file owns two things, both pure (no store, no worker, no OpenSCAD):
 //   1. the anchor → station arithmetic (§6.4 of the report), so the choice is
@@ -23,7 +24,7 @@ import { deflateSync } from 'node:zlib';
 
 export type SectionAxis = 'x' | 'y' | 'z';
 export type SectionAnchor = 'center' | 'low' | 'high';
-export type SectionPageKind = 'auto' | 'fixed';
+export type SectionPageKind = 'auto' | 'exact' | 'fixed';
 export const SECTION_CELLS = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'] as const;
 export type SectionCell = (typeof SECTION_CELLS)[number];
 export type Rgb = readonly [number, number, number];
@@ -391,7 +392,7 @@ export interface SectionPageInput {
   /** The parts the caller selected for the anchor (1–3 ids). */
   parts: readonly string[];
   axis: SectionAxis;
-  /** Required for an AUTO page; absent on a FIXED slice page. */
+  /** Required for an AUTO page; absent on an EXACT or FIXED page. */
   anchor?: SectionAnchor;
   /** Station rule that produced the page. Defaults to 'auto' (back-compat). */
   kind?: SectionPageKind;
@@ -575,7 +576,7 @@ function drawRuler(
   r.line(x, yLine - 14, x, yLine + 14, [200, 20, 20], 2);
   const stationLabel = (input.kind === 'fixed'
     ? (input.sliceLabel ?? 'FIXED')
-    : 'AUTO') + ' ' + input.stationMm.toFixed(2);
+    : input.kind === 'exact' ? 'EXACT' : 'AUTO') + ' ' + input.stationMm.toFixed(2);
   const labelX = Math.max(x0 + 4, Math.min(xb - r.textWidth(stationLabel, 1), x + 6));
   r.text(stationLabel, labelX, yLine - 26, 1, [200, 20, 20]);
 }
@@ -603,8 +604,9 @@ function drawLegend(
 }
 
 /**
- * Draw the complete section page (AUTO, fixed-slice fallback, or an enlarged
- * ROI cell). Returns PNG bytes plus the size/checks the tool echoes.
+ * Draw the complete section page (AUTO, exact known station, fixed-slice
+ * fallback, or an enlarged ROI cell). Returns PNG bytes plus the size/checks
+ * the tool echoes.
  */
 export function renderSectionPage(input: SectionPageInput): {
   png: Uint8Array;
@@ -623,10 +625,12 @@ export function renderSectionPage(input: SectionPageInput): {
   r.fillRect(0, 0, width, HEADER_H, [28, 34, 44]);
   const baseTitle = kind === 'fixed'
     ? `FIXED SLICE ${input.sliceLabel ?? '?'}`
-    : `AUTO SECTION | ANCHOR=${input.anchor ?? '?'}`;
+    : kind === 'exact'
+      ? 'EXACT SECTION'
+      : `AUTO SECTION | ANCHOR=${input.anchor ?? '?'}`;
   const title = focusCell
     ? `${input.project} | ROI ${focusCell} | ${baseTitle} | AXIS ${input.axis}`
-    : kind === 'fixed'
+    : kind === 'fixed' || kind === 'exact'
       ? `${input.project} | ${baseTitle} | AXIS ${input.axis}`
       : `${input.project} | AUTO SECTION | ANCHOR=${input.anchor} | AXIS ${input.axis}`;
   r.text(title.length <= 96 ? title : title.slice(0, 96), 18, 8, 2, HEADER_INK);
