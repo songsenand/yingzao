@@ -5031,3 +5031,15 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 **未做。** 大装配 check 的“跨 check 只重算变更零件”增量模式暂缓，触发条件与成本/收益见 `docs/dev/TODO.md` P2-17 与 `experiments/20261224_design_loop_remediation_report.md`。
 
 **验收。** `accept-tool-guide`、`accept-evidence-batch`、`accept-gross-feature-sanity`；既有 `accept-insert-path` / `accept-retired-runs` / `accept-delivery-audit` / `accept-tool-contracts` / `accept-error-copy` / `accept-cad-all-surfaces` / `accept-skill-tools` 回归；`docs/TOOL-CONTRACTS.md` 重新生成。
+
+## 48. 视口截图直接插入会话输入框（2026-12-28，取代点击即发送/弹窗的现行行为）
+
+**行为（当前）。** 所有共用 `ViewportToolRail` 的 3D 视口（零件、未登记文件、零件台、整机静态/爆炸、回放）的 `📸 截图` 都是同一个入口：捕获当前帧（含测量线、标注框）后，把图像作为**草稿附件**放进当前会话的输入框（composer）：`conversation.createDrafts(sessionId, [file])` → `conversation.input.for(actx).addAttachments(ids)`。**不调用 `sendSession`**，不触发一轮，不打断运行中的回合；发送只由用户在 composer 里按回车或点发送完成。捕获时读一次的状态与说明不变（`shotPrompt` / `partShotCaption` / `runShotCaption`：零件与版本、包围盒、`ViewPose`、真实剖切平面、隐藏/隔离/爆炸、测量/壁厚/标注数、旧版本提示等），说明作为**可编辑文本**插入草稿（sidebar tab 标准 prop `inputActions.captureInsertion()` + `insertText()`；旧 shell 缺 `inputActions` 时仅在空草稿上用 `input.setDraft()`），随后调用 `input.focus()`。界面提示“截图已插入会话输入框（待发送）— 补一句话后按回车发送”。
+
+**回退。** 只有 composer 拒绝或不可用（提交中、无活动会话、旧 shell）时才打开原截图对话框（预览、写备注、发送到会话、只存托盘、复制视角调用），且先释放本次刚建的草稿。`sendImageToSession` 仍服务于该对话框的“发送到会话”与托盘重发；正常插入路径不写截图托盘。「复制视角调用」现在只在回退对话框里出现。`📸 截图` 与 `💾 存图` 仍是两个动作；存图继续直接下载 PNG。
+
+**取舍。** 自动说明从只读变为可编辑（用户可删改）；正常路径没有“只存托盘”与“复制视角调用”，它们退到回退对话框。把截图放进 composer 是“草稿”，页面刷新/关闭前未发送的附件由 DSH 的会话草稿保留策略负责（浏览器管理的 File 不持久化，输入 hub 在草稿有附件期间持有该 Session 的 draft 引用）；若要在刷新后仍可取回截图，目前只有回退/失败路径的托盘。
+
+**实现。** `src/client/panel.ts`：`insertImageIntoComposer`（紧邻 `sendImageToSession`）、`buildShotDraft`（捕获时一次读齐姿态/剖切/陈旧状态/复制视角调用）、`handleShot`（所有视口统一入口；失败时 `setShotDraft` 打开回退对话框）、`shotFileName`；`CadPanel` 接收 sidebar tab 标准 prop `inputActions`；旧 `openShotDraft` 及其对话框/发送/存托盘/复制视角代码保留为回退。文案：`action.shot.send.title`、`ui.help.shot`、`bench.shotTitle`、`ui.unreg.shotTitle`、`ui.tray.*` 更新；新增 `ui.shot.insertedToComposer`、`ui.shot.insertFailedDialog`（zh/en 同步）。测试：沙箱 `?assert=insert` 验证 composer 顺序与不调用 sendSession，`?composerfail=1` 验证回退对话框与草稿释放；`scripts/accept-ui.mjs` 的 `shot-insert` / `shot-insert-fallback`。本轮之前的 v2.13o“截图一发即达”（`sendSession` 优先）与 v2.13m“截图直接进输入框”的历史描述由本节替代；§30.9a 的随图说明/视角可复现契约不变，仅其“复制视角调用在截图对话框”一句现在只在回退对话框成立。
+
+**验收。** `accept-ui.mjs shot-insert` 2/2（含视觉检查 `ui-shot-insert.png` / `ui-shot-insert-fallback.png`）；`accept-i18n` 18/18；`npx tsc --noEmit`；`accept-shot-caption` 等回归。

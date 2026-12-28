@@ -52,8 +52,8 @@
 - Risk-annotated export: a blocked delivery can still be exported, but the panel asks for confirmation, the filename carries `_UNVERIFIED`, and the project `exports/<id>/` keeps a manifest and the findings;
 - **Machine explode view** remembers its on/off state and percentage, so reopening the preview keeps it.
 - Playback export: the motion toolbar has **GIF** and **WebM**, exporting the whole trajectory from the **current camera** in the browser (nothing is uploaded); GIF uses the built-in 256-colour encoder;
-- Two places a screenshot can go: **Shot** sends the current frame (annotations baked in) into the session; **Save** downloads that same image as a PNG;
-- A screenshot's automatic caption carries the **camera pose** (`eye/target/up`, fov, projection, aspect) and the real section plane; whole-machine/replay shots also carry hidden, isolated and exploded state. **Copy view call** in the shot dialog copies a ready-to-paste `cad_see` call (part versions use `render`, whole-machine stills use `assembly`) that re-renders the same view/visibility/explode state.
+- Where a screenshot goes: **Shot** inserts the current frame (annotations baked in) directly into the current session's composer as a pending attachment; **Save** downloads that same image as a PNG. The shot dialog opens only when the composer cannot take it (submission in flight / unavailable);
+- A screenshot's automatic caption (**camera pose** `eye/target/up`, fov, projection, aspect, the real section plane; whole-machine/replay shots also carry hidden, isolated and exploded state) rides into the composer with the image as editable text. **Copy view call** in the fallback dialog copies a ready-to-paste `cad_see` call (part versions use `render`, whole-machine stills use `assembly`) that re-renders the same view/visibility/explode state.
 - Environment self-check: `dsh-cad-doctor` distinguishes “not installed / not configured / broken project / missing capability” and gives the next step.
 
 ## Install

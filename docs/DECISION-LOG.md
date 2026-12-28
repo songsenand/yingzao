@@ -11346,3 +11346,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-25 对话；报告 LF-EXP-20261224 §5.2/§6.11/§6.13；`node scripts/accept-section-anchor.mjs` 47/47；`npx tsc --noEmit`；`accept-tool-contracts`、`accept-tool-surface`、`accept-tool-groups`、`accept-skill-tools`、`accept-docs-consistency`、`accept-sandbox-policy` 等通过；合成 fixture 验证 `section`/`slice`/ROI 像素映射与同一请求复用路径。
 
 **影响：** `src/host/section-page.ts`、`src/host/tools.ts`（`render_section`/`render_slice`、共享页面构建、ROI/cell 校验）、`src/host/tool-groups.ts`、`scripts/accept-section-anchor.mjs`、`scripts/accept-docs-consistency.mjs`、`scripts/accept-error-copy.mjs`、`scripts/audit-return-volume.mjs`、生成文档（`TOOL-CONTRACTS.md`/`TOOL-SURFACE-V1.json`/`TOOL-SURFACE-MAP.md`）、`skills/cad-toolbox/SKILL.md`、README/README.en、docs/llm 与 DESIGN。无新增数值坐标输入；现有 `section` 自动路径的无 `cell` 行为与输出字段保持兼容，新增 `mode`/`sliceLabel`/`cell` 为可选/附加。
+
+## 2026-12-28：视口截图点击后直接插入会话输入框（composer）
+
+**触发条件：** 第 1 条（用户 2026-12-28 明确：“截图弹出对话框并不方便，能不能在视口里面的截图按钮点击后，图片直接插入 composer”）+ 第 4 条（改变截图入口、回退路径、文案与验收）。
+
+**要解决的问题：** 所有 3D 视口的 `📸 截图` 先弹出确认对话框（预览 + 备注 + 发送/只存托盘/复制视角调用），再发送成一条排队的用户消息。实践中多一步确认会打断“顺手截一张、在输入框里补一句话再回车”的节奏；用户希望点击后图片直接进入会话输入框（composer），由用户补字后自行按回车发送。
+
+**决策内容：**
+
+1. **点击即插入 composer，不发送。** 视口的 `📸 截图`（含整机、装配、回放等所有共用工具列的视口）捕获当前帧（含测量线/标注框）后，走 `conversation.createDrafts(sessionId, [file])` → `conversation.input.for(actx).addAttachments(ids)`，把图像作为**草稿附件**放进当前会话的 composer；不调用 `sendSession`，不触发回合，不打断运行中的回合。
+2. **自动说明随图进入输入框、可编辑。** 原先对话框里的自动说明（零件/版本、`ViewPose`、真实剖切平面、隐藏/隔离/爆炸、测量/壁厚/标注数等）作为普通文本插到光标处（sidebar tab 标准 prop `inputActions.captureInsertion()` + `insertText()`；旧 shell 没有该 prop 时，仅在草稿为空时用 `input.setDraft()`）；随后聚焦输入框。用户在输入框里补的话与自动说明一起按回车发送。
+3. **原截图对话框保留为无损回退。** 只有 composer 拒绝或不可用（提交中、无活动会话、旧 shell）时才打开原对话框（预览 / 发送 / 只存托盘 / 复制视角调用），刚建的草稿在回退时释放。`sendImageToSession` 与托盘重发继续服务回退对话框。正常插入路径不再写截图托盘；「复制视角调用」只在回退对话框里提供。
+4. **验收。** 沙箱 `?assert=insert` 改为验证新顺序（scope → createDrafts → input.for → addAttachments → captureInsertion/insertText → focus，且不调用 sendSession）；新增 `?composerfail=1` 验证回退对话框与草稿释放；`scripts/accept-ui.mjs` 新增 `shot-insert` / `shot-insert-fallback` 两场景并实际通过；`accept-i18n` 与 `tsc --noEmit` 通过；README/README.en、`docs/user/preview.md`（及英文镜像）、DESIGN §48 同步。
+
+**理由：** 截图是“给你看这个”的查看手势，发送才是“按回车”的手势；把图像放进即将输入的那一行，用户不用先过一遍对话框，也不会因为一次查看而意外触发一轮。把自动说明写进草稿保住“真值随图流转”，代价是它从只读变成可编辑（用户可改/删，和以前对话框里的只读自动说明不同）。保留回退对话框保证发送中或旧宿主上不丢图、不静默自动发送。
+
+**依据：** 用户 2026-12-28 对话；DSH `sidebar.right.pane.tab` 的标准 prop `inputActions`（`dsh-client-ui-conversation` 的 `SessionStandardProps`）与 `SessionInput.addAttachments` / `focus`；现有 `sendImageToSession` 的 composer 兜底路径；沙箱断言 `ui-shot-insert.png` / `ui-shot-insert-fallback.png` 与 `accept-ui shot-insert` 2/2 PASS；`accept-i18n` 18/18；`tsc --noEmit` exit 0。
+
+**影响：** `dsh-cad-harness/src/client/panel.ts`（新增 `insertImageIntoComposer`、`buildShotDraft`、`handleShot`、`shotFileName`；`CadPanel` 读取 `inputActions`）、`src/client/i18n.ts`（截图工具提示、帮助、托盘文案与两个新键，中英同步）、`sandbox/preview/entry.tsx` 的 `?assert=insert`、`scripts/accept-ui.mjs`、`README.md`/`README.en.md`、`docs/user/preview.md` 及英文镜像、`DESIGN.md` §48。无宿主路由/schema/工具面变化；需要重新构建客户端 bundle 并重启宿主/刷新页面才生效。

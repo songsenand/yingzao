@@ -45,6 +45,11 @@ if (!process.env.CAD_UI_NO_BUILD) {
 const SCENARIOS = [
   { name: 'layout-380', query: 'w=380&h=900&recent=p005&assert=layout' },
   { name: 'layout-320', query: 'w=320&h=900&recent=p005&assert=layout' },
+  // 📸 screenshot: the click must park the image in the composer (draft
+  // attachment + auto caption text) without calling sendSession; the capture
+  // dialog only appears when the composer refuses (?composerfail=1).
+  { name: 'shot-insert', query: 'w=380&h=900&recent=p005&assert=insert&debug=0&slow=12000' },
+  { name: 'shot-insert-fallback', query: 'w=380&h=900&recent=p005&assert=insert&composerfail=1&debug=0&slow=12000' },
   { name: 'evidence', query: 'w=380&h=900&t=p005&assert=evidence&debug=0' },
   { name: 'history', query: 'w=380&h=900&recent=p005&assert=history&debug=0' },
   { name: 'compare', query: 'w=380&h=900&recent=p005&navpick=v030&assert=ghost&debug=0' },

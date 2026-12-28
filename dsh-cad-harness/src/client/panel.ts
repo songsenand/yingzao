@@ -536,6 +536,85 @@ async function sendImageToSession(
   }
 }
 
+/** The part of DSH's InputActions this panel needs for the auto caption. */
+interface ComposerInputActions {
+  captureInsertion?: () => unknown;
+  insertText?: (text: string, span: unknown) => boolean;
+}
+
+/**
+ * Park one screenshot in the session's COMPOSER as a pending draft attachment
+ * (image + editable auto caption) instead of sending it.
+ *
+ * Why this exists next to sendImageToSession: the capture button is a viewing
+ * gesture, not a send gesture. The image should be visible in the input box the
+ * user is about to type into, and only Enter/发送 should commit it — without
+ * opening the capture dialog. The old dialog survives as the lossless fallback
+ * when the composer refuses (submission in flight / no session / old shell), so
+ * a failed insert never silently sends or drops the shot.
+ *
+ * The image is the same durable-attachment chain as the other path: the browser
+ * creates a draft (object URL + bytes), the composer owns it, and the Host only
+ * sees the bytes when the user submits. Nothing is sent here.
+ */
+async function insertImageIntoComposer(
+  blob: Blob,
+  name: string,
+  caption: string,
+  inputActions?: ComposerInputActions,
+): Promise<{ how: 'inserted' | 'failed'; reason?: string }> {
+  const s = liveSession();
+  const fail = (reason: string) => {
+    try { console.warn('[cad-harness] screenshot could not be inserted into the composer:', reason); } catch { /* console may be gone */ }
+    return { how: 'failed' as const, reason };
+  };
+  if (!s || !conversationService?.createDrafts) return fail(tr('ui.send.noSession'));
+  const drafts: any[] = [];
+  const release = () => { try { conversationService?.releaseDraftAttachments?.(drafts); } catch { /* nothing to release */ } };
+  try {
+    const file = new File([blob], name, { type: 'image/png' });
+    drafts.push(...(conversationService.createDrafts(s.sessionId, [file]) ?? []));
+    const ids = drafts.map((d: any) => d.id).filter(Boolean);
+    if (ids.length === 0) return fail(tr('ui.send.draftFailed'));
+    const input = conversationService?.input?.for?.(s.actx);
+    if (typeof input?.addAttachments !== 'function') {
+      release();
+      return fail(tr('ui.send.inputUnavailable'));
+    }
+    // addAttachments refuses while admission is frozen (a submission is in
+    // flight). Do not fall through to sendSession here: the caller hands the
+    // same capture to the dialog so the user can decide what happens next.
+    if (!input.addAttachments(ids)) {
+      release();
+      return fail(tr('ui.send.rejected'));
+    }
+    // The caption is the only handle a later reader has on these pixels (view
+    // pose, section, measurements are not readable from the image). Put it in
+    // the draft as ordinary editable text, exactly where the user will type.
+    if (caption) {
+      let inserted = false;
+      try {
+        if (inputActions?.captureInsertion && inputActions?.insertText) {
+          inserted = inputActions.insertText(`${caption}\n`, inputActions.captureInsertion()) === true;
+        }
+      } catch { inserted = false; }
+      if (!inserted) {
+        // Older shells may not hand InputActions to this slot. setDraft is
+        // safe only on an empty draft (it removes reference chips otherwise).
+        try {
+          const draft = input.state?.getSnapshot?.()?.draft ?? '';
+          if (draft === '') input.setDraft?.(`${caption}\n`);
+        } catch { /* the image is attached; only the caption is missing */ }
+      }
+    }
+    try { input.focus?.(); } catch { /* focusing is best-effort */ }
+    return { how: 'inserted' };
+  } catch (e) {
+    release();
+    return fail(String((e as Error)?.message ?? e));
+  }
+}
+
 export interface FluidReportView {
   overallStatus: string;
   metrics: {
@@ -721,7 +800,34 @@ const S: Record<string, React.CSSProperties> = {
   hint: { fontSize: 11, color: T.muted, lineHeight: 1.5 },
 };
 
-export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement {
+/** One capture's facts, read once at capture time and reused by both exits. */
+interface ShotDraftData {
+  canvas: HTMLCanvasElement;
+  label: string;
+  /** Auto caption（视图/测量事实）— 机器生成，随图插入输入框或对话框。 */
+  auto: string;
+  /** 用户自己的话，与自动说明合并成一条消息发出。 */
+  text: string;
+  noteOverride?: string;
+  /** Set when the capture came from a NON-latest version (DESIGN §20). */
+  stale?: { version: string; latest: string };
+  /** Camera pose and plane at capture time, for the copy-view call. */
+  view?: ViewPose;
+  section?: SectionPlaneFacts;
+  /** Ready-to-paste cad_see call that re-renders this view. */
+  copyCall?: string;
+}
+
+/** The fallback dialog also needs a preview URL for the same capture. */
+interface ShotDraftState extends ShotDraftData {
+  url: string;
+}
+
+export function CadPanel(props?: {
+  useTabInfo?: () => any;
+  /** Sidebar-tab standard prop: composer actions used to carry the auto caption. */
+  inputActions?: ComposerInputActions;
+}): React.ReactElement {
   useLocaleRevision();
   // The browse tree is 零件 → 记录(版本|运行). Two choices, both explicit: which
   // part you are working on, and which of its records you are looking at. The
@@ -2634,27 +2740,11 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
   const [annotateMode, setAnnotateMode] = useState(false);
   const [annotations, setAnnotations] = useState<{ x0: number; y0: number; x1: number; y1: number; color: string; release: { x: number; y: number } }[]>([]);
   const [tray, setTray] = useState<{ id: string; thumb: string; label: string; status: string; time: string; note: string; auto: string }[]>([]);
-  // A captured screenshot parks here instead of flying straight into the
-  // conversation: the user asked for a beat between「📸」and「sent」to type what
-  // they mean（"这里的壁厚不对，改到 3mm"）. The draft holds the canvas so
-  // 发送 and 只存托盘 both stay lossless.
-  const [shotDraft, setShotDraft] = useState<{
-    canvas: HTMLCanvasElement;
-    url: string;
-    label: string;
-    /** Auto caption（视图/测量事实）— 机器生成，只读展示，随图必发。 */
-    auto: string;
-    /** 用户自己的话，与自动说明合并成一条消息发出。 */
-    text: string;
-    noteOverride?: string;
-    /** Set when the capture came from a NON-latest version (DESIGN §20). */
-    stale?: { version: string; latest: string };
-    /** Camera pose and plane at capture time, for the copy-view call. */
-    view?: ViewPose;
-    section?: SectionPlaneFacts;
-    /** Ready-to-paste cad_see call that re-renders this view. */
-    copyCall?: string;
-  } | null>(null);
+  // The fallback confirmation draft. The normal capture path now parks the
+  // image in the composer; this state is reached only when the composer refuses
+  // the insert (submission in flight / no live session / old shell), so the
+  // shot still has a lossless place to be previewed, sent, parked or copied.
+  const [shotDraft, setShotDraft] = useState<ShotDraftState | null>(null);
   /**
    * Mode instructions ("click a surface", "pick two faces") stay in the
    * feedback row for as long as the mode is on; everything else is a transient
@@ -3400,6 +3490,19 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     });
   };
 
+  /** Stable download/attachment name for a capture of the current subject. */
+  const shotFileName = (): string => {
+    // A saved image must carry the part/run it shows, not just `cad-v031`:
+    // `碳原子 C_v031_截图_15_07_08.png` survives being opened later, out of
+    // context. The run title already names its parts, so it stands in for them.
+    const shotStem = (
+      version ? `${currentPart?.name ?? 'part'}_${version.id}`
+        : run ? `${run.id}_${run.title}`
+          : (fileSubject || recordId || 'view')
+    ).slice(0, 70);
+    return downloadName([shotStem, 'shot', captureStamp()], 'png', 'cad-shot');
+  };
+
   const pushToTray = async (
     canvas: HTMLCanvasElement,
     label: string,
@@ -3415,15 +3518,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     thumb.getContext('2d')!.drawImage(canvas, 0, 0, thumb.width, thumb.height);
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-    // A saved image must carry the part/run it shows, not just `cad-v031`:
-    // `碳原子 C_v031_截图_15_07_08.png` survives being opened later, out of
-    // context. The run title already names its parts, so it stands in for them.
-    const shotStem = (
-      version ? `${currentPart?.name ?? 'part'}_${version.id}`
-        : run ? `${run.id}_${run.title}`
-          : (fileSubject || recordId || 'view')
-    ).slice(0, 70);
-    const shotName = downloadName([shotStem, 'shot', captureStamp()], 'png', 'cad-shot');
+    const shotName = shotFileName();
     setTray((t) => [...t, {
       id,
       thumb: thumb.toDataURL('image/png'),
@@ -3540,21 +3635,24 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         : tr('ui.shot.resendFailed', { reason: r.reason ?? 'unknown' }));
   };
 
-  /** Capture and open the compose dialog — nothing is sent until the user confirms. */
-  const openShotDraft = (
+  /**
+   * Read every fact a capture carries ONCE, at capture time.
+   *
+   * The composer insert and the fallback dialog must describe the same instant:
+   * re-reading the camera when the dialog opens could describe a view the image
+   * does not show. Only the part viewport's own capture (no child-supplied
+   * state, no run or machine stage) may cite `version` as the subject of a
+   * copy-view call: a machine preview opened from a part page still has that
+   * part selected, and pairing its pose with the part's versionId would render
+   * the wrong subject.
+   */
+  const buildShotDraft = (
     canvas: HTMLCanvasElement,
     label: string,
     noteOverride?: string,
     frame?: ShotFrame,
     extra?: ShotStateFacts,
-  ) => {
-    // Read the pose once, at capture time. The draft, its caption and the
-    // copy-view call must describe the same instant; re-reading the camera
-    // when the dialog opens could describe a view the image does not show.
-    // Only the part viewport's own capture (no child-supplied state, no run or
-    // machine stage) may cite `version` as the subject of a copy-view call: a
-    // machine preview opened from a part page still has that part selected, and
-    // pairing its pose with the part's versionId would render the wrong subject.
+  ): ShotDraftData => {
     const isPartViewport = extra === undefined && !run && !machineStageActive
       && Boolean(version || kind === 'unregistered');
     const view = extra?.view ?? (isPartViewport ? partViewPose() : undefined);
@@ -3586,18 +3684,50 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
     const stale = kind === 'part' && version && latestVersionId && versionId !== latestVersionId
       ? { version: version.id, latest: latestVersionId }
       : undefined;
-    setShotDraft({
-      canvas, url: canvas.toDataURL('image/png'), label, auto, text: noteOverride ?? '', noteOverride, stale,
+    return {
+      canvas, label, auto, text: noteOverride ?? '', noteOverride, stale,
       ...(view ? { view } : {}),
       ...(sectionFacts ? { section: sectionFacts } : {}),
       ...(copyCall ? { copyCall } : {}),
-    });
+    };
+  };
+
+  /**
+   * The 📸 button: put the shot straight into the session composer (image +
+   * editable auto caption), so Enter/发送 is the send gesture. If the composer
+   * refuses or is unavailable, open the confirmation dialog for the same
+   * capture — never silently auto-send and never drop the shot.
+   */
+  const handleShot = async (
+    canvas: HTMLCanvasElement,
+    label: string,
+    noteOverride?: string,
+    frame?: ShotFrame,
+    extra?: ShotStateFacts,
+  ) => {
+    const draft = buildShotDraft(canvas, label, noteOverride, frame, extra);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    if (!blob) { setError(tr('ui.shot.encodeFailed')); return; }
+    // The caption (and the measure note when there is one) rides as ordinary
+    // editable draft text: it is the only handle a later reader has on the
+    // pixels (view pose, section, measurements are not readable from the image).
+    const text = [draft.auto, draft.noteOverride ?? ''].filter(Boolean).join('\n');
+    const r = await insertImageIntoComposer(blob, shotFileName(), text, props?.inputActions);
+    if (r.how === 'inserted') {
+      setError(null);
+      setHint(tr('ui.shot.insertedToComposer'));
+      return;
+    }
+    // Composer unavailable / frozen / no live session: keep the old dialog as
+    // the lossless fallback (preview, send, tray, copy-view call).
+    setShotDraft({ ...draft, url: canvas.toDataURL('image/png') });
+    setHint(tr('ui.shot.insertFailedDialog', { reason: r.reason ?? tr('ui.send.inputUnavailable') }));
   };
 
   const onScreenshot = async () => {
     const canvas = captureCanvas();
     if (!canvas) { setError(tr('ui.shot.viewportError')); return; }
-    openShotDraft(canvas, measure?.b ? tr('ui.shot.measureLabel', { value: (measure.dist ?? 0).toFixed(2) }) : tr('ui.shot.shotLabel'), measureNote || undefined);
+    await handleShot(canvas, measure?.b ? tr('ui.shot.measureLabel', { value: (measure.dist ?? 0).toFixed(2) }) : tr('ui.shot.shotLabel'), measureNote || undefined);
   };
   const onSaveShot = () => {
     const canvas = captureCanvas();
@@ -4799,7 +4929,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           background: bg.hex,
           shotLabel: runShotCaption(r, t('bench.entry')),
           fileBase: r.id,
-          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => handleShot(canvas, label, undefined, frame, state),
           backgroundId: bgChoice,
           onPickBackground: (id: string | null) => {
             setBgChoice(id);
@@ -6967,7 +7097,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
         ground: benchGroundRef.current,
         shotLabel: runShotCaption(contractRuns[0]!, t('ui.machine.assembly')),
         onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) =>
-          openShotDraft(canvas, label, undefined, frame, state),
+          handleShot(canvas, label, undefined, frame, state),
         onToggleAssembly: () => setContractAssembly(false),
       }),
       stageRun && (stageRun.kind === 'motion' || stageRun.kind === 'physics') && stageRun.hasGeometry &&
@@ -6981,7 +7111,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             if (id) saveBackgroundId(id); else clearBackgroundId();
           },
           partColors: partColors,
-          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => handleShot(canvas, label, undefined, frame, state),
           exportApiRef: playbackExportRef,
         }),
       stageRun && stageRun.kind === 'fluid' &&
@@ -6994,7 +7124,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
             setBgChoice(id);
             if (id) saveBackgroundId(id); else clearBackgroundId();
           },
-          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => handleShot(canvas, label, undefined, frame, state),
         }),
       stageRun && stageRun.kind === 'assembly' && stageRun.hasGeometry &&
         React.createElement(StaticPartsView, {
@@ -7007,7 +7137,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
           // modelled in world coordinates.
           placements: stageRun.placements,
           copySubject: { kind: 'assembly', runId: stageRun.id },
-          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => openShotDraft(canvas, label, undefined, frame, state),
+          onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) => handleShot(canvas, label, undefined, frame, state),
         }),
       // The contract as a place (DECISION-LOG 2026-12-15): a check run has no
       // geometry, so the stage used to be the document. The bench puts every
@@ -7199,7 +7329,7 @@ export function CadPanel(props?: { useTabInfo?: () => any }): React.ReactElement
               ...btn({ variant: 'chip', size: 'sm', strip: true }, { flex: 'none' }),
             }, tr('ui.machine.backToPart'))],
             onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) =>
-              openShotDraft(canvas, label, undefined, frame, state),
+              handleShot(canvas, label, undefined, frame, state),
           }),
     ),
   ),            // closes the panel's createElement (children resume below)

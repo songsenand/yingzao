@@ -347,12 +347,13 @@ if (q.get('overlay') === '1') {
 
 // ?assert=insert — the sandbox has no conversation service, so stub the documented
 // attachment API in its real order and prove the panel's glue calls it:
-//   sessions.scope(id) -> sessions.sessionOf(actx) -> conversation.createDrafts
-//   -> conversation.sendSession(face, text, ids, 'queue')
-// The stub also fails the first send on demand (?sendfail=1) to prove the
-// composer fallback still parks the image instead of leaking the draft.
+//   sessions.scope(id) -> conversation.createDrafts -> conversation.input.for(actx)
+//   -> addAttachments(ids) -> inputActions.insertText(caption text)
+// and does NOT call sendSession: the click parks the image in the composer.
+// ?composerfail=1 makes addAttachments refuse, proving the lossless fallback:
+// the capture dialog opens instead of auto-sending or dropping the shot.
 if (q.get('assert') === 'insert') {
-  const sendFails = q.get('sendfail') === '1';
+  const composerFails = q.get('composerfail') === '1';
   const log: string[] = [];
   const actx = { stub: 'actx' };
   const face = { stub: 'face' };
@@ -382,28 +383,52 @@ if (q.get('assert') === 'insert') {
         log.push(`createDrafts(${sid}, ${files.length}× ${files[0]?.name} ${files[0]?.type} ${files[0]?.size}B`);
         return drafts;
       },
-      sendSession: async (f: unknown, text: string, ids: string[], mode: string) => {
-        log.push(`sendSession(${f === face ? 'face ✓' : 'wrong face'}, ${JSON.stringify(text)}, [${ids.join(',')}], '${mode}')`);
-        if (sendFails) { log.push('  ↳ sendSession threw (simulated)'); throw new Error('simulated refusal'); }
-        return { kind: 'success' };
-      },
-      input: { for: (a: unknown) => { log.push(`input.for(${a === actx ? 'actx ✓' : 'wrong ctx'})`); return { addAttachments: (ids: string[]) => { log.push(`addAttachments([${ids.join(',')}])`); return true; } }; } },
-      releaseDraftAttachments: () => log.push('releaseDraftAttachments (leak!)'),
+      input: { for: (a: unknown) => { log.push(`input.for(${a === actx ? 'actx ✓' : 'wrong ctx'})`); return {
+        addAttachments: (ids: string[]) => { log.push(`addAttachments([${ids.join(',')}])${composerFails ? ' → false (simulated)' : ''}`); return !composerFails; },
+        focus: () => log.push('input.focus()'),
+      }; } },
+      releaseDraftAttachments: () => log.push('releaseDraftAttachments'),
     },
   });
-  if (root) createRoot(root).render(React.createElement(CadPanel));
+  const inputActions = {
+    captureInsertion: () => { log.push('inputActions.captureInsertion()'); return { draftRev: 1 }; },
+    insertText: (text: string, span: unknown) => {
+      log.push(`insertText(${JSON.stringify(text.split('\n')[0])} … ${text.length} chars, ${span ? 'span ✓' : 'span ✗'})`);
+      return true;
+    },
+  };
+  if (root) createRoot(root).render(React.createElement(CadPanel, { inputActions } as never));
   setTimeout(() => {
     clickByText('截图');
     setTimeout(() => {
       const spans = Array.from(document.querySelectorAll('#root span, #root button')).map((s) => s.textContent ?? '');
-      const hint = spans.find((t) => t.includes('发送') || t.includes('插入') || t.includes('复制') || t.includes('浮层里'));
-      const chip = spans.find((t) => t.includes('张截图'));
+      const hint = spans.find((t) => t.includes('截图已插入') || t.includes('未能插入'));
+      const dialogOpen = !!document.querySelector('#root [data-region-id="layer.shot"]');
+      const has = (needle: string) => log.some((l) => l.includes(needle));
+      const checks: [boolean, string][] = [
+        [has('sessions.scope(session-1)'), 'resolves the live session'],
+        [has('createDrafts(session-1, 1× '), 'creates one image draft'],
+        [has('input.for(actx ✓)'), 'resolves the composer with the Session scope'],
+        [has('addAttachments([draft-1])'), 'hands the draft id to the composer'],
+        ...(composerFails
+          ? [
+            [dialogOpen, 'composer refusal opens the capture dialog (fallback)'],
+            [has('releaseDraftAttachments'), 'refused draft is released'],
+          ]
+          : [
+            [!dialogOpen, 'no capture dialog opens'],
+            [has('insertText('), 'auto caption text is inserted'],
+            [has('input.focus()'), 'the composer is focused'],
+          ]) as [boolean, string][],
+        [!has('sendSession('), 'nothing is sent'],
+        [Boolean(hint), 'a result hint is shown'],
+      ];
       const pre = document.createElement('pre');
       pre.style.cssText = 'font:12px/1.6 monospace;white-space:pre-wrap;color:#111;margin:12px;';
       pre.textContent = [
-        `send-to-context glue (stubbed API, sendFails=${sendFails})`,
+        `composer-insert glue (stubbed API, composerFails=${composerFails})`,
+        ...checks.map(([ok, t]) => `${ok ? 'PASS' : 'FAIL'}  ${t}`),
         ...log.map((l, i) => `  ${i + 1}. ${l}`),
-        `band chip: ${chip ?? '(none)'}`,
         `hint shown: ${hint ?? '(none)'}`,
       ].join('\n');
       const el = document.getElementById('stage');
