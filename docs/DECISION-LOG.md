@@ -11384,3 +11384,27 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2026-12-28 对话；快艇会话日志（`cad_see` 去重 36 次：`render` 26、`assembly` 7、`help` 3；`section`/`slice`/`cell` 各 0 次）；2026-12-25 手摇发电机定向考试 O4 同样记录 `section`/`slice`/`cell` 未触发；`node scripts/accept-section-anchor.mjs` **55/55 PASS**（新增 exact 页、`stationMm` 入口、二选一错误、越界 warning 等）；`npx tsc --noEmit` 通过。
 
 **影响：** `dsh-cad-harness/src/host/tools.ts`（`render_section` 输入/校验/回显/命名）、`src/host/section-page.ts`（`SectionPageKind` 加 `exact`、页眉/标题）、`scripts/accept-section-anchor.mjs`、`dsh-cad-harness/skills/cad-toolbox/SKILL.md`、`README.md`/`README.en.md`、`docs/llm/README.md` 及英文镜像、`DESIGN.md`、`dsh-cad-harness/docs/TOOL-CONTRACTS.md`（重新生成）；不新增工具、不改 `slice` 的坐标限制、不改 CAD 几何/装配格式。`docs/DECISION-LOG.md` 2026-12-24/25 条目保留原文，由本条覆盖“不传坐标”的绝对口径。
+
+## 2026-12-28：默认 Python 运行时加回 Pillow 13.0.0
+
+**触发条件：** 第 1 条（用户 2026-12-28 询问“PIL 不是应该默认安装的么”，要求检查“总是要重新安装 PIL”）+ 第 3/4 条（默认依赖集，影响 provision、overlay、示例、实验与裸 venv 路径）。
+
+**要解决的问题：** 2026-10-22 为裁剪 xlb 未使用的可视化闭包，`gen-python-lock.mjs` 把作为 matplotlib 传递依赖的 pillow 一并删掉。此后默认运行时没有 PIL，但仓库自己的示例、文档图与实验脚本仍 `from PIL import ...`；用户/模型每次要把它装到 overlay 或 `experiments/*/pylib`（交付前又删掉），表现为“总要重新安装”。同时 `$DSH_HOME/cad/runtime/venv/bin/python` 直接启动时不挂 overlay，即使 overlay 里已有 Pillow 也会报 `No module named 'PIL'`，进一步造成误判。
+
+**决策内容：**
+
+1. `scripts/gen-python-lock.mjs` 的 `PACKAGES` 加回 `{ name: 'pillow', version: '13.0.0' }`，重新生成 `src/host/python-lock.ts`（六目标、12 个 cp313 wheel 的 hash）。
+2. `src/host/python-runtime.ts` 的 `LOCKED_IMPORTS` 增加 `{ pkg: 'pillow', module: 'PIL' }`，就绪探针直接验 PIL。
+3. `python-tools.ts` 的 `run_python` / `python_runtime` 描述列入 Pillow（模型先读工具文本，避免再自行触发安装）。
+4. matplotlib / pyvista / vtk / ruff 等其余可视化闭包仍不装；overlay 的“加装/覆盖”机制不变（overlay 里的 pillow 现在与锁定版同名同版本，按加装规则被锁定版覆盖）。
+
+**理由：** Pillow 是仓库脚本实际使用的图像库；在 `--no-deps` 下没有传递依赖可把它带进来，只能显式进锁。六个支持目标都有 cp313 wheel，约 7 MB wheel / 21 MB 安装、无运行时依赖；让默认 venv 直接可见，比要求每次经 overlay 临时装更符合用户预期，也不影响 worker 的数值路径。代价仅 21 MB，远小于被裁剪的 vtk/matplotlib 闭包。
+
+**依据：**
+
+- 检查时 `python-lock.ts` 无 pillow；`~/.dsh/cad/user-site` 有 pillow 13.0.0，`python_runtime status` 的 overlay 列出它；实测裸 `venv/bin/python -I -c "import PIL"` 失败，而 `cad_python run` 与 cad 会话 bash 的 `python3` 成功（来自 user-site）。
+- `node scripts/gen-python-lock.mjs` 输出 `pillow==13.0.0: 12 hashes / 12 wheels`；锁 sha256 由 `40bcec68…` 变为 `1a0204ea…`。
+- 真实重新供给后：`node scripts/accept-python.mjs --runtime-root ~/.dsh/cad/runtime` **all checks passed**（“all 18 dependencies import in the venv”）；`missingLockedImports` 为 `[]`；裸 `venv/bin/python -I -c "import PIL"` 得到 `PIL 13.0.0`（venv site-packages，不再依赖 overlay）。
+- `node scripts/accept-python-overlay.mjs`（复用既有 runtime）：OK；`accept-tool-contracts` OK；`accept-docs-consistency` 93 passed / 0 failed；`accept-docs-parity` OK；`npm run build`（tsc + esbuild + types + ship-docs）通过。
+
+**影响：** `dsh-cad-harness/scripts/gen-python-lock.mjs`、`src/host/python-lock.ts`（重新生成，锁变化会触发一次 venv 重建）、`src/host/python-runtime.ts`、`src/host/python-tools.ts`、`scripts/accept-python.mjs`（固定包名清单与导入探针加入 pillow/PIL）、`docs/TOOL-CONTRACTS.md`（重新生成）、`README.md`/`README.en.md`（默认技术栈加入 Pillow）、`DESIGN.md` §26.3。2026-10-22 裁剪条目保留原文；本条只把 Pillow 加回，不恢复 matplotlib/pyvista/vtk。

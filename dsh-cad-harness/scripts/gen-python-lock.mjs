@@ -173,6 +173,15 @@ const PACKAGES = [
   { name: 'typing_extensions', version: '4.16.0' },
   { name: 'pyparsing', version: '3.3.3' },
   { name: 'fonttools', version: '4.66.1' },
+  // Pillow is NOT imported by the worker — it is the image library the repo's
+  // examples, figure scripts and experiments use (`from PIL import ...`). It
+  // rode in as a transitive dependency of matplotlib until the 2026-10-22 trim
+  // (DECISION-LOG) dropped xlb's unused visualization stack, which left the
+  // default runtime without PIL: every fresh install then had to reinstall it
+  // into the user overlay / a local pylib. 用户 2026-12-28 拍板加回默认锁
+  // (DECISION-LOG): ~7 MB wheel / ~21 MB installed, no runtime dependencies,
+  // cp313 wheels for all six targets. Keep matplotlib/pyvista/vtk out.
+  { name: 'pillow', version: '13.0.0' },
 ];
 
 function argOf(flag, fallback) {
@@ -312,7 +321,7 @@ export interface PythonBuildTarget {
 export interface PythonBuildLock {
   pythonVersion: string;
   buildTag: string;
-  /** Canonical download root; mirrors are tried after it. */
+  /** Canonical download root. NOTE: \`python-runtime.ts\` tries \`mirrors\` FIRST (2026-11-30), then this. */
   baseUrl: string;
   mirrors: readonly string[];
   /** Directory the archive is rooted at, stripped during extraction. */

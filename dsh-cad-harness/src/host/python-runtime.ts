@@ -642,6 +642,10 @@ const LOCKED_IMPORTS: { pkg: string; module: string }[] = [
   { pkg: 'cascadio', module: 'cascadio' },
   { pkg: 'ezdxf', module: 'ezdxf' },
   { pkg: 'lxml', module: 'lxml' },
+  // Image library used by repo examples/experiments (not by the worker). In the
+  // lock since 2026-12-28 (user decision, DECISION-LOG); probe it so a runtime
+  // that cannot import PIL is reported missing instead of failing at use time.
+  { pkg: 'pillow', module: 'PIL' },
 ];
 
 /**

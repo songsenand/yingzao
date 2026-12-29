@@ -3517,8 +3517,11 @@ python-lock.ts（生成物）          解释器归档名 + sha256（六平台�
   import 的闭包，pip 不再按包自带的 `Requires-Dist` 去解析。这样做的直接原因是 xlb 声明了
   matplotlib + pyvista(→vtk) + numpy-stl + pydantic + ruff，而它唯一引用可视化模块的地方是
   `xlb/__init__.py` 那句 eager `import xlb.utils`（我们 stub 掉，见 §29）；照单全收等于为
-  一句没用的 import 付 **726 MB**（vtk 591 / matplotlib 35 / ruff 25 / pillow 21 / pyvista 14
-  + 传递树）。代价：真需要的传递依赖必须手工进锁——由 `LOCKED_IMPORTS` 就绪探针与各验收兜底。
+  一句没用的 import 付 **726 MB**（vtk 591 / matplotlib 35 / ruff 25 / pyvista 14
+  + 传递树；pillow 21 当时也在其中）。代价：真需要的传递依赖必须手工进锁——由 `LOCKED_IMPORTS` 就绪探针与各验收兜底。
+  **例外（2026-12-28，用户拍板）**：`pillow` 13.0.0 加回默认锁——仓库的示例、文档图与实验脚本
+  实际 import 它（worker 不用），约 7 MB wheel / 21 MB 安装、无运行时依赖；matplotlib/pyvista/vtk 等
+  可视化闭包仍不装。
 
 ### 26.3b 用户 overlay：用户自己的包（2026-10-22，用户拍板）
 

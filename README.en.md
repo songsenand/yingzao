@@ -141,7 +141,7 @@ The motion check answers whether it moves, collides or runs out of stroke; it do
 |---|---|
 | Geometry kernel | **OpenSCAD** + **Manifold** backend; optional **CadQuery** (B-rep, separate pack); BOSL2 is an optional **OpenSCAD modelling library** (threads/gears/screws), not the standard-parts catalogue |
 | Standard-parts catalogue | **99 specs / 14 families** shipped, pre-generated STEP/STL (fit/visual); **from 0.2.1-preview.1** use `cad_part` (`action: "library"`) with `list`/`get`/`import` — see [library/README](dsh-cad-harness/library/README.md) |
-| Numerical checks | Python, trimesh, manifold3d, numpy, shapely |
+| Numerical checks | Python, trimesh, manifold3d, numpy, shapely, Pillow |
 | Host | **DeepSeek Harness** plugin; Node.js ≥ 20, TypeScript |
 | Panel | React + WebGL viewport, running inside the DSH Web GUI |
 | Evidence | immutable versions, JSON reports, six evidence rows, claims / policy / delivery audit |

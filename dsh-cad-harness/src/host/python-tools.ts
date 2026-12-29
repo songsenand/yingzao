@@ -226,7 +226,7 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
   register(defineTool({
     name: 'run_python',
     description:
-      'Run Python in the plugin\'s own pinned runtime — CPython 3.13 with numpy, scipy, trimesh, manifold3d, networkx, scikit-fem and rapier3d (rapier3d only where a wheel exists for this platform; cad_python({ action: "runtime" }) reports what this machine has) — not the host\'s system interpreter. ' +
+      'Run Python in the plugin\'s own pinned runtime — CPython 3.13 with numpy, scipy, trimesh, manifold3d, networkx, scikit-fem, shapely, Pillow and rapier3d (rapier3d only where a wheel exists for this platform; cad_python({ action: "runtime" }) reports what this machine has) — not the host\'s system interpreter. ' +
       'Pass `code` for a one-off program, or `script` to run an existing .py file (relative to the project directory). ' +
       'Use it for numerical analysis, mesh measurement on an exported STL, FEM/optimisation probes, or any check the CAD tools do not cover. ' +
       'It also sees the USER OVERLAY (cad_python({ action: "runtime", args: { action: "install" } })): installing a library is a normal act on the user\'s own machine, not an exception — ' +
@@ -343,7 +343,7 @@ export function registerPythonTools(registerTool: RegisterTool, logger?: LoggerL
   register(defineTool({
     name: 'python_runtime',
     description:
-      'Status, repair and EXTENSION for the plugin\'s bundled Python runtime (CPython 3.13 + pinned numpy/scipy/trimesh/manifold3d/networkx/scikit-fem/rtree/rapier3d). ' +
+      'Status, repair and EXTENSION for the plugin\'s bundled Python runtime (CPython 3.13 + pinned numpy/scipy/trimesh/manifold3d/networkx/scikit-fem/rtree/shapely/Pillow/rapier3d). ' +
       'action "status" (default) reports where it is, whether it is usable, its size, the last error and the USER OVERLAY; ' +
       '"provision" installs it now instead of waiting for the first cad_python run; "repair" rebuilds the dependency environment; ' +
       '"install" adds packages to the user overlay — the runtime is the user\'s machine, so installing is a normal act, not a favour: ' +

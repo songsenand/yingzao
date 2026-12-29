@@ -141,7 +141,7 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 |---|---|
 | 几何内核 | **OpenSCAD** + **Manifold** 后端；可选 **CadQuery**（B-rep，单独 pack）；BOSL2 是可选 **OpenSCAD 建模库**（螺纹/齿轮/螺丝），不是标准件目录 |
 | 标准件目录 | **99 specs / 14 families** 随包分发，预生成 STEP/STL（fit/visual）；**0.2.1-preview.1 起**通过 `cad_part` (`action: "library"`) 的 `list`/`get`/`import` 使用，见 [library/README](dsh-cad-harness/library/README.md) |
-| 数值检查 | Python、trimesh、manifold3d、numpy、shapely |
+| 数值检查 | Python、trimesh、manifold3d、numpy、shapely、Pillow |
 | 宿主 | **DeepSeek Harness** 插件；Node.js ≥ 20、TypeScript |
 | 面板 | React + WebGL 视口，随 DSH Web GUI 运行 |
 | 证据 | 不可变版本、JSON 报告、六类证据、claims / policy / delivery audit |

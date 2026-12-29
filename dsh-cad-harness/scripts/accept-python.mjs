@@ -85,7 +85,7 @@ const pinned = requirementLines.filter((line) => /^[a-z0-9_.-]+==[0-9]/.test(lin
 // lock without adding its name here is a deliberate act, and the check says so by name.
 const EXPECTED_PINNED = [
   'cascadio', 'ezdxf', 'fonttools', 'llvmlite', 'lxml', 'manifold3d',
-  'networkx', 'numba', 'numpy', 'pyparsing', 'rapier3d',
+  'networkx', 'numba', 'numpy', 'pillow', 'pyparsing', 'rapier3d',
   'rtree', 'scikit-fem', 'scipy', 'shapely', 'trimesh', 'typing_extensions',
 ];
 const pinnedNames = pinned.map((line) => line.split('==')[0]).sort();
@@ -258,13 +258,14 @@ try {
     const imports = await runPython(
       {
         code: [
-          'import numpy, scipy, trimesh, manifold3d, networkx, skfem, rtree, rapier3d, sys',
+          'import numpy, scipy, trimesh, manifold3d, networkx, skfem, rtree, rapier3d, PIL, sys',
           'print("python", sys.version.split()[0])',
           'print("numpy", numpy.__version__, "scipy", scipy.__version__)',
           'print("trimesh", trimesh.__version__, "networkx", networkx.__version__)',
           'print("scikit-fem", skfem.__version__, "rtree", rtree.__version__)',
           'print("rapier3d", rapier3d.__name__)',
           'print("manifold3d", manifold3d.__name__)',
+          'print("Pillow", PIL.__version__)',
         ].join('\n'),
         cwd: ROOT,
         timeoutMs: 120_000,
