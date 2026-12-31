@@ -55,4 +55,5 @@ The agent generates, compiles, renders, and reads the images first; you see the 
 
 - First use: [From description to delivery](workflow.md).
 - What it cannot do: [Limits](limits.md).
-- Install/troubleshooting: [README.en.md](../../../README.en.md).
+- Install/troubleshooting: [Install and first run](install.md) and [Troubleshooting](troubleshooting.md).
+- Panel UI: [Panel and viewport](panel.md).

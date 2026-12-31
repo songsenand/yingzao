@@ -4,8 +4,8 @@
 >
 > This page is the preview.3 release note; UI labels and positions describe that release. Later code
 > has changed them (for example, replay export moved to the details **Export** tab and the simulation
-> entries became **Functional simulation** / **Whole-machine simulation**). For the current UI, see the
-> root README.
+> entries became **Functional simulation** / **Whole-machine simulation**). For the current UI, see
+> [Panel and viewport](panel.md).
 
 [中文](../../user/preview.md) | English
 

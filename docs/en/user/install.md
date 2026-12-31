@@ -15,6 +15,10 @@
 
 The preview bundles the 99-part standard-parts catalogue but does **not** bundle OpenSCAD, BOSL2 or the Python runtime. OpenSCAD is provisioned as a portable download (official first, OSS mirror fallback) or reused from the system; the plugin calls it through a process boundary.
 
+> **The OpenSCAD version affects speed**: on the same `plate.scad`, 2021.01 (CGAL) measured **2467 ms** and 2025.06+ (Manifold) **69 ms**; the gap grows with model complexity. Below 2025.06, `dsh-cad-doctor` reports `degraded` with that measurement.
+
+The supported DSH range lives in `engines.dsh` in `dsh-cad-harness/package.json`; the current range, per-version results and container reproduction are in the [DSH version matrix](../../dev/DSH-MATRIX.md) (Chinese).
+
 ## Install
 
 ### A. npm (recommended; no build)
@@ -54,6 +58,10 @@ npx dsh-cad-doctor
 
 After changing host code you must rebuild `lib/` and restart dsh (the host bundle is not hot-reloaded). npm/tarball users do not need this.
 
+> In mainland China, point npm at npmmirror; the Python runtime prefers npmmirror, while OpenSCAD still comes from the official snapshot or this project's mirror (see [Configuration](configuration.md)).
+>
+> On first install, pnpm 12 prints `Agent skills awaiting approval: dsh-cad-harness` — that is its approval prompt for the skills shipped in the package, not an install failure; `pnpm approve` shows them.
+
 `npx dsh-cad-setup` (or `node scripts/setup.mjs` in a checkout) **first** rewrites `presets/cad/preset.patch.yml` with **this machine's** `skills/` path, then provisions two hard prerequisites:
 
 - **Python runtime**: a bundled CPython 3.13 (PBS, 21–34 MB) plus a ~350 MB dependency venv. Downloads prefer npmmirror in CN and fall back to GitHub; every archive is sha256-checked against the lock.
@@ -62,6 +70,8 @@ After changing host code you must rebuild `lib/` and restart dsh (the host bundl
 If either piece fails, the plugin is **still installed** (the preset was written) and the command exits `3`; re-run it after fixing the network/source. `--python=off` / `--openscad=off` are explicit opt-outs for CI/offline.
 
 `--python=system` uses an existing interpreter and accepts **CPython 3.13 only** (the lock ships cp313 wheels); dependencies still go into `$DSH_HOME/cad/runtime/venv`, never the system Python. `--from-python <file>` installs the interpreter from a local PBS archive (hash-checked); Python dependencies still need the pip index or a local cache. `--openscad=official|mirror|system` picks the OpenSCAD source. `--fluid=off|native|xlb-test|lettuce` only **records** the fluid profile (native is the default and needs no extra download); `xlb-test`/`lettuce` are heavy optional backends and require `--fluid-consent`; setup records consent, it does not install them. `--kernel openscad|cadquery` only **records** the authoring kernel; the CadQuery pack is a post-install step: `npx dsh-cad-provision --cadquery` (add `--select` to switch the kernel). `--check` and `--json` never download. Restart dsh afterwards.
+
+The CadQuery authoring contract (`result` / `show_object`, datum order and error codes) is in the [CadQuery guide](../llm/cadquery.md); the end-to-end example is [bracket.py](../../../dsh-cad-harness/examples/cadquery/bracket.py).
 
 Then check the environment:
 
@@ -92,6 +102,7 @@ It is a hard prerequisite (OpenSCAD datum parsing and CadQuery both need it), so
 - **Offline**: `--from-python <file>` / `DSH_CAD_PYTHON_ARCHIVE`, sha256-checked.
 - **Warm it early**: `DSH_CAD_PYTHON=eager` provisions in the background at startup; a normal install already did it.
 - **Cost**: about 350 MB; 3–11 minutes depending on network. Mirrors/indexes can be changed.
+- **Inside a session**: in a Yingzao-mode session, bash's `python` / `python3` point at this pinned runtime (PATH is injected per session); `pip` is rejected immediately. To add a package, ask the agent to install it through the `cad_python` runtime (see [Advanced usage](advanced.md)). Standard-mode and other sessions keep their own PATH.
 
 ## BOSL2
 

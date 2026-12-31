@@ -55,4 +55,5 @@ Agent 会生成、编译、渲染，先自己看图；你会在面板里看到�
 
 - 第一次用：看 [从描述到交付](workflow.md)。
 - 想知道它做不到什么：看 [边界](limits.md)。
-- 安装与排错：见根目录 [README.md](../../README.md)。
+- 安装与排错：见 [安装与首次准备](install.md) 与 [故障排查](troubleshooting.md)。
+- 面板界面：见 [面板与视口](panel.md)。

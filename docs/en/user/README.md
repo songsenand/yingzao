@@ -10,11 +10,12 @@ This is the English entry point for 0.2.1-preview.3. It covers the complete user
 1. [Install and first run](install.md) — install the plugin, prepare OpenSCAD, start a session.
 2. [What it is, and what it is not](what-is-yingzao.md) — set the right expectation.
 3. [From description to delivery](workflow.md) — the full loop and the decisions you own.
-4. [Verification](verification.md) — what each of the five layers answers.
-5. [Limits](limits.md) — what it cannot do, and why.
-6. [Configuration](configuration.md) — the common environment variables.
-7. [Troubleshooting](troubleshooting.md) — common symptoms.
-8. [Advanced usage](advanced.md) — extra Python packages, GLB sidecar, import, multi-project.
+4. [Panel and viewport](panel.md) — the current right-hand panel, its entries and viewport tools.
+5. [Verification](verification.md) — what each of the five layers answers.
+6. [Limits](limits.md) — what it cannot do, and why.
+7. [Configuration](configuration.md) — the common environment variables.
+8. [Troubleshooting](troubleshooting.md) — common symptoms.
+9. [Advanced usage](advanced.md) — extra Python packages, GLB sidecar, import, multi-project.
 
 ## What this does not cover
 
@@ -25,5 +26,5 @@ This is the English entry point for 0.2.1-preview.3. It covers the complete user
 ## The three words
 
 - **Version**: every generation or edit is an immutable version; browse, compare, pin.
-- **Panel**: the 3D viewport on the right; orbit, measure, mark problems, replay motion.
+- **Panel**: the 3D viewport on the right; orbit, measure, mark problems, replay motion. For the current entries, see [Panel and viewport](panel.md).
 - **Report**: the result of one check. It can say “excluded”, “difficult”, “not excluded”, or “not evaluated” — **not evaluated is not a pass**.

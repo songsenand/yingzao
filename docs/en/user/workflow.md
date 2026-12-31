@@ -21,6 +21,17 @@ A good description usually has five parts:
 
 You do not need all five at once. Fill gaps later — but the earlier you state **process and acceptance**, the more meaningful later checks are.
 
+<a id="complex-projects"></a>
+### Complex projects: discuss first, then write the prompt
+
+Simple parts can be described directly. For complex projects (multiple parts, bought parts, motion/assembly constraints, or a size budget and acceptance boundaries), discuss with the agent before starting:
+
+- agree on **buy vs make**, **processes**, **verify scope**, **size limits** and **non-goals** first;
+- write the result as a `PROMPT.md` and use it as the single requirement input for that session;
+- then let the agent model from that prompt.
+
+Getting the design straight before writing the prompt reduces rework and usually saves time and tokens compared with “build first, look later”. Full example: [desktop hand-crank generator prompt](../../user/examples/hand-crank-generator.md) (Chinese); its kickoff table records buy/make, processes, verification, size limits and non-goals, plus the decisions the user confirmed.
+
 ### Multi-part projects: see the design agreement first
 
 If the project has more than one part, before generating a second distinct part the agent writes a **design agreement** (`agreement.json` in the project). You will see a project-level summary:
@@ -31,6 +42,8 @@ If the project has more than one part, before generating a second distinct part 
 - **Decisions that need your call**: the agent's assumptions are marked `assumed`; your answers are recorded as `user`.
 
 A failed space check is not a pass: the agent asks you "change the design, or accept this deviation". Only a `ready` agreement lets it continue to a second distinct part. It is not the delivery evidence checklist ("what evidence is still missing before delivery").
+
+To disable the gate temporarily, set `DSH_CAD_AGREEMENT_GATE=off`; fields, check commands and examples are in [Design agreement](../llm/agreement.md).
 
 ## 2. Generate and self-check
 

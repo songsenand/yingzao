@@ -673,7 +673,7 @@ profile 层（不属于任何项目）：
 **回放三视图共用同一套观看条件（2026-12-08，P1）**。`createScene()`（`src/client/playback.ts`）原先只挂三点光，运动/流体/装配回放因此没有遮蔽、没有地面、没有折边——「凹槽像凸起」会在回放页回来。现在四条与零件视口对齐：①`EffectComposer` + `SSAOPass`（4× MSAA target）；②世界水平 `ShadowMaterial` 地面 + `buildGroundGrid` 基准网格（地面在场景包围盒最低点，不随动画跳动）；③主光 `castShadow`，`configureShadowRig` 按场景半径建阴影相机，`aimShadowRig` 每帧瞄准场景中心；④每个零件网格挂 `creaseLineGeometry` 折边子节点（随件移动；16% 透明墙不画折边，45% 固定件仍画）。地面/边线颜色随底色换（`setEdgeInk`），不重建场景。验收：`accept-ui section` 新增四条（SSAO composer、地面+网格、折边数、key casts shadows）全 PASS。
 
 **回放版式的底线：视口稳定，功能区按最终内容定高（2026-12-08 起，2026-12-18 更新）**：数据/传输块原先是没有高度上限的 flex 兄弟，520×1200 实测把 3D 视口压到 153px，手机上几乎只剩一条。中间试过 `minHeight` + 滚动、浮层抽屉，用户仍认为"不顺手 / 功能区还是粗放"，后来固定成两段；2026-12-18 又去掉固定 132px 与通用「更多」：
-- `PlaybackFrame` 仍是两段：3D canvas `flex:1`，下面是 `data-playback-bar`（`flex:0 0 auto`，按最终行数定高；不再预留 132px）。数据槽固定 20px 占位；GIF / WebM 导出在详情区「导出」页签（GIF / WebM 下拉 + 导出；离屏导出，不碰活视口 canvas），视口功能条不再有导出下拉；分析（曲线 / 关键帧）以视口内显式面板打开，贴视口底边居中，属于视口子区域而不是受控层；零件列表回到右侧 `零件` 面板；`<details>` 折叠条已删除；
+- `PlaybackFrame` 默认仍是两段：3D canvas `flex:1`，下面是 `data-playback-bar`（`flex:0 0 auto`，按最终行数定高或固定高度）；装配视图传 `barFixedHeight = ASSEMBLY_BAR_HEIGHT_PX`（66）时控制条固定在画布下方，两行 nowrap 并在窄宽横向滚动；零件台在画布下方预留同高提示条，因此装配/零件台的 canvas 高度不变。数据槽固定 20px 占位；GIF / WebM 导出在详情区「导出」页签（GIF / WebM 下拉 + 导出；离屏导出，不碰活视口 canvas），视口功能条不再有导出下拉；分析（曲线 / 关键帧）以视口内显式面板打开，贴视口底边居中，属于视口子区域而不是受控层；零件列表回到右侧 `零件` 面板；`<details>` 折叠条已删除；
 - 播放 run 仍把 stage 的 `minHeight` 提到 `clamp(360px, 70vh, 550px)`（面板 `stageStyle`），多出的高度从下方详情区借（详情区本来就滚动）。所以 380/320 宽下视口实测仍 ≥160px（当前约 416px）；
 - 功能区自身压缩：`RunDataStrip` 保留 `dense` 单行（判定 + 3 个关键数 + 摘要省略号）；关键帧选择器 / 速度 / 停在关键帧 / 事件时间轴留在主行；`data-playback-more` 不再存在；
 - 验收：`accept-ui playback` 视口断言保持 ≥160、`data-playback-bar` 高度按内容（≤140px）且无 `更多`；`playback`/`playback-380`/`playback-320`/`playback-analysis`/`playback-ann` 全 PASS；`playback-analysis`（`?analysis=1`）断言「分析面板打开前后视口不变、贴视口底边居中」；`playback-export` 断言导出期间活视口 canvas 尺寸不变并产生 GIF 下载。
@@ -2480,15 +2480,16 @@ accept-image-budget 新增断言：用户附件 41→25 的场景里裁剪恰为
 - `src/host/image-offload.ts` 移植现货执行器全文，唯一行为差异：
   **`user/message` 事件顶层图片永不入选**；`tool/result` 照常可裁；
 - 决策事件仍为 `image/offload`，投影校验与错误瀑布语义逐行保真
-  （`agent/request-error` → retry；`compaction/summary-error` → true）；
+  （`agent/request-finish` / `agent/request-error` → retry；`compaction/summary-error` → true）；
   另加防御：投影层拒绝任何会命中用户图的决策（防篡改）；
 - `scripts/accept-image-offload.mjs` 13 项全 PASS：选择逻辑（含与现货行为
   同夹具对照——现货确实选用户图第一）、投影校验、组合树 disable 落地。
 
 ### 16.2 兜底与边界
 
-- 接缝为 `sessions.registerMessageProjection` + 两个错误事件，属内部形状：
-  dsh 升级若改动，accept-image-offload 的组合树/行为断言会红，不会静默；
+- 接缝为 `sessions.registerMessageProjection` + 两处错误瀑布（agent request 的旧事件名
+  `agent/request-error` 与新事件名 `agent/request-finish`，以及 `compaction/summary-error`），
+  属内部形状：dsh 升级若改动，accept-image-offload 的组合树/行为断言会红，不会静默；
 - 只剩用户图可裁时选择器返回 null，瀑布继续走错误路径（不会无限重试）；
 - 非当前表面节点（历史压缩掉的事件）不在 `sourceEventSeqs`，天然不涉及；
 - 召回工具（§15 之后的 `recall_reference_image`）仍是模型侧兜底，两者互补。
@@ -2760,7 +2761,7 @@ sim run，播放器立即出现；视口内的 `data-machine-sim-run` 仍可切�
 爆炸视图（`explode.ts` 的 `hintsFromCheck` 调同一提取函数）与装配视图（`AssemblyPlaybackView`）。
 `PartSpec.nodeId` 携带节点 id（显示名可能与 id 不同，例如 `housing` vs `壳体（含内齿圈）`），
 报告 `insertions[].part` / `assemblySequence[].part` 按节点 id 匹配，修掉之前按显示名对不上而
-退回几何猜测的错配。`attachTo` 成员随宿主刚体移动，不单独成步；`printInPlace` / `insertionWaived`
+退回几何猜测的错配。`attachTo` 成员随宿主刚体移动，不单独成为验证步骤（只在成组展示前奏/下拉出现，见 §44）；`printInPlace` / `insertionWaived`
 停在装配位。
 
 **装配顺序（显式补上）**：
@@ -2819,8 +2820,8 @@ MaxRects 排进方台外 L 形区域并取最大显示比例；固定牌子连�
 `max(radius*0.10, 1.5)`。没有声明的组仍用几何规划的 gap/cap；地面是固定基准，爆炸/旋转后最低点低于
 地面的零件按地面守卫抬回地面，不把地面跟着零件压低。契约零件台与整机演示共用同一套
 右侧 `视图` / `背景` / `零件` rail（`ViewportRightRail`）；零件列表默认收起，chip 与背景同规格，
-展开后在 rail 下方 8px 开始；零件台不再有浮动标题行，视图方向经共享 `视图` popover 选择。装配演示也保留同一 `零件` chip/列表，并把选中零件的明细条从右下/左下改到**底部居中**（不遮视图立方体和比例尺）。整机演示、
-契约零件台和装配演示的同一功能（视图 / 背景 / 零件 / 截图 / 爆炸或装配）使用相同名称、图标与尺寸。
+展开后在 rail 下方 8px 开始；零件台不再有浮动标题行。**2026-12-29 起契约零件台与装配演示是固定顶视**：右侧去掉 `视图` chip，只保留 `背景` / `零件`；左右键都只在顶视平面平移、不可旋转（`createScene(..., {lockTopView:true})` 设 `noRotate` 并把两个鼠标键都映射到 PAN，滚轮缩放保留），视图立方体只作朝向指示、若不传 `onLook` 即不可点击；铭牌与装配台标签的 yaw 归 0，文字按相机 +Y 向上正向阅读。装配演示也保留同一 `零件` chip/列表，并把选中零件的明细条从右下/左下改到**底部居中**（不遮视图立方体和比例尺）。整机演示、
+契约零件台的 `背景` / `零件` / 截图 / 装配工具使用相同名称、图标与尺寸（视图菜单是明确例外）。
 
 **契约**把 `assembly.json` 的接口声明和最新装配检查合并在一个“契约”页：声明区列接口、类型、
 严重级、公差；检查区列最新 run、判定、时间、来源并链接报告；历史检查从该页进入，不再另设
@@ -2841,9 +2842,9 @@ MaxRects 排进方台外 L 形区域并取最大显示比例；固定牌子连�
 报告 wiring / fail）、`accept-assembly-plan`（8 项：共享路径提取与 legacy 回退）；`accept-explode`（35 项：含声明的同轴 padding、按装配位排序与滑块全过程不穿越
 与横向分开不挤开）；`accept-insert-path` 全绿；`accept-machine`（含接口明细）；`accept-project-scope`；
 `accept-ui` 的 `machine`（机器栏 整机演示 / 契约和装配 / 功能仿真，整机左侧无装配，零件与背景 4px 间距）、
-`machine-contract`（从导航进入契约和装配视图、无浮动标题行、共用 视图 / 背景 / 零件 rail、零件列表默认收起、
-装配在截图之下、装配演示进入/退出与底部上一步/自动播放/下一步/步下拉、无插入路径时的提示）、
-`machine-explode`（左侧 爆炸 开关 + 滑块，无装配 chip）/ `contract-bench` / `explode-entry` / `navmap`
+`machine-contract`（从导航进入契约和装配视图、无浮动标题行、背景 / 零件 rail（无 视图 chip）、零件列表默认收起、
+装配在截图之下、装配演示进入/退出与底部上一步/自动播放/下一步/步下拉、无插入路径时的提示、契约台与装配演示均为顶视且不可旋转）、
+`machine-explode`（左侧 爆炸 开关 + 滑块，无装配 chip）/ `contract-bench`（固定顶视、左右键平移、无视图 chip、铭牌/装配台文字正向） / `explode-entry` / `navmap`
 6/6 全绿；`machine-tabs` 验证五个详情页签逐个点击后 stage / scene / canvas / camera 仍是同一实例、
 页签栏已无同名功能仿真按钮、证据表留在视口下方；`replay-selector` 验证顶部导航的
 功能仿真自动选可播放 run 并播放、上方选择器可切换 run、下方列表点击不改选；
@@ -3055,6 +3056,9 @@ microscope5 复盘时，"cad 图片窗口到底有没有跑"这个问题**无法
 - 验收 `accept-image-offload.mjs` 覆盖 4b 段：真实 hook + 假 ctx 驱动五种情形，
   断言 jsonl 里出现 `applied`/`preset-not-cad`/`under-window`/`aux-purpose`/
   `no-session` 与 applied 记录的 window/pruned 字段。
+- 4c 段固定 agent request 瀑布的跨版本兼容：同时监听旧 dsh 的 `agent/request-error`
+  与 dsh >= 0.3.0-rc.5 的 `agent/request-finish`，验证新 payload 的 `reason.failure`、
+  成功/中止分支和旧 payload 的 `failure` 分支。
 
 ### 23.6 交付门控：产物门 + agent 优先提醒（2026-11-30）
 
@@ -4791,9 +4795,17 @@ blocked；`--unregister` 后注册，旧 hash 进 `history`；同一 hash 重注
   重跑 `dsh-cad-setup` 生成 preset（checkout 的 checked-in preset 只对应一个版本），再
   `--dump-config` 组合、headless 激活、模型请求里 9 个 CAD 工具面、一次 `cad_session info` 真实执行。`--engine local` 复用同一
   `accept-dsh-matrix-box.sh` 调试。容器只覆盖 Linux x64；0.2.0-rc.x / 0.2.1-alpha / 0.2.1-rc.1 不在 `engines.dsh` 范围，
-  不作为通过项。截至 2026-12-22，npm 上满足范围的 20 个版本已全量扫描（19 PASS + 1 BLOCKED；
+  不作为通过项，下界固定在 `0.2.1-rc.2`、以后也不回头新增支持。截至 2026-12-31，npm 上满足
+  `>=0.2.1-rc.2 <0.4.0` 的 26 个版本已全量扫描（25 PASS + 1 BLOCKED；
   0.2.3-alpha.1 因上游 `dsh-app-boot` 与 `cordis-plugin-loader@1.1.0` 不匹配，发生在插件加载前）；
-  其中 `0.3.0` 的 alpha/rc 预发布按 `includePrerelease` 也落在 `<0.3.0` 内，支持承诺仍只覆盖 0.2.x 的 9 个 rc。
+  其中 `0.3.0` / `0.4.0` 的 alpha/rc 预发布按 `includePrerelease` 落在 `<0.4.0` 内，支持承诺仍只覆盖
+  0.2.x 的 9 个 rc；`0.4.0` 正式版及以上尚未纳入。测试镜像为 `node:24-bookworm`（0.4.0 要求
+  Node `^24.22.3 || >=26.13.1`），旧范围版本也在同一 Node 24 环境下复测。
+  image-offload 同时监听 `agent/request-error`（旧 dsh）和 `agent/request-finish`
+  （dsh >= 0.3.0-rc.5），由 `accept-image-offload.mjs` 4c 段固定。
+  T3 安装路径由同一脚本的 `--t3` / `--t3-only` 在单独的联网 box 里补跑：`npm pack` →
+  `dsh plugin add` → `--dump-config` 3 个标记；2026-12-31 对 26 版得到 25 PASS +
+  1 个已知上游阻塞，T0–T2 的 test box 仍是 `--net none`。
   容器只是测试基础设施，不是新的产品依赖：宿主运行时仍不引入
   Docker/daemon（§13 第 6 条不变）。
 
@@ -4926,10 +4938,12 @@ blocked；`--unregister` 后注册，旧 hash 进 `history`；同一 hash 重注
 视锥，取所需距离 ×1.06；滑块每动一步就重取景。原先按"外端球拟合"取景，60% 的爆炸图只占
 视口三分之一，滑块再往上推还会被裁掉。
 
+**爆炸开关的动画（2026-12-30）。** 点 `💥 爆炸` 不再瞬间把零件和取景切到目标百分比：`explodeShown` 用 0.65 s ease-in-out 从当前值缓动到目标（开：`explodePct`，关：0），同一曲线上同时把相机从当前位姿缓动到目标包围盒的 `fitBoxDistance` 取景（关时回到 `baseViewRef` 的球拟合）；slider 直接改 `explodeShown`、立刻取消缓动并重取景，所以拖滑块还是跟手。缓动期间位置效果只更新零件、不重复 frameBox；结束那一帧跳过重取景（相机已在目标）。`frame`/`frameBox` 的 up 改用 `cameraUpFor(dir)`，顶视（极点）拖滑块也不会把视角滚歪。`__parts.explodeShown()` 暴露当前显示比例供验收。
+
 **可测。** `node scripts/accept-ui.mjs explode-entry`：零件页存在胶囊；点它 → `[data-machine-stage]`
 必须 `.closest('[data-stage]')` 成立、`position !== 'fixed'`、页面上没有模态；第一帧就有
 `[data-explode-range]`（打开即拉开）；关掉爆炸后零件位置变化且滑块消失；「← 零件」恢复零件
-视口。`accept-ui machine` 验证整机页按钮同样进 stage、`← 零件` 收回；`accept-ui
+视口。新增断言：点爆炸后 120 ms 的 `explodeShown` 介于 0 与目标之间、900 ms 后到目标，零件与相机都在这段里未瞬间到位。`accept-ui machine` 验证整机页按钮同样进 stage、`← 零件` 收回；`accept-ui
 assembly-hide` 验证 U12 显隐/隔离/高亮在整机模式内仍成立。视觉证据
 `docs/images/design/machine-inline-380.png`、`docs/images/design/explode-chip-380.png`。
 
@@ -4997,9 +5011,17 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 
 **装配视图（`AssemblyPlaybackView`）。** 有层级报告时提供范围选择 `data-assembly-scope`：`连续总装`（先所有组件内部步骤，再 root 组件间步骤）/ `整机（组件间）`（只播 root 步骤，组件按预装体）/ 每个组件（只显示并播放该组件的内部步骤）。连续总装与整机范围给 root 和各组件建立局部装配台（`makeAssemblyTable`）；组件内部在自己的局部台面上从局部起步网格装配，完成后整体沿父层路径搬到主装配台。`data-assembly-steps-toggle` 打开步骤树 `data-assembly-tree`，组件分支 `data-assembly-tree-toggle` 可展开/收起真实的内部步骤，点击步骤跳转时间轴。旧报告仍按原平面/时间轴播放，并在数据行显示 `data-assembly-legacy` 的旧报告回退说明与原有 `顺序：旧报告回退`。
 
+**原地成组（2026-12-29；2026-12-30 逐件并列入下拉）。** 时间轴在第一步之前仍有一个不进入 `steps` 的展示前奏 `gather`：凡 `attachedTo` 组成员的 host 自己有叶步骤，成员按 host 叶步骤顺序、组内清单顺序**逐件**从各自 cell（比例 s）飞到 host cell 处形成该刚体组的装配位姿（按 host 基准姿与 target 比例还原相对变换），随后才按原步骤随 host 飞向装配台。成员仍不单独成为验证步骤，也不产生/消费任何验证路径；`attachedTo` 在检查中与 host 合并成一个刚体，这正是成员没有逐件路径的原因。每件时长按距离换算后 clamp 到 0.18–0.40 s，避免“一窝蜂”也避免拖长演示。装配步下拉（`data-assembly-step-select`）与「上一步/下一步」把成组条目 `g:n` 和整机步骤数值项混排；数据条显示「成组 n/N · 零件 → 宿主」，并明确写「成组顺序=清单展示顺序，非检查路径」，不把展示顺序冒充验证顺序。只有组件整体步骤或宿主不可播的组保持原静止姿态，不伪造内部步骤。零件台布局返回前 `data-bench-assembly` 禁用，避免无 `ground` 的装配从座位姿开始。`__assembly.timeline()` 暴露 `gather`（duration + 每个成员的 start/duration/hostId/target），`__assembly.labels()` 暴露标签供验收。
+
 **契约零件台。** `ContractBench` 侧栏接收步骤组：标题显示 `N 组 / M 件`，每组 `data-bench-group` 可展开到组内零件行（`data-bench-row`），组件/宿主/其他分组标签区分；3D 台面继续显示全部几何节点，不伪造未声明的路径。
 
-**验收。** `accept-assembly-plan.mjs`（层级解析、组件内部顺序/叶子集合、组件 motion 使用联合盒、legacy 回退、步骤分组）；`accept-insert-path.mjs`（`assemblyLevels` 与行 `levelId`、tool 输出）；`accept-ui-assembly-hierarchy.mjs` + `accept-ui.mjs assembly-hierarchy`（4 组 / 7 件、展开 2 件、连续 8 步、组件内部 2 步、整机 4 步、步骤树折叠、连续时间轴终点回到整机就位）；`accept-machine.mjs`（`parseMachine` 的层级读取）。
+**顶视锁定（2026-12-29）。** 契约零件台与装配演示共用固定顶视：`createScene(..., { lockTopView: true })` 令相机方向恒为 +Z、up 为 +Y，`controls.noRotate = true` 且左右键映射为 `THREE.MOUSE.PAN`（滚轮缩放），`look()`/`frameBox()` 在锁定时忽略其它方向；右侧 `ViewportRightRail` 传 `hideView` 去掉 `视图` chip（只剩 `背景` + 可选 `零件`），视图立方体不传 `onLook` 时只作朝向指示。零件台铭牌和装配台标签 yaw 归 0，保证顶视下文字正向、从左到右。`__controls` 暴露 `noRotate` / `mouseButtons` 供验收。
+
+**原地起播与画布（2026-12-29；2026-12-30 控制条下移）。** 点 `装配` 不再切到另一个相机/画布：`ContractBench.onAssembly` 交出点击瞬间的相机 `{position,target}`，`AssemblyPlaybackView.initialView` 只在第一次场景构建时使用；第一帧与零件台同一相机、同一画布尺寸（`contractBenchVisible` 也进入 `playbackRun` 的视口地板；装配控制条用 `PlaybackFrame.barFixedHeight = ASSEMBLY_BAR_HEIGHT_PX` 放在画布下方，零件台底部 `data-bench-bar-reserve` 预留同高提示条，所以两边画布高度相同）。相机先保持零件台位姿 0.4s（`ASSEMBLY_CAMERA_HOLD_SEC`），再在最多 2.2s（`ASSEMBLY_GATHER_VIEW_SEC`）内缓动到完整装配取景；这样逐件成组不会把相机拖几十秒，第一帧仍完全一致；用户一旦拖动相机（controls `start`）就不再覆盖。画布宽高、相机起点与结束位都由 `__assembly` / 相机 hooks 断言。零件台画布不因进入装配而改变尺寸；返回零件台时仍是它自己的状态。
+
+**装配标签（2026-12-30）。** 零件台铭牌纹理提取到 `part-placard.ts`；装配场景按 `bench.views` 与 `ground.cells` 的 `plateX/plateY/plateW/plateH` 创建同样的 placard，初始位置与零件台一致（验收最大 Δ < 0.5mm），之后每帧按“零件当前视觉中心 + 固定 bench 偏移”在 XY 地面跟随，保持顶视正向；到该零件飞行远端 F（`timing.start + timing.flyLen`；层级范围取最后一段 F，平面取宿主步骤 F）前 0.12s 淡出并在 F 隐藏；未进入任何步骤的件保留原位标签。`BenchGroundCell` 增加 `plateX/plateY/plateW/plateH`，`__bench.labels` / `__assembly.labels()` 暴露验收。
+
+**验收。** `accept-assembly-plan.mjs`（层级解析、组件内部顺序/叶子集合、组件 motion 使用联合盒、legacy 回退、步骤分组）；`accept-insert-path.mjs`（`assemblyLevels` 与行 `levelId`、tool 输出）；`accept-ui-assembly-hierarchy.mjs` + `accept-ui.mjs assembly-hierarchy`（4 组 / 7 件、展开 2 件、连续 8 步、组件内部 2 步、整机 4 步、步骤树折叠、连续时间轴终点回到整机就位；下拉同时含成组条目且计划选项仍为 8/2/4）；`machine-contract`（863/380，快艇语料）新增成组逐件不重叠、标签初始与零件台一致、标签跟随并在 F 隐藏、下拉含成组条目；`accept-machine.mjs`（`parseMachine` 的层级读取）。
 
 ## 45. 操控可达性：手部/前臂净空 + 外部通道（2026-12-21，MOT-01）
 

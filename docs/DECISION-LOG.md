@@ -11408,3 +11408,154 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 - `node scripts/accept-python-overlay.mjs`（复用既有 runtime）：OK；`accept-tool-contracts` OK；`accept-docs-consistency` 93 passed / 0 failed；`accept-docs-parity` OK；`npm run build`（tsc + esbuild + types + ship-docs）通过。
 
 **影响：** `dsh-cad-harness/scripts/gen-python-lock.mjs`、`src/host/python-lock.ts`（重新生成，锁变化会触发一次 venv 重建）、`src/host/python-runtime.ts`、`src/host/python-tools.ts`、`scripts/accept-python.mjs`（固定包名清单与导入探针加入 pillow/PIL）、`docs/TOOL-CONTRACTS.md`（重新生成）、`README.md`/`README.en.md`（默认技术栈加入 Pillow）、`DESIGN.md` §26.3。2026-10-22 裁剪条目保留原文；本条只把 Pillow 加回，不恢复 matplotlib/pyvista/vtk。
+
+## 2026-12-29：装配前奏——`attachedTo` 组在零件台原地成组后再搬上装配台
+
+**触发条件：** 第 1 条（用户 2026-12-29 指出点击 `装配` 后第一帧已经是数个装好的装配体，要求“可以在原地形成装配体后，再放到装配台上去，但几个零件原地形成装配体的动作动画不能省略”）+ 第 4 条（影响装配时间轴、`attachedTo` 渲染、零件台按钮状态、验收与文档）。
+
+**要解决的问题：** 平铺播放（以及组件内叶步骤）把 `attachedTo` 组直接作为刚体从 host 的零件台格位起飞，成员在第一帧已经贴到 host 上；快艇 r308 的 hull_rear 组、canopy 组、servo_tray 组因此在点击 `装配` 的第一帧就显示成几台“预装好的装配体”，没有“几个零件原地合成一台”的过程。另一个入口问题是：`装配` 按钮在零件台 STL 布局出 `ground` 前就可点击，此时零件没有 cell 起点，动画会从座位姿开始。
+
+**决策内容：**
+
+1. 在装配时间轴第一步之前加一个**不进入验证步骤**的展示前奏 `gather`：对每个 `attachedTo` 刚体组，若 host 自己有叶步骤，成员从各自零件台 cell（显示比例 s、原姿态）插值到 host cell 处的组装位姿；host 原地不动。前奏结束后仍按原步骤由 host 带组员飞向装配台；成员仍不单独成步，不增加/修改任何检查路径、顺序或交付证据。
+2. 只对 host 自己有叶步骤的组成组；组件整体步骤（`整机（组件间）` 范围或没有内部路径的组件）和宿主不可播的组保持原来的静止预装姿态，不伪造组件内部步骤（延续 ASM-01 决定）。
+3. 时间轴单位仍是显示 mm：成组前奏按 350 显示 mm/s 推进，所有组同时开始，取最长成员的时长；第一步的 `start` 相应后移，数据条在前奏期间显示「原地成组（N 件）」。`attachedTo` 成员相对 host 的偏移量随 host 当前显示比例缩放（修正 host 在零件台比例下仍用目标比例偏移的问题）。
+4. 零件台布局完成前禁用 `data-bench-assembly`；这样点击 `装配` 时 `props.ground` 一定存在，第一帧所有零件都从各自零件台 cell 开始。
+5. 验收：`accept-ui-assembly-hierarchy.mjs` 的 `assembly-hierarchy`（washer 在 gather 中、第一步 start ≥ gather duration、位置 0 时 washer 在自己的 cell）与 `assembly-legacy`（平铺旧报告同样原位成组，0 时刻在自己的 cell、gather 结束时到 host 的 cell）两场景通过；既有 `tsc --noEmit` 通过。
+
+**理由：** 用户记住的约定是“先在原地形成装配体，再放上装配台”；检查报告只有组级路径，成员没有独立路径，所以不能把它演成验证过的内部插入步骤。用一个不进入 `steps` 的展示前奏既满足“不能省略这段动画”，又不把视觉效果变成证据；按钮在布局完成前禁用的代价只是延迟到零件台真正显示，避免第一帧从座位姿起跳的竞态。
+
+**依据：** 用户 2026-12-29 对话与截图（快艇，第一帧已有 hull/canopy 等预装组）；快艇 r308 报告行 `hull_rear`/`canopy`/`servo_tray` 为 host，hull_front、tube、motor、servo、horn、boost 等 20 件为 `attachedTo` 成员；`accept-ui-assembly-hierarchy.mjs` 两场景 PASS；`npx tsc --noEmit` exit 0。
+
+**影响：** `dsh-cad-harness/src/client/playback.ts`（`AssemblyTimeline.gather`、`buildAttachedGather`、`gatherPoseAt`、`applyGatherOverrides`、`followerPoseFromBase` 的比例缩放、数据条和 `__assembly` 测试钩子）、`src/client/bench-view.tsx`（布局就绪前禁用 `data-bench-assembly`）、`src/client/i18n.ts`（原地成组文案，中英）、`sandbox/preview/entry.tsx` 的两个装配验收场景、`README.md`/`README.en.md`、`DESIGN.md` §44、`docs/dev/ASSEMBLY-VIEW-SPEC.md`。无 schema、检查器、交付门或工具面变化；旧报告仍可平铺播放并得到同样的成组前奏。
+
+## 2026-12-29：契约和装配固定顶视——去掉视图按钮、左右键只平移、文字按顶视正向
+
+**触发条件：** 第 1 条（用户 2026-12-29：“部分用户喜欢将这个装配视口使用顶视图……我希望契约和装配始终都是顶视图，鼠标左键和鼠标右键都只可以在顶视图平面移动，不可旋转，去掉右边视图按钮，注意文字方向”）+ 第 4 条（影响契约零件台与装配演示的相机、控制器、右 rail、铭牌/台标签朝向、验收与文档）。
+
+**要解决的问题：** 契约零件台与装配演示沿用通用自由轨道（TrackballControls）+ 3/4 相机；用户可以转到任意角度，右 rail 还有 `视图` 菜单可切顶/等轴等方向，零件台铭牌和“装配台”文字按 3/4 默认视角的方位 yaw 排布。用户实际最常看的是顶视平面，且顶视下文字方向应当正向、便于读图。
+
+**决策内容：**
+
+1. 契约零件台与装配演示**锁定顶视**：`createScene(mount, background, { lockTopView: true })` 让 `frame` / `frameBox` / `look` 的相机方向恒为 +Z、up 为 +Y；`controls.noRotate = true`，`mouseButtons.LEFT = THREE.MOUSE.PAN`、`mouseButtons.RIGHT = THREE.MOUSE.PAN`（左右键都只在顶视平面平移；中键/滚轮缩放保留）；控制器自带右键菜单屏蔽保留。
+2. 这两处右侧 `ViewportRightRail` 传 `hideView`，去掉 `视图` chip，只保留 `背景`（与可选 `零件`、步骤 chip）；视图立方体不传 `onLook`，只作朝向指示、不可点击。其它视口（整机演示、零件、仿真回放）仍保留视图菜单与自由旋转。
+3. 零件台铭牌 `PLATE_YAW` 和装配台标签 `TABLE_LABEL_YAW` 归 0：顶视下文字从左到右、+Y 向上正向可读。
+4. 验收：`machine-contract` 增加“契约台与装配演示都是顶视、无视图 chip、左右键只平移”的断言；`contract-bench` 增加“固定顶视、无视图 chip、左右键只平移、35 张铭牌与装配台标签 yaw=0”的断言；跟踪器 `__controls` 暴露 `noRotate` / `mouseButtons`。
+
+**理由：** 装配/契约台是“零件与步骤的平面图”，不是自由查看的 3D 模型；固定顶视让零件大小、台面布局与文字读图稳定，左右键统一为平移避免误旋转。去掉视图菜单而不是把顶视为其中一个可选项，用户明确说“始终都是顶视图”。其它 3D 视口继续自由轨道，不受影响；该限制是显示层策略，不改任何几何、路径、检查报告或交付证据。
+
+**依据：** 用户 2026-12-29 对话与截图（顶视零件台，铭牌/装配台文字倾斜）；`accept-ui machine-contract` + `machine-contract-380` 在快艇 r308 上 2/2 PASS（含 `xy offset 0`、无视图 chip、`noRotate` 与两键 PAN）；`contract-bench` 默认语料 PASS，快艇 r308 同场景中顶视/文字断言 PASS（35 张铭牌、wrong yaw 0、label yaw 0）；`accept-ui-assembly-hierarchy.mjs` 两场景 PASS；`npx tsc --noEmit` exit 0。
+
+**影响：** `dsh-cad-harness/src/client/playback.ts`（`createScene` 顶视锁参数、`PlaybackFrame.hideViewMenu`、装配视图锁定与移除 onLook）、`src/client/bench-view.tsx`（顶视创建/取景、`PLATE_YAW=0`、去掉 overlay onLook、rail `hideView`）、`src/client/assembly-table.ts`（`TABLE_LABEL_YAW=0`）、`src/client/viewport-rail.tsx`（`hideView` 开关）、`src/client/overlay.ts`（无 `onLook` 时立方体不接收事件）、`sandbox/preview/entry.tsx`（契约台/装配顶视与文字断言）、`README*.md`、`DESIGN.md`、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、`docs/dev/VIEWPORT-CHROME.md`。无数据模型、检查器、工具面或交付门变化；其它视口的视图菜单与自由旋转保持原样。
+
+## 2026-12-29：装配成组前奏的时长单位修正与收尾停顿
+
+**触发条件：** 第 1 条（用户 2026-12-29 反馈“从零件到装配体的这个过程太快了，让人误以为根本就没有这个过程”）+ 第 4 条（影响装配时间轴、立刻可见的展示前奏、验收断言与文档）。
+
+**要解决的问题：** 成组前奏的 `duration` 误用了秒（`dist / 350`）直接写进时间轴，而时间轴单位是“显示 mm”（基准 500 mm/s）。快艇 r308 实际前奏只有 3.0 显示 mm ≈ 6 ms，一帧就过去了；20 个随组零件的成组动作等于没看见。
+
+**决策内容：**
+
+1. 前奏时长改成真正的秒再换算成时间轴单位：`duration = dist / 350 mm/s × 500 mm/s`（快艇 r308 实测 1719.5 显示 mm ≈ 3.44 s @ 1×）。
+2. 所有组在最长成员到齐后，加一个 `0.45 s` 的收尾停顿（换算成 225 显示 mm）再进入第一步；停顿期间数据条仍显示「原地成组」，用户能看清合好的装配体，再看到它被搬向装配台。速度倍率照常叠加（4× 时缩短到约 0.86 s）。
+3. 验收：快艇 `machine-contract` 的 `INFO assembly gather prelude` 从 3.0 变为 1719.5 显示 mm；`accept-ui-assembly-hierarchy.mjs` 两场景（含第一步 start ≥ gather duration 的断言）仍通过；`tsc --noEmit` 通过。
+
+**理由：** 这是单位错误，不是动画风格调整；只在时间轴上把“秒”和“显示 mm”混在一起，任何前奏都会在几毫秒内播完。加 0.45 s 停顿是对“看不到过程”的直接修复，保留 350 mm/s 的展示节奏比进一步减速更可控；用户需要更快时可切 2×/4×。
+
+**依据：** 快艇 r308 `machine-contract` 测试输出：修复前 `assembly gather prelude: 3.0 display mm for 20 parts`，修复后 `1719.5 display mm for 20 parts`；层级夹具两个场景 PASS；`npx tsc --noEmit` exit 0。
+
+**影响：** `dsh-cad-harness/src/client/playback.ts`（`ASSEMBLY_GATHER_HOLD_SEC`、`buildAttachedGather` 的时长换算与停顿）；`sandbox/preview/entry.tsx` 增加 gather 时长 INFO 行。无数据模型、检查器、工具面或交付门变化；其它视口与装配步骤时序不受影响（第一步及后续步骤整体顺延）。
+
+## 2026-12-29：点击“装配”原地起播——沿用零件台画布与相机，不再切换视图
+
+**触发条件：** 第 1 条（用户 2026-12-29 反馈“点击装配按钮后会出现一个明显的切换感……能不能在原地直接开始装配？”）+ 第 4 条（影响机器页舞台布局、装配播放器相机、零件台→装配的交接、验收与文档）。
+
+**要解决的问题：** `ContractBench` 与 `AssemblyPlaybackView` 是两个独立 scene/canvas：点击装配后 bench 卸载、装配组件挂载，画布高度按 `PlaybackFrame` 被控制条吃掉（宽 dock 836×624→836×562，窄 dock 353×262→353×382，且后者的 `playbackRun` minHeight 还会改变详情区）、装配相机又按自己的步进取景框重新居中（快艇目标点 x 从 0 偏到 −58.6），用户看到的是一帧“画面跳一下/缩一下”再开始动画。
+
+**决策内容：**
+
+1. **同画布尺寸**：`contractBenchVisible` 也计入 `playbackRun` 的视口地板，使零件台与装配视图拥有相同的舞台高度；装配控制条改为 `PlaybackFrame.overlayBar`，浮在画布底部，不占 3D 高度。实测快艇 863 dock 两者都是 836×624、380 dock 两者都是 353×523。
+2. **同相机交接**：`ContractBench.onAssembly` 交出点击瞬间的 `{position,target}`；`AssemblyPlaybackView.initialView` 只在第一次场景构建时使用，第一帧把相机设成该 pose（与零件台完全一致），随后在 gather 前奏期间把相机从零件台取景缓动到完整装配取景；无 gather 时给 `0.4 s` 的取景过渡并把第一步顺延。用户一旦拖动相机（controls `start`）就停止覆盖。
+3. **其它入口不接管**：装配内的范围切换（连续总装/整机/组件）不再使用 `initialView`，按自己的取景框重建；再次点装配会重新记录当前零件台相机。
+4. **验收**：`machine-contract` 在 863 / 380 两个 dock 上断言 “entering 装配 keeps the bench canvas and camera”，实测 `size same`、`camera Δ 0.00`；gather 结束后的相机仍落到装配取景，装配/一步一次的既有断言全部保持 PASS；快捷照相的抓拍态用同一相机。
+
+**理由：** 用户要的不是新的装配视图，而是同一个零件台里的下一步；场景重建无法避免时，第一帧必须与零件台同画布、同相机，之后用短暂缓动过渡到会展示全部轨迹的固定取景。把口径落在“画布尺寸 + 首帧相机”两个可测量的事实上，比调一个模糊的动画参数更可证伪；控制条浮层只是保住画布尺寸的布局手段。
+
+**依据：** 用户 2026-12-29 对话；快艇 r308 `machine-contract` 断言的修复前/后画布与相机数据（修复前 bench 836×624→assembly 836×562，相机 target 0→−58.6；修复后 bench/assembly 均 836×624，`camera Δ 0.00`）；`accept-ui-assembly-hierarchy.mjs` 两场景 PASS；`accept-ui machine-contract` 2/2（快艇）与默认语料 2/2 PASS；`npx tsc --noEmit` exit 0。
+
+**影响：** `dsh-cad-harness/src/client/bench-view.tsx`（onAssembly 交相机）、`src/client/panel.ts`（保存 `assemblyInitialViewRef`、`contractBenchVisible` 进入 playbackRun、传 `initialView`）、`src/client/playback.ts`（`initialView`、`applyInitialCamera`、相机缓动、`overlayBar`、无 gather 的 0.4 s 取景过渡）、`src/client/assembly-table.ts` 无新增；`sandbox/preview/entry.tsx` 两个断言的相机/画布比较；`README*.md`、`DESIGN.md` §44、`docs/dev/ASSEMBLY-VIEW-SPEC.md`、`docs/dev/VIEWPORT-CHROME.md`。无检查器/数据模型/工具面变化；其它视口的控制条仍按原布局在画布下方。
+
+## 2026-12-30：爆炸开关平滑展开——零件与相机同曲线缓动，不再瞬间切换
+
+**触发条件：** 第 1 条（用户 2026-12-30：“爆炸也存在这个问题，请检查”，指上一轮“点击装配按钮后有明显切换感”的同类问题）+ 第 4 条（影响整机/零件预览的爆炸取景、`PartsPreview` 的位置/相机更新、验收与文档）。
+
+**要解决的问题：** 点 `💥 爆炸` 时 `explode` 从 false 直接变 true，`explodePct` 取 60%；位置效果在同一帧把零件跳到 60% 并向 `frameBox` 重新取景。视觉上是一次“零件瞬移 + 相机跳一下”的切换，零件与相机没有任何展开过程；关掉爆炸也是瞬间跳回。
+
+**决策内容：**
+
+1. 增加显示比例 `explodeShown` 与 0.65 s ease-in-out 缓动。点开关时从当前显示比例缓动到目标（开：`explodePct`，关：0）；同一曲线上把相机从当前位姿缓动到目标（开：当前百分比包围盒的 `fitBoxDistance` 取景 ×1.06；关：回到 `baseViewRef` 的球拟合）。缓动结束那一帧跳过重取景（相机已在目标）。
+2. 拖滑块时直接设置 `explodeShown` 并取消缓动、立刻重取景，保留原来“跟手”的交互；缓动期间位置效果只更新零件，不重复调用 `frameBox`。缓动前若零件场景尚未就绪则直接落到目标，交由 ready/position 效果取景。
+3. `frame` / `frameBox` 的 up 改用 `cameraUpFor(dir)`：顶视（极点）下拖动滑块/取景不会把 up 设成与视线平行的 +Z 造成滚转；非极点仍 +Z，和既有 3/4 视角一致。
+4. 验收：`explode-entry` 新增断言——点击前 `explodeShown≈0`，点击后 120 ms 的 `explodeShown` 介于 0 与目标之间、零件位置与相机位置均未瞬间到位，900 ms 后到达目标；`machine` / `machine-explode` / `machine-contract` / `explode-entry` 全 PASS；`tsc --noEmit` 通过。
+
+**理由：** 爆炸开关表达的是“把装好的机构拉开看”，不是一个跳转；瞬移让用户误以为没有过程，也丢失了“从原位展开”的空间关系。把零件与相机放在同一缓动曲线上，既保证 0→60% 时所有零件始终在取景内，也让点击首帧保持原视角；用户主动拖滑块时不加缓动，避免操作延迟。该改动只影响显示插值，不改爆炸向量、路径数据或检查结果。
+
+**依据：** 用户 2026-12-30 对话；`src/client/playback.ts` 的 `PartsPreview`；`accept-ui explode-entry` 新增的 `explodeShown` 时间序列断言（PASS）；默认语料 `machine`、`machine-explode`、`machine-contract`、`explode-entry` 6/6 PASS；`npx tsc --noEmit` exit 0。
+
+**影响：** `dsh-cad-harness/src/client/playback.ts`（`explodeShown` / `explodeShownRef`、`startExplodeTween`、`explodedBoxAt`、`__parts.explodeShown`、`frame`/`frameBox` 的 up 规则）、`sandbox/preview/entry.tsx`（`explode-entry` 的时间序列断言）、`README.md`/`README.en.md`、`DESIGN.md`。无数据模型/检查器/工具面变化；滑块、截图布局与装配视图不变。
+
+## 2026-12-30：装配演示：控制条下移、铭牌跟随到 F、成组逐件并列入下拉（展示顺序，非检查路径）
+
+**触发条件：** 第 1 条（用户 2026-12-30 对话：选择“保留控制条，但放到画布外”；选择“标签到飞行远端最高点 F 才消失”；并追问“组成装配体的零件没有装配路径？为什么？”）+ 第 4 条（影响零件台/装配视图布局、标签、成组前奏、步骤下拉与验收）。
+
+**要解决的问题：** 装配视图底部控制条仍压在画布内，用户怀疑这是装配不如爆炸的原因；点击装配后零件台铭牌全部消失；可展开的装配步下拉只列整机验证步骤，`attachedTo` 组原地成组既不在下拉里，又是所有成员同时移动（“一窝蜂，一涌而上”），无法按动画逐步装配。用户还发现“组成装配体的零件没有装配路径”，需要解释契约语义。
+
+**决策内容：**
+1. **控制条到画布外。** 装配控制条继续保留，但改为画布下方的固定高度栏（`ASSEMBLY_BAR_HEIGHT_PX = 66`，两行 nowrap、窄宽横向滚动）；零件台底部新增 `data-bench-bar-reserve` 同高提示条，零件台和装配视图的 3D canvas 高度不再因进入装配而改变。相机第一帧仍用零件台位姿，保持 0.4s 后在最多 2.2s 内缓动到装配取景（`ASSEMBLY_CAMERA_HOLD_SEC` / `ASSEMBLY_GATHER_VIEW_SEC`），避免逐件成组把相机拖几十秒。
+2. **铭牌跟随并在 F 隐藏。** 把零件台 placard 纹理实现提取到 `part-placard.ts`；装配场景按 `bench.views` 和 `ground.cells` 的 `plateX/plateY/plateW/plateH` 重建同样的铭牌，初始位置与零件台一致；之后每帧按零件当前视觉中心加固定 bench 偏移在 XY 地面跟随，到该零件飞行远端 F（`timing.start + timing.flyLen`；层级轮廓取最后一段 F，平面取宿主步骤 F）前 0.12s 淡出并在 F 隐藏；没有进入装配步骤的件保留原位标签。
+3. **成组逐件并可单步跳转。** 保持 `attachedTo` 契约不变：成员在检查中与宿主合并成一个刚体，因此**没有逐件验证路径**，这是 `groups.ts` / `manifest.ts` 的明确语义，不是数据漏写。为让动画可跟随，`gather` 从“全组同时”改为按 host 叶步骤顺序、组内清单顺序逐件移动；每件时长 clamp 到 0.18–0.40 s。装配步下拉与上一页/下一页把成组条目（`g:n`）和整机验证步骤混排，数据条显示“成组 n/N · 零件 → 宿主”，并明确标注“成组顺序=清单展示顺序，非检查路径”。
+4. **不冒充验证步骤。** 逐件成组仍不进入 `AssemblyTimeline.steps`，不产生/消费 `insertions`，也不改变 `check_assembly`。若需要逐件验证路径，必须改契约：把成员从 `attachedTo` 中拆出并给每个成员写 `insertions`，或把它们放进带独立 `assemblySequence` 的子装配层，再重跑 `check_assembly`；本轮没有静默修改任何项目的契约或检查结果。
+
+**理由：** 用户需要的是可控、可跟随的装配过程，而不是把同时运动改成更快的同一团动作；逐件展示并把成组步骤放进下拉，能在不伪造验证证据的前提下让每一步可点击、可暂停。标签的初始位置必须与零件台一致，否则点击装配仍是“全消失又出现”；到 F 消失让标签不在装配台上堆叠。控制条下移保留了用户要的控制能力，同时避免覆盖 3D 画面；零件台预留同高条是避免“回到桌面视图时画布又跳一下”的必要代价。
+
+**依据：** 用户 2026-12-30 对话与选项；`dsh-cad-harness/src/host/groups.ts`（`attachedTo` 成员随 host 刚体扫掠、成员不单独出路径）；`manifest.ts` 禁止 `attachedTo` 带非空 `insertions`；`machine-contract` 快艇语料新增断言：35/35 标签初始位置最大 Δ 0.000mm，标签跟随（midMove=48.01mm）并在 hideAt=11611.5 后 hidden，成组 20 件逐件不重叠，下拉含 20 个成组条目；`machine-contract` / `machine-contract-380` PASS，`assembly-hierarchy` 与 `assembly-legacy` PASS（层级计划选项仍为 8/2/4）；`npx tsc --noEmit` exit 0。临时视觉探针（已移除）确认 863 宽装配视图可看到铭牌与逐件成组。文档/i18n 检查见本轮最终验证。
+
+**影响：** `dsh-cad-harness/src/client/playback.ts`（`ASSEMBLY_BAR_HEIGHT_PX`、`PlaybackFrame.barFixedHeight`、`makePlacards`/`updatePlacards`、`AssemblyPlacard`、`AssemblyLabelSpec`、`buildAttachedGather` 逐件调度/`hostId`、UI 下拉 `g:n`/计数/数据条）、`src/client/part-placard.ts`（新增共享纹理）、`src/client/contract-bench.ts`（`BenchGroundCell` 的 plate 字段）、`src/client/bench-view.tsx`（共享 placard、`__bench.labels`、plate 上报）、`src/client/panel.ts`（`labels` prop、零件台提示条、固定栏高度）、`src/client/i18n.ts`（成组/标签/提示文案）、`sandbox/preview/entry.tsx`（标签、逐件、下拉断言；`machine-contract` 的 `slow` 26s）、`scripts/accept-ui.mjs`、`README*.md`、`DESIGN.md` §44/PlaybackFrame、`docs/dev/ASSEMBLY-VIEW-SPEC.md`。`sameProject` 的其它项目契约、检查器、数据模型与工具面未改；逐件验证路径未生成，若用户要求则需另行改契约并重跑检查。
+
+## 2026-12-31：DSH 兼容范围推进到 0.4.0 预发布，保留 0.2.1-rc.2 旧下界
+
+**触发条件：** 第 1 条（用户 2026-12-31 要求“要修改，我们要更上 dsh 更新的进度，同时兼容旧版本”，并明确低于当前下界的旧版本今后也不支持）＋第 4 条（影响 `engines.dsh` / `cad.dshRuntime`、image-offload 事件监听、矩阵默认镜像/版本与后续兼容工作）。
+
+**要解决的问题：** 0.4.0 的五个已发布预发布版本（alpha.1/2/3、rc.1/2）被当前 `engines.dsh`（`>=0.2.1-rc.2 <0.3.0`）拒绝加载；同时 DSH 0.3.0-rc.5 起移除了 `agent/request-error` 并改用 `agent/request-finish`，插件的图片 offload/retry 监听在 0.4.0 上会静默失效，而 0.3.0-rc.5 本来就在旧声明范围内。
+
+**决策内容：**
+
+1. 支持范围改为 `>=0.2.1-rc.2 <0.4.0`（`engines.dsh` 与 `cad.dshRuntime` 同步）。下界保持 `0.2.1-rc.2`，低于下界的 8 个旧版本不再新增支持；`0.4.0` 正式版及以上暂不纳入。
+2. `src/host/image-offload.ts` 同时监听 `agent/request-error`（旧 DSH）与 `agent/request-finish`（DSH >= 0.3.0-rc.5）。新事件只在 `reason.kind` 为 `error`/`aborted` 且 `signal` 未中止时读取 `reason.failure` 并重试；旧事件保留原 `failure` payload 语义。同一构建覆盖整段支持范围。
+3. `scripts/accept-image-offload.mjs` 增加 4c 段，固定两种事件名、成功/错误/中止分支和旧事件错误分支；`dsh-matrix.json` 默认镜像改为 `node:24-bookworm`，默认版本改为下界 `0.2.1-rc.2`、`0.2.2-rc.5`、事件分界 `0.3.0-rc.5`、当前最新 `0.4.0-rc.2`。
+4. README / README.en / DESIGN / DSH-MATRIX 同步；完整矩阵从 20 版扩为 26 版。
+5. `scripts/doctor.mjs` 的 `dsh-compat` 不再写死 0.2.x，改为读取 `cad.dshRuntime` 并按 `includePrerelease` 语义比较，避免对范围内版本误报；`scripts/accept-doctor.mjs` 补 0.2.1-alpha.1 / 0.3.0 / 0.4.0-rc.2 / 0.4.0 四个边界。
+
+**理由：** 0.4.0 的声明拒绝只是范围没跟上，实测 T0–T2 全过；但直接放宽会把 image-offload 的静默回归一起放进去，所以必须同时处理事件迁移。双监听而不是只换新名字，是因为下界要保留到 `0.2.1-rc.2`；按用户选择，不回头支持低于下界的版本。Node 24 是 DSH 0.4.0 的硬要求，旧版本也在新镜像下重新跑过。
+
+**依据：** 2026-12-31 kern 矩阵（`node:24-bookworm` / Node 24.24.0，kern 0.56.0）：当前声明下 5 个 0.4.0 版本全部因 `engines` FAIL（`compose 0/3`、工具只剩内置 `cad_session`，`tools 1/9`）；临时放宽到 `<0.4.0` 后 5 版全部 9/9 PASS；完整 26 版一次跑完 **25 PASS + 1 BLOCKED**（唯一 BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败），下界 `0.2.1-rc.2` 在 Node 24 同环境 PASS。`node scripts/accept-image-offload.mjs` **43/43 PASS**（新增 4c 的 6 项：双监听注册、新事件成功/错误/中止、旧事件错误），`npm run accept:doctor` **24/24 PASS**，`npm run build`（typecheck + bundle）exit 0。原始结果：`.tmp-matrix/dsh-full-2026-12-31/2026-12-31T01-24-02-815Z.{json,md}`；放宽前后对照：`.tmp-matrix/dsh-0.4.0-baseline-node24-2026-12-31/2026-12-31T01-07-52-224Z.json` 与 `.tmp-matrix/dsh-0.4.0-wide-2026-12-31/2026-12-31T01-08-37-002Z.json`。
+
+**影响：** `dsh-cad-harness/package.json`、`src/host/image-offload.ts`、`scripts/accept-image-offload.mjs`、`scripts/doctor.mjs`、`scripts/accept-doctor.mjs`、`dsh-matrix.json`、`README.md`、`README.en.md`、`DESIGN.md`（§16、§23.5、§37.8）、`docs/dev/DSH-MATRIX.md`。支持承诺主体仍是 0.2.x 的 9 个 rc，0.3.0-rc.5 与 0.4.0 预发布只列“验证通过、不承诺”；T3 安装路径、T4 真实 CAD、T5 Web 客户端仍未验证；`0.4.0` 正式版和 0.4.1-alpha 等后续版本不在当前范围。
+
+## 2026-12-31：DSH 矩阵补上 T3 tarball 安装路径
+
+**触发条件：** 第 1 条（用户 2026-12-31 追问“T3为什么不做”，接受 T4/T5 缺口但要求补齐 T3 安装路径）＋第 4 条（补齐矩阵覆盖范围与后续兼容工作）。
+
+**要解决的问题：** 原矩阵只在 `--net none` 的测试 box 里用 `link:` 加载插件，不能证明 `npm pack` 后的 tarball 能经 `dsh plugin add` 装进每个支持的 DSH 版本；`accept:plugin-add` 只在宿主机单版本上覆盖。T3 需要 pnpm 和 registry 网络，与 T0–T2 的离线 test box 是不同环境。
+
+**决策内容：**
+
+1. 在 `scripts/accept-dsh-matrix.mjs` 增加独立 T3 phase：`--t3` 在同一次扫描中附带 T3，`--t3-only` 只跑 T3；二者都要求 `--engine kern`。默认矩阵仍只跑 T0–T2。
+2. T3 用单独的联网 box（`--net host --privileged`）：安装 `pnpm@10.34.11`；从当前 checkout 执行 `npm pack --ignore-scripts`；每个版本用临时 `DSH_HOME` 执行 `dsh plugin --profile t3 add <tarball>`，再执行 `--dump-config` 检查 3 个插件标记。不改变 T0–T2 test box 的 `--net none`。
+3. 增加 `accept:dsh-matrix-t3` 脚本；`docs/dev/DSH-MATRIX.md` 和 `DESIGN.md` §37.8 记录命令与结果。
+
+**理由：** T3 测的是安装/打包路径和不同 DSH 的 plugin manager 行为；把它放在独立联网 box 里，既补上了版本维度的安装证据，也不削弱 T0–T2 的离线隔离。`dsh-cad-setup` 和 headless 一轮仍由 T0–T2 的 link 配置覆盖，T3 不重复。
+
+**依据：** 2026-12-31 `--t3-only` 全量 26 版：**25 PASS + 1 BLOCKED**（唯一 BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败；它的 `dsh plugin` 也失败）；`0.4.0-alpha.1/2/3` 与 `0.4.0-rc.1/2` 全部通过。原始结果：`.tmp-matrix/dsh-t3-full-2026-12-31/2026-12-31T02-20-04-155Z.{json,md}`。默认矩阵与 T3 分跑合起来覆盖 26 版的 T0–T3；T4/T5 仍未覆盖。
+
+**影响：** `dsh-cad-harness/scripts/accept-dsh-matrix.mjs`、`dsh-cad-harness/package.json`（`accept:dsh-matrix-t3`）、`docs/dev/DSH-MATRIX.md`、`DESIGN.md` §37.8。T4/T5 仍未覆盖；`0.4.0` 正式版和 0.4.1-alpha 等后续版本不在当前范围。

@@ -5,10 +5,12 @@
 A dsh plugin for mechanical CAD — fit, motion and manufacturability checked before
 you accept a model, and the final call left to you.
 
-| Part | Assembly | Motion |
-|---|---|---|
-| ![M8 bolt and nut](https://cdn.jsdelivr.net/gh/songsenand/yingzao@main/docs/images/readme/m8-bolt-nut.png) | ![Three-stage 64:1 spur reducer](https://cdn.jsdelivr.net/gh/songsenand/yingzao@main/docs/images/readme/reducer-64.png) | ![DN100 ball valve, 90° travel](https://cdn.jsdelivr.net/gh/songsenand/yingzao@main/docs/images/readme/ball-valve-90.gif) |
-| Real **M8×1.25** thread, about **5.2 turns** engaged | 24 instances / 276 pairs, **0 interference**, ratio **64.000** | **0→90°** travel, 24/24 poses, **0 interference** |
+| Part | Whole machine | Contract & assembly | Motion playback |
+|---|---|---|---|
+| ![Hull rear section v237 of the 320 mm RC speedboat](https://cdn.jsdelivr.net/gh/songsenand/yingzao@main/docs/images/readme/boat-320-hull-rear-v237.png) | ![320 mm RC speedboat, 35-part assembly](https://cdn.jsdelivr.net/gh/songsenand/yingzao@main/docs/images/readme/boat-320-machine.png) | ![Assembly bench: a 35-part assembly check](https://cdn.jsdelivr.net/gh/songsenand/yingzao@main/docs/images/readme/boat-320-contract-bench-r308.png) | ![Rudder linkage playback r323](https://cdn.jsdelivr.net/gh/songsenand/yingzao@main/docs/images/readme/boat-320-rudder-playback-r323.gif) |
+| Hull rear section v237: canopy / battery bay / gear well | 35 parts, **595 pairs, 0 interference** (r297) | **38/38 interfaces pass**, 0 hard conflicts (r308) | **24/24 poses, 0 interference** (r323) |
+
+> All four images come from one project (320 mm RC speedboat). Modelling and checks: **DeepSeek-V4.1-Flash-1214** (2026-12-14 weights); screenshots 2026-12-31.
 
 ## Install
 

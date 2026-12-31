@@ -7,6 +7,10 @@
 > 设计理由、判据（`rubric.json`）、答案（`key.md`）、六列评分与状态表，
 > 全部在 [`graders/README.md`](graders/README.md)。
 
+> **正式基线尚未建立。** 目前只有一轮旧版本插件上的 N=1 探索运行
+> （[`RESULTS-20261018-glm53-high`](graders/RESULTS-20261018-glm53-high/RESULTS.md)）；
+> 当前版本尚未按 N≥3 重跑，不能作为可比较的 benchmark。
+
 ## 0. 全流程一句话
 
 ```

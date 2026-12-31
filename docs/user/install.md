@@ -15,6 +15,10 @@
 
 **标准件目录随包**；OpenSCAD、BOSL2 和 Python runtime 不随包。
 
+> **OpenSCAD 版本影响速度**：同一个 `plate.scad`，2021.01（CGAL）实测 **2467 ms**，2025.06+（Manifold）**69 ms**；模型越复杂差距越大。低于 2025.06 时 `dsh-cad-doctor` 会报 `degraded` 并给出这组实测。
+
+插件支持的 DSH 版本写在 `dsh-cad-harness/package.json` 的 `engines.dsh`；当前支持范围、逐版本实测结果与容器复现方式见 [DSH 版本矩阵](../dev/DSH-MATRIX.md)（中文）。
+
 ## 安装
 
 ### 方式 A：npm（推荐，不需要 build）
@@ -54,6 +58,10 @@ npx dsh-cad-doctor
 
 改动 Host 代码后需重新 `pnpm run build` 并重启 dsh（宿主 bundle 不热重载）。npm / tarball 用户不需要这一步。
 
+> 国内网络建议把 npm 源设为 npmmirror；Python 运行时默认优先 npmmirror，OpenSCAD 仍从官方快照或本项目镜像下载（见 [配置](configuration.md)）。
+>
+> pnpm 12 首次安装会提示 `Agent skills awaiting approval: dsh-cad-harness`——这是对包内 skills 的审批提示，不是安装失败；`pnpm approve` 可以查看。
+
 `npx dsh-cad-setup`（源码目录里的 `node scripts/setup.mjs` 等价）**先**重新生成
 `presets/cad/preset.patch.yml`、写入当前机器的 `skills/` 路径，**再**准备两件硬前提：
 
@@ -75,6 +83,8 @@ npx dsh-cad-doctor
 
 `--json` 也不下载（给 doctor 用）。**CadQuery pack 约 1.6 GiB，属于后装**：
 `npx dsh-cad-provision --cadquery`（加 `--select` 顺便把内核切过去）。改完需重启 dsh。
+
+CadQuery 作者契约、`result` / `show_object`、datum 顺序与错误码见 [CadQuery 指南](../llm/cadquery.md)；端到端示例在 [bracket.py](../../dsh-cad-harness/examples/cadquery/bracket.py)。
 
 > **升级 dsh 之后要重跑一次 `npx dsh-cad-setup` 再重启。** 预设是照着你装的 dsh 的
 > `standard.patch.yml` 逐字复制生成的，dsh 在新版本里会删改内部行；预设是整块挂载的，
@@ -111,6 +121,7 @@ OpenSCAD 的 datum 解析与 CadQuery 都依赖它，所以不放进「可延后
 - **解释器离线**：`--from-python <file>` / `DSH_CAD_PYTHON_ARCHIVE`，按锁内 sha256 校验；依赖仍需 pip 索引或本地缓存。
 - **预热**：`DSH_CAD_PYTHON=eager` 在启动时后台准备；正常安装路径已由 setup 完成。
 - **代价**：约 350MB 磁盘；本机实测 3–11 分钟（取决于网络），可更换镜像/索引源。
+- **会话内行为**：在「营造模式」会话里，bash 的 `python` / `python3` 默认指向这套固定运行时（PATH 按会话注入）；`pip` 被快速拒绝，需要额外包时直接告诉 Agent（走 `cad_python` 的 runtime 安装，见 [进阶用法](advanced.md)）。标准模式和其他会话的 PATH 不变。
 
 ## BOSL2
 
