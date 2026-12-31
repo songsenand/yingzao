@@ -98,15 +98,14 @@ The `dsh-cad-*` binaries are declared in `package.json`; they are on `PATH` when
 the package is linked into a profile/tool installation. From an unpacked tarball,
 `node scripts/*.mjs` is the reliable form.
 
-## What's new in 0.2.1-preview.3
+## What's new in 0.2.2-preview.1
 
-- **Attention management**: `cad_deliver` `invite` pins a record to a version, `@pNNN` names a part in chat, and the panel's "to look at" strip / per-turn footer locate that record in one click. Duplicate reminders are de-duplicated and a read mark expires with the version.
-- **Assembly extractability**: `cad_check` `retention` walks a declared disassembly sequence and reports whether a part can actually come out (a closed cavity, or a part blocked by one that can leave, is not retained). The verdict enters the contract, the delivery audit and `verify` / `claim` / `run` evidence; `acceptedFree` accepts a part that is free but stays put.
-- **Replay**: the simulation section of the navigator stays visible, a `run` can be named, and the machine page gains a Replay tab; runs with no part can be pinned too.
-- **Delivery gate**: the review turn branches on "is the design finished" (deliver vs defer), the gate reminder no longer reads the turn text, and explained warnings are no longer printed as UNEXPLAINED.
-- **`$fn` / meshes**: `$fn` became a default value and the saved mesh is normalized at the compile boundary.
-- **Examples**: pitcher-pump 304 (pump head + bench plumbing) with contract, motion and single-phase-fluid evidence.
-- Full notes: [docs/user/preview.md](https://github.com/songsenand/yingzao/blob/main/docs/user/preview.md); the release history is in the [source repository](https://github.com/songsenand/yingzao/blob/main/docs/dev/RELEASE-NOTES-0.2.1-preview.3.md).
+- **DSH compatibility**: the supported range is `>=0.2.1-rc.2 <0.4.0`, covering 26 published versions (25 PASS + 1 upstream blocked), with the tarball install path checked as well. The image-offload retry handles both the old `agent/request-error` and the new `agent/request-finish` events.
+- **Evidence Core**: obligations, witnesses and one resolver, delivery closure, structured waivers and the read-only `cad_deliver evidence`; stale checker/profile/manifest premises are surfaced instead of silently accepted.
+- **Assembly paths and hierarchy**: sub-assembly-local paths, batched `plan_paths` candidates, two-stage retract, twist locks, snap fits, `printInPlace` and `attachedTo` groups; every part needs a path or a human-signed waiver.
+- **Fluid**: native LBM is the default, with arbitrary direction, Δp drive, multiple outlets, wall force, slices and streamlines. `simulate_fluid` (MPM) is deprecated in favour of `simulate_fluid_lbm` (`lbm-fluid`); removal is no earlier than 0.3.0.
+- **Design agreement, verification and UI**: multi-part projects start with `agreement.json`; the assembly bench, smooth explode, fit labels, screenshot-in-composer and focused sections are in this release.
+- Full notes: [docs/user/preview.md](https://github.com/songsenand/yingzao/blob/main/docs/user/preview.md); release history: [source repository](https://github.com/songsenand/yingzao/blob/main/docs/dev/RELEASE-NOTES-0.2.2-preview.1.md).
 
 ## Documentation
 

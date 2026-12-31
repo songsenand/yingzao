@@ -1322,7 +1322,7 @@ hint: 截图已发送到会话（排队）— Agent 下一回合就能看到这�
 
 ## 7. 安装与共享
 
-> **当前实作（仓库 0.2.1-preview.3 已发布；npm latest 即本版）**：npm 包 `dsh-cad-harness` 已发布，`dsh plugin add dsh-cad-harness` 是推荐路径；同时保留 GitHub Release tarball（离线/内网）与本地源码 `-w` 链接（虚拟 DSH 沙箱即此法）。定位见 HARNESS.md §1/§10。
+> **当前实作（仓库 0.2.2-preview.1 已发布；npm latest 即本版）**：npm 包 `dsh-cad-harness` 已发布，`dsh plugin add dsh-cad-harness` 是推荐路径；同时保留 GitHub Release tarball（离线/内网）与本地源码 `-w` 链接（虚拟 DSH 沙箱即此法）。定位见 HARNESS.md §1/§10。
 
 ### 7.1 安装方式
 
@@ -1359,10 +1359,10 @@ node scripts/setup.mjs --openscad=auto
 其中 `customSkillDirs` 是**安装机绝对路径**。`sync-cad-preset.mjs` 仍保留为手动/旧流程入口，
 用户路径统一走 `setup.mjs`；`--check` 在路径过期或缺 skill 时退出 1。
 
-### 7.2 版本约定（0.2.1 线）
+### 7.2 版本约定（0.2.x 线）
 
-- `package.json` version 为 `0.2.1-preview.3`（2026-12-06 已发布，npm `latest` 即本版）；仓库根 `package.json` 的 version 由 `sync-root-version.mjs` 跟随。npm 公开发布，tarball 作为离线/内网备选。
-- **0.2.0 不单独发布**；0.2.1 线沿用 0.2.0 的 17 项门禁作为预发布门禁（`docs/dev/RELEASE-0.2.0.md`）。
+- `package.json` version 为 `0.2.2-preview.1`（2026-12-31 已发布，npm `latest` 即本版）；仓库根 `package.json` 的 version 由 `sync-root-version.mjs` 跟随。npm 公开发布，tarball 作为离线/内网备选。
+- **0.2.0 不单独发布**；0.2.x 线沿用 0.2.0 的 17 项门禁作为预发布门禁（`docs/dev/RELEASE-0.2.0.md`）。
 - 发布 tag 与 npm 版本一致；`0.1.0-preview.1` 起的发布记录见 git tag 与 npm registry time。
 - 版本可追溯性靠 git 提交（DCO）+ 插件自身版本库（`versions/vNNN` + manifest）+ 验收脚本。
 - 本地提交使用 `git commit -s`；发布前检查 `accept:preview` / `rehearse:preview`。

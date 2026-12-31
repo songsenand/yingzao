@@ -34,8 +34,9 @@
 | [PLUGIN-GAP-2026-11-26.md](../PLUGIN-GAP-2026-11-26.md) | 插件能力快照：51 条（16 有/7 部分/28 无）、最该补的 10 条 | 排 UI/装配/人的动作优先级前 |
 | [TODO.md](TODO.md) | **项目 TODO（只列未完成）**：最近的顺序、P0/P1/P2 排队、长期/不排期；已完成看归档 | 每次开工前/发布前每天 review |
 | [RELEASE-0.2.0.md](RELEASE-0.2.0.md) | **0.2.0 准生产基线**：五条完成定义、17 项门禁、争取项/不做项、里程碑与证据 | 排 0.2.0、判断“能不能发”时 |
-| [RELEASE-NOTES-0.2.1-preview.3.md](RELEASE-NOTES-0.2.1-preview.3.md) | **当前版本（preview.3）发布说明**：注意力 / retention / 回放入口、兼容性与证据 | 查本版变化、写 release body 前 |
-| [RELEASE-NOTES-0.2.0.md](RELEASE-NOTES-0.2.0.md) | 0.2.0 线发布说明（作为 0.2.1 线的基线；0.2.0 不单独发布） | 查 0.2.1 基线时 |
+| [RELEASE-NOTES-0.2.2-preview.1.md](RELEASE-NOTES-0.2.2-preview.1.md) | **当前版本（0.2.2-preview.1）发布说明**：DSH 0.4 预发布、Evidence Core、装配路径、LBM 与装配台；证据表 | 查本版变化、写 release body 前 |
+| [RELEASE-NOTES-0.2.1-preview.3.md](RELEASE-NOTES-0.2.1-preview.3.md) | 上一版（0.2.1-preview.3）发布说明：注意力 / retention / 回放入口、兼容性与证据 | 查上一版变化时 |
+| [RELEASE-NOTES-0.2.0.md](RELEASE-NOTES-0.2.0.md) | 0.2.0 线发布说明（作为 0.2.x 线的基线；0.2.0 不单独发布） | 查 0.2.x 基线时 |
 | [RELEASING.md](RELEASING.md) | 发版流程：tag CI、自动发布与 dist-tag 回滚 | 发版前 |
 | [CHECKLIST-0.2.0-signoff.md](CHECKLIST-0.2.0-signoff.md) | 0.2.0 门禁签收清单（Q1 token A/B 步骤等） | 签收/发版前 |
 | [RELEASE-0.1.1.md](RELEASE-0.1.1.md) | 0.1.1 版本目标：CadQuery 成为一等公民；范围、验收、排期；L1.8 预设与 dsh 版本对齐（已发布，历史） | 查 0.1.1 设计与发布记录时 |

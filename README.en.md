@@ -10,7 +10,7 @@ A dsh plugin for mechanical CAD: the agent writes parametric code to design, the
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/en/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/en/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.3-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.2--preview.1-orange.svg)](docs/dev/RELEASE-NOTES-0.2.2-preview.1.md)
 
 [中文](README.md) · [Quick start](#quick-start) · [Verification](#verification) · [Documentation](#documentation)
 
@@ -35,7 +35,7 @@ dsh plugin --profile <your-profile> add dsh-cad-harness
 - [Examples](#examples)
 - [Technology stack](#technology-stack)
 - [Known limits](#known-limits)
-- [What's new](#whats-new-021-preview3)
+- [What's new](#whats-new-022-preview1)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
@@ -200,23 +200,23 @@ With all 35 parts in the scene, the servo steering chain is played back: the hor
 - **English is machine-translated**: the English user docs, `docs/en/llm` and `HARNESS.en.md` have not been human-polished; the client UI is in English, but model-side output may still be Chinese.
 - **Complex projects cost more**: the context cost of long tasks is real.
 
-## What's new (0.2.1-preview.3)
+## What's new (0.2.2-preview.1)
 
-> **0.2.1-preview.3 is released (2026-12-06)** and is npm `latest`. Use the release page for the exact tarball name.
+> **0.2.2-preview.1 is released (2026-12-31)** and is npm `latest`. Use the release page for the exact tarball name.
 >
-> **0.2.0 is not released on its own; the 0.2.1 line uses the same 17 gate items as its pre-release gate.**
+> This is a preview, not the 0.2.2 stable release; the 0.2.x stable line remains postponed. Of the 17 stable-release gates, Q1's token A/B is not signed off, Q4/Q5 await sign-off, and Q6 has not started.
 >
-> Of 0.2.0's 17 gate items, 13 functional gates, **12 are closed**; Q1's token A/B is still
-> "implemented, not signed off", and the rest is tracked in the [release plan](docs/dev/RELEASE-0.2.0.md).
+> Full details, evidence and known issues: [0.2.2-preview.1 release notes](docs/dev/RELEASE-NOTES-0.2.2-preview.1.md).
 
-- **Attention management**: the model can name a part with `@pNNN` and pin a record to a version (`cad_deliver invite`); the panel grows a "to look at" strip and a per-turn footer, and one click locates that record in the viewport or panel. Duplicate reminders are de-duplicated, and a read mark expires with the version.
-- **Assembly extractability (retention)**: `cad_check` gains `retention` — it checks, against a declared disassembly sequence, whether a part can actually come out (a closed cavity, or a part blocked by one that can leave, does not count as retained); the verdict enters the contract, the delivery audit and `verify`/`claim`/`run` evidence, and `acceptedFree` explicitly accepts a part that is free but stays put.
-- **Replay entries consolidated**: the 「Simulation」 section of the navigator is always present and a `run` can be named; the machine page gains a 「Replay」 tab listing every replay-class run, and a row plays in the viewport. Runs with no part can be pinned too.
-- **Delivery gate and the review turn**: the review turn now branches on "is the design finished" (finished → deliver, unfinished → defer); the delivery-gate reminder no longer reads the turn text, and an explained warning is no longer printed as UNEXPLAINED.
-- **Pitcher-pump 304 example**: pump head + bench plumbing, with contract, motion and single-phase-fluid evidence.
-- **`$fn` and meshes**: `$fn` became a default value and the saved mesh is normalized at the compile boundary.
-- Capabilities already in preview.2 (four measurement families, viewport navigation, audit view, fluid progress/cancel, re-runnable checks, BOM CSV, part retirement and per-part rollback, standard-parts catalogue, kickoff gate) are in the [release notes](docs/user/preview.md).
-- Full details, evidence and known issues: [0.2.1-preview.3 release notes](docs/dev/RELEASE-NOTES-0.2.1-preview.3.md).
+> Of 0.2.0's 17 gate items, 13 functional gates, **12 are closed**; Q1's token A/B is still "implemented, not signed off", and the rest is tracked in the [release plan](docs/dev/RELEASE-0.2.0.md).
+
+- **DSH compatibility**: the supported range is now `>=0.2.1-rc.2 <0.4.0`, covering 26 published versions (25 PASS + 1 upstream blocked), with the tarball install path checked as well.
+- **Evidence Core and delivery**: obligations, witnesses and one resolver, delivery closure, structured waivers and the read-only `cad_deliver evidence`; see what is missing or stale before delivery.
+- **Assembly paths and hierarchy**: sub-assembly-local paths, batched `plan_paths` candidates, two-stage retract, twist locks, snap fits and `attachedTo` groups; every part needs a path or a human-signed waiver.
+- **Fluid**: native LBM is the default, with arbitrary flow direction, Δp drive, multiple outlets and wall force, plus slices and streamlines; `simulate_fluid` (MPM) is deprecated in favour of `simulate_fluid_lbm` (`lbm-fluid`), with removal no earlier than 0.3.0.
+- **Design agreement and whole-machine verification**: multi-part projects write `agreement.json` first (space, assembly, scope and acceptance); preview or defer can no longer stand in for whole-machine verification.
+- **Panel and viewport**: the parts, contract and assembly benches share layout and top view; assembly playback adds piece-by-piece grouping, labels that follow parts and a smooth explode animation; screenshots can go straight into the composer; sections support local focus and exact planes.
+- **Runtime**: the default Python runtime restores Pillow 13.0.0; the project process catalogue gains PETG, 5-axis and stock entries.
 
 ## Documentation
 
@@ -231,7 +231,7 @@ With all 35 parts in the scene, the servo steering chain is played back: the hor
 | [DESIGN.md](DESIGN.md) | Current design: architecture, modules, interfaces, full environment-variable list (Chinese) |
 | [docs/README.md](docs/README.md) | Documentation map and "one authority per fact" (Chinese) |
 
-The English **user** and **agent** documentation is complete through 0.2.1-preview.3. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese. The Chinese [README.md](README.md) is the authoritative entry point.
+The English **user** and **agent** documentation is complete through 0.2.2-preview.1. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese. The Chinese [README.md](README.md) is the authoritative entry point.
 
 ## Contributing
 

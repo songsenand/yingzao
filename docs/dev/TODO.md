@@ -24,12 +24,12 @@
 
 其余按 P 排队；0.2.0 门禁见 §0.1；`U13`/`U24` 只占位，不排期。
 
-### 0.1 发布门禁（2026-11-26 定；当前 0.2.1，下一版 0.2.2-preview.1 规划）
+### 0.1 发布门禁（2026-11-26 定；当前 0.2.2-preview.1，下一版待定）
 
-**当前版本线 = `0.2.1`（已发布）**：`0.2.1-preview.3` 已于 2026-12-06 发布（npm `latest`），**0.2.0 不单独发布**；
-17 项门禁继续作为 0.2.1 线的预发布门禁，目标、完成定义与里程碑沿用 [RELEASE-0.2.0.md](RELEASE-0.2.0.md)。
+**当前版本线 = `0.2.2-preview.1`（已发布）**：`0.2.1-preview.3` 是上一版（2026-12-06）；**0.2.2 稳定版继续推后**。
+17 项门禁继续作为 0.2.x 线的预发布门禁，目标、完成定义与里程碑沿用 [RELEASE-0.2.0.md](RELEASE-0.2.0.md)。
 
-> **2026-12-16 发布线更新**：下一版按 **`0.2.2-preview.1`** 准备，尚未发版；准生产（0.2.x 稳定版）继续推后，版本号待 preview 之后确定。push/tag/publish 等另一次会话结束后再确认，本文件不代表已发布。
+> **2026-12-31 发布线更新**：`0.2.2-preview.1` 已发布（2026-12-31，npm `latest`）；0.2.x 稳定版继续推后，下一版版本号待定。上一版 `0.2.1-preview.3` 于 2026-12-06 发布。
 
 门禁共 **17 项**，每项必须有可复跑的证据；缺一项不发：
 
@@ -39,7 +39,7 @@
 - **收口**：Q3（2026-12-02，前向兼容契约 + `accept:compat`）
 - **已实现 · 待签收**：Q4（安装/升级 E2E + 余项）、Q5（文档覆盖 + 截图走查）
 - **未开工**：Q6（发布工程）
-- **下一版 release notes 必须写（G0-0）**：`simulate_fluid`（MPM，action `fluid`）**已弃用**，
+- **弃用提醒（G0-0，已写进 0.2.2-preview.1 发布说明）**：`simulate_fluid`（MPM，action `fluid`）**已弃用**，
   替代为 `simulate_fluid_lbm`（action `lbm-fluid`）；仍可调用一个 minor，最早 **0.3.0** 删除
   （删除需 `audit-tool-surface --write --force` + 明确命名已弃用的发行版）。
 
@@ -272,7 +272,7 @@ Q3 已收口，Q4/Q5 已实现待签收，Q6 未开工；17/17 才发布。U17/U
 | [PLUGIN-GAP-2026-11-26.md](../PLUGIN-GAP-2026-11-26.md) | 插件能力快照与逐条确认记录 | U10–U24 |
 | [UI-PLAN.md](../UI-PLAN.md) / [UI-EXECUTION.md](../UI-EXECUTION.md) | 面板 D/E/R/F/G 表与施工历史 | U11、U15、U16、U19 |
 | [RELEASE-NOTES-0.1.2.md](RELEASE-NOTES-0.1.2.md) | 0.1.2 发布说明与证据 | R3/R6 |
-| [DSH-MATRIX.md](DSH-MATRIX.md) | 13 版本矩阵实测表 | R3/R6 |
+| [DSH-MATRIX.md](DSH-MATRIX.md) | 26 版本矩阵实测表 | R3/R6 |
 | [ASSESSMENT-2026-10-28.md](ASSESSMENT-2026-10-28.md) | G1–G8 缺口与路线 | L2–L5、L12 |
 | [DESIGN.md §12](../../DESIGN.md) | 当前主线/待办/长期 | L3、L6、L12 |
 | [PROJECT-SCOPE.md](PROJECT-SCOPE.md) | B/C/D 路线与触发条件 | L9、L14 |

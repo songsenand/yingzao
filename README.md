@@ -10,7 +10,7 @@ dsh 的机械 CAD 插件：Agent 写参数化代码做设计，插件用一组 C
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)](docs/user/install.md)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](docs/user/limits.md)
 [![npm](https://img.shields.io/npm/v/dsh-cad-harness?label=npm)](https://www.npmjs.com/package/dsh-cad-harness)
-[![Status](https://img.shields.io/badge/status-0.2.1--preview.3-orange.svg)](docs/dev/RELEASE-0.2.0.md)
+[![Status](https://img.shields.io/badge/status-0.2.2--preview.1-orange.svg)](docs/dev/RELEASE-NOTES-0.2.2-preview.1.md)
 
 [English](README.en.md) · [快速开始](#快速开始) · [验证](#验证) · [文档](#文档)
 
@@ -35,7 +35,7 @@ dsh plugin --profile <你的 profile> add dsh-cad-harness
 - [示例](#示例)
 - [技术栈](#技术栈)
 - [已知边界](#已知边界)
-- [本版变化](#本版变化021-preview3)
+- [本版变化](#本版变化022-preview1)
 - [文档](#文档)
 - [参与贡献](#参与贡献)
 - [许可证](#许可证)
@@ -200,29 +200,23 @@ npx dsh-cad-verify /path/to/project --advisory
 - **英文是机器翻译**：英文用户文档、`docs/en/llm`、`HARNESS.en.md` 未经人工润色；客户端 UI 已英文化，模型侧输出仍可能为中文。
 - **复杂项目成本较高**：长任务的上下文成本是真实成本。
 
-## 本版变化（0.2.1-preview.3）
+## 本版变化（0.2.2-preview.1）
 
-> **0.2.1-preview.3 已发布（2026-12-06）**，npm `latest` 就是它。tarball 文件名以发布页为准。
+> **0.2.2-preview.1 已发布（2026-12-31）**，npm `latest` 就是它。tarball 文件名以发布页为准。
 >
-> **0.2.0 不单独发布；0.2.1 线沿用 0.2.0 的 17 项门禁作为预发布门禁。**
+> 这是预览版，不是 0.2.2 稳定版；0.2.x 稳定版继续推后。17 项稳定门禁中 Q1 token A/B 未签收、Q4/Q5 待签收、Q6 未开工。
 >
-> 0.2.0 的 17 项门禁中，13 项功能门禁 **12 项收口**；Q1 token A/B 仍是「已实现 · 未签收」，
-> 其余项的判定见 [发布计划](docs/dev/RELEASE-0.2.0.md)。
+> 详细说明与证据见 [0.2.2-preview.1 发布说明](docs/dev/RELEASE-NOTES-0.2.2-preview.1.md)。
 
-- **注意力管理**：模型可以用 `@pNNN` 点名零件，把一条记录「钉」到某个版本（`cad_deliver invite`）；
-  面板多出「待关注」条与回合尾小条，点一下就在视口/面板里定位到那条记录；重复提醒去重，已读随版本失效。
-- **装配可装入性（retention）**：`cad_check` 新增 `retention`——按声明的拆卸序列检查零件能不能真的取出
-  （封闭腔、被能脱出的件挡住的不算保持）；结论进契约、交付审计与 `verify`/`claim`/`run` 证据，
-  `acceptedFree` 可显式接受"自由但不动"的件。
-- **回放入口收拢**：导航把仿真并入「运行」段（chip 可筛），`run` 可以被点名；整机页新增「回放」页，列出全部回放类运行，
-  点行即在原视口播放；没有 part 的运行也能被钉住。
-- **交付门与核查回合**：核查回合加了"设计是否完成"的分支（完成就交付，没完成就 defer）；
-  交付门提醒不再读回合文本，已解释的警告不再印成 UNEXPLAINED。
-- **压水井 304 示例**：泵头 + 台架水管，带契约、运动与单相流证据。
-- **`$fn` 与网格**：`$fn` 改为默认值，落盘网格在编译边界归一化。
-- preview.2 已包含的能力（测量四族、视口导航、审计视图、流体进度与取消、检查重跑、BOM CSV、
-  零件注销与单件回退、标准件目录、开工闸门）见 [版本说明](docs/user/preview.md)。
-- 完整说明、证据与已知问题见 [0.2.1-preview.3 发布说明](docs/dev/RELEASE-NOTES-0.2.1-preview.3.md)。
+> 0.2.0 的 17 项门禁中，13 项功能门禁 **12 项收口**；Q1 token A/B 仍是「已实现 · 未签收」，其余项的判定见 [发布计划](docs/dev/RELEASE-0.2.0.md)。
+
+- **DSH 兼容**：支持范围推进到 `>=0.2.1-rc.2 <0.4.0`，覆盖 26 个已发布版本（25 PASS + 1 上游阻塞），并补上 tarball 安装路径验证。
+- **Evidence Core 与交付**：义务/见证/resolver、交付闭包、结构化 waiver 与只读 `cad_deliver evidence`；交付前先看缺什么、哪些证据已过期。
+- **装配路径与层级**：子装配内局部路径、`plan_paths` 批量候选、两段 retract、旋锁、弹性卡扣、`attachedTo` 成组；每个零件都要有路径或人签豁免。
+- **流体**：默认 native LBM，支持任意流向、Δp 驱动、多出口和壁面力，切片/流线可看；`simulate_fluid`（MPM）已弃用，替代为 `simulate_fluid_lbm`（`lbm-fluid`），最早 0.3.0 删除。
+- **设计约定与整机验证**：多零件项目先写 `agreement.json`（空间、装配、范围与验收）；整机验证不能用预览或 defer 冒充。
+- **面板与视口**：零件台、契约台和装配台统一布局与固定顶视；装配演示支持逐件成组、铭牌跟随和爆炸缓动；截图可直接进入会话输入框；剖切支持局部聚焦与精确平面。
+- **运行环境**：默认 Python 运行时补回 Pillow 13.0.0；项目工艺条目新增 PETG、五轴与 stock。
 
 ## 文档
 

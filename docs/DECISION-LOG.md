@@ -11559,3 +11559,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 2026-12-31 `--t3-only` 全量 26 版：**25 PASS + 1 BLOCKED**（唯一 BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败；它的 `dsh plugin` 也失败）；`0.4.0-alpha.1/2/3` 与 `0.4.0-rc.1/2` 全部通过。原始结果：`.tmp-matrix/dsh-t3-full-2026-12-31/2026-12-31T02-20-04-155Z.{json,md}`。默认矩阵与 T3 分跑合起来覆盖 26 版的 T0–T3；T4/T5 仍未覆盖。
 
 **影响：** `dsh-cad-harness/scripts/accept-dsh-matrix.mjs`、`dsh-cad-harness/package.json`（`accept:dsh-matrix-t3`）、`docs/dev/DSH-MATRIX.md`、`DESIGN.md` §37.8。T4/T5 仍未覆盖；`0.4.0` 正式版和 0.4.1-alpha 等后续版本不在当前范围。
+
+## 2026-12-31：发布 0.2.2-preview.1（DSH 0.4 预发布 + Evidence Core 的首个预览）
+
+**触发条件：** 第 1 条（用户拍板版本号与发布范围）；第 3 条（发布不可逆）。
+
+**要解决的问题：** `0.2.1-preview.3` 发布后 25 天累积了 202 个提交；DSH 0.4 预发布、Evidence Core、装配路径、LBM 流体和装配台交互都在 main 上，npm `latest` 落后；但 0.2.x 稳定版门禁（Q1/Q4/Q5/Q6）仍未收口，不能直接发 0.2.2 stable 或 rc。
+
+**决策内容：**
+
+1. 发布 **`0.2.2-preview.1`**，npm `latest` 指向本版；不发布 0.2.2 stable 或 rc。
+2. 版本号只改 `dsh-cad-harness/package.json` 并同步根 shim；tag 为 `v0.2.2-preview.1`。
+3. 按 RELEASING 的 tag CI 发布门执行；完整矩阵 CI 是 tag 前置条件，publish job 只在 tag 全绿后执行。
+4. 发布说明明确写出 `simulate_fluid`（MPM）弃用与 `simulate_fluid_lbm`（lbm-fluid）替代；0.2.x 稳定门禁状态保持公开。
+
+**理由：** 25 天、202 个提交已经让 `latest` 与实际能力脱节；preview 是项目现有的正常发布通道，可以先给用户和实物验证使用，同时不把未签收的稳定门禁包装成 0.2.2 stable/rc。
+
+**依据：** 2026-12-31 全矩阵 workflow_dispatch（run 52913903955，commit `1e59873`）全部通过；26 版 DSH 矩阵 25 PASS + 1 上游 BLOCKED；本地 `npm publish --dry-run` 832 files / 20.7 MB、build 通过；详见 [RELEASE-NOTES-0.2.2-preview.1.md](dev/RELEASE-NOTES-0.2.2-preview.1.md) §3。
+
+**影响：** npm `latest`、`v0.2.2-preview.1` tag、README/预览页/package README 的版本与发布状态、根 shim 版本、docs/dev 索引与 TODO 的当前版本线。稳定门禁与 Q6 仍未完成，0.2.2 稳定版另行决定。

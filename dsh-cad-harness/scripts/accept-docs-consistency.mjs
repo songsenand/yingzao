@@ -241,7 +241,7 @@ const linkFiles = [
   'docs/llm/delivery.md', 'docs/llm/library.md', 'docs/llm/verify.md',
   'docs/en/llm/README.md', 'docs/en/llm/cadquery.md', 'docs/en/llm/assembly.md',
   'docs/en/llm/engines.md', 'docs/en/llm/delivery.md', 'docs/en/llm/library.md', 'docs/en/llm/verify.md',
-  'docs/dev/README.md',
+  'docs/dev/README.md', 'docs/dev/RELEASE-NOTES-0.2.2-preview.1.md',
 ];
 const broken = [];
 for (const rel of linkFiles) {
