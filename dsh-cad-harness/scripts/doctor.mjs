@@ -66,6 +66,66 @@ function versionOf(bin, args = ['--version']) {
   return { ok: result.status === 0, output, status: result.status };
 }
 
+function parseComparableVersion(raw) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(raw);
+  if (!match) return null;
+  return {
+    parts: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] ? match[4].split('.') : [],
+  };
+}
+
+function compareComparableVersions(left, right) {
+  for (let index = 0; index < 3; index += 1) {
+    if (left.parts[index] !== right.parts[index]) return left.parts[index] < right.parts[index] ? -1 : 1;
+  }
+  if (left.prerelease.length === 0 && right.prerelease.length === 0) return 0;
+  if (left.prerelease.length === 0) return 1;
+  if (right.prerelease.length === 0) return -1;
+  const length = Math.max(left.prerelease.length, right.prerelease.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = left.prerelease[index];
+    const b = right.prerelease[index];
+    if (a === undefined) return -1;
+    if (b === undefined) return 1;
+    if (a === b) continue;
+    const aNum = /^\d+$/.test(a);
+    const bNum = /^\d+$/.test(b);
+    if (aNum && bNum) return Number(a) < Number(b) ? -1 : 1;
+    if (aNum !== bNum) return aNum ? -1 : 1;
+    return a < b ? -1 : 1;
+  }
+  return 0;
+}
+
+// The declared `cad.dshRuntime` is a comparator range such as
+// `>=0.2.1-rc.2 <0.4.0`. Return pass/future/fail, or null when the range uses
+// syntax this light-weight checker does not understand (the caller falls back).
+function checkDshRange(version, range) {
+  const parsedVersion = parseComparableVersion(version);
+  if (!parsedVersion || !range) return null;
+  const comparators = [];
+  for (const token of range.trim().split(/\s+/)) {
+    const match = /^(>=|<=|>|<|=)(.+)$/.exec(token);
+    if (!match) return null;
+    const bound = parseComparableVersion(match[2]);
+    if (!bound) return null;
+    comparators.push({ op: match[1], bound });
+  }
+  if (comparators.length === 0) return null;
+  const test = (comparison, op) => (op === '>=' ? comparison >= 0
+    : op === '<=' ? comparison <= 0
+    : op === '>' ? comparison > 0
+    : op === '<' ? comparison < 0
+    : comparison === 0);
+  if (comparators.every(({ op, bound }) => test(compareComparableVersions(parsedVersion, bound), op))) return 'pass';
+  const upper = comparators.filter(({ op }) => op === '<' || op === '<=');
+  if (upper.length > 0 && upper.every(({ op, bound }) => !test(compareComparableVersions(parsedVersion, bound), op))) {
+    return 'future';
+  }
+  return 'fail';
+}
+
 const checks = [];
 function add(id, status, detail, fix) {
   checks.push({ id, status, detail, ...(fix ? { fix } : {}) });
@@ -92,20 +152,31 @@ if (!dshBin) {
     v.ok ? undefined : 'check the dsh installation');
 }
 
-// A tested range is a claim; print it and check the rough major/minor so a
-// future dsh does not silently load an API it does not have.
+// A tested range is a claim; print it and check it so a future dsh does not
+// silently load an API it does not have. The lightweight checker above mirrors
+// DSH's includePrerelease semantics for comparator ranges.
 let testedRange = null;
 try { testedRange = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).cad?.dshRuntime ?? null; } catch { /* reported above */ }
 const dshVersion = dshBin ? (versionOf(dshBin).output.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/)?.[0] ?? null) : null;
 if (!dshVersion) {
   add('dsh-compat', 'warn', `cannot parse dsh version (tested: ${testedRange ?? 'unknown'})`, 'run `dsh --version`');
 } else {
-  const [major, minor, patch] = dshVersion.split(/[.-]/).map(Number);
-  const ok = major === 0 && minor === 2 && patch >= 1;
-  const future = major > 0 || minor > 2;
-  add('dsh-compat', ok && !future ? 'pass' : future ? 'warn' : 'fail',
-    `dsh ${dshVersion} (tested: ${testedRange ?? 'unknown'})`,
-    ok && !future ? undefined : 'install dsh 0.2.1-rc.2 or a later 0.2.x; 0.3+ is untested');
+  const rangeResult = testedRange ? checkDshRange(dshVersion, testedRange) : null;
+  if (rangeResult) {
+    add('dsh-compat', rangeResult === 'pass' ? 'pass' : rangeResult === 'future' ? 'warn' : 'fail',
+      `dsh ${dshVersion} (tested: ${testedRange})`,
+      rangeResult === 'pass' ? undefined
+        : rangeResult === 'future'
+          ? `dsh ${dshVersion} is newer than the tested range; upgrade the plugin or use ${testedRange}`
+          : `install a supported dsh: ${testedRange}`);
+  } else {
+    const [major, minor, patch] = dshVersion.split(/[.-]/).map(Number);
+    const ok = major === 0 && minor === 2 && patch >= 1;
+    const future = major > 0 || minor > 2;
+    add('dsh-compat', ok && !future ? 'pass' : future ? 'warn' : 'fail',
+      `dsh ${dshVersion} (tested: ${testedRange ?? 'unknown'})`,
+      ok && !future ? undefined : `install a supported dsh (${testedRange ?? 'see package.json cad.dshRuntime'})`);
+  }
 }
 
 // The bundle entry point is what dsh loads; a missing lib/ is a broken install.

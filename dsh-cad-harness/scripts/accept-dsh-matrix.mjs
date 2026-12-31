@@ -61,6 +61,8 @@ const boxRoot = () => (rootfs
   ? ['--rootfs', resolve(rootfs), '--bind-rootfs']
   : ['--image', image, '--pull', 'missing']);
 const asJson = process.argv.includes('--json');
+const t3Only = process.argv.includes('--t3-only');
+const withT3 = process.argv.includes('--t3') || t3Only;
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log(`usage: node scripts/accept-dsh-matrix.mjs [options]
@@ -74,6 +76,9 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
   --rootfs DIR          run that image's extracted root instead of an overlay
                         (use where the kernel has no overlayfs: nested sandboxes)
   --memory SIZE         box memory cap (default: 4g; npm install needs more than 512m)
+  --t3                  also install the packed plugin into each version with
+                        "dsh plugin add" (network box) and check composition
+  --t3-only             run only that T3 install-path pass; implies --t3
   --json                print only the aggregate JSON
 `);
   process.exit(0);
@@ -85,6 +90,10 @@ if (process.platform === 'win32' && engine === 'local') {
 }
 if (engine !== 'kern' && engine !== 'local') {
   console.error(`accept-dsh-matrix: unknown engine "${engine}" (kern|local)`);
+  process.exit(2);
+}
+if (withT3 && engine !== 'kern') {
+  console.error('accept-dsh-matrix: --t3 / --t3-only need --engine kern');
   process.exit(2);
 }
 if (versions.length === 0) {
@@ -283,6 +292,79 @@ function runVersionLocal(version) {
   };
 }
 
+function runT3Box(kern, versions) {
+  const box = sanitize(`yingzao-matrix-t3-${stamp}`);
+  const t3Log = join(runDir, 't3.box.log');
+  const markers = CONFIG.markers.map((marker) => `'${String(marker).replace(/'/g, `'\\''`)}'`).join(' ');
+  const versionArgs = versions.map((version) => `'${version}'`).join(' ');
+  const script = `
+set -u
+export HOME=/tmp/t3home
+mkdir -p "$HOME" /tmp/npmcache /out/t3-pack /out/t3-logs
+export npm_config_cache=/tmp/npmcache
+if ! npm install --prefix /tmp/pnpm pnpm@10.34.11 --no-audit --no-fund --loglevel=error > /tmp/pnpm-install.log 2>&1; then
+  echo "T3-TOOL-FAIL pnpm"
+  tail -20 /tmp/pnpm-install.log
+  exit 1
+fi
+export PATH=/tmp/pnpm/node_modules/.bin:$PATH
+rm -f /out/t3-pack/*.tgz
+if ! (cd /work && npm pack --ignore-scripts --pack-destination /out/t3-pack > /tmp/pack.log 2>&1); then
+  echo "T3-PACK-FAIL"
+  tail -20 /tmp/pack.log
+  exit 1
+fi
+TGZ=$(ls /out/t3-pack/*.tgz | head -n 1)
+for V in ${versionArgs}; do
+  H=/tmp/t3home/$V
+  mkdir -p "$H"
+  BIN=/opt/dsh/$V/node_modules/@deepseek-ai/dsh/lib/bin.js
+  if [ ! -f "$BIN" ]; then
+    echo "T3 $V fail missing-dsh"
+    continue
+  fi
+  DSH_HOME="$H" node "$BIN" plugin --profile t3 add "$TGZ" > "$H/add.log" 2>&1
+  ST=$?
+  if [ "$ST" -ne 0 ]; then
+    echo "T3 $V fail add-exit-$ST"
+    cp "$H/add.log" "/out/t3-logs/$V.add.log" 2>/dev/null || true
+    continue
+  fi
+  DSH_HOME="$H" node "$BIN" --profile t3 --dump-config > "$H/dump.yml" 2> "$H/dump.err"
+  ST=$?
+  if [ "$ST" -ne 0 ]; then
+    echo "T3 $V fail dump-exit-$ST"
+    cp "$H/dump.err" "/out/t3-logs/$V.dump.err" 2>/dev/null || true
+    continue
+  fi
+  M=0
+  for MARKER in ${markers}; do
+    if grep -q -- "$MARKER" "$H/dump.yml"; then M=$((M + 1)); fi
+  done
+  if [ "$M" -eq ${CONFIG.markers.length} ]; then
+    echo "T3 $V pass $M/${CONFIG.markers.length} markers"
+  else
+    echo "T3 $V fail markers-$M/${CONFIG.markers.length}"
+  fi
+done
+`;
+  const result = run(kern, [
+    'box', box, ...boxRoot(), '--privileged', '--net', 'host', '--memory', memory, '--rm',
+    '-v', `${ROOT}:/work:ro`,
+    '-v', `${VERSION_VOLUME}:/opt/dsh:ro`,
+    '-v', `${runDir}:/out`,
+    '--', 'sh', '-c', script,
+  ], { timeout: 60 * 60_000, env: kernEnv(), label: 'kern T3 box' });
+  if (result.error?.code === 'ETIMEDOUT') run(kern, ['kill', box], { timeout: 30_000, env: kernEnv() });
+  writeFileSync(t3Log, `${result.stdout ?? ''}\n${result.stderr ?? ''}`);
+  const checks = {};
+  for (const line of (result.stdout ?? '').split('\n')) {
+    const match = /^T3 (\S+) (pass|fail)(?:\s+(.*))?$/.exec(line.trim());
+    if (match) checks[match[1]] = { status: match[2], detail: match[3] ?? '' };
+  }
+  return { checks, log: t3Log, result };
+}
+
 // --- main ------------------------------------------------------------------
 let kern;
 let prepared = { cached: [], installed: [], failed: [] };
@@ -301,6 +383,10 @@ if (engine === 'kern') {
 
 const rows = [];
 for (const version of versions) {
+  if (t3Only) {
+    rows.push({ version, engine, ok: true, blocked: false, elapsedMs: 0, checks: {} });
+    continue;
+  }
   if (!asJson) console.log(`\n== dsh ${version} (${engine})`);
   const row = engine === 'kern' ? runVersionInBox(kern, version) : runVersionLocal(version);
   rows.push(row);
@@ -310,6 +396,35 @@ for (const version of versions) {
       console.log(`   ${check.status === 'pass' ? '  ' : '!!'} ${name.padEnd(12)} ${check.status} ${check.detail}`);
     }
     if (row.error) console.log(`   error: ${row.error}`);
+  }
+}
+
+let t3Run = null;
+if (withT3) {
+  if (!asJson) console.log('\n== T3 install path (dsh plugin add from tarball; network box)');
+  t3Run = runT3Box(kern, versions);
+  for (const row of rows) {
+    const check = t3Run.checks[row.version];
+    row.checks.t3 = check && check.status === 'pass'
+      ? { status: 'pass', detail: check.detail || 'tarball installed and composed' }
+      : { status: 'fail', detail: check?.detail || 'no T3 result' };
+    if (row.checks.t3.status !== 'pass') {
+      row.ok = false;
+      if (!row.error) row.error = 'T3 install-path check failed';
+      if (KNOWN_BLOCKED[row.version]) {
+        row.blocked = true;
+        row.blockedReason = KNOWN_BLOCKED[row.version];
+      }
+    }
+  }
+  if (!asJson) {
+    for (const row of rows) {
+      const check = row.checks.t3;
+      console.log(`   T3 ${row.version} ${check.status} ${check.detail}`);
+    }
+    if (!t3Run.result.ok && !Object.keys(t3Run.checks).length) {
+      console.log(`   t3 box: ${t3Run.result.reason ?? 'failed'} (see ${t3Run.log})`);
+    }
   }
 }
 
@@ -325,12 +440,21 @@ const aggregate = {
   prepared,
   ok,
   versions: rows,
+  ...(t3Run ? {
+    t3: {
+      ok: rows.every((row) => row.checks.t3?.status === 'pass' || row.blocked),
+      log: t3Run.log,
+    },
+  } : {}),
 };
 const jsonFile = join(outRoot, `${stamp}.json`);
 const mdFile = join(outRoot, `${stamp}.md`);
 writeFileSync(jsonFile, `${JSON.stringify(aggregate, null, 2)}\n`);
 
-const defaultChecks = ['binary', 'engines', 'setup', 'compose', 'boot', 'tools', 'tool-call', 'tool-result', 'tool-final'];
+const defaultChecks = t3Only
+  ? ['t3']
+  : ['binary', 'engines', 'setup', 'compose', 'boot', 'tools', 'tool-call', 'tool-result', 'tool-final',
+      ...(withT3 ? ['t3'] : [])];
 const checkNames = [...new Set([...defaultChecks, ...rows.flatMap((row) => Object.keys(row.checks))])];
 const md = [
   '# DSH compatibility matrix',

@@ -73,21 +73,29 @@ try {
   mkdirSync(fakeBin, { recursive: true });
   const win32 = process.platform === 'win32';
   const stub = join(fakeBin, win32 ? 'dsh.cmd' : 'dsh');
-  writeFileSync(stub, win32 ? '@echo 0.2.0\r\n' : '#!/bin/sh\necho 0.2.0\n');
-  if (!win32) chmodSync(stub, 0o755);
-  const old = spawnSync(process.execPath, [fileURLToPath(DOCTOR), '--json'], {
-    encoding: 'utf8', timeout: 30000, env: { ...process.env, PATH: `${fakeBin}${delimiter}${process.env.PATH}` },
-  });
-  const oldReport = parse(old);
-  const oldCompat = oldReport?.checks?.find((c) => c.id === 'dsh-compat');
+  const compatOf = (version) => {
+    writeFileSync(stub, win32 ? `@echo ${version}\r\n` : `#!/bin/sh\necho ${version}\n`);
+    if (!win32) chmodSync(stub, 0o755);
+    const result = spawnSync(process.execPath, [fileURLToPath(DOCTOR), '--json'], {
+      encoding: 'utf8', timeout: 30000, env: { ...process.env, PATH: `${fakeBin}${delimiter}${process.env.PATH}` },
+    });
+    return parse(result)?.checks?.find((c) => c.id === 'dsh-compat');
+  };
+
+  const oldCompat = compatOf('0.2.0');
   check('older dsh fails compatibility', oldCompat?.status === 'fail', oldCompat?.detail);
 
-  writeFileSync(stub, win32 ? '@echo 0.3.0\r\n' : '#!/bin/sh\necho 0.3.0\n');
-  const future = spawnSync(process.execPath, [fileURLToPath(DOCTOR), '--json'], {
-    encoding: 'utf8', timeout: 30000, env: { ...process.env, PATH: `${fakeBin}${delimiter}${process.env.PATH}` },
-  });
-  const futureCompat = parse(future)?.checks?.find((c) => c.id === 'dsh-compat');
-  check('future minor is a warning, not a pass', futureCompat?.status === 'warn', futureCompat?.detail);
+  const oldPrerelease = compatOf('0.2.1-alpha.1');
+  check('prerelease below the floor fails compatibility', oldPrerelease?.status === 'fail', oldPrerelease?.detail);
+
+  const inRange = compatOf('0.3.0');
+  check('in-range dsh passes compatibility', inRange?.status === 'pass', inRange?.detail);
+
+  const prerelease = compatOf('0.4.0-rc.2');
+  check('prerelease inside the declared range passes compatibility', prerelease?.status === 'pass', prerelease?.detail);
+
+  const futureCompat = compatOf('0.4.0');
+  check('future version is a warning, not a pass', futureCompat?.status === 'warn', futureCompat?.detail);
 
   // L1.8 — the preset is a copy of dsh's standard patch, so it must be proved
   // against the dsh that will load it. A throwaway root keeps the checkout

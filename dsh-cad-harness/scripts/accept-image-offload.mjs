@@ -23,6 +23,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  applyProtectedImageOffload,
   CAD_IMAGE_WINDOW,
   countRetainedImages,
   enforceSessionWindow,
@@ -386,6 +387,66 @@ const fixture = [
     'the in-memory summary (exposed by /api/cad/usage) counts every outcome',
     JSON.stringify(summary.byOutcome));
   delete process.env.DSH_HOME;
+}
+
+// ── 4c. agent request waterfall across dsh versions ──────────────────────────
+// dsh 0.3.0-rc.5 replaced `agent/request-error` with `agent/request-finish`.
+// The plugin must recover IMAGE_OFFLOAD_REQUIRED on both sides of the cut:
+// old dsh fires only the legacy event, new dsh only the new one. The matrix
+// boots every version, but its T0-T2 assertions never hit this waterfall, so
+// pin both registrations and both payload shapes here.
+{
+  const makeSession = () => {
+    const log = [];
+    return {
+      log,
+      header: { agentPreset: 'cad' },
+      surface: { nodes: fixture.map((f) => f.seq) },
+      eventAt: (seq) => fixture.find((f) => f.seq === seq),
+      deriveEventMessage: (event) => ({ role: 'user', content: structuredClone(event.content) }),
+      append: (type, data) => log.push({ type, data }),
+    };
+  };
+  const session = makeSession();
+  const handlers = {};
+  const ctx = {
+    reflect: {
+      get: (name) => (name === 'sessions' ? { registerMessageProjection: () => {} }
+        : name === 'sessionProjections' ? { stateOf: (_session, key) => (key === 'agentPreset' ? 'cad' : undefined) }
+        : undefined),
+    },
+    on: (event, cb) => { handlers[event] = cb; },
+    logger: { info: () => {}, warn: () => {} },
+  };
+  applyProtectedImageOffload(ctx);
+  check(typeof handlers['agent/request-finish'] === 'function',
+    'the executor listens to agent/request-finish (dsh >= 0.3.0-rc.5)');
+  check(typeof handlers['agent/request-error'] === 'function',
+    'the executor still listens to agent/request-error (older supported dsh)');
+
+  const agent = { session };
+  const failure = { code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 1 };
+  const next = () => 'next';
+
+  const success = await handlers['agent/request-finish'](
+    { agent, reason: { kind: 'completed' }, signal: { aborted: false } }, next);
+  check(success === 'next' && session.log.length === 0,
+    'agent/request-finish ignores a successful attempt');
+
+  const finished = await handlers['agent/request-finish'](
+    { agent, reason: { kind: 'error', failure }, signal: { aborted: false } }, next);
+  check(finished?.kind === 'retry' && session.log.some((d) => d.type === 'image/offload'),
+    'agent/request-finish recovers IMAGE_OFFLOAD_REQUIRED with a retry', JSON.stringify(session.log));
+
+  session.log.length = 0;
+  const aborted = await handlers['agent/request-finish'](
+    { agent, reason: { kind: 'error', failure }, signal: { aborted: true } }, next);
+  check(aborted === 'next' && session.log.length === 0,
+    'agent/request-finish leaves an aborted request to the caller');
+
+  const legacy = await handlers['agent/request-error']({ agent, failure }, next);
+  check(legacy?.kind === 'retry' && session.log.some((d) => d.type === 'image/offload'),
+    'agent/request-error still recovers IMAGE_OFFLOAD_REQUIRED on legacy dsh', JSON.stringify(session.log));
 }
 
 // ── 5. composed tree: exactly one executor owns the seam ────────────────────

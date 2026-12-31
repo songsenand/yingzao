@@ -172,6 +172,7 @@
     "accept:doctor": "node scripts/accept-doctor.mjs",
     "accept:backend": "node scripts/accept-backend.mjs",
     "accept:dsh-matrix": "node scripts/accept-dsh-matrix.mjs",
+    "accept:dsh-matrix-t3": "node scripts/accept-dsh-matrix.mjs --t3-only",
     "accept:verify-cli": "node scripts/accept-verify-cli.mjs",
     "accept:docs-consistency": "node scripts/accept-docs-consistency.mjs",
     "accept:region-contract": "node scripts/accept-region-contract.mjs",
@@ -291,10 +292,10 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.1-rc.2 <0.3.0"
+    "dsh": ">=0.2.1-rc.2 <0.4.0"
   },
   "cad": {
-    "dshRuntime": ">=0.2.1-rc.2 <0.3.0"
+    "dshRuntime": ">=0.2.1-rc.2 <0.4.0"
   },
   "repository": {
     "type": "git",

@@ -1,8 +1,23 @@
 # DSH 版本矩阵（本地）
 
-最后完整运行：**2026-12-22** · Linux x64 · `node:22-bookworm` · kern 0.56.0 · 插件 **`0.2.1-preview.3`（当前工作树）**
+最后完整运行：**2026-12-31** · Linux x64 · `node:24-bookworm` · kern 0.56.0 · 插件 **`0.2.1-preview.3`（当前工作树）**
 
-> **2026-12-22 覆盖运行（0.2.1-preview.3 当前工作树）**：支持范围 `>=0.2.1-rc.2 <0.3.0` 按
+> **2026-12-31 覆盖运行（0.2.1-preview.3 当前工作树）**：支持范围推进到
+> `>=0.2.1-rc.2 <0.4.0`（下界不变；低于下界的旧版本不再新增支持）。按
+> `includePrerelease` 当前共有 **26 个**已发布版本，结果 **25 PASS + 1 BLOCKED**；唯一
+> BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败。本次新增覆盖 `0.3.0-rc.5`（
+> `agent/request-error` → `agent/request-finish` 的分界）以及 `0.4.0-alpha.1/2/3`、
+> `0.4.0-rc.1/2`；旧范围的全部版本也在同一 Node 24 环境下重跑并保持 PASS。
+> 原始结果：`.tmp-matrix/dsh-full-2026-12-31/2026-12-31T01-24-02-815Z.{json,md}`。
+> **T3 安装路径**同日用 `--t3-only` 在独立联网 box 里对同一批 26 版跑
+> `npm pack` → `dsh plugin add` → `--dump-config` 3 个标记：**25 PASS + 1 BLOCKED**
+> （仍是 `0.2.3-alpha.1` 的上游启动失败）；原始结果：
+> `.tmp-matrix/dsh-t3-full-2026-12-31/2026-12-31T02-20-04-155Z.{json,md}`。
+> 本次仍在无 systemd 用户总线的沙箱里用 `KERN_NO_SCOPE=1 KERN_ALLOW_UNCAPPED=1`、
+> `--rootfs .tmp-kern/rootfs/node24 --state .tmp-kern`；DSH 0.4.0 要求 Node
+> `^24.22.3 || >=26.13.1`。
+
+> **历史：2026-12-22 覆盖运行（0.2.1-preview.3 当前工作树，当时范围 `>=0.2.1-rc.2 <0.3.0`）**：按
 > `includePrerelease` 当前共有 **20 个**已发布版本（`0.3.0` 的 alpha/rc 预发布也小于 `0.3.0`，
 > 属于范围内）。结果 **19 PASS + 1 BLOCKED**；唯一 BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败。
 > 20 个版本分三批跑，原始结果：
@@ -27,10 +42,11 @@
 > 上一次运行（`0.2.0` 候选构建，2026-11-28）保留在 `.tmp-matrix/sweep-current/2026-11-28T09-16-25-014Z.{json,md}`；
 > `0.1.1-preview.1` 的那次在 git 历史与本机 `.tmp-matrix/sweep-all/`。
 
-支持范围以 `dsh-cad-harness/package.json` 的 `engines.dsh` 为准：`>=0.2.1-rc.2 <0.3.0`。
-DSH 的插件管理器用 `semver.satisfies(..., { includePrerelease: true })` 判定；截至 2026-12-22，
-npm 上满足该范围的共 **20 个版本**（含 `0.3.0` 的 alpha/rc 预发布）；本表覆盖全部 20 个。
-最近一次完整运行：**19 PASS + 1 BLOCKED，整体 exit 0**（20 版分三批；每版约 64 秒，版本卷已预热）。
+支持范围以 `dsh-cad-harness/package.json` 的 `engines.dsh` 为准：`>=0.2.1-rc.2 <0.4.0`
+（`cad.dshRuntime` 同步）。DSH 的插件管理器用 `semver.satisfies(..., { includePrerelease: true })`
+判定；截至 2026-12-31，npm 上满足该范围的共 **26 个版本**（含 `0.3.0` / `0.4.0` 的 alpha/rc
+预发布）；本表覆盖全部 26 个。最近一次完整运行：**25 PASS + 1 BLOCKED，整体 exit 0**
+（26 版一次跑完；每版约 64 秒，版本卷已预热）。
 
 ## 结果
 
@@ -55,13 +71,19 @@ npm 上满足该范围的共 **20 个版本**（含 `0.3.0` 的 alpha/rc 预发�
 | 0.3.0-rc.1 | PASS | 2026-12-22 新增纳入 |
 | 0.3.0-rc.2 | PASS | 2026-12-22 新增纳入 |
 | 0.3.0-rc.3 | PASS | 2026-12-22 新增纳入 |
-| 0.3.0-rc.4 | PASS | 当前最新（预发布） |
+| 0.3.0-rc.4 | PASS | |
+| 0.3.0-rc.5 | PASS | 2026-12-31 新增；agent 错误事件分界 |
+| 0.4.0-alpha.1 | PASS | 2026-12-31 新增纳入 |
+| 0.4.0-alpha.2 | PASS | 2026-12-31 新增纳入 |
+| 0.4.0-alpha.3 | PASS | 2026-12-31 新增纳入 |
+| 0.4.0-rc.1 | PASS | 2026-12-31 新增纳入 |
+| 0.4.0-rc.2 | PASS | 当前最新（预发布） |
 
-PASS 表示以下 9 项全部通过：
+T0–T2 的 PASS 表示以下 9 项全部通过：
 
 ```text
 binary     dsh --version 等于目标版本
-engines    目标版本满足 >=0.2.1-rc.2 <0.3.0（includePrerelease）
+engines    目标版本满足 >=0.2.1-rc.2 <0.4.0（includePrerelease）
 setup      用该版本自带的 standard.patch.yml 重跑 dsh-cad-setup
 compose    dsh --profile matrix --dump-config 含 3 个插件标记
 boot       headless 一轮完成，返回 mock 文本
@@ -86,20 +108,48 @@ does not provide an export named 'EntryValidationError'
 矩阵保留该行并标为 BLOCKED，不做“已支持”的推断。`dsh-matrix.json` 的 `knownBlocked`
 记录了这个版本和原因；runner 仍会跑它，但把这一行算作已知上游阻塞，不让整轮 exit 1。
 
-## 本次运行的环境差异（2026-12-22）
+## T3：tarball 安装路径
 
-与 2026-12-03 那次相同，这次仍在没有 systemd 用户总线、也没有 overlayfs 的沙箱里跑的。
-开关、抽 rootfs 的命令与盒子内部的适配（`--python=off`、`toolScope: global`）见下节
-「在受限环境里跑」——那里是唯一一份写法说明。
+T0–T2 的测试 box 用 `link:` 加载 checkout，不能证明 `npm pack` 后的 tarball 能用
+`dsh plugin add` 装进每个 DSH 版本。T3 因此放在**单独的联网 box**（`--net host`），
+不改变 T0–T2 test box 的 `--net none`：
+
+1. 在 box 内安装 `pnpm@10.34.11`，并从当前 checkout 执行
+   `npm pack --ignore-scripts`；
+2. 每个版本建临时 `DSH_HOME`，执行
+   `dsh plugin --profile t3 add <tarball>`；
+3. 执行 `dsh --profile t3 --dump-config`，要求 3 个标记
+   （`cad-harness-host`、`preset-cad`、`cad-skill-filesystem`）全部出现。
+
+结果：**25 PASS + 1 BLOCKED**（同样是 `0.2.3-alpha.1` 的上游失败；它的 `dsh plugin`
+也起不来）。`0.4.0-alpha.1/2/3` 与 `0.4.0-rc.1/2` 全部通过。原始结果：
+`.tmp-matrix/dsh-t3-full-2026-12-31/2026-12-31T02-20-04-155Z.{json,md}`。
+
+T3 只验证安装与组合；`dsh-cad-setup` 和 headless 一轮仍由 T0–T2 的 link 配置覆盖，
+不在 T3 重复。`--t3` 会在同一次 T0–T2 扫描后附带 T3；`--t3-only` 只跑 T3；两者都要求
+`--engine kern` 和网络。默认矩阵仍只跑 T0–T2。对应的 npm script 是
+`npm run accept:dsh-matrix-t3`（默认版本），完整 26 版仍用 `--versions` 传列表。
+
+## 本次运行的环境差异（2026-12-31）
+
+与之前相同，这次仍在没有 systemd 用户总线、也没有 overlayfs 的沙箱里跑的。测试镜像从
+`node:22-bookworm` 换成 `node:24-bookworm`（Node 24.24.0），因为 DSH 0.4.0 要求
+`^24.22.3 || >=26.13.1`；旧范围版本也在同一 Node 24 下重跑。开关、抽 rootfs 的命令与盒子
+内部的适配（`--python=off`、`toolScope: global`）见下节「在受限环境里跑」——那里是唯一
+一份写法说明。
 
 ## 未覆盖
 
-- **T3 安装路径**：矩阵用 profile `link:` 加载插件，没有跑 `dsh plugin add` 从 tarball 安装。
 - **T4 真实 CAD 验收**：没有跑 OpenSCAD/Python 的几何、装配、运动验收。
 - **T5 Web 客户端**：headless 不加载 `lib/client.js`，Web UI 的 client 模块未验证。
 - **范围外版本**：`0.2.0-rc.1/2`、`0.2.1-alpha.1–5`、`0.2.1-rc.1` 共 8 个，低于
-  `engines.dsh` 下界，不测试，也不承诺。`0.3.0` 正式版及以上同理；`0.3.0` 的 alpha/rc
-  预发布按 `includePrerelease` 落在 `<0.3.0` 内，已纳入上表。
+  `engines.dsh` 下界，不在支持范围；下界固定为 `0.2.1-rc.2`，不再回头补支持。`0.4.0`
+  正式版及以上不在当前 `<0.4.0` 范围；`0.4.0` 的 alpha/rc 预发布按 `includePrerelease`
+  落在 `<0.4.0` 内，已纳入上表。
+- **真实超限图片重试**：T0–T2 不制造 `IMAGE_OFFLOAD_REQUIRED`，因此矩阵本身不验证
+  图片超限时的自动 offload/retry。`scripts/accept-image-offload.mjs` 的 4c 段用假 ctx
+  固定新旧事件名（`agent/request-finish` / `agent/request-error`）和 payload 形状；
+  端到端超限重试仍需单独验收。
 - **Windows/macOS**：矩阵只覆盖 Linux x64；原生平台由 CI 负责。
 
 ## 复现
@@ -111,22 +161,36 @@ node scripts/accept-dsh-matrix.mjs --versions \
 0.2.2-rc.1,0.2.2-rc.2,0.2.2-rc.3,0.2.2-rc.4,0.2.2-rc.5,\
 0.2.2-alpha.2,0.2.2-alpha.3,0.2.3-alpha.1,0.2.3-alpha.2,\
 0.2.3-alpha.3,0.2.3-alpha.4,0.3.0-alpha.1,\
-0.3.0-rc.1,0.3.0-rc.2,0.3.0-rc.3,0.3.0-rc.4
+0.3.0-rc.1,0.3.0-rc.2,0.3.0-rc.3,0.3.0-rc.4,0.3.0-rc.5,\
+0.4.0-alpha.1,0.4.0-alpha.2,0.4.0-alpha.3,0.4.0-rc.1,0.4.0-rc.2
 ```
 
-首次运行会把每个版本装进命名卷，单版约 1 GB；之后每版约 61–64 秒。完整 20 版约
-17 GB。默认结果写到 `verification/dsh-matrix/`（已 gitignore）；本次结果见文首列出的
+只跑 T3 安装路径（同样默认联网；版本卷复用同一状态，缺失版本会先由 install box 安装）：
+
+```bash
+cd dsh-cad-harness
+node scripts/accept-dsh-matrix.mjs --t3-only --versions \
+0.2.1-rc.2,0.2.1-rc.3,0.2.1-rc.4,0.2.1-rc.5,\
+0.2.2-rc.1,0.2.2-rc.2,0.2.2-rc.3,0.2.2-rc.4,0.2.2-rc.5,\
+0.2.2-alpha.2,0.2.2-alpha.3,0.2.3-alpha.1,0.2.3-alpha.2,\
+0.2.3-alpha.3,0.2.3-alpha.4,0.3.0-alpha.1,\
+0.3.0-rc.1,0.3.0-rc.2,0.3.0-rc.3,0.3.0-rc.4,0.3.0-rc.5,\
+0.4.0-alpha.1,0.4.0-alpha.2,0.4.0-alpha.3,0.4.0-rc.1,0.4.0-rc.2
+```
+
+首次运行会把每个版本装进命名卷，单版约 1 GB；之后每版约 61–64 秒。完整 26 版约
+26 GB。默认结果写到 `verification/dsh-matrix/`（已 gitignore）；本次结果见文首列出的
 `.tmp-matrix/` 路径（同样 gitignore）。
 
 ## 在受限环境里跑（无 systemd 总线 / 无 overlayfs）
 
-2026-12-03 起在 DSH 自己的沙箱里跑通了全矩阵；2026-12-22 的 20 版覆盖仍用同一套受限环境
+2026-12-03 起在 DSH 自己的沙箱里跑通了全矩阵；2026-12-31 的 26 版覆盖仍用同一套受限环境
 开关。默认路径（`--image` + systemd scope）在那种
 环境里起不来，要换三个开关。记在这里，下次照抄，不用再试错。
 
 **kern 在哪**：先 `command -v kern`，再找 `<--state>/bin/kern`，或用 `KERN_BIN=<绝对路径>`。
-本次用的二进制在 `.tmp-kern/bin/kern`；预热好的版本卷（当前 19 个 in-range DSH 版本，约 16 GB；
-`0.3.0-alpha.1` 那次使用临时卷、测完已删除）在
+本次用的二进制在 `.tmp-kern/bin/kern`；预热好的版本卷（当前 26 个 in-range DSH 版本，约 26 GB）
+在
 `.tmp-kern/data/kern/volumes/yingzao-dsh-versions`，重复运行不必重新下载。
 
 **没有 systemd 用户总线**：`kern box` 默认给每个盒子建 transient scope，会连用户总线；沙箱里
@@ -143,23 +207,28 @@ export XDG_CACHE_HOME=$PWD/.tmp-kern/cache XDG_DATA_HOME=$PWD/.tmp-kern/data XDG
 export KERN_BIN=$PWD/.tmp-kern/bin/kern
 
 $KERN_BIN doctor    # 期望最后一行 "ready - N ok, M warnings. `kern box` will run here."
-$KERN_BIN pull docker.m.daocloud.io/library/node:22-bookworm --dest "$PWD/.tmp-kern/rootfs/node22"   # 首次
+$KERN_BIN pull docker.m.daocloud.io/library/node:24-bookworm --dest "$PWD/.tmp-kern/rootfs/node24"   # 首次
 ```
 
-**跑矩阵**（版本卷已预热时每版约 60 秒，20 版约 21 分钟）：
+**跑矩阵**（版本卷已预热时每版约 60 秒，26 版约 28 分钟）：
 
 ```bash
 cd dsh-cad-harness
 node scripts/accept-dsh-matrix.mjs \
-  --rootfs   "$PWD/../.tmp-kern/rootfs/node22" \
+  --rootfs   "$PWD/../.tmp-kern/rootfs/node24" \
   --state    "$PWD/../.tmp-kern" \
   --out      "$PWD/../.tmp-matrix/full-$(date +%F)" \
   --versions 0.2.1-rc.2,0.2.1-rc.3,0.2.1-rc.4,0.2.1-rc.5,\
 0.2.2-rc.1,0.2.2-rc.2,0.2.2-rc.3,0.2.2-rc.4,0.2.2-rc.5,\
 0.2.2-alpha.2,0.2.2-alpha.3,0.2.3-alpha.1,0.2.3-alpha.2,\
 0.2.3-alpha.3,0.2.3-alpha.4,0.3.0-alpha.1,\
-0.3.0-rc.1,0.3.0-rc.2,0.3.0-rc.3,0.3.0-rc.4
+0.3.0-rc.1,0.3.0-rc.2,0.3.0-rc.3,0.3.0-rc.4,0.3.0-rc.5,\
+0.4.0-alpha.1,0.4.0-alpha.2,0.4.0-alpha.3,0.4.0-rc.1,0.4.0-rc.2
 ```
+
+不带 `--versions` 时只跑 `dsh-matrix.json` 默认的 4 个代表版本（下界 `0.2.1-rc.2`、
+`0.2.2-rc.5`、事件分界 `0.3.0-rc.5`、当前最新 `0.4.0-rc.2`）。默认镜像已改为
+`node:24-bookworm`。
 
 盒子内部（`accept-dsh-matrix-box.sh`）还替环境做了两处适配，读结果时要记得：测试盒
 `--net none`，所以 setup 用 `--python=off`；headless one-shot 不能组合 agent preset，所以
@@ -171,6 +240,14 @@ node scripts/accept-dsh-matrix.mjs \
 - **0.2.x rc 线 9/9 通过**：`0.2.1-rc.2` 到 `0.2.2-rc.5` 的每个 rc 都能安装、组合、激活、
   注册 9 个 CAD 工具面并执行一次工具调用。这是 README 支持承诺的主体。
 - **预发布通过**：`0.2.2-alpha.2/3`、`0.2.3-alpha.2/3/4`、`0.3.0-alpha.1` 与
-  `0.3.0-rc.1`–`rc.4` 全部通过；预发布仍不进入 support 承诺。`0.2.3-alpha.1` 的上游
+  `0.3.0-rc.1`–`rc.5`、`0.4.0-alpha.1/2/3`、`0.4.0-rc.1/2` 全部通过；预发布仍不进入
+  support 承诺。`0.2.3-alpha.1` 的上游
   启动失败已单独记录。
+- **跨版本事件兼容**：`0.3.0-rc.5` 起 `agent/request-error` 被 `agent/request-finish`
+  取代；插件同时监听两者，旧版本走旧 payload，新版本只对 `error`/`aborted` 的
+  `reason.failure` 处理。`accept-image-offload.mjs` 覆盖两条路径，26 版重跑同时验证了
+  旧下界到新版本都能完成组合与激活。
+- **T3 安装路径**：`--t3-only` 在联网 box 里对 26 版跑 `npm pack` → `dsh plugin add` →
+  `--dump-config`，25 PASS + 1 上游阻塞；T0–T2 的 25 个通过版本与 T3 一致（同一
+  `0.2.3-alpha.1` 除外）。所以“能装”不再只是宿主机单版本的证据。
 - 兼容性结论只覆盖 T0–T2；安装路径、真实几何验收和 Web 客户端仍需 CI 或单独测试。

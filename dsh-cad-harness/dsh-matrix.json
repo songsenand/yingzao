@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "image": "docker.m.daocloud.io/library/node:22-bookworm",
+  "image": "docker.m.daocloud.io/library/node:24-bookworm",
   "versions": [
     "0.2.1-rc.2",
     "0.2.2-rc.5",
-    "0.2.3-alpha.3",
-    "0.2.3-alpha.4"
+    "0.3.0-rc.5",
+    "0.4.0-rc.2"
   ],
   "markers": [
     "cad-harness-host",

@@ -15,14 +15,17 @@
 //
 // Everything else is byte-for-byte the stock shape: the same `image/offload`
 // durable decision event, the same projection validation, the same error
-// waterfall semantics (`agent/request-error` → {kind:"retry"};
+// waterfall semantics (`agent/request-finish` on dsh >= 0.3.0-rc.5 and the
+// legacy `agent/request-error` on older dsh → {kind:"retry"};
 // `compaction/summary-error` → true).
 //
 // UPGRADE SAFETY: this lives in our repository, so dsh upgrades cannot clobber
 // it. The cost is that it tracks internal seams —
 // `sessions.registerMessageProjection`, the `image/offload` event shape, and
-// `llm/stream`'s `options.sessionId`. `scripts/accept-image-offload.mjs` pins
-// all three; if a dsh upgrade changes them, this acceptance fails loud.
+// `llm/stream`'s `options.sessionId`, plus the agent request waterfall's old
+// `agent/request-error` and current `agent/request-finish` names.
+// `scripts/accept-image-offload.mjs` pins these shapes; if a dsh upgrade
+// changes them, this acceptance fails loud.
 
 /** The stable failure code the adapters raise when a request exceeds its image budget. */
 const IMAGE_OFFLOAD_REQUIRED_CODE = 'IMAGE_OFFLOAD_REQUIRED';
@@ -273,7 +276,8 @@ export function planOffloadTargets(
 }
 
 /**
- * Mount the executor: the projection plus the two error-waterfall listeners.
+ * Mount the executor: the projection plus the agent request (legacy and
+ * current event names) and compaction summary error-waterfall listeners.
  *
  * The `sessions` service may activate after this plugin, so the projection
  * registration polls for it (headless profiles never have one — there, image
@@ -295,11 +299,24 @@ export function applyProtectedImageOffload(ctx: any): void {
   };
   tryMount();
 
-  // Agent request waterfall: identical semantics to the stock executor.
+  // Agent request waterfall. The event was `agent/request-error` up to
+  // 0.3.0-rc.4, then became `agent/request-finish` (payload `reason.failure`,
+  // only for error/aborted). Listen on both names: one build then covers the
+  // whole declared range, the removed old event never fires on new dsh, and
+  // the new name is inert on old Cordis.
+  const recoverAgentRequest = (agent: any, failure: any): boolean => {
+    if (failure?.code !== IMAGE_OFFLOAD_REQUIRED_CODE || failure?.offloadImages === undefined) return false;
+    return offloadOldestProtected(agent.session, agent.session.surface.nodes, failure.offloadImages,
+      ctx.reflect.get('sessionProjections'));
+  };
+  ctx.on('agent/request-finish', ({ agent, reason, signal }: any, next: () => unknown) => {
+    if (reason?.kind !== 'error' && reason?.kind !== 'aborted') return next();
+    if (signal?.aborted) return next();
+    if (!recoverAgentRequest(agent, reason.failure)) return next();
+    return Promise.resolve({ kind: 'retry' });
+  });
   ctx.on('agent/request-error', ({ agent, failure }: any, next: () => unknown) => {
-    if (failure?.code !== IMAGE_OFFLOAD_REQUIRED_CODE || failure?.offloadImages === undefined) return next();
-    if (!offloadOldestProtected(agent.session, agent.session.surface.nodes, failure.offloadImages,
-      ctx.reflect.get('sessionProjections'))) return next();
+    if (!recoverAgentRequest(agent, failure)) return next();
     return Promise.resolve({ kind: 'retry' });
   });
 

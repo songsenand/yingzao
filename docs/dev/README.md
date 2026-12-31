@@ -19,7 +19,7 @@
 | [ACCEPT-ENTRY-AUDIT-2026-12-02.md](ACCEPT-ENTRY-AUDIT-2026-12-02.md) | 没有入口的 accept 脚本：逐个跑通/失败/需环境的分类与接线建议 | 决定哪些接线、哪些归档前 |
 | [ASSESSMENT-2026-10-28.md](ASSESSMENT-2026-10-28.md) | 能力评估：玩具→准生产的证据、缺口与路线图 | 排优先级/看现状 |
 | [TEST-COVERAGE-2026-11-16.md](TEST-COVERAGE-2026-11-16.md) | 工具单元测试覆盖率实测：9 surface/39 op（当时口径；当前 57 op）、172 个 accept 脚本、src 行 89.0% / 函数 83.0% | 补测试/判断工具面质量 |
-| [DSH-MATRIX.md](DSH-MATRIX.md) | 本地 DSH 版本矩阵：13 个 in-range 0.2.x 的 rc/alpha 实测表、T0–T2 断言与复现 | 判断支持范围/加版本前 |
+| [DSH-MATRIX.md](DSH-MATRIX.md) | 本地 DSH 版本矩阵：26 个 in-range 版本的实测表、T0–T2 断言与复现 | 判断支持范围/加版本前 |
 | [PLAN-2026-11-26.md](../PLAN-2026-11-26.md) | 2026-11-26 新提三项（流体管外/视口/大项目规划）的证据、已修项与出口 | 做 F1/F2/U10/U11/G1/G2 前 |
 | [FLUID-OPEN-BOUNDARY-DESIGN.md](FLUID-OPEN-BOUNDARY-DESIGN.md) | **开放边界设计稿（G0-6a）**：四次试错的失败模式分解、NEE+质量修正的推荐组合、六步实现顺序与闸门判据 | 做外流 / 判 IBB 前 |
 | [FLUID-BACKENDS.md](FLUID-BACKENDS.md) | **流体后端分层**（2026-12-06 用户拍板）：默认 native、可选 lettuce/XLB、一个可选 CFD venv、安装同意、能力矩阵与 native LBM 验收 | 做 F3–F7 / 改流体工具面前 |
