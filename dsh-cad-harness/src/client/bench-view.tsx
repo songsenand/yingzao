@@ -37,6 +37,7 @@ import { t as tr } from './i18n.ts';
 import type { ShotStateCallback, ShotStateFacts } from './shot-caption';
 import { captureViewPose } from './view-pose-capture';
 import { SCENE, T } from './tokens.ts';
+import { placardTexture, PLACARD_H, PLACARD_LIFT, PLACARD_W } from './part-placard';
 import { btn } from './controls.ts';
 import { ViewportRightRail } from './viewport-rail.tsx';
 import { ViewportToolRail } from './viewport-tool-rail.tsx';
@@ -78,89 +79,6 @@ export interface BenchSideGroup {
   memberIds: string[];
 }
 
-const TONE_INK: Record<BenchTone, string> = {
-  ok: SCENE.benchOk,
-  bad: SCENE.benchBad,
-  warn: SCENE.benchWarn,
-  none: SCENE.benchNone,
-};
-
-const PLATE_BG = SCENE.benchPlate;
-const PLATE_INK = SCENE.benchInk;
-const PLATE_EDGE = SCENE.benchEdge;
-
-/** Wrap a long name into at most two lines — a placard, not a paragraph. */
-function wrapName(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
-  const out: string[] = [];
-  let line = '';
-  for (const ch of text) {
-    if (out.length === 2) break;
-    if (line && ctx.measureText(line + ch).width > maxW) {
-      out.push(line);
-      line = ch;
-    } else line += ch;
-  }
-  if (out.length < 2 && line) out.push(line);
-  if (out.join('').length < text.length) {
-    const last = out[out.length - 1] ?? '';
-    out[out.length - 1] = `${last.slice(0, Math.max(0, last.length - 1))}…`;
-  }
-  return out;
-}
-
-/**
- * The placard's face: a light plate, a state-coloured left bar, the name.
- * ONE type size for every label on the bench (not fitted per name): shrink-to-fit
- * is what made neighbouring placards look like different signs.
- */
-function placardTexture(p: BenchPartView): THREE.CanvasTexture {
-  const W = 512, H = 215;
-  const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  const ink = TONE_INK[p.tone];
-
-  ctx.clearRect(0, 0, W, H);
-  const r = 18;
-  ctx.beginPath();
-  ctx.moveTo(r, 4); ctx.lineTo(W - r, 4); ctx.quadraticCurveTo(W - 4, 4, W - 4, r);
-  ctx.lineTo(W - 4, H - r); ctx.quadraticCurveTo(W - 4, H - 4, W - r, H - 4);
-  ctx.lineTo(r, H - 4); ctx.quadraticCurveTo(4, H - 4, 4, H - r);
-  ctx.lineTo(4, r); ctx.quadraticCurveTo(4, 4, r, 4);
-  ctx.closePath();
-  ctx.fillStyle = PLATE_BG; ctx.fill();
-  ctx.lineWidth = 6; ctx.strokeStyle = p.tone === 'none' ? PLATE_EDGE : ink; ctx.stroke();
-  ctx.fillStyle = ink;
-  ctx.fillRect(12, 16, 38, H - 32);
-
-  // Same size for every name; long names wrap to a second line, then ellipsis.
-  const badgeW = p.badge ? 104 : 0;
-  const nameX = 66;
-  const nameMax = W - nameX - badgeW - 14;
-  ctx.font = `600 86px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
-  const lines = wrapName(ctx, p.name, nameMax);
-  ctx.fillStyle = PLATE_INK;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  const lineH = 86 * 1.1;
-  const top = H / 2 - ((Math.max(lines.length, 1) - 1) * lineH) / 2;
-  lines.forEach((line, i) => ctx.fillText(line, nameX, top + i * lineH));
-
-  if (p.badge) {
-    ctx.font = `700 74px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
-    ctx.textAlign = 'right';
-    ctx.fillStyle = ink;
-    ctx.fillText(p.badge, W - 18, H / 2);
-    ctx.textAlign = 'left';
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 /**
  * Placards LIE ON THE GROUND, like a floor label: no billboard, no standing
  * plate that hides the row behind it. One yaw, fixed in world, chosen so the
@@ -168,8 +86,9 @@ function placardTexture(p: BenchPartView): THREE.CanvasTexture {
  * default camera azimuth). The plate is the plane geometry as-is: the bench's
  * ground is the XY plane, so its normal is already +Z.
  */
-const PLATE_YAW = Math.atan2(1.6, -1.2);  // default view azimuth (1.6, 1.2, 1.8)
-const PLATE_LIFT = 0.5;                    // mm above the ground: no z-fight with the grid
+// The bench is a fixed top view (camera up = +Y), so text-up must follow +Y:
+// yaw 0 keeps every placard reading left-to-right and upright on screen.
+const PLATE_YAW = 0;
 
 export function ContractBench(props: {
   /** Parts WITH geometry — the only ones that get a cell and a placard. */
@@ -190,8 +109,14 @@ export function ContractBench(props: {
   /** Current ground preset, so the bench keeps the same 视图 / 背景 rail as the machine preview. */
   backgroundId?: string | null;
   onPickBackground?: (id: string | null) => void;
-  /** Enter the assembly demo for this check (parts fly up from the bench table). */
-  onAssembly?: () => void;
+  /**
+   * Enter the assembly demo for this check. The current bench camera is handed
+   * over so the assembly view can start from the exact same view (no cut).
+   */
+  onAssembly?: (view: {
+    position: [number, number, number];
+    target: [number, number, number];
+  }) => void;
   /** Report the table layout so the assembly intro can start from the same ground. */
   onGroundLayout?: (layout: BenchGroundLayout) => void;
 }): React.ReactElement {
@@ -228,7 +153,7 @@ export function ContractBench(props: {
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-    const handle = createScene(mount, props.background);
+    const handle = createScene(mount, props.background, { lockTopView: true });
     if (!handle) { setErr(tr('bench.webgl')); return; }
     let dead = false;
     let userMoved = false;
@@ -246,27 +171,27 @@ export function ContractBench(props: {
     let tableGroup: THREE.Group | null = null;
     let lastAspect = 0;
     let plateGeo: THREE.BufferGeometry | null = null;
-    let plateW = 96;
-    let plateH = plateW * 0.42;
+    let plateW = PLACARD_W;
+    let plateH = PLACARD_H;
 
     const size = () => ({
       w: Math.max(mount.clientWidth, 1),
       h: Math.max(mount.clientHeight || 420, 1),
     });
 
-    // Named views for the bench: top (the floor plan), the default three-quarter
-    // table view, and 复原 (re-fit + re-orient). Distance always comes from the
-    // same corner-projection fit as the initial framing.
-    const setView = (dir: THREE.Vector3): void => {
+    // The bench has no free orbit: every named view / reset keeps the camera
+    // straight down (top view). Distance still comes from the same corner-
+    // projection fit as the initial framing.
+    const setView = (_dir: THREE.Vector3): void => {
       const ext = liveRef.current?.extent;
       if (!ext) return;
       applyZoomLimits(ext);
-      const d = dir.clone().normalize();
+      // The bench is always a top view: any requested direction (view cube,
+      // reset) is ignored and the camera stays straight down with +Y up.
+      const d = new THREE.Vector3(0, 0, 1);
       const center = ext.getCenter(new THREE.Vector3());
       const distance = fitBoxDistance(handle.camera, ext, d) * 1.06;
       handle.controls.target.copy(center);
-      // Same up rule as the part viewport (cameraUpFor): +Z everywhere except the
-      // two poles, where +Y keeps lookAt defined.
       const up = cameraUpFor([d.x, d.y, d.z]);
       handle.camera.up.set(up[0], up[1], up[2]);
       handle.camera.position.copy(center).addScaledVector(d, Math.max(distance, 1));
@@ -315,8 +240,8 @@ export function ContractBench(props: {
         const c = cells.get(id);
         if (!c) continue;
         // Flat on the ground in front of the part, same yaw for every plate.
-        plate.position.set(c.partX, c.plateY, PLATE_LIFT);
-        topZ = Math.max(topZ, PLATE_LIFT + 1);
+        plate.position.set(c.partX, c.plateY, PLACARD_LIFT);
+        topZ = Math.max(topZ, PLACARD_LIFT + 1);
         anchor.set(id, new THREE.Vector3(c.partX, c.partY, 0));
       }
       // The place the bench was scaled to fill: its own footprint cap.
@@ -345,22 +270,22 @@ export function ContractBench(props: {
       handle.camera.aspect = w / h;
       handle.camera.updateProjectionMatrix();
       if (refit && !userMoved) {
-        // A bench is a TABLE: look down on it. The playback views' 42° elevation
-        // plus the parts' height (×display scale) made the camera back away
-        // until the footprint occupied half the stage. ~57° keeps the height in
-        // check and lets the ground fill the frame; the bounding-box fit is the
-        // same corner projection frameBox uses.
-        const dir = new THREE.Vector3(1, 1, 2.4).normalize();
+        // Contract & assembly is a TOP view: the table is a floor plan. Looking
+        // straight down also keeps every placard upright and readable.
+        const dir = new THREE.Vector3(0, 0, 1);
         const center = extent.getCenter(new THREE.Vector3());
         const distance = fitBoxDistance(handle.camera, extent, dir) * 1.06;
         handle.controls.target.copy(center);
-        handle.camera.up.set(0, 0, 1);
+        handle.camera.up.set(0, 1, 0);
         handle.camera.position.copy(center).addScaledVector(dir, Math.max(distance, 1));
         handle.controls.update();
       }
       propsRef.current.onGroundLayout?.({
         scale: usedScale,
-        cells: plan.cells.map((c) => ({ id: c.id, x: c.partX, y: c.partY })),
+        cells: plan.cells.map((c) => ({
+          id: c.id, x: c.partX, y: c.partY,
+          plateX: c.partX, plateY: c.plateY, plateW: c.plateW, plateH: c.plateH,
+        })),
         table,
         bounds,
       });
@@ -383,6 +308,9 @@ export function ContractBench(props: {
           padding: pad,
         },
         cells: plan.cells.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.cellW, d: c.cellD })),
+        // Placard-centre world positions, so the assembly view can be checked
+        // for starting with exactly the same labels (no disappearance at click).
+        labels: [...plates].map(([id, p]) => ({ id, pos: p.position.toArray() })),
         // Placard-centre screen coordinates (canvas px) for the acceptance
         // scenario's synthetic pointer.
         screen: [...plates].map(([id, p]) => {
@@ -752,25 +680,22 @@ export function ContractBench(props: {
           const st = liveRef.current;
           return st ? { camera: st.handle.camera, focus: st.handle.controls.target } : null;
         }}
-        onLook={(view) => viewRef.current?.look(view)}
       />
       {err && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: SCENE.benchNone }}>
           {err}
         </div>
       )}
-      {/* RIGHT RAIL: the same 视图 / 背景 chips, popovers and sizes as the part
-          and machine viewports, with the 零件 list as the third chip. The bench
-          used to have its own 顶 / 等轴 / 复原视图 column, so the same camera
-          controls read differently inside one machine. */}
+      {/* RIGHT RAIL: contract & assembly is a locked top view, so the rail keeps
+          only 背景 and the 零件 list; the 视图 chip was removed on purpose. */}
       {/* The right rail is part of the viewport from the first frame. Gating it
           on `ready` made the side chip (and the shared 视图 / 背景 pair) appear
           only after the meshes landed, unlike every other viewport. */}
       <ViewportRightRail
+        hideView
         backgroundId={props.backgroundId}
         onPickBackground={props.onPickBackground}
-        onLook={(view) => viewRef.current?.look(view)}
-        onReset={() => viewRef.current?.iso()}
+        onReset={() => viewRef.current?.top()}
         extra={!sideOpen && (
           <button
             type="button"
@@ -817,8 +742,20 @@ export function ContractBench(props: {
               type="button"
               data-bench-assembly="1"
               title={tr('ui.machine.assemblyTitle')}
-              onClick={props.onAssembly}
+              onClick={() => {
+                const st = liveRef.current;
+                if (!st) return;
+                props.onAssembly?.({
+                  position: st.handle.camera.position.toArray() as [number, number, number],
+                  target: st.handle.controls.target.toArray() as [number, number, number],
+                });
+              }}
+              // The assembly intro starts from this bench's ground cells; before
+              // the STL layout lands there is no ground, and the replay would
+              // begin from seated poses instead of the scattered parts.
+              disabled={ready === 0}
               {...btn({ variant: 'chip', size: 'sm', strip: true })}
+              style={ready === 0 ? { opacity: 0.4, cursor: 'default' } : undefined}
             >
               {tr('ui.machine.assembly')}
             </button>

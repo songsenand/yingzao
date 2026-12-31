@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { SCENE } from './tokens.ts';
 import type { BenchTable } from './contract-bench';
 
-/** Same orientation as the placards: readable from the default bench camera. */
-const TABLE_LABEL_YAW = Math.atan2(1.6, -1.2);
+/** Top view (camera up = +Y): yaw 0 keeps the label upright and left-to-right. */
+const TABLE_LABEL_YAW = 0;
 /** A tiny lift over the ground plane, matching the placards' z-fight guard. */
 const TABLE_LIFT = 0.25;
 

@@ -239,7 +239,17 @@ export interface BenchPlan {
 
 /** Where the bench puts each part on the ground (cell centre + display scale).
  * Consumed by the assembly intro: the parts fly up from exactly this table. */
-export interface BenchGroundCell { id: string; x: number; y: number }
+export interface BenchGroundCell {
+  id: string;
+  /** Part-cell centre (the visual centre the bench mesh is placed at). */
+  x: number;
+  y: number;
+  /** The placard centre and plane size in the same display millimetres. */
+  plateX?: number;
+  plateY?: number;
+  plateW?: number;
+  plateH?: number;
+}
 /**
  * The square cut out of the parts bench as the ASSEMBLY TABLE. Coordinates are
  * the bench's own display millimetres (the bench layout is already scaled), and

@@ -3170,6 +3170,10 @@ if (q.get('assert') === 'machine-contract') {
     const history = Boolean(document.querySelector('[data-contract-declaration]')) &&
       Array.from(document.querySelectorAll('#root button')).some((b) => /全部 \d+ 次检查/.test((b.textContent ?? '').trim()));
     const bench = await waitFor(() => Boolean(document.querySelector('[data-bench-mount]')), 15000);
+    const benchViewportSize = (() => {
+      const el = document.querySelector('[data-bench-mount]') as HTMLElement | null;
+      return el ? { w: el.clientWidth, h: el.clientHeight } : null;
+    })();
     // The static whole-machine preview is 整机演示's stage. 契约和装配 owns the
     // parts bench (and the assembly player); showing the preview here makes the
     // two navigation entries look identical and hides the bench at dock widths.
@@ -3236,7 +3240,9 @@ if (q.get('assert') === 'machine-contract') {
     const chipMatchesBg = Boolean(sideChip && bgEl && sideChip.className === bgEl.className);
     const chipGap = sideChip && bgEl
       ? Math.round(sideChip.getBoundingClientRect().top - bgEl.getBoundingClientRect().bottom) : NaN;
-    const sameRail = Boolean(viewEl && bgEl && /视图/.test(viewEl.textContent ?? '') && /背景/.test(bgEl.textContent ?? ''));
+    // 契约和装配 is a locked top view now: the right rail keeps 背景 (and the
+    // 零件 chip) but the 视图 chip is gone.
+    const sameRail = Boolean(!viewEl && bgEl && /背景/.test(bgEl.textContent ?? ''));
     (sideChip as HTMLElement | null)?.click();
     const sideOpened = await waitFor(() => document.querySelectorAll('[data-bench-row]').length > 0
       || document.querySelectorAll('[data-bench-group]').length > 0, 4000);
@@ -3249,6 +3255,12 @@ if (q.get('assert') === 'machine-contract') {
     const openGap = sidePanel && bgEl
       ? Math.round(sidePanel.getBoundingClientRect().top - bgEl.getBoundingClientRect().bottom) : NaN;
     const offBench = document.querySelectorAll('[data-bench-row][data-on-bench="0"]').length;
+    // The 装配 chip is disabled until the bench layout lands (the assembly
+    // intro starts from the bench cells, not from seated poses).
+    await waitFor(() => {
+      const b = document.querySelector('[data-bench-assembly]') as HTMLButtonElement | null;
+      return Boolean(b && !b.disabled);
+    }, 15000);
     (assemblyEl as HTMLElement | null)?.click();
     const assemblyOpen = await waitFor(() => {
       const sel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
@@ -3284,7 +3296,44 @@ if (q.get('assert') === 'machine-contract') {
     let assemblyGroundDetail = 'not probed';
     let assemblyFillOk = false;
     let assemblyFillDetail = 'not probed';
+    let seamOk = false;
+    let seamDetail = 'not probed';
+    let labelsSeamOk = false;
+    let labelsHideOk = false;
+    let labelsDetail = 'not probed';
+    let labelsAtBenchCount = 0;
+    let benchLabelsCount = 0;
+    let labelsMaxGap = 0;
+    let gatherSequential = false;
+    let gatherOptionCount = 0;
+    let gatherEntryCount = 0;
     if (hasPlan && stepSel && stepSel.options.length > 1) {
+      // Clicking 装配 must start from the bench view: same canvas size and the
+      // same camera pose at timeline 0 (the camera then eases to the assembly
+      // frame during the gather prelude). Seek to 0 and compare.
+      const seamRange = document.querySelector('[data-assembly-timeline]') as HTMLInputElement | null;
+      if (seamRange) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(seamRange, '0');
+        seamRange.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      const seamHost = Array.from(document.querySelectorAll('[data-playback-viewport] div'))
+        .find((d) => Boolean((d as any).__assembly)) as any;
+      const seamCam = seamHost?.__camera;
+      const seamCtl = seamHost?.__controls;
+      const bc = benchHook?.camera as number[] | undefined;
+      const bt = benchHook?.target as number[] | undefined;
+      const seamDist = seamCam && seamCtl && bc && bt
+        ? Math.max(
+            Math.abs(seamCam.position.x - bc[0]!), Math.abs(seamCam.position.y - bc[1]!), Math.abs(seamCam.position.z - bc[2]!),
+            Math.abs(seamCtl.target.x - bt[0]!), Math.abs(seamCtl.target.y - bt[1]!), Math.abs(seamCtl.target.z - bt[2]!),
+          )
+        : Infinity;
+      const seamSizeOk = Boolean(benchViewportSize && seamHost
+        && seamHost.clientWidth === benchViewportSize.w && seamHost.clientHeight === benchViewportSize.h);
+      seamOk = seamDist < 0.5 && seamSizeOk;
+      seamDetail = `size ${seamSizeOk ? 'same' : 'changed'} (${JSON.stringify(benchViewportSize)} -> ${seamHost ? `${seamHost.clientWidth}x${seamHost.clientHeight}` : 'none'}), camera Δ ${seamDist.toFixed(2)}`;
       const playBtn = Array.from(document.querySelectorAll('[data-playback-bar] button'))
         .find((b) => /暂停/.test((b.textContent ?? '').trim())) as HTMLElement | undefined;
       playBtn?.click();
@@ -3335,6 +3384,40 @@ if (q.get('assert') === 'machine-contract') {
           el.dispatchEvent(new Event('change', { bubbles: true }));
           await new Promise((r) => setTimeout(r, 220));
         };
+        // Bench placards carry into the assembly scene at the same spots and
+        // follow their part until its flight apex F, where they disappear.
+        await setTimeline(0);
+        const labelsAtBench = hook.labels?.() ?? [];
+        const benchLabels = (benchHook?.labels ?? []) as { id: string; pos: number[] }[];
+        const benchLabelById = new Map(benchLabels.map((l) => [l.id, l.pos]));
+        let maxLabelGap = 0;
+        for (const l of labelsAtBench) {
+          const b = benchLabelById.get(l.id);
+          if (b) maxLabelGap = Math.max(maxLabelGap, Math.hypot(l.pos[0] - b[0], l.pos[1] - b[1], l.pos[2] - b[2]));
+        }
+        labelsAtBenchCount = labelsAtBench.length;
+        benchLabelsCount = benchLabels.length;
+        labelsMaxGap = maxLabelGap;
+        labelsSeamOk = labelsAtBench.length > 0 && labelsAtBench.length === benchLabels.length
+          && labelsAtBench.every((l) => l.visible) && maxLabelGap < 0.5;
+        const gt = hook.timeline?.();
+        const gtEntries = [...(gt?.gather?.entries ?? [])].sort((a, b) => a.start - b.start);
+        gatherEntryCount = gtEntries.length;
+        gatherSequential = gtEntries.length > 1 && gtEntries.every((e, i) =>
+          i === 0 || e.start >= gtEntries[i - 1]!.start + gtEntries[i - 1]!.duration - 1e-6);
+        gatherOptionCount = Array.from(document.querySelectorAll('[data-assembly-step-select] option'))
+          .filter((o) => (o as HTMLOptionElement).value.startsWith('g:')).length;
+        const gtEntry = gtEntries[0];
+        const gtLabel = gtEntry ? labelsAtBench.find((l) => l.id === gtEntry.id) : undefined;
+        if (gtEntry && gtLabel) {
+          await setTimeline(gtEntry.start + gtEntry.duration / 2);
+          const mid = hook.labels().find((l) => l.id === gtEntry.id);
+          const moved = mid ? Math.hypot(mid.pos[0] - gtLabel.pos[0], mid.pos[1] - gtLabel.pos[1]) : 0;
+          await setTimeline((gtLabel.hideAt ?? 0) + 1);
+          const after = hook.labels().find((l) => l.id === gtEntry.id);
+          labelsHideOk = moved > 0.1 && Boolean(after) && after.visible === false;
+          labelsDetail = `midMove=${moved.toFixed(2)}mm, hideAt=${gtLabel.hideAt?.toFixed(1) ?? '—'}, hiddenAfter=${after ? !after.visible : 'missing'}`;
+        }
         await setSel('0');
         const p0 = hook.positions();
         const before = new Map(p0.map((x) => [x.id, x.pos.join(',')]));
@@ -3411,6 +3494,21 @@ if (q.get('assert') === 'machine-contract') {
         oneDetail = 'no __assembly hook';
       }
     }
+    // The assembly view is a locked top view too: no 视图 chip, camera straight
+    // down, and TrackballControls cannot rotate (left and right both pan).
+    const asmHost = Array.from(document.querySelectorAll('[data-playback-viewport] div'))
+      .find((d) => Boolean((d as any).__assembly)) as any;
+    const asmHasScene = Boolean(asmHost?.__camera);
+    const asmGatherTl = (asmHost?.__assembly as any)?.timeline?.();
+    const asmCam = asmHost?.__camera;
+    const asmCtl = asmHost?.__controls;
+    const asmTopGap = asmCam && asmCtl
+      ? Math.abs(asmCam.position.x - asmCtl.target.x) + Math.abs(asmCam.position.y - asmCtl.target.y)
+      : Infinity;
+    const asmTopOk = asmTopGap < 1 && asmCam && asmCtl && asmCam.up.y > 0.99;
+    const asmViewGone = !document.querySelector('[data-playback-view-menu]');
+    const asmPanOnly = Boolean(asmCtl && asmCtl.noRotate === true
+      && asmCtl.mouseButtons?.LEFT === 2 && asmCtl.mouseButtons?.RIGHT === 2);
     (assemblyToggle as HTMLElement | null)?.click();
     const backToBench = await waitFor(() => Boolean(document.querySelector('[data-bench-mount]'))
       && !document.querySelector('[data-assembly-toggle]'), 8000);
@@ -3423,7 +3521,7 @@ if (q.get('assert') === 'machine-contract') {
       `${bench ? 'PASS' : 'FAIL'}  the 3D placard bench is the contract stage`,
       `${benchGround.ok ? 'PASS' : 'FAIL'}  the bench ground/grid = site bounds + padding (${benchGround.detail})`,
       `${headGone ? 'PASS' : 'FAIL'}  the floating contract head line is gone (other viewports have none)`,
-      `${sameRail ? 'PASS' : 'FAIL'}  the bench uses the shared 视图 / 背景 rail`,
+      `${sameRail ? 'PASS' : 'FAIL'}  the bench uses the shared 背景 rail with the 视图 chip removed`,
       `${assemblyEl && /装配/.test(assemblyEl.textContent ?? '') && assemblyBelowShot ? 'PASS' : 'FAIL'}  the 装配 chip sits under 截图`,
       `${benchSave ? 'PASS' : 'FAIL'}  the contract bench has the shared 存图 button`,
       `${chipStartsClosed ? 'PASS' : 'FAIL'}  the parts list starts collapsed (${rowsBefore} rows before)`,
@@ -3433,10 +3531,19 @@ if (q.get('assert') === 'machine-contract') {
       `INFO  bench rows without a cell: ${offBench}`,
       `${Number.isFinite(openGap) && openGap >= 6 ? 'PASS' : 'FAIL'}  the open parts panel clears the right rail (${openGap}px gap)`,
       `${assemblyOpen && benchGone ? 'PASS' : 'FAIL'}  clicking 装配 replaces the bench with the assembly player`,
+      `${!hasPlan ? 'INFO' : (seamOk ? 'PASS' : 'FAIL')}  entering 装配 keeps the bench canvas and camera (${seamDetail})`,
+      `${!asmHasScene ? 'INFO' : (asmTopOk ? 'PASS' : 'FAIL')}  the assembly view stays a top view (xy offset ${Number.isFinite(asmTopGap) ? asmTopGap.toFixed(2) : 'n/a'})`,
+      `${asmViewGone ? 'PASS' : 'FAIL'}  the assembly view has no 视图 chip`,
+      `${!asmHasScene ? 'INFO' : (asmPanOnly ? 'PASS' : 'FAIL')}  the assembly view cannot rotate: left/right drags pan only`,
+      `INFO  assembly gather prelude: ${Number(asmGatherTl?.gather?.duration ?? 0).toFixed(1)} display mm for ${asmGatherTl?.gather?.entries?.length ?? 0} parts`,
       `${assemblyToggle ? 'PASS' : 'FAIL'}  the assembly player keeps a left-rail 装配 toggle`,
       `${assemblySave ? 'PASS' : 'FAIL'}  the assembly player has the shared 存图 button`,
       ...(hasPlan
         ? [
+            `${labelsSeamOk ? 'PASS' : 'FAIL'}  bench labels start in the assembly view at the same places (${labelsAtBenchCount}/${benchLabelsCount}, max Δ ${labelsMaxGap.toFixed(3)}mm)`,
+            `${labelsHideOk ? 'PASS' : 'FAIL'}  a label follows its part and disappears at the flight apex F (${labelsDetail})`,
+            `${gatherSequential ? 'PASS' : 'FAIL'}  attached-group formation is one member at a time (not a swarm) (${gatherEntryCount} entries)`,
+            `${gatherOptionCount > 0 ? 'PASS' : 'FAIL'}  the step dropdown lists the group-formation entries (${gatherOptionCount})`,
             `${asmPartsChip && /零件/.test(asmPartsChip.textContent ?? '') ? 'PASS' : 'FAIL'}  the assembly player keeps the 零件 chip`,
             `${controlsOk && playLabel ? 'PASS' : 'FAIL'}  bottom bar has 上一步 / 自动播放 / 下一步: ${ctrlText.join(' | ') || '(none)'}`,
             `${stepOptions > 0 ? 'PASS' : 'FAIL'}  the step selector lists the assembly steps (${stepOptions} options)`,
@@ -3492,6 +3599,16 @@ if (q.get('assert') === 'assembly-hierarchy') {
       const sel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
       return sel ? Array.from(sel.options).map((o) => (o.textContent ?? '').trim()) : [];
     };
+    const planOptionTexts = (): string[] => {
+      const sel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+      return sel ? Array.from(sel.options).filter((o) => !o.value.startsWith('g:'))
+        .map((o) => (o.textContent ?? '').trim()) : [];
+    };
+    const gatherOptionTexts = (): string[] => {
+      const sel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
+      return sel ? Array.from(sel.options).filter((o) => o.value.startsWith('g:'))
+        .map((o) => (o.textContent ?? '').trim()) : [];
+    };
     const asmHook = () => {
       const mount = Array.from(document.querySelectorAll('[data-playback-viewport] div'))
         .find((d) => Boolean((d as any).__assembly)) as HTMLElement | undefined;
@@ -3518,13 +3635,15 @@ if (q.get('assert') === 'assembly-hierarchy') {
     (assemblyBtn as HTMLElement | null)?.click();
     const ready = await waitFor(() => Boolean(document.querySelector('[data-assembly-scope]'))
       && (Boolean(document.querySelector('[data-assembly-hint]'))
-        || ((document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null)?.options.length ?? 0) === 8), 20000);
+        || planOptionTexts().length === 8), 20000);
     const hint = (document.querySelector('[data-assembly-hint]')?.textContent ?? '').trim();
     const scopeSel = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
     lines.push(`${ready && scopeSel ? 'PASS' : 'FAIL'}  assembly player exposes a scope selector${hint ? ` (hint: ${hint})` : ''}`);
-    const continuousOptions = optionTexts();
-    lines.push(`${continuousOptions.length === 8 ? 'PASS' : 'FAIL'}  continuous assembly lists 8 steps (${continuousOptions.length}: ${continuousOptions.slice(0, 2).join(' | ')})`);
+    const continuousOptions = planOptionTexts();
+    const continuousGather = gatherOptionTexts();
+    lines.push(`${continuousOptions.length === 8 ? 'PASS' : 'FAIL'}  continuous assembly lists 8 steps (plan ${continuousOptions.length}, gather ${continuousGather.length}: ${continuousOptions.slice(0, 2).join(' | ')})`);
     lines.push(`${continuousOptions.some((t) => t.includes('机芯') && t.includes('转子')) ? 'PASS' : 'FAIL'}  continuous steps include engine internals`);
+    lines.push(`${continuousGather.length > 0 && continuousGather.every((t) => t.includes('成组')) ? 'PASS' : 'FAIL'}  continuous dropdown also lists the in-place group formation (${continuousGather.slice(0, 2).join(' | ')})`);
     const stepsToggle = document.querySelector('[data-assembly-steps-toggle]') as HTMLElement | null;
     (stepsToggle as HTMLElement | null)?.click();
     const treeOpen = await waitFor(() => Boolean(document.querySelector('[data-assembly-tree]')), 4000);
@@ -3539,6 +3658,25 @@ if (q.get('assert') === 'assembly-hierarchy') {
     lines.push(`${collapsed && treeStepCountAfter === 6 ? 'PASS' : 'FAIL'}  collapsing the engine branch hides its 2 internal steps (${treeStepCountAfter} remain)`);
     (firstBranch as HTMLElement | null)?.click();
     (document.querySelector('[data-assembly-tree-close]') as HTMLElement | null)?.click();
+    // Continuous assembly starts with attachedTo groups gathering on the bench:
+    // the prelude exists, step 1 starts after it, and at position 0 the washer
+    // is still at its OWN cell, not pre-attached to its host.
+    const gatherTl = (asmHook() as any)?.timeline?.();
+    const gatherNow = gatherTl?.gather;
+    const washerGather = gatherNow?.entries?.find((e: any) => e.id === 'washer');
+    const rangeEl = document.querySelector('[data-assembly-timeline]') as HTMLInputElement | null;
+    if (rangeEl && washerGather) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(rangeEl, '0');
+      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const washerAtZero = (asmHook() as any)?.positions?.().find((p: any) => p.id === 'washer');
+    const washerStartDist = washerAtZero && washerGather
+      ? Math.hypot(washerAtZero.pos[0] - washerGather.startPos[0], washerAtZero.pos[1] - washerGather.startPos[1], washerAtZero.pos[2] - washerGather.startPos[2])
+      : Infinity;
+    lines.push(`${washerGather && gatherNow.duration > 0 && gatherTl.steps[0].start >= gatherNow.duration - 1e-6 && washerStartDist < 0.5
+      ? 'PASS' : 'FAIL'}  attached group gathers on the bench before step 1 (washer in gather, step 1 start ${gatherTl?.steps?.[0]?.start?.toFixed(1)}, gather ${gatherNow?.duration?.toFixed(1)}, distance ${washerStartDist.toFixed(2)})`);
     const hookBefore = asmHook();
     const positionsBefore = hookBefore?.positions?.() ?? [];
     const range = document.querySelector('[data-assembly-timeline]') as HTMLInputElement | null;
@@ -3567,9 +3705,10 @@ if (q.get('assert') === 'assembly-hierarchy') {
       const engineReady = await waitFor(() => {
         const s = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
         const step = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
-        return Boolean(s && s.value === 'unit:engine' && step && !step.disabled && step.options.length === 2);
+        return Boolean(s && s.value === 'unit:engine' && step && !step.disabled
+          && Array.from(step.options).filter((o) => !o.value.startsWith('g:')).length === 2);
       }, 15000);
-      const engineOptions = optionTexts();
+      const engineOptions = planOptionTexts();
       lines.push(`${engineReady && engineOptions.length === 2 && engineOptions.every((t) => t.includes('机芯'))
         ? 'PASS' : 'FAIL'}  component scope plays only its own 2 internal steps (${engineOptions.join(' | ')})`);
       const scopeNow = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
@@ -3577,9 +3716,10 @@ if (q.get('assert') === 'assembly-hierarchy') {
       const rootReady = await waitFor(() => {
         const s = document.querySelector('[data-assembly-scope]') as HTMLSelectElement | null;
         const step = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
-        return Boolean(s && s.value === 'root' && step && !step.disabled && step.options.length === 4);
+        return Boolean(s && s.value === 'root' && step && !step.disabled
+          && Array.from(step.options).filter((o) => !o.value.startsWith('g:')).length === 4);
       }, 15000);
-      const rootOptions = optionTexts();
+      const rootOptions = planOptionTexts();
       lines.push(`${rootReady && rootOptions.length === 4 && rootOptions.some((t) => t.includes('机芯') && t.includes('组件'))
         ? 'PASS' : 'FAIL'}  machine scope plays the 4 root steps with component labels (${rootOptions.join(' | ')})`);
       const rootPositions = (asmHook() as any)?.positions?.() ?? [];
@@ -3616,9 +3756,47 @@ if (q.get('assert') === 'assembly-legacy') {
     await waitFor(() => Boolean(document.querySelector('[data-nav-id="contract"]')), 12000);
     (document.querySelector('[data-nav-id="contract"]') as HTMLElement | null)?.click();
     await waitFor(() => Boolean(document.querySelector('[data-bench-assembly]')), 15000);
+    // The assembly intro starts from the bench ground layout; the 装配 button is
+    // disabled until that layout lands. Wait for the enabled button, as a user
+    // viewing the loaded bench would.
+    await waitFor(() => {
+      const b = document.querySelector('[data-bench-assembly]') as HTMLButtonElement | null;
+      return Boolean(b && !b.disabled);
+    }, 15000);
     (document.querySelector('[data-bench-assembly]') as HTMLElement | null)?.click();
     const ready = await waitFor(() => Boolean(document.querySelector('[data-assembly-hint]'))
       || ((document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null)?.options.length ?? 0) > 1, 20000);
+    // Flat playback still has attachedTo groups: they gather on the bench first.
+    // Seek to 0 and to the end of the gather prelude to prove the washer starts
+    // at its OWN cell and only then reaches its host's bench cell.
+    const legacyHook = () => {
+      const mount = Array.from(document.querySelectorAll('[data-playback-viewport] div'))
+        .find((d) => Boolean((d as any).__assembly)) as HTMLElement | undefined;
+      return (mount as any)?.__assembly;
+    };
+    const legacyTl = legacyHook()?.timeline?.();
+    const legacyGather = legacyTl?.gather;
+    const legacyWasher = legacyGather?.entries?.find((e: any) => e.id === 'washer');
+    const legacyRange = document.querySelector('[data-assembly-timeline]') as HTMLInputElement | null;
+    const seekLegacy = async (v: number): Promise<void> => {
+      if (!legacyRange) return;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(legacyRange, String(v));
+      legacyRange.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 200));
+    };
+    let atStart = Infinity;
+    let atTarget = Infinity;
+    if (legacyWasher) {
+      await seekLegacy(0);
+      const p0 = legacyHook()?.positions?.().find((p: any) => p.id === 'washer');
+      if (p0) atStart = Math.hypot(p0.pos[0] - legacyWasher.startPos[0], p0.pos[1] - legacyWasher.startPos[1], p0.pos[2] - legacyWasher.startPos[2]);
+      await seekLegacy(legacyWasher.start + legacyWasher.duration);
+      const p1 = legacyHook()?.positions?.().find((p: any) => p.id === 'washer');
+      if (p1) atTarget = Math.hypot(p1.pos[0] - legacyWasher.targetPos[0], p1.pos[1] - legacyWasher.targetPos[1], p1.pos[2] - legacyWasher.targetPos[2]);
+    }
+    lines.push(`${legacyWasher && legacyGather.duration > 0 && legacyTl.steps[0].start >= legacyGather.duration - 1e-6 && atStart < 0.5 && atTarget < 0.5
+      ? 'PASS' : 'FAIL'}  flat report gathers attached parts on the bench before step 1 (gather ${legacyGather?.duration?.toFixed(1)}, step 1 ${legacyTl?.steps?.[0]?.start?.toFixed(1)}, start distance ${atStart.toFixed(2)}, target distance ${atTarget.toFixed(2)}; parts ${legacyHook()?.parts?.().join(',')}; attached ${JSON.stringify(legacyHook()?.attached?.())}; steps ${(legacyHook()?.steps?.() ?? []).join(',')}; cells ${(legacyHook()?.groundCells?.() ?? []).join(',')})`);
     const hint = (document.querySelector('[data-assembly-hint]')?.textContent ?? '').trim();
     const stepSel = document.querySelector('[data-assembly-step-select]') as HTMLSelectElement | null;
     const options = stepSel ? stepSel.options.length : 0;
@@ -4036,17 +4214,30 @@ if (q.get('assert') === 'contract-bench') {
     } else {
       lines.push('FAIL  no canvas / no projected placard to point at');
     }
-    const openView = async (name: string): Promise<void> => {
-      (document.querySelector('[data-playback-view-menu]') as HTMLElement | null)?.click();
-      await new Promise((r) => setTimeout(r, 250));
-      (document.querySelector(`[data-playback-view="${name}"]`) as HTMLElement | null)?.click();
-      await new Promise((r) => setTimeout(r, 400));
-    };
-    await openView('top');
+    // Contract & assembly is a locked top view: the 视图 chip is gone, the
+    // camera is straight down, drags cannot rotate, and the floor text is upright.
     const tb = (document.querySelector('[data-bench-mount]') as any)?.__bench;
     const dx = tb ? Math.abs(tb.camera[0] - tb.target[0]) + Math.abs(tb.camera[1] - tb.target[1]) : 9;
-    lines.push(`${dx < 1 ? 'PASS' : 'FAIL'}  the shared 视图 menu's 顶 looks straight down (xy offset ${dx.toFixed(2)})`);
-    await openView('iso');
+    const benchCtl = (document.querySelector('[data-bench-mount]') as any)?.__controls;
+    const viewGone = !document.querySelector('[data-playback-view-menu]');
+    const panOnly = Boolean(benchCtl && benchCtl.noRotate === true
+      && benchCtl.mouseButtons?.LEFT === 2 && benchCtl.mouseButtons?.RIGHT === 2);
+    lines.push(`${dx < 1 ? 'PASS' : 'FAIL'}  the bench is a fixed top view (xy offset ${dx.toFixed(2)})`);
+    lines.push(`${viewGone ? 'PASS' : 'FAIL'}  the bench has no 视图 chip on the right rail`);
+    lines.push(`${panOnly ? 'PASS' : 'FAIL'}  the bench cannot rotate: left/right drags pan only`);
+    const benchScene = (document.querySelector('[data-bench-mount]') as any)?.__scene;
+    let plateCount = 0;
+    let badYaw = 0;
+    benchScene?.traverse?.((o: any) => {
+      if (o?.isMesh && o?.userData?.partId && o?.material?.map) {
+        plateCount++;
+        if (Math.abs(o.rotation?.z ?? 0) > 1e-6) badYaw++;
+      }
+    });
+    const tableLabel = benchScene?.getObjectByName?.('assembly-table-label');
+    const textUpright = plateCount > 0 && badYaw === 0
+      && Boolean(tableLabel) && Math.abs(tableLabel.rotation?.z ?? 0) < 1e-6;
+    lines.push(`${textUpright ? 'PASS' : 'FAIL'}  placard and 装配台 text are upright in the top view (${plateCount} placards, wrong yaw ${badYaw}, label yaw ${Number(tableLabel?.rotation?.z ?? 0).toFixed(2)})`);
     const sideChip = document.querySelector('[data-bench-side]') as HTMLElement | null;
     const sideClosed = Boolean(sideChip && sideChip.getAttribute('aria-expanded') === 'false'
       && document.querySelectorAll('[data-bench-row]').length === 0);
@@ -4839,13 +5030,6 @@ if (q.get('assert') === 'explode-entry') {
     const dialog = Boolean(document.querySelector('[data-machine-preview-overlay]'));
     lines.push(`${inStage ? 'PASS' : 'FAIL'}  it renders inside the viewport box`);
     lines.push(`${!fixed && !dialog ? 'PASS' : 'FAIL'}  no dialog appears (fixed=${fixed}, modal=${dialog})`);
-    // The 整机演示 opens at the authored pose; the toggle inside the stage is
-    // what produces the exploded state and its slider.
-    const toggle = await waitFor(() => Boolean(document.querySelector('[data-explode-toggle]')), 8000);
-    (document.querySelector('[data-explode-toggle]') as HTMLElement | null)?.click();
-    const slider = await waitFor(() => Boolean(document.querySelector('[data-explode-range]')), 8000);
-    lines.push(`${toggle ? 'PASS' : 'FAIL'}  the machine view carries its 爆炸 toggle`);
-    lines.push(`${slider ? 'PASS' : 'FAIL'}  the toggle turns explode on (slider appears)`);
     const handle = () => {
       for (const node of Array.from(document.querySelectorAll('[data-machine-stage] div'))) {
         const parts = (node as any).__parts;
@@ -4853,8 +5037,37 @@ if (q.get('assert') === 'explode-entry') {
       }
       return null;
     };
+    // Wait for the part scene BEFORE toggling, so the click has a known 0%
+    // starting point and the tween can be sampled.
     const ready = await waitFor(() => Boolean(handle()?.count?.() > 0), 25000);
     if (!ready) { lines.push('FAIL  the part scene never became ready'); show(); return; }
+    // The 整机演示 opens at the authored pose; the toggle inside the stage is
+    // what produces the exploded state and its slider. The toggle must tween
+    // parts AND camera, not teleport them one frame later.
+    const toggle = await waitFor(() => Boolean(document.querySelector('[data-explode-toggle]')), 8000);
+    const shownBefore = Number(handle().explodeShown?.() ?? 0);
+    const posBefore = JSON.stringify(handle().positions());
+    const camBefore = handle().camera?.() as number[] | null;
+    (document.querySelector('[data-explode-toggle]') as HTMLElement | null)?.click();
+    const slider = await waitFor(() => Boolean(document.querySelector('[data-explode-range]')), 8000);
+    lines.push(`${toggle ? 'PASS' : 'FAIL'}  the machine view carries its 爆炸 toggle`);
+    lines.push(`${slider ? 'PASS' : 'FAIL'}  the toggle turns explode on (slider appears)`);
+    await new Promise((r) => setTimeout(r, 120));
+    const shownEarly = Number(handle().explodeShown?.() ?? 0);
+    const posEarly = JSON.stringify(handle().positions());
+    const camEarly = handle().camera?.() as number[] | null;
+    await new Promise((r) => setTimeout(r, 900));
+    const shownLate = Number(handle().explodeShown?.() ?? 0);
+    const posLate = JSON.stringify(handle().positions());
+    const camLate = handle().camera?.() as number[] | null;
+    const dist3 = (a: number[], b: number[]): number =>
+      Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+    const camTotal = camBefore && camLate ? dist3(camBefore, camLate) : 0;
+    const camEarlyMove = camBefore && camEarly ? dist3(camBefore, camEarly) : 0;
+    const partsTween = posBefore !== posEarly && posEarly !== posLate;
+    const tweenOk = shownBefore <= 1e-6 && shownEarly > 0 && shownLate > shownEarly
+      && partsTween && (camTotal <= 1e-3 || camEarlyMove < camTotal - 1e-3);
+    lines.push(`${tweenOk ? 'PASS' : 'FAIL'}  the explode toggle tweens parts/camera instead of teleporting (shown ${shownBefore.toFixed(1)} → ${shownEarly.toFixed(1)} → ${shownLate.toFixed(1)}; camera ${camEarlyMove.toFixed(2)} / ${camTotal.toFixed(2)})`);
     // Push the slider to the full explode and check the fixed floor: a declared
     // downward path must never draw a part through the ground.
     let floorLine = 'SKIP  no explode slider / floor hook';

@@ -36,6 +36,38 @@ export const RUN_KIND_LABEL: Record<RunKind, string> = {
   appearance: '外观检查',
 };
 
+/**
+ * A native <select> sizes its popup to the LONGEST option. A run title that
+ * lists thirty parts therefore turns the simulation-run menu into a wall of
+ * names that runs off the screen — the id and coverage the human picks by are
+ * buried in the middle. Keep the identity and clip the description.
+ */
+export const RUN_OPTION_MAX_CHARS = 48;
+
+/** Clip one line to `maxChars` code points, marking the cut with an ellipsis. */
+export function clipLabel(text: string, maxChars: number): string {
+  const chars = Array.from(text);
+  if (!Number.isFinite(maxChars) || chars.length <= maxChars) return text;
+  if (maxChars <= 1) return '…';
+  return `${chars.slice(0, maxChars - 1).join('').trimEnd()}…`;
+}
+
+/**
+ * One option for the run <select>: `r323 · 机构运动 · battery + … · 整机 12/12`.
+ * The total is bounded by `maxChars`; the id and coverage are never cut.
+ */
+export function runOptionLabel(
+  id: string,
+  title: string,
+  coverage: string,
+  maxChars: number = RUN_OPTION_MAX_CHARS,
+): string {
+  const prefix = `${id} · `;
+  const suffix = coverage ? ` · ${coverage}` : '';
+  const room = maxChars - prefix.length - suffix.length;
+  return `${prefix}${clipLabel(title, Math.max(1, room))}${suffix}`;
+}
+
 /** The synthetic geometry name a fluid run stores for its pipe wall. */
 const NON_PART_NAMES = new Set(['wall']);
 

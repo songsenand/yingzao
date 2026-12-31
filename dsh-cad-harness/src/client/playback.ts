@@ -35,7 +35,7 @@ import {
   type AssemblyPlan, type AssemblyCheckReportLike, type AssemblyLevelPlan, type AssemblyTreePlan, type MotionPath,
   type ReportAssemblyLevel,
 } from './assembly-path.ts';
-import { groundPadding, type BenchGroundLayout, type BenchTable } from './contract-bench';
+import { groundPadding, type BenchGroundLayout, type BenchTable, type BenchTone } from './contract-bench';
 import { disposeAssemblyTable, makeAssemblyTable } from './assembly-table';
 import { sharedMeshCache } from './mesh-cache';
 import type { ShotFrame, ShotStateFacts, ShotStateCallback, ShotCopySubject } from './shot-caption';
@@ -44,6 +44,11 @@ import { ANN_PALETTE, PART_PALETTE, SCENE, T } from './tokens.ts';
 // The button primitive, aliased: this module has its own legacy `btn(active, color)`
 // style helper for the transport row, and the two must not be confused.
 import { btn as prim } from './controls.ts';
+import { placardTexture, PLACARD_H, PLACARD_LIFT, PLACARD_W } from './part-placard';
+
+/** Fixed height of the assembly transport bar below the canvas. The bench
+ * reserves the same band, so clicking 装配 never changes the 3D canvas box. */
+export const ASSEMBLY_BAR_HEIGHT_PX = 66;
 import { isDarkTheme, resolveCssColor } from './theme.ts';
 import { downloadAnimation, exportAnimation } from './anim-export';
 import { runFacts, type RunEvent, type RunFact, type RunFacts, type RunKeyframe, type RunTone } from './run-facts';
@@ -179,7 +184,11 @@ function useGround(sceneRef: React.MutableRefObject<SceneHandle | null>, backgro
   }, [background]);
 }
 
-export function createScene(mount: HTMLDivElement, background?: string): SceneHandle | null {
+export function createScene(
+  mount: HTMLDivElement,
+  background?: string,
+  options?: { lockTopView?: boolean },
+): SceneHandle | null {
   // No context → null, and the view says so; never throw through React.
   let renderer: THREE.WebGLRenderer;
   try {
@@ -203,6 +212,10 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
   // Z-up, like the corpus and the version viewport: a run replayed with a Y-up
   // camera shows the mechanism lying on its side.
   camera.up.set(0, 0, 1);
+  // Contract & assembly are a FLOOR PLAN: the view is locked straight down, the
+  // camera can never roll, and both drag buttons only pan in the top plane.
+  const topLocked = Boolean(options?.lockTopView);
+  const TOP_DIR = new THREE.Vector3(0, 0, 1);
   // Same studio rig as the model viewport: a replay is looked at from every
   // angle too, and a world-fixed key left half of it in the dark.
   const studio = attachStudioLights(scene, camera);
@@ -232,6 +245,12 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     minDistance: 0,
     maxDistance: Infinity,
   });
+  if (topLocked) {
+    controls.noRotate = true;
+    controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+    controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+    // MIDDLE stays DOLLY and the wheel still zooms; neither rotates.
+  }
 
   // Re-fit on resize while the camera is still ours: the viewport takes the
   // dock's leftover height, so opening a disclosure changes its shape.
@@ -282,15 +301,18 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     const r = Math.max(radius, 1);
     lastFit = { center: center.clone(), radius: r };
     lastFitBox = null;
-    const dir = keepDirection
-      ? camera.position.clone().sub(controls.target).normalize()
-      : VIEW_DIR.clone();
-    if (!Number.isFinite(dir.x) || dir.lengthSq() < 1e-9) dir.copy(VIEW_DIR);
+    const dir = topLocked
+      ? TOP_DIR.clone()
+      : keepDirection
+        ? camera.position.clone().sub(controls.target).normalize()
+        : VIEW_DIR.clone();
+    if (!Number.isFinite(dir.x) || dir.lengthSq() < 1e-9) dir.copy(topLocked ? TOP_DIR : VIEW_DIR);
     controls.target.copy(center);
-    // World up is +Z (view-orientation.ts; the corpus is Z-up). A Y-up basis
-    // rolled every refit 90° — the ground became a wall and "top" landed
-    // sideways; `look()` already used cameraUpFor, so fit() was the outlier.
-    camera.up.set(0, 0, 1);
+    // World up is +Z (view-orientation.ts; the corpus is Z-up) except at the
+    // poles, where +Y keeps lookAt defined — the same rule as look(). Never
+    // leave a pole view with a parallel up: a refit would roll the top view.
+    const up = cameraUpFor([dir.x, dir.y, dir.z]);
+    camera.up.set(up[0], up[1], up[2]);
     camera.position.copy(center).addScaledVector(dir, fitDistance(camera, r));
     controls.minDistance = r * 0.2;
     controls.maxDistance = r * 12;
@@ -303,15 +325,18 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
     const center = box.getCenter(new THREE.Vector3());
     const radius = box.getSize(new THREE.Vector3()).length() / 2;
     lastFit = { center: center.clone(), radius: Math.max(radius, 1) };
-    const dir = keepDirection
-      ? camera.position.clone().sub(controls.target).normalize()
-      : VIEW_DIR.clone();
-    if (!Number.isFinite(dir.x) || dir.lengthSq() < 1e-9) dir.copy(VIEW_DIR);
+    const dir = topLocked
+      ? TOP_DIR.clone()
+      : keepDirection
+        ? camera.position.clone().sub(controls.target).normalize()
+        : VIEW_DIR.clone();
+    if (!Number.isFinite(dir.x) || dir.lengthSq() < 1e-9) dir.copy(topLocked ? TOP_DIR : VIEW_DIR);
     // 6% margin: a corner exactly on the edge reads as a clipped part.
     const distance = fitBoxDistance(camera, box, dir) * 1.06;
     lastFitBox = box.clone();
     controls.target.copy(center);
-    camera.up.set(0, 0, 1);
+    const up = cameraUpFor([dir.x, dir.y, dir.z]);
+    camera.up.set(up[0], up[1], up[2]);
     camera.position.copy(center).addScaledVector(dir, Math.max(distance, 1));
     controls.minDistance = Math.max(radius, 1) * 0.2;
     controls.maxDistance = Math.max(radius, 1) * 12;
@@ -324,7 +349,9 @@ export function createScene(mount: HTMLDivElement, background?: string): SceneHa
    * 视图 menu would; the pole rule (up switches to +Y) is the same function.
    */
   const look = (view: StandardView | AxisSnap) => {
-    const direction = new THREE.Vector3(...viewDirection(view));
+    // A locked top view ignores every requested direction: no code path can
+    // turn the floor plan away from the user.
+    const direction = topLocked ? TOP_DIR.clone() : new THREE.Vector3(...viewDirection(view));
     const distance = Math.max(camera.position.distanceTo(controls.target), 1e-6);
     camera.position.copy(controls.target).addScaledVector(direction, distance);
     const up = cameraUpFor([direction.x, direction.y, direction.z]);
@@ -580,13 +607,21 @@ const PlaybackFrame: React.FC<{
   overlay?: React.ReactNode;
   /** Extra chip(s) in the right rail, after 视图/背景 (e.g. the 零件 chip). */
   railExtra?: React.ReactNode;
+  /** Omit the 视图 chip (the assembly view is a locked top view). */
+  hideViewMenu?: boolean;
+  /**
+   * Give the function bar a fixed height below the canvas and let each row
+   * scroll horizontally rather than wrap. The bench reserves the same band, so
+   * entering assembly does not resize/refit the 3D view under the parts.
+   */
+  barFixedHeight?: number;
 }> = ({ mountRef, data, controls, fallback, compact, hideBar, getScene, onReset, onLook,
-  backgroundId, onPickBackground, overlay, railExtra }) => {
+  backgroundId, onPickBackground, overlay, railExtra, hideViewMenu, barFixedHeight }) => {
   // The right rail (视图 / 背景 + optional extra chips) is shared with the
   // contract bench so the 零件 chip cannot drift in gap/size between views.
   const rightRail = !fallback
     ? React.createElement(ViewportRightRail, {
-        backgroundId, onPickBackground, onLook, onReset, extra: railExtra,
+        hideView: hideViewMenu, backgroundId, onPickBackground, onLook, onReset, extra: railExtra,
       })
     : null;
   // The function region below the canvas takes exactly the height of its rows.
@@ -623,7 +658,10 @@ const PlaybackFrame: React.FC<{
         'data-region-id': 'viewport.playback.bar',
         'data-playback-bar': '1',
         style: {
-          flex: '0 0 auto', minHeight: 0, overflow: 'visible',
+          flex: '0 0 auto', minHeight: 0,
+          ...(barFixedHeight ? {
+            height: barFixedHeight, boxSizing: 'border-box', overflow: 'hidden',
+          } : { overflow: 'visible' }),
           display: 'flex', flexDirection: 'column', gap: 2,
           paddingTop: 4, paddingBottom: 6, borderTop: `1px solid ${T.border}`,
         },
@@ -632,12 +670,19 @@ const PlaybackFrame: React.FC<{
       // viewport (which would re-fit the camera under the reader).
       React.createElement('div', {
         'data-playback-data-slot': '1',
-        style: { flex: 'none', minHeight: 20 },
+        style: {
+          flex: 'none', minHeight: 20,
+          ...(barFixedHeight ? { overflowX: 'auto', overflowY: 'hidden' } : {}),
+        },
       }, data ?? null),
       // Row wrapper: `groupEl` uses `flex: 1 1 260px`, which is a WIDTH basis.
       // Left directly in the column it became a 260px-tall item and overflowed.
       React.createElement('div', {
-        style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0, flex: 'none' },
+        style: {
+          display: 'flex', flexWrap: barFixedHeight ? 'nowrap' : 'wrap',
+          alignItems: 'center', gap: 6, minWidth: 0, flex: 'none',
+          ...(barFixedHeight ? { overflowX: 'auto', overflowY: 'hidden' } : {}),
+        },
       }, ...barItems),
     ),
   );
@@ -2399,6 +2444,14 @@ export function PartsPreview(props: {
   const [ready, setReady] = useState(0);
   const [explode, setExplode] = useState(!!props.initialExplode);
   const [explodePct, setExplodePct] = useState(props.initialExplodePct ?? 60);
+  // The displayed fraction follows the target through a short tween when the
+  // toggle is clicked; the slider itself still scrubs directly. Without the
+  // tween the toggle teleported both the parts and the camera one frame later.
+  const [explodeShown, setExplodeShown] = useState(() => (explode ? explodePct : 0));
+  const explodeShownRef = useRef(explodeShown);
+  explodeShownRef.current = explodeShown;
+  const explodeTweenRef = useRef<{ raf: number } | null>(null);
+  const skipExplodeRefitRef = useRef(false);
   // U18: the panel persists this pair; the callback is optional so the view stays
   // usable outside the panel (and in tests).
   useEffect(() => { props.onExplodeChange?.(explode, explodePct); }, [explode, explodePct]);
@@ -2445,6 +2498,95 @@ export function PartsPreview(props: {
   const baseViewRef = useRef<{ center: THREE.Vector3; radius: number } | null>(null);
   /** Fixed floor of the exploded view: the authored assembly's lowest point. */
   const floorZRef = useRef(0);
+  const stopExplodeTween = (): void => {
+    if (explodeTweenRef.current) {
+      cancelAnimationFrame(explodeTweenRef.current.raf);
+      explodeTweenRef.current = null;
+    }
+  };
+  const explodedBoxAt = (f: number): THREE.Box3 => {
+    const box = new THREE.Box3();
+    for (const rec of partsRef.current) {
+      box.union(rec.box.clone().translate(rec.dir.clone().multiplyScalar(rec.span * f)));
+    }
+    const view = baseViewRef.current;
+    if (!box.isEmpty()) box.expandByScalar(Math.max((view?.radius ?? 20) * 0.10, 1.5));
+    return box;
+  };
+  /**
+   * Animate the explode fraction AND the camera on the same curve. The toggle
+   * used to teleport both one frame later; scrubbing the slider still jumps
+   * directly (the user is driving it). The camera target is the same box fit
+   * the slider uses, so the end pose matches the settled frame.
+   */
+  const startExplodeTween = (to: number): void => {
+    stopExplodeTween();
+    skipExplodeRefitRef.current = false;
+    const from = explodeShownRef.current;
+    if (Math.abs(to - from) < 1e-6) {
+      setExplodeShown(to);
+      return;
+    }
+    // Before the part scene is ready there is no box to frame; set the target
+    // immediately and let the ready/position effect fit the real geometry.
+    if (!ready || partsRef.current.length === 0) {
+      explodeShownRef.current = to;
+      setExplodeShown(to);
+      return;
+    }
+    const scene = sceneRef.current;
+    const dir = scene
+      ? scene.camera.position.clone().sub(scene.controls.target)
+      : new THREE.Vector3();
+    if (dir.lengthSq() < 1e-12) dir.set(1.6, 1.2, 1.8);
+    dir.normalize();
+    let endPos: THREE.Vector3 | null = null;
+    let endTarget: THREE.Vector3 | null = null;
+    if (scene) {
+      if (to > 1e-6) {
+        const box = explodedBoxAt(to / 100);
+        if (!box.isEmpty()) {
+          const center = box.getCenter(new THREE.Vector3());
+          const distance = fitBoxDistance(scene.camera, box, dir) * 1.06;
+          endTarget = center;
+          endPos = center.clone().addScaledVector(dir, Math.max(distance, 1));
+        }
+      } else {
+        const view = baseViewRef.current;
+        if (view) {
+          const distance = fitDistance(scene.camera, Math.max(view.radius, 1));
+          endTarget = view.center.clone();
+          endPos = view.center.clone().addScaledVector(dir, distance);
+        }
+      }
+    }
+    const startPos = scene?.camera.position.clone() ?? null;
+    const startTarget = scene?.controls.target.clone() ?? null;
+    const started = performance.now();
+    const duration = 650;
+    const tick = (now: number) => {
+      const u = Math.min(1, (now - started) / duration);
+      const e = u * u * (3 - 2 * u);
+      const shown = from + (to - from) * e;
+      explodeShownRef.current = shown;
+      setExplodeShown(shown);
+      if (scene && startPos && startTarget && endPos && endTarget) {
+        scene.camera.position.lerpVectors(startPos, endPos, e);
+        scene.controls.target.lerpVectors(startTarget, endTarget, e);
+        scene.camera.lookAt(scene.controls.target);
+        scene.controls.update();
+      }
+      if (u < 1) {
+        explodeTweenRef.current = { raf: requestAnimationFrame(tick) };
+      } else {
+        explodeTweenRef.current = null;
+        skipExplodeRefitRef.current = true;
+        explodeShownRef.current = to;
+        setExplodeShown(to);
+      }
+    };
+    explodeTweenRef.current = { raf: requestAnimationFrame(tick) };
+  };
   useGround(sceneRef, props.background);
   // Geometry is shared by every instance of the same part@version (the winder
   // has 43 nodes over 20 versions); the cache lives for one load pass.
@@ -2595,6 +2737,7 @@ export function PartsPreview(props: {
 
     return () => {
       dead = true;
+      stopExplodeTween();
       handle.dispose();
       sceneRef.current = null;
     };
@@ -2606,9 +2749,10 @@ export function PartsPreview(props: {
   // around it was the same mistake in another shape. Refitting per step means
   // dragging the slider never pushes a part out of frame — the trade is that the
   // camera pulls back as the parts spread, which reads as "the model stays put
-  // and opens up".
+  // and opens up". The 爆炸 toggle tweens the fraction AND the camera together
+  // (startExplodeTween); a slider drag frames directly.
   useEffect(() => {
-    const f = explode ? explodePct / 100 : 0;
+    const f = explodeShown / 100;
     for (const rec of partsRef.current) {
       // Two declared rotations can grow with the slider: the part's own twist
       // (bayonet: rotate, then pull) and a service pose another part needs
@@ -2639,21 +2783,21 @@ export function PartsPreview(props: {
       if (low < floorZ) rec.mesh.position.z += floorZ - low;
     }
     if (!ready) return;
-    if (!explode) {
+    // The toggle tween owns the camera while it runs (and hands over at its
+    // final pose); a slider drag drops the tween and frames directly below.
+    if (explodeTweenRef.current) return;
+    if (skipExplodeRefitRef.current) {
+      skipExplodeRefitRef.current = false;
+      return;
+    }
+    if (f <= 1e-9) {
       const view = baseViewRef.current;
       if (view) sceneRef.current?.frame(view.center, view.radius, true);
       return;
     }
-    const box = new THREE.Box3();
-    for (const rec of partsRef.current) {
-      box.union(rec.box.clone().translate(rec.dir.clone().multiplyScalar(rec.span * f)));
-    }
-    // Packing margin: the exploded union is the wrapper; a little padding keeps
-    // the outermost moved box off the viewport edge at every slider value.
-    const view = baseViewRef.current;
-    box.expandByScalar(Math.max((view?.radius ?? 20) * 0.10, 1.5));
+    const box = explodedBoxAt(f);
     sceneRef.current?.frameBox(box, true);
-  }, [explode, explodePct, ready]);
+  }, [explodeShown, ready]);
 
   // Visibility + highlight are separate from POSITION on purpose: hiding a part
   // must not disturb the explode of the ones left, and it must not refit the
@@ -2694,6 +2838,7 @@ export function PartsPreview(props: {
         return min;
       },
       groundZ: () => floorZRef.current,
+      explodeShown: () => explodeShownRef.current,
     };
   }, [ready, hiddenParts, isolated, highlight]);
 
@@ -2866,16 +3011,23 @@ export function PartsPreview(props: {
     },
   },
     React.createElement('input', {
-      type: 'range', min: 0, max: 100, value: explodePct,
+      type: 'range', min: 0, max: 100, value: Math.round(explodeShown),
       'aria-label': tr('playback.explodeTitle'),
       'data-explode-range': '1',
-      onChange: (e: any) => setExplodePct(Number(e.target.value)),
+      onChange: (e: any) => {
+        const next = Number(e.target.value);
+        stopExplodeTween();
+        skipExplodeRefitRef.current = false;
+        explodeShownRef.current = next;
+        setExplodePct(next);
+        setExplodeShown(next);
+      },
       style: { width: 90 },
     }),
     React.createElement('span', {
       'data-explode-pct': '1',
       style: { fontSize: 10.5, color: T.soft, minWidth: 30 },
-    }, `${explodePct}%`));
+    }, `${Math.round(explodeShown)}%`));
   const toolsRail = React.createElement(ViewportToolRail, {
     railData: { 'data-static-tools': '1' },
     onScreenshot: props.onScreenshot ? takeStaticShot : undefined,
@@ -2888,7 +3040,11 @@ export function PartsPreview(props: {
     React.createElement('button', {
       type: 'button', title: tr('playback.explodeTitle'),
       'data-explode-toggle': explode ? 'on' : 'off',
-      onClick: () => setExplode((v) => !v),
+      onClick: () => {
+        const next = !explode;
+        setExplode(next);
+        startExplodeTween(next ? explodePct : 0);
+      },
       ...prim({ variant: 'chip', size: 'sm', strip: true, on: explode }),
     }, tr('playback.explode')),
     explode && sliderPanel,
@@ -2922,8 +3078,12 @@ export function PartsPreview(props: {
       ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }
       : null),
     onReset: () => {
+      stopExplodeTween();
+      skipExplodeRefitRef.current = false;
       setExplode(false);
       setExplodePct(60);
+      explodeShownRef.current = 0;
+      setExplodeShown(0);
       setHiddenParts(new Set());
       setIsolated(null);
       setHighlight(null);
@@ -2989,6 +3149,78 @@ interface AssemblyTimeline {
   /** Present for reports with assemblyLevels: per-leaf pose drivers in timeline order. */
   leafEntries?: Map<string, HierLeafEntry[]>;
   hierarchical?: boolean;
+  /**
+   * Prelude before step 1: members attached to a host gather on the parts bench
+   * from their own cells to the host's cell, forming their rigid group in
+   * place. The group then flies to the table as one body, exactly as before.
+   * This is display staging only — it adds no validated insertion step.
+   */
+  gather?: AssemblyGather;
+}
+
+type AssemblyPose = { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number };
+
+interface AssemblyGatherEntry {
+  nodeId: string;
+  /** Root host the member gathers onto. */
+  hostId: string;
+  startPose: AssemblyPose;
+  targetPose: AssemblyPose;
+  start: number;
+  duration: number;
+}
+
+interface AssemblyGather {
+  duration: number;
+  entries: Map<string, AssemblyGatherEntry>;
+}
+
+/** The bench camera pose handed over when 装配 is clicked. */
+export interface AssemblyInitialView {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+/** The bench placard data the assembly labels need. */
+export interface AssemblyLabelSpec {
+  id: string;
+  name: string;
+  tone: BenchTone;
+  badge?: string;
+}
+
+interface AssemblyCameraTransition {
+  startPos: THREE.Vector3;
+  startTarget: THREE.Vector3;
+  endPos: THREE.Vector3;
+  endTarget: THREE.Vector3;
+  duration: number;
+}
+
+/** Base travel speed of the bench gather phase at 1× (display mm / s). */
+const ASSEMBLY_GATHER_SPEED_MM_PER_SEC = 350;
+/** Minimum/maximum per-member beat: long enough to read, short enough to follow. */
+const ASSEMBLY_GATHER_MIN_SEC = 0.18;
+const ASSEMBLY_GATHER_MAX_SEC = 0.4;
+/** A beat after every group has formed, before the first insertion step starts. */
+const ASSEMBLY_GATHER_HOLD_SEC = 0.45;
+/** Short camera glide when there is no gather prelude to hide it in. */
+const ASSEMBLY_VIEW_INTRO_SEC = 0.4;
+/** Camera glide to the assembly frame during a (now sequential) gather. */
+const ASSEMBLY_GATHER_VIEW_SEC = 2.2;
+/** Beat before that glide starts; keeps the first frames exactly on the bench view. */
+const ASSEMBLY_CAMERA_HOLD_SEC = 0.4;
+
+interface AssemblyPlacard {
+  nodeId: string;
+  rec: AssemblyRecord;
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  /** Constant bench XY offset from the part centre to its placard centre. */
+  offsetX: number;
+  offsetY: number;
+  /** Timeline unit where the part reaches its flight apex F; null = stays. */
+  hideAt: number | null;
 }
 
 interface HierLeafEntry {
@@ -3152,15 +3384,168 @@ function buildAssemblyStepTiming(
   return { timing, cursor: opts.cursor + totalLen };
 }
 
+function followerPoseFromBase(
+  recBasePos: THREE.Vector3,
+  recBaseQuat: THREE.Quaternion,
+  hostBasePos: THREE.Vector3,
+  hostBaseQuat: THREE.Quaternion,
+  hostPose: AssemblyPose,
+  baseScale: number,
+): AssemblyPose {
+  const deltaQ = hostPose.quat.clone().multiply(hostBaseQuat.clone().invert());
+  // base positions are built at baseScale; the host may be shown at a smaller
+  // scale on the bench, so the attached body's offset must shrink with it.
+  const ratio = baseScale > 1e-9 ? hostPose.scale / baseScale : 1;
+  const pos = hostPose.pos.clone().add(
+    recBasePos.clone().sub(hostBasePos).multiplyScalar(ratio).applyQuaternion(deltaQ),
+  );
+  return { pos, quat: deltaQ.multiply(recBaseQuat), scale: hostPose.scale };
+}
+
 function assemblyFollowerPose(
   rec: AssemblyRecord,
   host: AssemblyRecord,
-  hostPose: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number },
-): { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number } {
-  const deltaQ = hostPose.quat.clone().multiply(host.baseQuat.clone().invert());
-  const quat = deltaQ.clone().multiply(rec.baseQuat);
-  const pos = hostPose.pos.clone().add(rec.basePos.clone().sub(host.basePos).applyQuaternion(deltaQ));
-  return { pos, quat, scale: hostPose.scale };
+  hostPose: AssemblyPose,
+  baseScale: number,
+): AssemblyPose {
+  return followerPoseFromBase(
+    rec.basePos, rec.baseQuat, host.basePos, host.baseQuat, hostPose, baseScale,
+  );
+}
+
+/**
+ * The bench prelude for attachedTo groups.
+ *
+ * A group is a rigid body for its host's insertion step, but it must not be
+ * BORN assembled: every member starts at its own parts-bench cell and gathers
+ * onto the host's bench cell first. Only groups whose host has its own leaf
+ * step are gathered — a component's prebuilt group step or an unplayable hosted
+ * part keeps its previous still pose.
+ */
+function buildAttachedGather(opts: {
+  records: readonly AssemblyRecord[];
+  targetScale: number;
+  attached: ReadonlyMap<string, string>;
+  groundPoseOf: (id: string) => AssemblyPose | null;
+  /** Leaf insertion step order; groups gather in the same host order. */
+  leafStepOrder: readonly string[];
+}): AssemblyGather | null {
+  const byId = new Map(opts.records.map((r) => [r.nodeId, r]));
+  const groups = new Map<string, AssemblyRecord[]>();
+  for (const rec of opts.records) {
+    let driver = rec.nodeId;
+    for (let guard = 0; guard < 16 && opts.attached.get(driver); guard++) driver = opts.attached.get(driver)!;
+    const list = groups.get(driver) ?? [];
+    list.push(rec);
+    groups.set(driver, list);
+  }
+  const leafStepIds = new Set(opts.leafStepOrder);
+  const order = new Map(opts.leafStepOrder.map((id, i) => [id, i]));
+  const orderedGroups = [...groups.entries()].sort(
+    (a, b) => (order.get(a[0]) ?? 1e9) - (order.get(b[0]) ?? 1e9),
+  );
+  const entries = new Map<string, AssemblyGatherEntry>();
+  const t = Math.max(opts.targetScale, 1e-9);
+  let cursor = 0;
+  for (const [driverId, members] of orderedGroups) {
+    const host = byId.get(driverId);
+    if (!host || members.length <= 1) continue;
+    // Only a group whose host is itself an animated leaf step can gather at
+    // its own bench cell; a component-level rigid step is already assembled.
+    if (!leafStepIds.has(driverId)) continue;
+    const hostGround = opts.groundPoseOf(driverId);
+    if (!hostGround) continue;
+    const hostBase = new THREE.Matrix4().compose(
+      host.basePos, host.baseQuat, new THREE.Vector3(t, t, t),
+    );
+    const hostBaseInv = hostBase.clone().invert();
+    const hostGroundMat = new THREE.Matrix4().compose(
+      hostGround.pos, hostGround.quat, new THREE.Vector3(hostGround.scale, hostGround.scale, hostGround.scale),
+    );
+    for (const rec of members) {
+      if (rec.nodeId === driverId) continue;
+      const startPose = opts.groundPoseOf(rec.nodeId);
+      if (!startPose) continue;
+      const memberBase = new THREE.Matrix4().compose(
+        rec.basePos, rec.baseQuat, new THREE.Vector3(t, t, t),
+      );
+      const target = new THREE.Matrix4().multiplyMatrices(
+        hostGroundMat, new THREE.Matrix4().multiplyMatrices(hostBaseInv, memberBase),
+      );
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const scl = new THREE.Vector3();
+      target.decompose(pos, quat, scl);
+      const targetPose: AssemblyPose = { pos, quat, scale: scl.x };
+      const from = assemblyPoseCenter(rec.localCenter, startPose);
+      const to = assemblyPoseCenter(rec.localCenter, targetPose);
+      const dist = from.distanceTo(to);
+      if (dist <= 1e-6) continue;
+      // `duration` is in TIMELINE UNITS (display mm at the base 500 mm/s), not
+      // seconds: divide by the gather speed to get seconds, then multiply by
+      // the base speed. Without the second factor a 3-second formation became
+      // 3 display mm ≈ 6 ms and the whole prelude was a single frame.
+      const duration = Math.min(
+        Math.max(
+          (dist / ASSEMBLY_GATHER_SPEED_MM_PER_SEC) * ASSEMBLY_SPEED_MM_PER_SEC,
+          ASSEMBLY_GATHER_MIN_SEC * ASSEMBLY_SPEED_MM_PER_SEC,
+        ),
+        ASSEMBLY_GATHER_MAX_SEC * ASSEMBLY_SPEED_MM_PER_SEC,
+      );
+      // One member at a time, in host-step order then manifest order. This is
+      // display staging only: the check has no per-member path to order.
+      entries.set(rec.nodeId, {
+        nodeId: rec.nodeId,
+        hostId: driverId,
+        startPose,
+        targetPose,
+        start: cursor,
+        duration,
+      });
+      cursor += duration;
+    }
+  }
+  if (entries.size === 0) return null;
+  // Hold after the last group lets the viewer read the formed assemblies
+  // before step 1 starts moving them to the assembly table.
+  const duration = cursor + ASSEMBLY_GATHER_HOLD_SEC * ASSEMBLY_SPEED_MM_PER_SEC;
+  return { duration, entries };
+}
+
+/** Pose of a gathering member at `position`, or null once its gather is over. */
+function gatherPoseAt(
+  rec: AssemblyRecord,
+  entry: AssemblyGatherEntry,
+  position: number,
+): AssemblyPose | null {
+  if (entry.duration <= 1e-9) return null;
+  if (position >= entry.start + entry.duration) return null;
+  if (position < entry.start) return entry.startPose;
+  const u = clamp01((position - entry.start) / entry.duration);
+  const from = assemblyPoseCenter(rec.localCenter, entry.startPose);
+  const to = assemblyPoseCenter(rec.localCenter, entry.targetPose);
+  const center = from.lerp(to, u);
+  const quat = entry.startPose.quat.clone().slerp(entry.targetPose.quat, u);
+  const scale = entry.startPose.scale + (entry.targetPose.scale - entry.startPose.scale) * u;
+  return assemblyPoseFromCenter(rec.localCenter, center, quat, scale);
+}
+
+/** Override only the members still in their gather phase; step logic owns the rest. */
+function applyGatherOverrides(
+  records: readonly AssemblyRecord[],
+  gather: AssemblyGather | undefined,
+  position: number,
+): void {
+  if (!gather) return;
+  for (const rec of records) {
+    const entry = gather.entries.get(rec.nodeId);
+    if (!entry) continue;
+    const pose = gatherPoseAt(rec, entry, position);
+    if (!pose) continue;
+    rec.mesh.position.copy(pose.pos);
+    rec.mesh.quaternion.copy(pose.quat);
+    rec.mesh.scale.setScalar(pose.scale);
+  }
 }
 
 interface StationGridShape {
@@ -3385,6 +3770,12 @@ function buildHierarchyAnimation(opts: {
   const workspaceBox = tableBox(mainTable);
   workspaceBox.union(rootLayout.box);
   for (const info of infos) workspaceBox.union(info.stationBox);
+
+  // Every leaf's own bench cell (root cells above the main table, component
+  // cells below their local table) — the start of the attached-group gather.
+  const startCells = new Map<string, { x: number; y: number }>();
+  for (const info of infos) for (const [id, cell] of info.cells) startCells.set(id, cell);
+  for (const [id, cell] of rootLayout.cells) startCells.set(id, cell);
 
   const tables: THREE.Group[] = [];
   const addTable = (table: BenchTable, label: string): THREE.Group => {
@@ -3632,6 +4023,34 @@ function buildHierarchyAnimation(opts: {
     unavailable: unavailableAll,
     issues: rootPlan.issues,
   };
+  // Attached groups inside a component gather on that component's local bench
+  // before their host's leaf step. Groups whose only step is the component's
+  // whole-body move stay prebuilt, as before.
+  const gather = buildAttachedGather({
+    records: records.filter((r) => r.mesh.visible),
+    targetScale,
+    attached: opts.attached,
+    groundPoseOf: (id) => {
+      const cell = startCells.get(id);
+      const rec = byId.get(id);
+      if (!cell || !rec) return null;
+      const rawCenter = rec.rawBox.getCenter(new THREE.Vector3());
+      return {
+        pos: new THREE.Vector3(cell.x - rawCenter.x * s, cell.y - rawCenter.y * s, -rec.rawBox.min.z * s),
+        quat: new THREE.Quaternion(),
+        scale: s,
+      };
+    },
+    leafStepOrder: timings.filter((t): t is AssemblyStepTiming => Boolean(t)).map((t) => t.nodeId),
+  });
+  if (gather) {
+    for (const tm of timings) {
+      if (!tm) continue;
+      tm.start += gather.duration;
+      tm.end += gather.duration;
+    }
+    cursor += gather.duration;
+  }
   const timeline: AssemblyTimeline = {
     steps: timings,
     total: cursor,
@@ -3639,6 +4058,7 @@ function buildHierarchyAnimation(opts: {
     targetScale,
     leafEntries,
     hierarchical: true,
+    ...(gather ? { gather } : {}),
   };
 
   const frame = new THREE.Box3();
@@ -3649,6 +4069,14 @@ function buildHierarchyAnimation(opts: {
     frame.union(workspaceBox);
     frame.union(rootDisplayBox);
     for (const info of infos) frame.union(info.box.clone().translate(info.shift));
+  }
+  if (gather) {
+    for (const entry of gather.entries.values()) {
+      const rec = byId.get(entry.nodeId);
+      if (!rec) continue;
+      frame.union(assemblyBoxAtPose(rec.rawBox, entry.startPose));
+      frame.union(assemblyBoxAtPose(rec.rawBox, entry.targetPose));
+    }
   }
   for (let i = 0; i < timings.length; i++) {
     const timing = timings[i];
@@ -3680,6 +4108,8 @@ function buildHierarchyAnimation(opts: {
  */
 export function AssemblyPlaybackView(props: {
   parts: PartSpec[];
+  /** Bench placards; the assembly view follows them and hides them at F. */
+  labels?: AssemblyLabelSpec[];
   /** Display names for assembly component levels (keyed by manifest node id). */
   levelNames?: Record<string, string>;
   /** Latest assembly-check run id (report carries insertions + assemblySequence). */
@@ -3691,6 +4121,12 @@ export function AssemblyPlaybackView(props: {
   autoPlay?: boolean;
   /** The contract bench's table layout: the parts' ground start positions. */
   ground?: BenchGroundLayout | null;
+  /**
+   * Bench camera pose at the 装配 click. The first frame must be the same view
+   * (the parts are already on that ground); the camera then eases to the
+   * assembly frame before step 1. Used once per mount.
+   */
+  initialView?: AssemblyInitialView | null;
   /** Caption/filename for the screenshot chip. */
   shotLabel?: string;
   onScreenshot?: ShotStateCallback;
@@ -3716,6 +4152,7 @@ export function AssemblyPlaybackView(props: {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneHandle | null>(null);
   const recordsRef = useRef<AssemblyRecord[]>([]);
+  const labelsRef = useRef<AssemblyPlacard[]>([]);
   const planRef = useRef<AssemblyPlan | null>(null);
   const attachedRef = useRef<Map<string, string>>(new Map());
   /** Per-step timing (display-mm timeline), built with the scene. */
@@ -3733,11 +4170,17 @@ export function AssemblyPlaybackView(props: {
   // Every part starts on the bench table; its own step flies it up, inserts it
   // and seats it. `startedRef` makes the automatic playback fire once per mount.
   const startedRef = useRef(false);
+  const pendingInitialViewRef = useRef<AssemblyInitialView | null>(props.initialView ?? null);
+  const usedInitialViewRef = useRef(false);
+  const cameraTransitionRef = useRef<AssemblyCameraTransition | null>(null);
+  const cameraUserMovedRef = useRef(false);
   const posRef = useRef(0);
   posRef.current = pos;
   useGround(sceneRef, props.background);
 
   const partsKey = props.parts.map((p) => `${p.nodeId ?? p.name}:${p.url}`).join('|');
+  const labelsKey = (props.labels ?? [])
+    .map((l) => `${l.id}:${l.name}:${l.tone}:${l.badge ?? ''}`).join('|');
   const total = plan?.steps.length ?? 0;
 
   // 1) the latest assembly-check report (the only artifact holding paths + order)
@@ -3769,12 +4212,103 @@ export function AssemblyPlaybackView(props: {
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount || !report) return;
-    const handle = createScene(mount, props.background);
+    const handle = createScene(mount, props.background, { lockTopView: true });
     if (!handle) { setErr(tr('playback.webgl')); return; }
     sceneRef.current = handle;
+    // Use the bench camera only for the FIRST scene build of this mount. A later
+    // scope change (continuous / root / component) must refit to its own frame.
+    const useInitialView = Boolean(pendingInitialViewRef.current && !usedInitialViewRef.current);
+    cameraTransitionRef.current = null;
+    cameraUserMovedRef.current = false;
+    const onCameraStart = () => { cameraUserMovedRef.current = true; };
+    handle.controls.addEventListener('start', onCameraStart);
+    const applyInitialCamera = (viewDuration: number): void => {
+      if (!useInitialView || !pendingInitialViewRef.current) return;
+      const initial = pendingInitialViewRef.current;
+      const endPos = handle.camera.position.clone();
+      const endTarget = handle.controls.target.clone();
+      const startPos = new THREE.Vector3(...initial.position);
+      const startTarget = new THREE.Vector3(...initial.target);
+      handle.camera.up.set(0, 1, 0);
+      handle.camera.position.copy(startPos);
+      handle.controls.target.copy(startTarget);
+      handle.camera.lookAt(startTarget);
+      handle.controls.update();
+      cameraTransitionRef.current = {
+        startPos, startTarget, endPos, endTarget, duration: Math.max(viewDuration, 1e-6),
+      };
+      usedInitialViewRef.current = true;
+    };
     const attached = new Map<string, string>();
     for (const p of props.parts) if (p.attachedTo) attached.set(p.nodeId ?? p.name, p.attachedTo);
     attachedRef.current = attached;
+    /**
+     * Curved-bench labels for the assembly demo. The bench placard (name, state
+     * bar, count) is reproduced at the exact bench spot so the click is
+     * continuous; each label then follows its part on the ground plane and
+     * disappears when that part reaches its flight apex F (the far point before
+     * approach/insertion). Parts with no insertion step keep their label.
+     */
+    const makePlacards = (records: readonly AssemblyRecord[], timeline: AssemblyTimeline): void => {
+      for (const old of labelsRef.current) {
+        old.mesh.removeFromParent();
+        old.material.map?.dispose();
+        old.material.dispose();
+        old.mesh.geometry.dispose();
+      }
+      labelsRef.current = [];
+      const specs = props.labels;
+      const cells = new Map((props.ground?.cells ?? []).map((c) => [c.id, c]));
+      if (!specs || specs.length === 0 || cells.size === 0) return;
+      const byId = new Map(records.map((r) => [r.nodeId, r]));
+      const hideAt = new Map<string, number>();
+      if (timeline.hierarchical && timeline.leafEntries) {
+        for (const [id, entries] of timeline.leafEntries) {
+          let t = -Infinity;
+          for (const en of entries) t = Math.max(t, en.timing.start + en.timing.flyLen);
+          if (Number.isFinite(t) && t > 0) hideAt.set(id, t);
+        }
+      } else {
+        for (const timing of timeline.steps) {
+          if (!timing) continue;
+          for (const rec of records) {
+            let d = rec.nodeId;
+            for (let guard = 0; guard < 16 && attached.get(d); guard++) d = attached.get(d)!;
+            if (d !== timing.nodeId) continue;
+            const t = timing.start + timing.flyLen;
+            const prev = hideAt.get(rec.nodeId);
+            if (prev === undefined || t > prev) hideAt.set(rec.nodeId, t);
+          }
+        }
+      }
+      for (const spec of specs) {
+        const rec = byId.get(spec.id);
+        const cell = cells.get(spec.id);
+        if (!rec || !cell) continue;
+        // In a scoped (component/root) hierarchy view a part outside the current
+        // timeline is not part of this assembly reading; its bench label would
+        // be a stray. Flat reports keep labels for unplayed parts on purpose.
+        if (timeline.hierarchical && !hideAt.has(spec.id)) continue;
+        const w = cell.plateW ?? PLACARD_W;
+        const h = cell.plateH ?? PLACARD_H;
+        const plateX = cell.plateX ?? cell.x;
+        const plateY = cell.plateY ?? cell.y;
+        const material = new THREE.MeshBasicMaterial({
+          map: placardTexture({ name: spec.name, tone: spec.tone, badge: spec.badge }),
+          transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
+        });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+        mesh.rotation.set(0, 0, 0);
+        mesh.renderOrder = 2;
+        mesh.position.set(plateX, plateY, PLACARD_LIFT);
+        handle.scene.add(mesh);
+        labelsRef.current.push({
+          nodeId: spec.id, rec, mesh, material,
+          offsetX: plateX - cell.x, offsetY: plateY - cell.y,
+          hideAt: hideAt.get(spec.id) ?? null,
+        });
+      }
+    };
     let dead = false;
     let tableGroup: THREE.Group | null = null;
     let hierarchyTables: THREE.Group[] = [];
@@ -3885,7 +4419,22 @@ export function AssemblyPlaybackView(props: {
           floorZRef.current = 0;
           planRef.current = built.plan;
           setPlan(built.plan);
+          let viewDuration = 0;
+          if (useInitialView) {
+            const intro = ASSEMBLY_VIEW_INTRO_SEC * ASSEMBLY_SPEED_MM_PER_SEC;
+            if (built.timeline.gather) viewDuration = Math.min(built.timeline.gather.duration, ASSEMBLY_GATHER_VIEW_SEC * ASSEMBLY_SPEED_MM_PER_SEC);
+            else {
+              viewDuration = intro;
+              for (const tm of built.timeline.steps) {
+                if (!tm) continue;
+                tm.start += intro;
+                tm.end += intro;
+              }
+              built.timeline.total += intro;
+            }
+          }
           timelineRef.current = built.timeline;
+          makePlacards(records, built.timeline);
           setTimelineTotal(built.timeline.total);
           setHierarchyMeta(built.meta);
           const site = built.groundBounds;
@@ -3897,6 +4446,7 @@ export function AssemblyPlaybackView(props: {
           };
           handle.setBounds(built.frame, { ground: { ...site, padding: pad } });
           handle.frameBox(built.frame, true);
+          applyInitialCamera(viewDuration);
           setReady((v) => v + 1);
           return;
         }
@@ -3992,7 +4542,46 @@ export function AssemblyPlaybackView(props: {
         cursor += totalLen;
         return timing;
       });
-      timelineRef.current = { steps: timings, total: cursor, benchScale: s, targetScale };
+      // Every attachedTo group starts with its members still at their own bench
+      // cells and gathers onto the host in place before the first step. The
+      // group then keeps its old rigid flight to the assembly table.
+      const gather = buildAttachedGather({
+        records,
+        targetScale,
+        attached,
+        groundPoseOf: (id) => {
+          const g = groundStarts.get(id);
+          return g ? { pos: g.pos, quat: g.quat, scale: g.scale } : null;
+        },
+        leafStepOrder: timings.filter((t): t is AssemblyStepTiming => Boolean(t)).map((t) => t.nodeId),
+      });
+      if (gather) {
+        for (const t of timings) {
+          if (!t) continue;
+          t.start += gather.duration;
+          t.end += gather.duration;
+        }
+        cursor += gather.duration;
+      }
+      let viewDuration = 0;
+      if (useInitialView) {
+        const intro = ASSEMBLY_VIEW_INTRO_SEC * ASSEMBLY_SPEED_MM_PER_SEC;
+        if (gather) viewDuration = Math.min(gather.duration, ASSEMBLY_GATHER_VIEW_SEC * ASSEMBLY_SPEED_MM_PER_SEC);
+        else {
+          viewDuration = intro;
+          for (const t of timings) {
+            if (!t) continue;
+            t.start += intro;
+            t.end += intro;
+          }
+          cursor += intro;
+        }
+      }
+      timelineRef.current = {
+        steps: timings, total: cursor, benchScale: s, targetScale,
+        ...(gather ? { gather } : {}),
+      };
+      makePlacards(records, timelineRef.current);
       setTimelineTotal(cursor);
 
       if (table) {
@@ -4026,8 +4615,16 @@ export function AssemblyPlaybackView(props: {
           frame.union(assemblyBoxAtPose(host.rawBox, hp));
           for (const member of followers.get(host.nodeId) ?? []) {
             if (member === host) continue;
-            frame.union(assemblyBoxAtPose(member.rawBox, assemblyFollowerPose(member, host, hp)));
+            frame.union(assemblyBoxAtPose(member.rawBox, assemblyFollowerPose(member, host, hp, targetScale)));
           }
+        }
+      }
+      if (gather) {
+        for (const entry of gather.entries.values()) {
+          const rec = byNode.get(entry.nodeId);
+          if (!rec) continue;
+          frame.union(assemblyBoxAtPose(rec.rawBox, entry.startPose));
+          frame.union(assemblyBoxAtPose(rec.rawBox, entry.targetPose));
         }
       }
       if (table) {
@@ -4057,6 +4654,7 @@ export function AssemblyPlaybackView(props: {
         handle.setBounds(frame);
       }
       handle.frameBox(frame, true);
+      applyInitialCamera(viewDuration);
       setReady((v) => v + 1);
     })();
 
@@ -4065,17 +4663,63 @@ export function AssemblyPlaybackView(props: {
       if (tableGroup) { disposeAssemblyTable(tableGroup); tableGroup = null; }
       for (const g of hierarchyTables) disposeAssemblyTable(g);
       hierarchyTables = [];
+      handle.controls.removeEventListener('start', onCameraStart);
+      cameraTransitionRef.current = null;
+      for (const l of labelsRef.current) {
+        l.mesh.removeFromParent();
+        l.material.map?.dispose();
+        l.material.dispose();
+        l.mesh.geometry.dispose();
+      }
+      labelsRef.current = [];
       handle.dispose();
       sceneRef.current = null;
       recordsRef.current = [];
     };
-  }, [report, partsKey, hierMode]);
+  }, [report, partsKey, hierMode, labelsKey]);
+
+  const updatePlacards = (position: number): void => {
+    const fade = 0.12 * ASSEMBLY_SPEED_MM_PER_SEC;
+    for (const l of labelsRef.current) {
+      const center = l.rec.localCenter.clone()
+        .multiply(l.rec.mesh.scale)
+        .applyQuaternion(l.rec.mesh.quaternion)
+        .add(l.rec.mesh.position);
+      l.mesh.position.set(center.x + l.offsetX, center.y + l.offsetY, PLACARD_LIFT);
+      if (l.hideAt === null) {
+        l.mesh.visible = true;
+        l.material.opacity = 1;
+        continue;
+      }
+      const remain = l.hideAt - position;
+      if (remain <= 1e-9) {
+        l.mesh.visible = false;
+      } else {
+        l.mesh.visible = true;
+        l.material.opacity = remain < fade ? Math.max(0, remain / fade) : 1;
+      }
+    }
+  };
 
   const applyPose = (position: number) => {
     const cur = planRef.current;
     const timeline = timelineRef.current;
     const records = recordsRef.current;
     if (!cur || !timeline || records.length === 0) return;
+    // Ease the camera from the bench view to the assembly frame during the
+    // opening prelude. The parts are already at the bench; only the view settles.
+    const trans = cameraTransitionRef.current;
+    const scene = sceneRef.current;
+    if (trans && scene && !cameraUserMovedRef.current) {
+      const hold = ASSEMBLY_CAMERA_HOLD_SEC * ASSEMBLY_SPEED_MM_PER_SEC;
+      const u = trans.duration > 1e-9 ? clamp01(Math.max(0, position - hold) / trans.duration) : 1;
+      const e = u * u * (3 - 2 * u);
+      scene.camera.up.set(0, 1, 0);
+      scene.camera.position.lerpVectors(trans.startPos, trans.endPos, e);
+      scene.controls.target.lerpVectors(trans.startTarget, trans.endTarget, e);
+      scene.camera.lookAt(scene.controls.target);
+      scene.controls.update();
+    }
     if (timeline.hierarchical && timeline.leafEntries) {
       const scale = timeline.targetScale;
       for (const rec of records) {
@@ -4095,15 +4739,17 @@ export function AssemblyPlaybackView(props: {
         const timing = entry.timing;
         const local = Math.max(0, Math.min(position - timing.start, timing.end - timing.start));
         const driverPose = poseAtStepLocal(entry.driver, timing, local);
-        const deltaQ = driverPose.quat.clone().multiply(entry.driver.baseQuat.clone().invert());
-        const quat = deltaQ.clone().multiply(entry.memberBaseQuat);
-        const pos = driverPose.pos.clone().add(
-          entry.memberBasePos.clone().sub(entry.driver.basePos).applyQuaternion(deltaQ),
+        const follower = followerPoseFromBase(
+          entry.memberBasePos, entry.memberBaseQuat,
+          entry.driver.basePos, entry.driver.baseQuat,
+          driverPose, timeline.targetScale,
         );
-        rec.mesh.position.copy(pos);
-        rec.mesh.quaternion.copy(quat);
-        rec.mesh.scale.setScalar(driverPose.scale);
+        rec.mesh.position.copy(follower.pos);
+        rec.mesh.quaternion.copy(follower.quat);
+        rec.mesh.scale.setScalar(follower.scale);
       }
+      applyGatherOverrides(records, timeline.gather, position);
+      updatePlacards(position);
       return;
     }
     const byId = new Map(records.map((r) => [r.nodeId, r]));
@@ -4131,12 +4777,13 @@ export function AssemblyPlaybackView(props: {
         rec.mesh.quaternion.copy(hostPose.quat);
         rec.mesh.scale.setScalar(hostPose.scale);
       } else {
-        const follower = assemblyFollowerPose(rec, host, hostPose);
+        const follower = assemblyFollowerPose(rec, host, hostPose, scale);
         rec.mesh.position.copy(follower.pos);
         rec.mesh.quaternion.copy(follower.quat);
         rec.mesh.scale.setScalar(follower.scale);
       }
     }
+    applyGatherOverrides(records, timeline.gather, position);
     // Floor guard, applied per rigid group (driver + its attached members). A
     // validated path can enter from below the tabletop; the display shows the
     // part sliding along the tabletop instead of piercing it, and the data row
@@ -4158,6 +4805,7 @@ export function AssemblyPlaybackView(props: {
         for (const rec of g.recs) rec.mesh.position.z += dz;
       }
     }
+    updatePlacards(position);
   };
 
   useEffect(() => {
@@ -4216,6 +4864,9 @@ export function AssemblyPlaybackView(props: {
     if (!mount) return;
     mount.__assembly = {
       steps: () => (planRef.current?.steps ?? []).map((s) => s.nodeId),
+      attached: () => [...attachedRef.current.entries()],
+      parts: () => recordsRef.current.map((r) => r.nodeId),
+      groundCells: () => (props.ground?.cells ?? []).map((c) => c.id),
       positions: () => recordsRef.current.map((r) => ({
         id: r.nodeId, pos: r.mesh.position.toArray(), scale: r.mesh.scale.x,
       })),
@@ -4235,8 +4886,19 @@ export function AssemblyPlaybackView(props: {
           steps: tl.steps.map((tm) => (tm ? {
             start: tm.start, end: tm.end, flyLen: tm.flyLen, leadLen: tm.leadLen, insertLen: tm.insertLen,
           } : null)),
+          gather: tl.gather ? {
+            duration: tl.gather.duration,
+            entries: [...tl.gather.entries.values()].map((e) => ({
+              id: e.nodeId, hostId: e.hostId, start: e.start, duration: e.duration,
+              startPos: e.startPose.pos.toArray(), targetPos: e.targetPose.pos.toArray(),
+            })),
+          } : null,
         };
       },
+      labels: () => labelsRef.current.map((l) => ({
+        id: l.nodeId, visible: l.mesh.visible, opacity: l.material.opacity,
+        pos: l.mesh.position.toArray(), hideAt: l.hideAt,
+      })),
       floorZ: () => floorZRef.current,
       table: () => tableSpecRef.current,
       clipped: () => clipStepsRef.current,
@@ -4280,14 +4942,16 @@ export function AssemblyPlaybackView(props: {
     const tl = timelineRef.current;
     if (!tl) return;
     setPos((p) => {
+      const jumps: number[] = [];
+      if (tl.gather) for (const e of tl.gather.entries.values()) jumps.push(e.start);
+      for (const tm of tl.steps) if (tm) jumps.push(tm.start);
+      jumps.sort((a, b) => a - b);
       if (delta > 0) {
-        const next = tl.steps.find((tm) => tm && tm.start > p + 1e-6);
-        return next ? next.start : tl.total;
+        const next = jumps.find((t) => t > p + 1e-6);
+        return next !== undefined ? next : tl.total;
       }
       let prev = 0;
-      for (const tm of tl.steps) {
-        if (tm && tm.start < p - 1e-6) prev = tm.start;
-      }
+      for (const t of jumps) if (t < p - 1e-6) prev = t;
       return prev;
     });
   };
@@ -4374,6 +5038,19 @@ export function AssemblyPlaybackView(props: {
   });
   const tl = timelineRef.current;
   const done = total > 0 && timelineTotal > 0 && pos >= timelineTotal - 1e-6;
+  const gatherList = tl?.gather
+    ? [...tl.gather.entries.values()].sort((a, b) => a.start - b.start)
+    : [];
+  const gathering = Boolean(tl?.gather && pos < tl.gather.duration - 1e-9);
+  let gatherIdx = -1;
+  if (gathering) {
+    for (let i = gatherList.length - 1; i >= 0; i--) {
+      if (pos >= gatherList[i]!.start - 1e-9) { gatherIdx = i; break; }
+    }
+    if (gatherIdx < 0 && gatherList.length > 0) gatherIdx = 0;
+  }
+  const gatherHold = gathering && gatherList.length > 0
+    && pos >= gatherList[gatherList.length - 1]!.start + gatherList[gatherList.length - 1]!.duration - 1e-9;
   let activeIdx = -1;
   if (total > 0 && tl) {
     if (done) activeIdx = total - 1;
@@ -4391,18 +5068,28 @@ export function AssemblyPlaybackView(props: {
     if ((m.groupCount ?? 1) > 1) return tr('ui.assembly.groupStepName', { name: rawName, count: m.groupCount ?? 1 });
     return rawName;
   };
-  const stepText = done
-    ? tr('ui.assembly.done', { total })
-    : active && activeMeta
-      ? tr('ui.assembly.stepLevel', {
-          level: activeMeta.levelLabel,
-          step: activeMeta.levelStep,
-          total: activeMeta.levelTotal,
-          name: stepDisplayName(activeMeta, activeMeta.name),
-        })
-      : active
-        ? tr('ui.assembly.stepLabel', { step: activeIdx + 1, total, name: nameOf(active.nodeId) })
-        : '';
+  const gatherActive = gatherIdx >= 0 ? gatherList[gatherIdx] : undefined;
+  const stepText = gathering
+    ? gatherHold
+      ? tr('ui.assembly.gatherDone', { total: gatherList.length })
+      : gatherActive
+        ? tr('ui.assembly.gatherStepLabel', {
+            step: gatherIdx + 1, total: gatherList.length,
+            name: nameOf(gatherActive.nodeId), host: nameOf(gatherActive.hostId),
+          })
+        : tr('ui.assembly.gathering', { count: gatherList.length })
+    : done
+      ? tr('ui.assembly.done', { total })
+      : active && activeMeta
+        ? tr('ui.assembly.stepLevel', {
+            level: activeMeta.levelLabel,
+            step: activeMeta.levelStep,
+            total: activeMeta.levelTotal,
+            name: stepDisplayName(activeMeta, activeMeta.name),
+          })
+        : active
+          ? tr('ui.assembly.stepLabel', { step: activeIdx + 1, total, name: nameOf(active.nodeId) })
+          : '';
   const activeSource = activeMeta?.source ?? plan?.source;
   const sourceText = plan
     ? tr(activeSource === 'declared' ? 'ui.assembly.sourceDeclared'
@@ -4417,11 +5104,14 @@ export function AssemblyPlaybackView(props: {
   const facts = React.createElement('div', {
     'data-assembly-data': '1',
     style: {
-      display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 11,
+      display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 6, fontSize: 11,
       color: T.soft, lineHeight: '16px', minHeight: 16,
     },
   },
-    stepText && React.createElement('span', { style: { fontWeight: 600, color: T.ink, flex: 'none' } }, stepText),
+    stepText && React.createElement('span', {
+      ...(gathering ? { 'data-assembly-gather': '1' } : {}),
+      style: { fontWeight: 600, color: T.ink, flex: 'none' },
+    }, stepText),
     active && React.createElement('span', { style: { flex: 'none' } }, motionText(active.motion)),
     tl && React.createElement('span', { 'data-assembly-target-scale': '1', style: { color: T.muted, flex: 'none' } },
       tr('ui.assembly.targetScale', { scale: targetScale.toFixed(2) })),
@@ -4430,9 +5120,14 @@ export function AssemblyPlaybackView(props: {
       ...(activeMeta ? { 'data-assembly-level': activeMeta.levelId } : {}),
       style: { color: T.muted, flex: 'none' },
     }, sourceText),
+    gathering && gatherList.length > 0 && React.createElement('span', {
+      'data-assembly-gather-note': '1',
+      title: tr('ui.assembly.gatherNoteTitle'),
+      style: { color: T.muted, flex: 'none' },
+    }, tr('ui.assembly.gatherNote')),
     plan && activeSource === 'legacy' && React.createElement('span', {
       'data-assembly-legacy': '1',
-      style: { color: T.warnInk, fontWeight: 600, flex: '1 1 100%' },
+      style: { color: T.warnInk, fontWeight: 600, flex: 'none' },
     }, tr('ui.assembly.legacyNotice')),
     unavailable > 0 && React.createElement('span', { style: { color: T.muted, flex: 'none' } },
       tr('ui.assembly.unavailable', { count: unavailable })),
@@ -4443,7 +5138,7 @@ export function AssemblyPlaybackView(props: {
         ? React.createElement('span', { 'data-assembly-floor-clip': '1', style: { color: T.warnInk, flex: 'none' } },
             tr('ui.assembly.floorClipCount', { count: clipCount }))
         : null,
-    issues.length > 0 && React.createElement('span', { style: { color: T.warnInk, flex: '1 1 100%' } },
+    issues.length > 0 && React.createElement('span', { style: { color: T.warnInk, flex: 'none' } },
       tr('ui.assembly.issues', { issues: issues.join('；') })),
     load && React.createElement('span', { style: { color: T.muted, flex: 'none' } },
       tr('playback.loadingParts', { done: load.done, total: load.total })),
@@ -4512,30 +5207,48 @@ export function AssemblyPlaybackView(props: {
         style: { width: '100%' },
       })),
     React.createElement('span', {
-      key: 'count', 'data-assembly-count': `${activeIdx + 1}/${total}`,
+      key: 'count',
+      'data-assembly-count': gatherIdx >= 0 ? `G${gatherIdx + 1}/${gatherList.length}` : `${activeIdx + 1}/${total}`,
       style: { flex: 'none', fontSize: 10, color: T.soft, fontVariantNumeric: 'tabular-nums' },
-    }, `${done ? total : Math.max(0, activeIdx + 1)}/${total}`),
+    }, gatherIdx >= 0
+      ? tr('ui.assembly.gatherCount', { step: gatherIdx + 1, total: gatherList.length })
+      : `${done ? total : Math.max(0, activeIdx + 1)}/${total}`),
     // Always rendered (disabled before the plan arrives): the bar keeps its
     // height while the report loads, so the viewport is never resized under a
     // running animation and the data row cannot slip under a stale canvas.
     React.createElement('select', {
       key: 'step', 'data-assembly-step-select': '1',
-      value: total > 0 && activeIdx >= 0 ? activeIdx : 0,
+      value: gatherIdx >= 0 ? `g:${gatherIdx}` : total > 0 && activeIdx >= 0 ? activeIdx : 0,
       disabled: locked,
       title: tr('ui.assembly.stepSelect'),
       onChange: (e: any) => {
         setPlaying(false);
-        const tm = timelineRef.current?.steps[Number(e.target.value)];
+        const value = String(e.target.value);
+        if (value.startsWith('g:')) {
+          const entry = gatherList[Number(value.slice(2))];
+          setPos(entry ? entry.start : 0);
+          return;
+        }
+        const tm = timelineRef.current?.steps[Number(value)];
         setPos(tm ? tm.start : 0);
       },
-      style: { fontSize: 11, padding: '2px 4px', flex: '0 0 150px', width: 150, minWidth: 0 },
-    }, ...(total > 0
-      ? [...Array(total).keys()].map((i) => React.createElement('option', { key: i, value: i },
-          (() => {
-            const m = hierarchyMeta[i];
-            if (m) return `${i + 1}. ${m.levelLabel} · ${m.levelStep}/${m.levelTotal} · ${stepDisplayName(m, m.name)}`;
-            return `${i + 1}. ${nameOf(plan!.steps[i]!.nodeId)}`;
-          })()))
+      style: { fontSize: 11, padding: '2px 4px', flex: '0 0 230px', width: 230, minWidth: 0 },
+    }, ...(total > 0 || gatherList.length > 0
+      ? [
+          ...gatherList.map((entry, i) => React.createElement('option', { key: `g${i}`, value: `g:${i}` },
+            tr('ui.assembly.gatherStepLabel', {
+              step: i + 1, total: gatherList.length,
+              name: nameOf(entry.nodeId), host: nameOf(entry.hostId),
+            }))),
+          ...(total > 0
+            ? [...Array(total).keys()].map((i) => React.createElement('option', { key: i, value: i },
+                (() => {
+                  const m = hierarchyMeta[i];
+                  if (m) return `${i + 1}. ${m.levelLabel} · ${m.levelStep}/${m.levelTotal} · ${stepDisplayName(m, m.name)}`;
+                  return `${i + 1}. ${nameOf(plan!.steps[i]!.nodeId)}`;
+                })()))
+            : []),
+        ]
       : [React.createElement('option', { key: 'empty', value: 0 }, '—')])),
     React.createElement('select', {
       key: 'speed', value: speed, title: tr('playback.speed'),
@@ -4710,7 +5423,8 @@ export function AssemblyPlaybackView(props: {
       ? { camera: sceneRef.current.camera, focus: sceneRef.current.controls.target }
       : null),
     onReset: () => sceneRef.current?.refit(),
-    onLook: (view) => sceneRef.current?.look(view),
+    hideViewMenu: true,
+    barFixedHeight: ASSEMBLY_BAR_HEIGHT_PX,
     railExtra: React.createElement(React.Fragment, null, stepsChip, partsChip),
     overlay: React.createElement('div', {
       'data-region-id': 'viewport.assembly',

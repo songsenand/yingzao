@@ -269,9 +269,13 @@ export function ViewportOverlay(props: {
           fill: ink.color, fillOpacity: 0.16,
           stroke: ink.color, strokeWidth: 1.2, strokeLinejoin: 'round',
           opacity: 0,
-          // The cube IS the control: only a face that can be seen can be clicked.
-          style: { cursor: 'pointer', pointerEvents: 'auto' },
-          onClick: () => props.onLook?.(face.key),
+          // The cube IS the control only when the caller allows a lookup; a
+          // view-locked viewport keeps the cube as an orientation indicator.
+          style: {
+            cursor: props.onLook ? 'pointer' : 'default',
+            pointerEvents: props.onLook ? 'auto' : 'none',
+          },
+          onClick: props.onLook ? () => props.onLook?.(face.key) : undefined,
         })),
         ...CUBE_FACES.map((face) => React.createElement('text', {
           key: `t${face.key}`,

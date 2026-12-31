@@ -16,7 +16,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { runSubject } = await import('../src/shared/labels.ts');
+const { runSubject, runOptionLabel, clipLabel, RUN_OPTION_MAX_CHARS } = await import('../src/shared/labels.ts');
 const { buildProducts } = await import('../src/host/products.ts');
 
 let failures = 0;
@@ -51,6 +51,28 @@ check(
 check(
   runSubject('motion', ['a', '  ', 'b'], []) === '机构运动 · a + b',
   'blank names are not parts',
+);
+
+// ---- the replay <select>: long titles must not size the popup ---------------
+check(clipLabel('abcdef', 4) === 'abc…', 'clipLabel cuts at the limit and marks it');
+check(clipLabel('弯臂 + 调焦滑座', 100) === '弯臂 + 调焦滑座', 'clipLabel leaves a fitting line alone');
+const longTitle = `机构运动 · ${Array.from({ length: 40 }, (_, i) => `part_${i}`).join(' + ')}`;
+const longOption = runOptionLabel('r323', longTitle, '整机 12/12');
+check(
+  Array.from(longOption).length <= RUN_OPTION_MAX_CHARS,
+  'a long run option stays within the character limit',
+  String(Array.from(longOption).length),
+);
+check(
+  longOption.startsWith('r323 · 机构运动 · ') && longOption.endsWith(' · 整机 12/12'),
+  'the clipped option keeps the run id, kind and coverage',
+  longOption,
+);
+check(
+  runOptionLabel('r001', '机构运动 · a + b', '功能 1/2')
+    === 'r001 · 机构运动 · a + b · 功能 1/2',
+  'a short option is not touched',
+  runOptionLabel('r001', '机构运动 · a + b', '功能 1/2'),
 );
 
 // ---- end to end over a real corpus ------------------------------------------

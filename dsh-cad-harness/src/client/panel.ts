@@ -22,7 +22,7 @@ import { fraction, readBodyWithProgress, type Progress } from './stream-progress
 import { sharedMeshCache } from './mesh-cache';
 import { createFreeOrbit, type FreeOrbitControls } from './free-orbit';
 import { measureNormalThickness } from './thickness';
-import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, type PartSpec, type PlaybackExportApi } from './playback';
+import { MotionPlaybackView, FluidPlaybackView, StaticPartsView, PartsPreview, AssemblyPlaybackView, RunKeyframeStrip, ASSEMBLY_BAR_HEIGHT_PX, type PartSpec, type PlaybackExportApi } from './playback';
 import { partShotCaption, runShotCaption, type ShotFrame, type ShotStateFacts } from './shot-caption';
 import { captureViewPose } from './view-pose-capture';
 import { compactSectionPlane, compactViewPose, normalizedSectionPlane, renderAssemblyCall, renderViewCall, type SectionPlaneFacts, type ViewPose } from '../shared/view-pose';
@@ -81,7 +81,7 @@ import { captureStamp, downloadCanvasPng } from './capture';
 // The kind labels are ONE source (`shared/labels.ts`): the host authors titles
 // from them, the panel renders rows from them. A second copy here is how the
 // two drift.
-import { RUN_KIND_LABEL } from '../shared/labels';
+import { RUN_KIND_LABEL, runOptionLabel } from '../shared/labels';
 
 const ANN_COLORS = [...ANN_PALETTE];
 
@@ -1075,6 +1075,11 @@ export function CadPanel(props?: {
   const benchGroundRef = useRef<BenchGroundLayout | null>(null);
   /** The 契约和装配 view's 装配 mode (the parts-on-ground bench is the other mode). */
   const [contractAssembly, setContractAssembly] = useState(false);
+  /** Camera pose captured at the 装配 click so the player starts in the same view. */
+  const assemblyInitialViewRef = useRef<{
+    position: [number, number, number];
+    target: [number, number, number];
+  } | null>(null);
   const [fluidBusy, setFluidBusy] = useState(false);
   /**
    * N15: the fluid job being watched — `{id, done, total}` while it runs. A 161 s
@@ -4917,7 +4922,13 @@ export function CadPanel(props?: {
    * so the 3D reading of the contract cannot diverge between the two doors.
    */
   const benchStage = (r: RunProduct, b: NonNullable<typeof bench>, rep: any) =>
-    React.createElement(React.Fragment, { key: `bench-stage-${r.id}` },
+    React.createElement('div', {
+      key: `bench-stage-${r.id}`,
+      style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' },
+    },
+      React.createElement('div', {
+        style: { position: 'relative', flex: '1 1 auto', minHeight: 0, overflow: 'hidden' },
+      },
         React.createElement(ContractBench, {
           key: `bench-${r.id}`,
           parts: b.views,
@@ -4939,7 +4950,12 @@ export function CadPanel(props?: {
           // run's own page keeps the plain placard bench. It is a viewport
           // control, so it follows what the stage shows, not which reading tab
           // is open below it.
-          onAssembly: kind === 'machine' && machineView === 'contract' ? () => setContractAssembly(true) : undefined,
+          onAssembly: kind === 'machine' && machineView === 'contract'
+            ? (view) => {
+                assemblyInitialViewRef.current = view;
+                setContractAssembly(true);
+              }
+            : undefined,
           onGroundLayout: (layout: BenchGroundLayout) => { benchGroundRef.current = layout; },
         }),
       benchSel &&
@@ -4993,6 +5009,16 @@ export function CadPanel(props?: {
             ...(b.parts.find((x) => x.id === benchSel)?.warnings ?? []).map((w, i) => React.createElement('div', { key: `w${i}`, style: { color: T.warn } }, w)),
           );
         })(),
+      ),
+      kind === 'machine' && machineView === 'contract' && contractRun && React.createElement('div', {
+        'data-bench-bar-reserve': '1',
+        style: {
+          flex: `0 0 ${ASSEMBLY_BAR_HEIGHT_PX}px`,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          borderTop: `1px solid ${T.border}`, background: T.stage,
+          color: T.muted, fontSize: 11,
+        },
+      }, tr('ui.assembly.benchHint')),
     );
 
   useEffect(() => { setBenchSel(null); }, [run?.id, contractRun?.id]);
@@ -5814,13 +5840,14 @@ export function CadPanel(props?: {
   // sits at the very top, so the rail starts below it.
   const staleBanner = Boolean(version && latestVersionId && version.id !== latestVersionId);
   /**
-   * A playback run owns a function bar below the 3D canvas. The bar is a real
-   * region inside the stage, so the stage must be tall enough to hold
-   * `viewport + bar`; otherwise the bar would shrink the viewport again. Taking
-   * the height from the details area (which scrolls) keeps the canvas at ~416px
-   * even at 380/320px, instead of the 109/85px the old caption produced.
+   * A playback run needs a viewport floor so its 3D canvas never collapses at
+   * narrow docks. The contract bench is included because clicking 装配 must not
+   * resize the viewport under the parts: the assembly player's fixed-height
+   * transport bar sits BELOW the canvas, and the bench reserves the same band
+   * with a hint, so both canvases have the same box. Taking the floor from the
+   * details area (which scrolls) keeps the canvas readable even at 380/320px.
    */
-  const playbackRun = Boolean(contractAssemblyVisible || (stageRun && stageRun.hasGeometry
+  const playbackRun = Boolean(contractAssemblyVisible || contractBenchVisible || (stageRun && stageRun.hasGeometry
     && ['motion', 'physics', 'fluid', 'assembly'].includes(stageRun.kind)));
   const viewportStyle: React.CSSProperties = {
     ...S.stage,
@@ -6682,8 +6709,13 @@ export function CadPanel(props?: {
         },
       },
         React.createElement('option', { value: '' }, tr('ui.replay.selectPlaceholder')),
-        ...machineSimRuns.map((r) => React.createElement('option', { key: r.id, value: r.id },
-          `${r.id} · ${runTitle(r)} · ${coverageLabel(r)}`)),
+        // The popup is sized by its LONGEST option, so the label is bounded:
+        // id first, coverage last, the part list clipped (the full line rides
+        // in the option's tooltip).
+        ...machineSimRuns.map((r) => React.createElement('option', {
+          key: r.id, value: r.id,
+          title: `${r.id} · ${runTitle(r)} · ${coverageLabel(r)}`,
+        }, runOptionLabel(r.id, runTitle(r), coverageLabel(r)))),
       )
     : null;
 
@@ -7084,6 +7116,7 @@ export function CadPanel(props?: {
         key: `assembly-${contractRuns[0]?.id ?? 'none'}`,
         runId: contractRuns[0]?.id ?? null,
         parts: machineSpecs,
+        labels: bench?.views,
         levelNames: machineLevelNames,
         background: bg.hex,
         backgroundId: bgChoice,
@@ -7092,9 +7125,11 @@ export function CadPanel(props?: {
           if (id) saveBackgroundId(id); else clearBackgroundId();
         },
         // The demo starts from the bench table and plays through the checked
-        // assembly order when you click 装配.
+        // assembly order when you click 装配. `initialView` is the bench camera
+        // at the click, so the first frame is the same view (no cut).
         autoPlay: true,
         ground: benchGroundRef.current,
+        initialView: assemblyInitialViewRef.current,
         shotLabel: runShotCaption(contractRuns[0]!, t('ui.machine.assembly')),
         onScreenshot: (canvas: HTMLCanvasElement, label: string, frame?: ShotFrame, state?: ShotStateFacts) =>
           handleShot(canvas, label, undefined, frame, state),

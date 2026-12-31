@@ -93,6 +93,8 @@
   `viewport-actions.ts` / i18n 取；视图不再自造 `playback.saveShot` 之类的重复 key。
 - 右 rail：`视图` / `背景` / 可选的 `零件` / 其它 chip 共用 `ViewportRightRail`。零件视口的
   投影、地面、网格、折边线也在这一个菜单里；播放 / 整机 / 装配只呈现它们支持的部分。
+  例外：契约和装配是固定顶视，`ViewportRightRail` 传 `hideView` 去掉 `视图` chip，只留 `背景` /
+  `零件`；相机 `noRotate` 且左右键都映射到 PAN，不可旋转；视图立方体只作朝向指示。
 - 左侧 rail：`ViewportToolRail` 渲染共同的 capture pair，然后才是视图自己的工具。
 
 ## 6. 展开形态与受控层
@@ -258,6 +260,13 @@
   时间轴位置；不编造报告里没有的步骤。
 - **旧报告**：没有 `assemblyLevels` / 行级 `levelId` 时继续按 root 平面回退播放，并在数据行用
   `data-assembly-legacy` 显著提示“旧报告回退；重跑检查可获得组件内装配”，不提供伪层级。
+- **顶视锁定**：契约零件台与装配演示固定顶视（方向 +Z、up +Y），左右键只能平移、不能旋转，
+  右键菜单被控制器屏蔽；右侧去掉 `视图` chip，view cube 不可点。铭牌与装配台文字 yaw 为 0，
+  在顶视下正向；`data-bench-assembly` 在零件台布局就绪前禁用。
+- **原地起播**：从零件台点 `装配` 时交出当前相机，装配视图第一帧沿用同一相机与同一画布尺寸
+  （零件台也用 playback 的视口地板；装配控制条 `barFixedHeight` 放在画布下方，零件台底部
+  `data-bench-bar-reserve` 预留同高提示条，所以两边画布等高），随后在保持 0.4s 后、最多 2.2s 内
+  缓动到完整装配取景；两个方向都不允许进入/退出装配时改变视口尺寸。
 - **验收**：`accept-ui-assembly-hierarchy.mjs`（生成 root + engine/stand 夹具，验证 `4 组 / 7 件`、
   展开组、连续 8 步、组件内部 2 步、整机 4 步、步骤树折叠，以及连续总装终点回到整机就位）；
   既有 `machine-contract` 在旧语料 r031 上验证分组/平面回退不回归。
@@ -296,7 +305,7 @@
 | `viewport.cube-scale` | 视图立方体与比例尺 | 子区域 | 3D 画面 | — | 条件显示（有活动场景时） | 相机朝向/标准视图与比例尺读数 | 相机、场景焦点 | 内容 | 绝对定位，不占布局 |
 | `viewport.feedback` | 反馈行 | 子区域 | 视口 | — | 始终（固定槽） | 当前模式提示/操作反馈与未读审核条 | 模式状态、review 队列 | 内容 | 固定 25px |
 | `viewport.playback.data` | 回放数据条 | 子区域 | 3D 画面 | — | 条件显示（当前 run 可回放时） | 回放摘要与关键数字 | run facts / report | 无 | 内容高度，保留最小 20px 槽位 |
-| `viewport.playback.bar` | 回放功能条 | 子区域 | 3D 画面 | — | 条件显示（当前 run 可回放时） | 回放传输/时间轴、关键帧、速度与设置 | trajectory、当前时间、keyframes | 内容 | 内容高度、自动换行；不挤压画布 |
+| `viewport.playback.bar` | 回放功能条 | 子区域 | 3D 画面 | — | 条件显示（当前 run 可回放时） | 回放传输/时间轴、关键帧、速度与设置 | trajectory、当前时间、keyframes | 内容 | 默认在画布下方、内容高度自动换行；装配视图用 `barFixedHeight` 固定高度、两行 nowrap 横向滚动，零件台预留同高条 |
 | `viewport.stale-banner` | 过期版本提示条 | 子区域 | 3D 画面 | — | 条件显示（当前版本非最新） | 提示旧版并提供回到最新 | 当前版本、最新版本 | 内容（回到最新是选择动作） | 覆盖视口顶部，不占布局 |
 | `viewport.compare` | 对比嵌窗 | 子区域 | 3D 画面 | — | 条件显示（对比开启） | 对照版本图例与嵌窗 | ghost 版本、对比状态 | 无 | 绝对定位，不占布局 |
 | `viewport.analysis` | 分析面板 | 子区域 | 3D 画面 | 分析 chip | 按需打开（视口内显式面板） | 曲线与关键帧，跟随当前时间 | trajectory、run report、当前时间 | 内容（跳转时间轴） | 贴视口底边居中，绝对定位，不占布局 |

@@ -22,6 +22,8 @@ const DIRS = [
 ] as const;
 
 export function ViewportRightRail(props: {
+  /** Omit the 视图 chip (a view-locked floor plan: contract bench / assembly). */
+  hideView?: boolean;
   backgroundId?: string | null;
   onPickBackground?: (id: string | null) => void;
   onLook?: (view: StandardView | AxisSnap) => void;
@@ -55,7 +57,7 @@ export function ViewportRightRail(props: {
       pointerEvents: 'none',
     },
   },
-    React.createElement('div', { ref: viewPanelRef, style: { position: 'relative', pointerEvents: 'auto' } },
+    !props.hideView && React.createElement('div', { ref: viewPanelRef, style: { position: 'relative', pointerEvents: 'auto' } },
       React.createElement('button', {
         ...prim({ variant: 'chip', size: 'xs', on: viewOpen }),
         type: 'button',
