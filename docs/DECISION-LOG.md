@@ -11600,3 +11600,22 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 2026-12-31 至 2027-01-01 与用户的讨论及确认：用户明确要“所有外购需用户允许、优先从曾选零件中选”，并把目标降级为参考菜单；用户接受“核心保存用户记忆与决定，库存插件保存库存事实”的边界，并确认落盘。现有约定：`$DSH_HOME/cad/` 是插件跨项目的用户数据根；项目数据在 `cad-data/`；标准件目录是 nominal 候选而非采购承诺；项目文档已明确不做量产 BOM、多用户和权限。详细方案见 [`docs/dev/PURCHASE-REFERENCE-PLAN.md`](dev/PURCHASE-REFERENCE-PLAN.md)。
 
 **影响：** 新增维护者方案文档与索引；后续实现涉及项目外侧边文件、项目内许可文件、BOM/交付审计和用户文档。`DESIGN.md` 在实现时同步当前设计，本轮不改；不新增数据库或库存插件接口。实现粗估 5–8 人日（不含管理 UI、搜索 UI、第三方适配）。
+
+## 2027-01-01：外购许可由 Agent 代记；工具入口放 cad_deliver
+
+**触发条件：** 第 1 条（用户明确接受 Agent 代记许可）＋第 4 条（工具入口、skill 与未来库存插件边界）。
+
+**要解决的问题：** 本条目补充上一条第 4 点的许可记录机制，不改变“决定由用户作出”的语义。参考菜单和项目许可必须被 Agent 使用，但用户级 JSON 在 `$DSH_HOME` 下，不能只靠手工编辑；如果开第十个工具面，会增加发现和 token 成本。同时，“用户许可”若由 Agent 自行决定，平台无法证明用户真的确认过。需要明确入口、skill 写法和接受的风险。
+
+**决策内容：**
+
+1. **不新增第十个工具面**；在 `cad_deliver` 增加一个 action `purchase`，子操作为 `menu` / `pending` / `approve` / `reject`。不放进 `cad_assembly`（许可不是契约）或 `cad_part`（不是几何操作），也不新增 `cad_purchase` 面。工具面将从 60 个 op 变为 61 个。
+2. **v1 由 Agent 代记许可**：Agent 在用户明确确认后调用 `approve`，按用户许可记录；平台不验证用户手势或身份。Agent 不得在用户未确认时自行批准，也不能把库存/`assumed` 当作许可。这是用户明确接受的风险；若出现误批、越权或责任争议，再增加面板/确认手势，不改已有许可记录的语义。
+3. **不新增 skill**；实现 action 后再写规则：短规则进 `skills/cad-toolbox/SKILL.md`，长解释新增 `docs/llm/purchasing.md`（按现有中英对照与索引约定），`docs/llm/library.md` 补“目录不是采购许可”。实现前不写 skill，避免指向不存在的 action。
+4. 库存插件未来用自己的工具面和 skill；核心的 `purchase` action 不变成库存查询接口，v1 不定义 provider API。
+
+**理由：** 采购许可是交付政策，放在已有的 `cad_deliver` 面最贴近 `present` / `defer` / `invite` 这类用户决定；一个 5–8 人日功能不值得新增一个 surface。用户接受 v1 的 Agent 代记，换取最小实现和可接受的信任模型；这个风险可回退——后续加确认手势即可，不改许可的语义和存储。
+
+**依据：** 用户 2027-01-01 明确表示“靠 Agent 代记可以接受，如果后续确实出了问题，再修改”；据此采用 Agent 代记。工具入口与 skill 延后方案按此前讨论采用：不新增工具面、实现 action 后再写 skill。方案见 [`docs/dev/PURCHASE-REFERENCE-PLAN.md`](dev/PURCHASE-REFERENCE-PLAN.md) §10。
+
+**影响：** 方案 §3.2/§6/§9–§13 已补工具与 skill 决定；实现时涉及 `cad_deliver` 工具面、`TOOL-SURFACE-V1.json`、toolbox skill、`docs/llm/purchasing.md`、token 预算与验收。本轮仅文档，没有实现 action，没有新增 surface 或 skill。

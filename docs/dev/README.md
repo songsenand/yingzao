@@ -29,7 +29,7 @@
 | [FLUID-ROADMAP-2026-12-08.md](FLUID-ROADMAP-2026-12-08.md) | **流体仿真路线报告（2026-12-08 定稿）**：托底 vs 产品的分割、判定/措辞、G0a/G0b/G1/G2 分层、native/XLB/OpenFOAM/BEM 分工、M0–M4 里程碑与验收 | 做 F6/F7/G1、写流体工具/报告前 |
 | [PROJECT-PLAN.md](PROJECT-PLAN.md) | 项目执行计划（讨论稿）：确认方案→拆分 work item→分步实施→subagent 并行；G1/G3 的设计与入口选择 | 做 G1/G3 前 |
 | [REVERT-PLAN.md](REVERT-PLAN.md) | **零件回退方案**（已实现 2026-12-03）：语义=旧几何的新版本+原子改契约；6 条硬拒绝；失败语义；只记日志；P1 一零件一版本不变量；测试与合并门 | 实现/评审回退前 |
-| [PURCHASE-REFERENCE-PLAN.md](PURCHASE-REFERENCE-PLAN.md) | **外购件参考菜单与采购许可方案**（2027-01-01 定，未实现）：用户级历史菜单、项目级许可、`$DSH_HOME` 位置、非库存边界、未来库存插件只读接口 | 做外购件许可/参考菜单前 |
+| [PURCHASE-REFERENCE-PLAN.md](PURCHASE-REFERENCE-PLAN.md) | **外购件参考菜单与采购许可方案**（2027-01-01 定，未实现）：用户级历史菜单、项目级许可、`$DSH_HOME` 位置、非库存边界、未来库存插件只读接口；入口为 `cad_deliver.purchase`，许可由 Agent 代记（已接受） | 做外购件许可/参考菜单前 |
 | [ATTENTION.md](ATTENTION.md) | **注意力管理方案**（已实现 2026-12-04）：人与 agent 的注意力分工、生命周期（按记录状态失效）、两个面（状态条 / 待关注分区）、存储与实施切片 | 做 U27 前 |
 | [RETURN-VOLUME-AUDIT-2026-11-30.md](RETURN-VOLUME-AUDIT-2026-11-30.md) | P0 返回体积审计：5 个 CAD 会话、48 个 op 的字符/重读加权排序与 P2 候选顺序 | 做 C2/C3 前 |
 | [PLUGIN-GAP-2026-11-26.md](../PLUGIN-GAP-2026-11-26.md) | 插件能力快照：51 条（16 有/7 部分/28 无）、最该补的 10 条 | 排 UI/装配/人的动作优先级前 |
