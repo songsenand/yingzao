@@ -7,7 +7,7 @@
 //
 //   node scripts/accept-bom-csv.mjs
 
-import { bomFileName, bomGaps, BOM_HEADER, buildBomCsv, csvCell, processCell } from '../src/client/bom-csv.ts';
+import { bomFileName, bomGaps, BOM_HEADER, buildBomCsv, csvCell, processCell, purchaseCell } from '../src/client/bom-csv.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -18,7 +18,7 @@ const check = (ok, label, detail = '') => {
 const sample = [
   {
     part: '底座', version: 'v001', qty: 1, material: 'AL 6061, T6',
-    process: { id: 'cnc-alu', source: 'user' }, source: 'purchased', stockRef: 'STK-1001',
+    process: { id: 'cnc-alu', source: 'user' }, source: 'purchased', stockRef: 'STK-1001', purchaseApproval: 'approved',
   },
   {
     part: '压片簧', version: 'v050', qty: 2, material: '65Mn',
@@ -29,7 +29,7 @@ const sample = [
 
 console.log('BOM CSV acceptance\n');
 
-check(BOM_HEADER.join(',') === '零件名,版本,数量,材料,工艺,来源,库存编号',
+check(BOM_HEADER.join(',') === '零件名,版本,数量,材料,工艺,来源,库存编号,采购许可',
   'the columns are the ones a workshop reads, in order', BOM_HEADER.join(','));
 
 // ── escaping ────────────────────────────────────────────────────────────────
@@ -45,11 +45,11 @@ const csv = buildBomCsv(sample);
 const lines = csv.trimEnd().split('\n');
 check(lines.length === 4, 'header + one row per NODE (duplicates kept)', `${lines.length} lines`);
 check(csv.endsWith('\n'), 'the file ends with a newline');
-check(lines[1].startsWith('底座,v001,1,"AL 6061, T6",cnc-alu,purchased,STK-1001'),
+check(lines[1].startsWith('底座,v001,1,"AL 6061, T6",cnc-alu,purchased,STK-1001,已批准'),
   'a full row carries every column in order', lines[1]);
 check(lines[2].includes('sheet-metal（未确认）'),
   'an unconfirmed agent process is marked, not printed as settled', lines[2]);
-check(lines[3] === '轴承 608,,,,,,' || lines[3] === '轴承 608,,,,,,',
+check(lines[3] === '轴承 608,,,,,,,',
   'a node with nothing declared is empty cells, not invented values', lines[3]);
 
 // ── the honesty helpers ─────────────────────────────────────────────────────
@@ -58,6 +58,11 @@ check(processCell({ part: 'x', process: { id: 'fdm-pla', source: 'agent', confir
 check(processCell({ part: 'x', process: { id: 'fdm-pla', source: 'policy' } }) === 'fdm-pla',
   'a policy-approved process needs no marker');
 check(processCell({ part: 'x' }) === '', 'no process → empty cell');
+
+check(purchaseCell({ part: 'x', purchaseApproval: 'approved' }) === '已批准', 'approval cell carries the status');
+check(purchaseCell({ part: 'x', purchaseApproval: 'pending' }) === '待批准', 'pending is visible, not blank');
+check(purchaseCell({ part: 'x', purchaseApproval: 'rejected' }) === '已拒绝', 'rejection is visible');
+check(purchaseCell({ part: 'x' }) === '', 'non-purchased/undefined status stays empty');
 
 const gaps = bomGaps(sample);
 check(gaps.rows === 3, 'gaps count rows', String(gaps.rows));
@@ -94,10 +99,10 @@ check(bomFileName(null, new Date('2026-11-27T00:00:00Z')) === 'bom_BOM_2026-11-2
     return cells;
   };
   const row = parseRow(lines[1]);
-  check(row.length === 7, 'a row survives a naive comma split with seven cells', `${row.length}: ${JSON.stringify(row)}`);
+  check(row.length === 8, 'a row survives a naive comma split with eight cells', `${row.length}: ${JSON.stringify(row)}`);
   check(row[3] === 'AL 6061, T6', 'the comma inside the material is preserved', row[3]);
   const allRows = lines.map(parseRow);
-  check(allRows.every((cells) => cells.length === 7), 'every row has seven cells');
+  check(allRows.every((cells) => cells.length === 8), 'every row has eight cells');
 }
 
 console.log(failures ? `\naccept-bom-csv: ${failures} FAILURE(S)` : '\naccept-bom-csv: PASS');

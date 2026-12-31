@@ -18,6 +18,7 @@ import { auditDelivery, type AuditFinding, type DeliveryAudit, type DeliveryClai
 import { verify, type VerifyResult } from './verify/index.ts';
 import { buildDeliveryPlan, type DeliveryPlan } from './deliver-plan.ts';
 import type { ProjectStores } from './project.ts';
+import { purchasePolicyAppliesToVersion } from './purchase-approvals.ts';
 
 export type ExportVerdict = 'pass' | 'difficult' | 'blocked';
 
@@ -193,6 +194,38 @@ export async function auditExport(project: ProjectStores): Promise<ExportGate> {
     notCovered: verified.report.coverage.missing,
     nextLook: NEXT_LOOK[verdict],
   };
+}
+
+/**
+ * A single-version export is not the whole-project delivery: a printed part's
+ * geometry can leave while other purchased parts still await approval. Keep the
+ * purchase policy blockers only when the version itself is a purchased node.
+ * The whole-project export keeps every blocker.
+ */
+export function withoutPurchasePolicy(gate: ExportGate): ExportGate {
+  const isPurchase = (code: string) => code.startsWith('purchase-');
+  if (!gate.findings.some((f) => isPurchase(f.code))) return gate;
+  const findings = gate.findings.filter((f) => !isPurchase(f.code));
+  const auditFindings = gate.audit.findings.filter((f) => !isPurchase(f.code));
+  const auditVerdict: DeliveryAudit['verdict'] = auditFindings.some((f) => f.severity === 'blocked')
+    ? 'excluded'
+    : auditFindings.some((f) => f.severity === 'warn') ? 'difficult' : 'not-excluded';
+  const unexplained = findings.filter((f) => f.severity === 'warn' && !f.exceptionId);
+  const verdict = unexplained.length > 0 ? 'blocked' : classifyExport(findings, auditVerdict);
+  return {
+    ...gate,
+    verdict,
+    findings,
+    unexplained,
+    audit: { ...gate.audit, verdict: auditVerdict, findings: auditFindings },
+    nextLook: NEXT_LOOK[verdict],
+  };
+}
+
+/** Export gate for one version; purchase blocks only when that version is purchased. */
+export async function auditExportForVersion(project: ProjectStores, versionId: string): Promise<ExportGate> {
+  const gate = await auditExport(project);
+  return (await purchasePolicyAppliesToVersion(project, versionId)) ? gate : withoutPurchasePolicy(gate);
 }
 
 /** `part_v012.stl` -> `part_v012_UNVERIFIED.stl`; idempotent. */

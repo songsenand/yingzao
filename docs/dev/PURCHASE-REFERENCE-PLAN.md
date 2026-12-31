@@ -1,6 +1,6 @@
 # 外购件参考菜单与采购许可方案
 
-> 状态：**方案已定，未实现**（2027-01-01）。实现前不改现有行为。
+> 状态：**已实现**（2027-01-01）。实现记录见 `DESIGN.md` §49；验收见 `dsh-cad-harness/scripts/accept-purchase-approval.mjs`。
 > 范围：用户级「参考菜单」＋项目级「采购许可」。**不做库存管理。**
 > 相关决策：[`docs/DECISION-LOG.md`](../DECISION-LOG.md) 2027-01-01「外购件管理降级为参考菜单与采购许可」「外购许可由 Agent 代记；工具入口放 cad_deliver」。
 > 工具与 skill 见 §10；Agent 代记是用户明确接受的第一版风险。
@@ -131,7 +131,7 @@
 - 单个打印件的几何导出、设计检查、渲染不受影响；包含外购件的最终交付物受影响。
 - 没有用户明确批准时不得放行。v1 的许可由 Agent 在用户明确确认后代记（不验证手势）；Agent 不得在用户未确认时批准，也不能用“以前批准过”放行。
 - 若项目没有外购件，此门为 no-op。
-- BOM/面板要显示许可状态；具体是新列、附加区还是面板字段留到实现时决定，但不能静默省略。
+- BOM CSV 已加 `采购许可` 列（已批准 / 待批准 / 已拒绝）；面板机器概览显示批准/待批准/已拒绝计数。
 
 ## 7. 未来接入第三方库存插件
 
@@ -194,17 +194,17 @@ cad_deliver({ action: "purchase", args: { op: "menu" | "pending" | "approve" | "
 
 放在 `cad_deliver` 的原因：它是交付政策门，且该面已有 `present` / `defer` / `invite` 这类用户决定；不放 `cad_assembly`（会与封存契约/几何证据混淆），不放 `cad_part`（几何身份不是采购政策）。不新增 `cad_purchase` 面：一个 5–8 人日功能不值得多一个 surface 的发现与 token 成本；未来库存插件需要时，它自己提供工具面。
 
-实现时工具契约从 60 个 op 变为 61 个，需同步 `TOOL-SURFACE-V1.json`、toolbox skill、token 预算与验收。
+工具契约已从 60 个 op 变为 61 个；`TOOL-SURFACE-V1.json`、toolbox skill、token 预算与验收已同步。
 
 **Agent 代记（v1 已接受）：** 平台不做用户手势或身份校验。Agent 在用户明确确认后调用 `approve`，按用户许可记录；Agent 不得在用户未确认时自行批准，也不得把库存或 `assumed` 当作许可。若后续出现误批、越权或责任争议，再增加面板/确认手势；不改变已有许可记录的语义。这是用户 2027-01-01 明确接受的风险。
 
-**Skill 与长文档：** 不新增第六个 skill。工具落地后再写：
+**Skill 与长文档：** 不新增第六个 skill。已按“先 action 后 skill”落地：
 
 - `skills/cad-toolbox/SKILL.md`：短规则——外购件需本项目用户许可；参考菜单只预填；不得自动批准；交付门会 blocked；
 - 新增长解释 `docs/llm/purchasing.md`（按现有中英对照与索引约定），说明参考菜单、项目许可、存储和库存插件边界；
 - `docs/llm/library.md` 补一句“目录不是采购许可”，指向该长解释。
 
-**不要在 action 实现前先写 skill**，否则 Agent 会调用不存在的 `cad_deliver.purchase`。库存插件将来有自己的工具面和 skill；本 action 不变成库存查询接口。
+实现顺序是先 action 后 skill，避免 Agent 指向不存在的工具。库存插件将来有自己的工具面和 skill；本 action 不变成库存查询接口。
 
 ## 11. 验收
 
@@ -220,7 +220,7 @@ cad_deliver({ action: "purchase", args: { op: "menu" | "pending" | "approve" | "
 - BOM 能看到待批准项，不能把未批准件显示为已批准；
 - 不出现库存数量、可用性、供应商交期字段进入核心；
 - 没有外购件时交付门 no-op；
-- 工具入口只有 `cad_deliver.purchase`，不新增 surface；`menu` / `pending` / `approve` / `reject` 可区分；未实现前不存在 `cad_deliver.purchase` 的 skill 指引。
+- 工具入口只有 `cad_deliver.purchase`，不新增 surface；`menu` / `pending` / `approve` / `reject` 可区分；skill 指引解析到已注册 action。
 
 ## 12. 明确不做
 

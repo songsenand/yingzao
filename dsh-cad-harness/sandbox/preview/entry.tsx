@@ -5351,9 +5351,9 @@ if (q.get('assert') === 'bom-csv') {
       lines.push(`${got ? 'PASS' : 'FAIL'}  clicking it produces a file`);
       const text = captured ? await (captured as Blob).text() : '';
       const rows = text.replace(/^\uFEFF/, '').trimEnd().split('\n');
-      lines.push(`${/^零件名,版本,数量,材料,工艺,来源,库存编号$/.test(rows[0] ?? '') ? 'PASS' : 'FAIL'}  the header is the seven workshop columns`);
+      lines.push(`${/^零件名,版本,数量,材料,工艺,来源,库存编号,采购许可$/.test(rows[0] ?? '') ? 'PASS' : 'FAIL'}  the header is the eight workshop columns`);
       lines.push(`${rows.length > 1 ? 'PASS' : 'FAIL'}  the sheet has ${rows.length - 1} part rows`);
-      lines.push(`${rows.slice(1).every((row) => row.split(',').length >= 7) ? 'PASS' : 'FAIL'}  every row has at least seven cells`);
+      lines.push(`${rows.slice(1).every((row) => row.split(',').length >= 8) ? 'PASS' : 'FAIL'}  every row has at least eight cells`);
       lines.push(`${/\.csv$/.test(capturedName) ? 'PASS' : 'FAIL'}  the download is named ${capturedName || '(nothing)'}`);
       lines.push(`INFO  first row: ${rows[1] ?? '(none)'}`);
       // The UTF-8 BOM is what keeps Chinese headers intact in Excel. It must be

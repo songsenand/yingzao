@@ -1,7 +1,7 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-28",
-  "revision": 18,
+  "updatedAt": "2026-12-31",
+  "revision": 19,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,
   "surfaces": {
@@ -33,6 +33,7 @@
       "plan",
       "preflight",
       "present",
+      "purchase",
       "retire"
     ],
     "cad_inspect": [
@@ -212,6 +213,10 @@
     "project_info": {
       "surface": "cad_session",
       "action": "info"
+    },
+    "purchase_approval": {
+      "surface": "cad_deliver",
+      "action": "purchase"
     },
     "python_runtime": {
       "surface": "cad_python",

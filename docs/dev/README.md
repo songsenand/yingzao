@@ -18,7 +18,7 @@
 | [DEBT-AUDIT-2026-12-01.md](DEBT-AUDIT-2026-12-01.md) | 半拉子工程横查：未接线、停在半路、门禁失效、状态漂移与处置顺序 | 判断「这块是不是烂尾」/ 排清理前 |
 | [ACCEPT-ENTRY-AUDIT-2026-12-02.md](ACCEPT-ENTRY-AUDIT-2026-12-02.md) | 没有入口的 accept 脚本：逐个跑通/失败/需环境的分类与接线建议 | 决定哪些接线、哪些归档前 |
 | [ASSESSMENT-2026-10-28.md](ASSESSMENT-2026-10-28.md) | 能力评估：玩具→准生产的证据、缺口与路线图 | 排优先级/看现状 |
-| [TEST-COVERAGE-2026-11-16.md](TEST-COVERAGE-2026-11-16.md) | 工具单元测试覆盖率实测：9 surface/39 op（当时口径；当前 57 op）、172 个 accept 脚本、src 行 89.0% / 函数 83.0% | 补测试/判断工具面质量 |
+| [TEST-COVERAGE-2026-11-16.md](TEST-COVERAGE-2026-11-16.md) | 工具单元测试覆盖率实测：9 surface/39 op（当时口径；当前 61 op）、当时 172 个 accept 脚本、src 行 89.0% / 函数 83.0% | 补测试/判断工具面质量 |
 | [DSH-MATRIX.md](DSH-MATRIX.md) | 本地 DSH 版本矩阵：26 个 in-range 版本的实测表、T0–T2 断言与复现 | 判断支持范围/加版本前 |
 | [PLAN-2026-11-26.md](../PLAN-2026-11-26.md) | 2026-11-26 新提三项（流体管外/视口/大项目规划）的证据、已修项与出口 | 做 F1/F2/U10/U11/G1/G2 前 |
 | [FLUID-OPEN-BOUNDARY-DESIGN.md](FLUID-OPEN-BOUNDARY-DESIGN.md) | **开放边界设计稿（G0-6a）**：四次试错的失败模式分解、NEE+质量修正的推荐组合、六步实现顺序与闸门判据 | 做外流 / 判 IBB 前 |
@@ -29,7 +29,7 @@
 | [FLUID-ROADMAP-2026-12-08.md](FLUID-ROADMAP-2026-12-08.md) | **流体仿真路线报告（2026-12-08 定稿）**：托底 vs 产品的分割、判定/措辞、G0a/G0b/G1/G2 分层、native/XLB/OpenFOAM/BEM 分工、M0–M4 里程碑与验收 | 做 F6/F7/G1、写流体工具/报告前 |
 | [PROJECT-PLAN.md](PROJECT-PLAN.md) | 项目执行计划（讨论稿）：确认方案→拆分 work item→分步实施→subagent 并行；G1/G3 的设计与入口选择 | 做 G1/G3 前 |
 | [REVERT-PLAN.md](REVERT-PLAN.md) | **零件回退方案**（已实现 2026-12-03）：语义=旧几何的新版本+原子改契约；6 条硬拒绝；失败语义；只记日志；P1 一零件一版本不变量；测试与合并门 | 实现/评审回退前 |
-| [PURCHASE-REFERENCE-PLAN.md](PURCHASE-REFERENCE-PLAN.md) | **外购件参考菜单与采购许可方案**（2027-01-01 定，未实现）：用户级历史菜单、项目级许可、`$DSH_HOME` 位置、非库存边界、未来库存插件只读接口；入口为 `cad_deliver.purchase`，许可由 Agent 代记（已接受） | 做外购件许可/参考菜单前 |
+| [PURCHASE-REFERENCE-PLAN.md](PURCHASE-REFERENCE-PLAN.md) | **外购件参考菜单与采购许可方案**（2027-01-01 定，已实现）：用户级历史菜单、项目级许可、`$DSH_HOME` 位置、非库存边界、未来库存插件只读接口；入口为 `cad_deliver.purchase`，许可由 Agent 代记（已接受） | 做外购件许可/参考菜单前 |
 | [ATTENTION.md](ATTENTION.md) | **注意力管理方案**（已实现 2026-12-04）：人与 agent 的注意力分工、生命周期（按记录状态失效）、两个面（状态条 / 待关注分区）、存储与实施切片 | 做 U27 前 |
 | [RETURN-VOLUME-AUDIT-2026-11-30.md](RETURN-VOLUME-AUDIT-2026-11-30.md) | P0 返回体积审计：5 个 CAD 会话、48 个 op 的字符/重读加权排序与 P2 候选顺序 | 做 C2/C3 前 |
 | [PLUGIN-GAP-2026-11-26.md](../PLUGIN-GAP-2026-11-26.md) | 插件能力快照：51 条（16 有/7 部分/28 无）、最该补的 10 条 | 排 UI/装配/人的动作优先级前 |
@@ -73,7 +73,7 @@
 
 ## 文档门禁
 
-`npm run accept:docs-consistency` 把文档和机器真值对齐：工具表逐项等于 `TOOL-SURFACE-V1.json`（9 surface / 57 op）、
+`npm run accept:docs-consistency` 把文档和机器真值对齐：工具表逐项等于 `TOOL-SURFACE-V1.json`（9 surface / 61 op）、
 版本串等于 `package.json`、HARNESS 中英双语覆盖 §6.2/§11.18/§11.19、安装路径、环境变量、门禁数字、
 6 个 2026-11-25 新增 action 的长解释入口，以及本地 Markdown 链接。它已接入 `accept` 与 `accept:preview`；
 新增/删除 action 或改版本号时，先跑它。

@@ -6,7 +6,7 @@
 
 ## 调用面（2026-11-16 起）
 
-生产会话只暴露 **9 个 surface / 60 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
+生产会话只暴露 **9 个 surface / 61 个 op**。调用格式是 `cad_<surface>({ action: "<op>", args: { … } })`；本文档统一用这个写法。旧工具名（如 `generate_part`、`check_assembly`）只是内部 op 名，直接调用会报 `unknown tool`。
 
 | surface | actions |
 |---|---|
@@ -18,7 +18,7 @@
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `section` · `slice` · `assembly` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `purchase` · `present` · `defer` · `invite` · `evidence` |
 
 `catalog` / `help` 是每个 surface 自带的两个只读 action：`catalog` 列 op，`help` 给旧参数。`cad_session({ action: "help" })` 不带 `op` 会返回全部 9 个 surface 的紧凑索引（必需字段、可运行 example、process catalog id、shipped profile id 与常见陷阱）；先查它，再查单个 `help`，不要读插件源码来学调用形状。
 
@@ -52,6 +52,7 @@
 | `processes.md` | 工艺目录：`allowed` 决策空间 vs `support` 评估器；planned/partial 的分级与 handoff | 已有 |
 | `modeling.md` | 导入格式/单位、merge/genus、OpenSCAD 度数/radian、twist、参考图 | 已有 |
 | `library.md` | 99 个标准件目录、fit/visual、BOSL2/弹簧 seed 的区分、`cad_part` (`library`) 的 list/get/import 调用 | 已有 |
+| `purchasing.md` | 外购件参考菜单与项目采购许可：不是库存，历史不是本项目许可；交付门与未来库存插件的边界 | 已有 |
 | `delivery.md` | 交付纪律全文：claim、证据、覆盖、代表件 | 已有 |
 | `conventions.md` | mm/z-up、datum、manifest、judge/scan/both、run | 已有 |
 | `traps.md` | 长解释型陷阱（rack pitch、pivot、lattice units…） | 已有 |

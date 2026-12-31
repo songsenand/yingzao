@@ -5,7 +5,7 @@
 > 长解释参考；短规则在 `skills/cad-toolbox/SKILL.md`。
 
 **99 个预生成标准件（14 families）随包分发，通过 `cad_part` 的 `library` op 访问。**
-当前生产调用面是 9 个 surface / 60 个 op。
+当前生产调用面是 9 个 surface / 61 个 op。
 它不是 BOSL2，也不是装配清单里弹簧的 `standardId` seed。
 
 ## 三个不同的东西
@@ -73,6 +73,8 @@ cad_part({ action: "library", args: { op: "import", specId: "iso4762.M5x16", lod
 
 `assembly.json` 的 `stockRef` 仍是自由文本，不是目录解析器；`elastic.standardId` 只认弹簧 seed。
 目录的 `libraryRef` 是版本的稳定身份（`specId + lod + catalogVersion`；新 import 默认 `fit`，显式选择才记 `visual`），路径会随安装位置变化，不要拿路径当身份。
+
+目录不是采购许可：外购件需要项目级用户许可，见 [`purchasing.md`](purchasing.md)。
 
 ## 还没做
 

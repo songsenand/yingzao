@@ -70,7 +70,7 @@ Yingzao closes the loop **generate → verify → iterate → deliver**:
 - **Generate**: the agent writes parametric code (OpenSCAD or CadQuery) and compiles it into immutable versions.
 - **Verify**: dimensions, volume, wall thickness, clearance, interference, motion stroke and fluid trends are numbers from the engine, not the language model "eyeballing" it.
 - **Iterate**: every version can be browsed, pinned and compared; old versions and old runs are never overwritten.
-- **Deliver**: export a single version, or the whole project (every part STL + assembly manifest + notes); a whole-machine STL can also be merged from assembly poses.
+- **Deliver**: export a single version, or the whole project (every part STL + assembly manifest + notes); a whole-machine STL can also be merged from assembly poses. Purchased parts need this project's user approval; history is only a reference menu.
 
 It is not aimed at the chat-box demo of "draw me a part". The **multimodal LLM** reads and writes SCAD/Python, looks at renders and decides the next step; the **DSH plugin** provides CAD tools, immutable versions, numerical verification and the delivery gate. It does not pursue fully automatic modelling: repeated generation and checking go to the agent, design judgement stays with you.
 

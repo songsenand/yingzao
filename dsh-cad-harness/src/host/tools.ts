@@ -28,6 +28,7 @@ import { withFileLock } from './file-lock.ts';
 import { defaultLibraryPartName, libraryDatums, libraryRoot, librarySpecDetail, libraryVisualModelPath, listLibrarySpecs, readLibraryCatalog, resolveLibraryModel, type LibraryRef } from './library.ts';
 import { displayStlPath, libraryVisualStlPath, versionModelStlPath } from './display-geometry.ts';
 import { persistDeliveryAudit } from './delivery-audit.ts';
+import { loadPurchaseContext, purchaseByNode, purchaseCommand, purchaseCounts } from './purchase-approvals.ts';
 import { assemblyFrameDir, renderAssemblyViews } from './assembly-render.ts';
 import { applyAffine, formatSnapFitChecks, loadPartWorld, partWorldAffine, rotateVec, type InterfaceCheckResult } from './assembly-check.ts';
 // `Json` gives an interface the index signature the output schema's free-form objects
@@ -81,7 +82,7 @@ import { deliveryRevision, writeDeliveryReceipt } from './delivery-state.ts';
 import { buildDeliveryPlan } from './deliver-plan.ts';
 import { exportVersionBytes, VersionExportError } from './version-export.ts';
 import {
-  annotateDownloadName, auditExport, buildExportManifest, buildUnverifiedReadme, newExportId, writeExportRecord,
+  annotateDownloadName, auditExport, auditExportForVersion, buildExportManifest, buildUnverifiedReadme, newExportId, writeExportRecord,
 } from './export-gate.ts';
 import { withDeadline } from './deadline.ts';
 import { loadVerifyProject } from './verify/project.ts';
@@ -11304,6 +11305,90 @@ export function registerCadTools(
     trim: trimDeliveryAudit,
   });
 
+  // --- purchase: user-level reference menu + project-level purchase approvals ---
+  //
+  // This is a policy gate, not geometry evidence: it never runs a check, never
+  // changes a version or contract revision, and does not make geometry runs stale.
+  // The standard-parts catalogue says what geometry exists; it does not say the
+  // user already approved buying it. Every project still needs its own approval.
+  registerTool(defineTool({
+    name: 'purchase_approval',
+    description:
+      'Read the user-level reference menu and this project\'s purchased-part approvals, or record the user\'s approval/rejection. ' +
+      'No inventory or availability: the menu only remembers previously approved purchased parts and is a preference, not permission. ' +
+      'Every purchased BOM node needs a current-project approval before delivery; design, checks, renders and simulations continue without it. ' +
+      'After the user explicitly confirms, record `approve` (or `reject`); the Agent records the decision and the platform does not verify a gesture. ' +
+      'Never self-approve, never treat history/inventory/assumed as permission. Delivery blocked findings name the pending parts.',
+    parameters: {
+      op: {
+        type: 'string', required: true, enum: ['menu', 'pending', 'approve', 'reject'],
+        description: 'menu = user-level reference list; pending = this project\'s purchased parts and statuses; approve/reject = record the user\'s decision after explicit confirmation.',
+      },
+      query: { type: 'string', description: 'menu: case-insensitive filter over name / spec / group / tags.' },
+      group: { type: 'string', description: 'menu: exact functional group.' },
+      tag: { type: 'string', description: 'menu: exact tag.' },
+      limit: { type: 'number', description: 'menu: page size, default 30, capped at 100.' },
+      refs: {
+        type: 'array', items: { type: 'string' },
+        description: 'approve/reject: exact approval refs from `op:"pending"`. If this is a batch, include every ref in one call.',
+      },
+      note: { type: 'string', description: 'approve/reject: optional user note recorded with the decision.' },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (args: unknown, value: unknown) => {
+        const v = value as any;
+        const head = String(v.summary ?? 'purchase');
+        const lines = [head];
+        if (Array.isArray(v.menu)) {
+          for (const entry of v.menu.slice(0, 12)) lines.push(`  ${entry.name} · ${entry.key}${entry.group ? ` · group ${entry.group}` : ''}`);
+          if ((v.menuTotal ?? 0) > 12) lines.push(`  … ${v.menuTotal - 12} more`);
+        }
+        if (Array.isArray(v.items)) {
+          for (const item of v.items.slice(0, 20)) {
+            lines.push(`  [${item.status}] ${item.name} · ${item.ref}${item.previouslyApproved ? ' · used before' : ''}`);
+          }
+          if (v.items.length > 20) lines.push(`  … ${v.items.length - 20} more`);
+        }
+        if (Array.isArray(v.warnings) && v.warnings.length) lines.push(`  warnings: ${v.warnings.join('; ')}`);
+        return [{ type: 'text', text: lines.join('\n') }];
+      },
+    },
+    timeoutMs: 20_000,
+    async execute(args: unknown, exec: unknown) {
+      const a = args as { op?: string; query?: string; group?: string; tag?: string; limit?: number; refs?: string[]; note?: string };
+      const op = String(a?.op ?? '').trim();
+      if (!['menu', 'pending', 'approve', 'reject'].includes(op)) {
+        throw argError('purchase_approval', 'op', 'needs menu | pending | approve | reject',
+          'one of those four operations', { received: a?.op });
+      }
+      if ((op === 'approve' || op === 'reject') && (!Array.isArray(a.refs) || a.refs.length === 0)) {
+        throw argError('purchase_approval', 'refs', 'approve/reject need refs[]',
+          'approval refs from cad_deliver({action:"purchase", args:{op:"pending"}})', { received: a?.refs });
+      }
+      const project = await allStores(exec);
+      const result = await purchaseCommand(project, {
+        op: op as 'menu' | 'pending' | 'approve' | 'reject',
+        ...(typeof a.query === 'string' ? { query: a.query } : {}),
+        ...(typeof a.group === 'string' ? { group: a.group } : {}),
+        ...(typeof a.tag === 'string' ? { tag: a.tag } : {}),
+        ...(typeof a.limit === 'number' ? { limit: a.limit } : {}),
+        ...(Array.isArray(a.refs) ? { refs: a.refs.map(String) } : {}),
+        ...(typeof a.note === 'string' ? { note: a.note } : {}),
+      }, { sessionId: sessionIdOf(exec) });
+      return result as never;
+    },
+  }), {
+    id: 'cad_deliver',
+    action: 'purchase',
+    helpExample: { op: 'pending' },
+    helpNotes: [
+      'The user-level menu only pre-fills and sorts. It is NOT inventory and NOT permission for this project.',
+      'Every purchased BOM node needs a current-project user approval. After the user explicitly confirms, call approve with the refs; never self-approve or use assumed/history.',
+      'The purchase gate blocks final delivery only; design, checks, renders and simulations keep running.',
+    ],
+  });
+
   // --- retire_run: the third state between "current evidence" and "deleted" ---
   //
   // A failed run about geometry that no longer exists is history, not a lie. The
@@ -14231,6 +14316,32 @@ export function registerCadTools(
       },
     });
 
+    // Purchase status for the panel's BOM/status surface. Same implementation as
+    // cad_deliver.purchase: the menu is user-level and the approvals are project-level.
+    void connection.fetch.register({
+      path: '/api/cad/purchase',
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: async (request: Request) => {
+        const project = requestStores(request);
+        try {
+          const context = await loadPurchaseContext(project);
+          return new Response(JSON.stringify({
+            project: project.cwd,
+            items: context.items,
+            byNode: purchaseByNode(context.items),
+            counts: purchaseCounts(context.items),
+            warnings: context.warnings,
+          }, null, 2), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        } catch (error) {
+          return new Response(`purchase status failed: ${String((error as Error)?.message ?? error)}`, { status: 500 });
+        }
+      },
+    });
+
     // The panel's audit view (U19): the SAME judgement the delivery_audit tool
     // returns, served read-only. A panel that recomputed the audit from the index
     // would be a second implementation, and the two would disagree the first time
@@ -14294,7 +14405,7 @@ export function registerCadTools(
         const known = await listVersions(store);
         if (!known.some((entry) => entry.id === v)) return new Response('unknown version', { status: 404 });
 
-        let gate = await auditExport(project);
+        let gate = await auditExportForVersion(project, v);
         const verifiedProject = await loadVerifyProject(project.cwd).catch(() => null);
         if (!verifiedProject?.currentVersionSet.includes(v)) {
           gate = {

@@ -1360,6 +1360,9 @@ export function CadPanel(props?: {
   const [machine, setMachine] = useState<Machine | null>(null);
   // Which project the loaded machine belongs to; '' while a fetch is in flight.
   const [machineProject, setMachineProject] = useState('');
+  // Purchase approval status by manifest node id (project-level, from /api/cad/purchase).
+  const [purchaseByNode, setPurchaseByNode] = useState<Record<string, string>>({});
+  const [purchaseCounts, setPurchaseCounts] = useState<{ total: number; approved: number; pending: number; rejected: number } | null>(null);
   // Whole-machine 3D view. This is NOT a run: it is assembled from the
   // contract's part@version nodes, so a project with no assembly run (the
   // winder has 12 assembly-CHECK runs and zero geometry runs) still has a
@@ -1690,21 +1693,31 @@ export function CadPanel(props?: {
   // what it is building. Read once per project; a missing manifest is a normal
   // state (a project may not have an assembly yet), not an error.
   useEffect(() => {
-    if (!workspaceCwd) { setMachine(null); setMachineProject(''); return; }
+    if (!workspaceCwd) {
+      setMachine(null); setMachineProject('');
+      setPurchaseByNode({}); setPurchaseCounts(null);
+      return;
+    }
     let dead = false;
     setMachineProject('');
-    fetch(withProject('/api/cad/assembly/manifest'))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (dead) return;
-        setMachine(parseMachine(d));
-        setMachineProject(workspaceCwd);
-      })
-      .catch(() => {
-        if (dead) return;
-        setMachine(null);
-        setMachineProject(workspaceCwd);
-      });
+    setPurchaseByNode({});
+    setPurchaseCounts(null);
+    Promise.all([
+      fetch(withProject('/api/cad/assembly/manifest')).then((r) => (r.ok ? r.json() : null)),
+      fetch(withProject('/api/cad/purchase')).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([d, p]) => {
+      if (dead) return;
+      setMachine(parseMachine(d));
+      setMachineProject(workspaceCwd);
+      setPurchaseByNode(p && typeof p.byNode === 'object' && p.byNode ? p.byNode : {});
+      setPurchaseCounts(p && p.counts && typeof p.counts.total === 'number' ? p.counts : null);
+    }).catch(() => {
+      if (dead) return;
+      setMachine(null);
+      setMachineProject(workspaceCwd);
+      setPurchaseByNode({});
+      setPurchaseCounts(null);
+    });
     return () => { dead = true; };
   }, [sessionDir, workspaceCwd, scopeTick]);
 
@@ -5233,7 +5246,10 @@ export function CadPanel(props?: {
    */
   const exportBom = () => {
     if (!machine) return;
-    const csv = buildBomCsv(machine.nodes);
+    const csv = buildBomCsv(machine.nodes.map((node) => ({
+      ...node,
+      ...(purchaseByNode[node.id] ? { purchaseApproval: purchaseByNode[node.id] } : {}),
+    })));
     // UTF-8 BOM for Excel: without it, Chinese headers arrive as mojibake on a
     // Chinese Windows install. It is prepended HERE, not in the pure builder, so
     // scripts and tests see plain UTF-8.
@@ -5253,6 +5269,13 @@ export function CadPanel(props?: {
     React.createElement('div', { style: { fontSize: 12, fontWeight: 600, color: T.ink } }, machine?.name ?? tr('ui.machine.title')),
     React.createElement('div', { style: S.hint },
       tr('ui.machine.summary', { nodes: machine?.nodes.length ?? 0, parts: machine?.distinctParts ?? 0, runs: machineRuns.length })),
+    purchaseCounts && purchaseCounts.total > 0 && React.createElement('div', { style: S.hint },
+      tr('ui.machine.purchaseSummary', {
+        approved: purchaseCounts.approved,
+        total: purchaseCounts.total,
+        pending: purchaseCounts.pending,
+        rejected: purchaseCounts.rejected,
+      })),
     React.createElement('div', { style: S.hint },
       tr('ui.machine.note')),
     React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },

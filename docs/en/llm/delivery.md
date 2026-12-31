@@ -34,6 +34,8 @@ expired or malformed explanation is an **unexplained warning**: the state stays
 blocked, `present`/export refuse, and the panel shows it. `difficult` is still
 only the label for "ready with explained warnings", never a third state.
 
+**Purchase approval is a separate policy gate.** A purchased BOM node with no current-project user approval is blocked `purchase-unapproved` / `purchase-rejected`; it is not a geometry obligation and cannot be waived by `evidence-exceptions.json`. A single printed-part export ignores unrelated pending purchases, while whole-project delivery does not. See [`purchasing.md`](purchasing.md).
+
 **Receipt**: a successful delivery act — an export whose verdict is `pass` or
 `difficult`, or `cad_deliver ({action:"present", args:{versionId, format}})` —
 writes `cad-data/delivery-receipt.json` with the revision, the gate-generated

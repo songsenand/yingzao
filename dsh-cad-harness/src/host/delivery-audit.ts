@@ -33,6 +33,7 @@ import { manufacturingRoute } from './manufacturing-route.ts';
 import { singlePartFitScope } from './single-part-scope.ts';
 import { loadEvidenceWaivers } from './evidence/waivers.ts';
 import type { EvidenceContext, EvidenceObligation, EvidenceResolution } from './evidence/types.ts';
+import { purchaseGateFindings } from './purchase-approvals.ts';
 
 export type AuditSeverity = 'blocked' | 'warn' | 'info';
 
@@ -586,6 +587,12 @@ export async function auditDelivery(
 
   const findings: AuditFinding[] = [];
   const push = (severity: AuditSeverity, code: string, detail: string) => findings.push({ severity, code, detail });
+  // Purchase permission is a policy gate, not geometry evidence. It joins the
+  // delivery audit so every gate/CLI sees the same blocked item; it does not
+  // enter the Evidence Core obligation closure or invalidate geometry runs.
+  if (assemblyManifest) {
+    for (const finding of await purchaseGateFindings(project, assemblyManifest, versionById)) findings.push(finding);
+  }
   // A pressFit whose measured volume exceeds its declared cap is a WARNING by
   // policy: visible at the gate (a 'warn' finding), never a block. Read it from
   // the newest assembly-check report, independent of whether a manifest parses.

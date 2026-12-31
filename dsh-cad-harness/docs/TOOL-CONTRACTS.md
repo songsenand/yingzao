@@ -661,6 +661,22 @@ cad_session({ action: "info", args: {  } })
 returns: `sessionId`, `boundRoot`, `boundAt`, `marker`, `liveCwd`, `selected`, `kernel`, `kernelSource`, `kernelReady`, `kernelFix`, `wouldBindTo`, `wouldBindMarker`, `mismatch`, `ambiguous`, `workspace`, `note`
 
 
+## `purchase_approval`
+
+Model-facing call: `cad_deliver` action `purchase` (this section documents the internal op).
+
+Read the user-level reference menu and this project's purchased-part approvals, or record the user's approval/rejection. No inventory or availability: the menu only remembers previously approved purchased parts and is a preference, not permission. Every purchased BOM node needs a current-project approval before delivery; design, checks, renders and simulations continue without it. After the user explicitly confirms, record `approve` (or `reject`); the Agent records the decision and the platform does not verify a gesture. Never self-approve, never treat history/inventory/assumed as permission. Delivery blocked findings name the pending parts.
+
+| parameter | type | default | meaning |
+|---|---|---|---|
+| `op` | string (menu \| pending \| approve \| reject) | **required** | menu = user-level reference list; pending = this project's purchased parts and statuses; approve/reject = record the user's decision after explicit confirmation. |
+| `query` | string | — | menu: case-insensitive filter over name / spec / group / tags. |
+| `group` | string | — | menu: exact functional group. |
+| `tag` | string | — | menu: exact tag. |
+| `limit` | number | — | menu: page size, default 30, capped at 100. |
+| `refs` | array | — | approve/reject: exact approval refs from `op:"pending"`. If this is a batch, include every ref in one call. |
+| `note` | string | — | approve/reject: optional user note recorded with the decision. |
+
 ## `python_runtime`
 
 Model-facing call: `cad_python` action `runtime` (this section documents the internal op).

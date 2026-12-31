@@ -6,7 +6,7 @@ This is the reference layer for **agents**. User docs live in `docs/user/`; do n
 
 ## Call surface (since 2026-11-16)
 
-A production session exposes **9 surfaces / 60 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
+A production session exposes **9 surfaces / 61 ops**. The call form is `cad_<surface>({ action: "<op>", args: { … } })`; this directory uses that form. Legacy tool names (`generate_part`, `check_assembly`, …) are internal op names; calling them directly fails with `unknown tool`.
 
 | surface | actions |
 |---|---|
@@ -18,7 +18,7 @@ A production session exposes **9 surfaces / 60 ops**. The call form is `cad_<sur
 | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 | `cad_see` | `render` · `section` · `slice` · `assembly` · `review` · `reference` |
 | `cad_python` | `run` · `runtime` |
-| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
+| `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `purchase` · `present` · `defer` · `invite` · `evidence` |
 
 `catalog` / `help` are read-only actions on every surface: `catalog` lists the ops, `help` gives the legacy parameters. `cad_session({ action: "help" })` without an `op` returns a compact index of all nine surfaces (required fields, runnable examples, process-catalog ids, shipped profile ids and recurring traps); use it before a per-op `help` or reading plugin source.
 
@@ -52,6 +52,7 @@ Local-focus sections (2026-12-24/25/28): `cad_see section` takes 1–3 parts + a
 | `processes.md` | Process catalogue: `allowed` decision space vs `support` evaluator; planned/partial tiers and handoff | present |
 | `modeling.md` | Import formats/units, merge/genus, OpenSCAD degrees/radians, twist, reference images | present |
 | `library.md` | 99-item standard-parts catalogue, fit/visual, BOSL2 vs spring seed, and the `cad_part` (`library`) list/get/import calls | present |
+| `purchasing.md` | Purchased-part reference menu and project purchase approval: not inventory, history is not this project's permission; delivery gate and future inventory plugin boundary | present |
 | `delivery.md` | Delivery discipline: claims, evidence, coverage, representative parts | present |
 | `conventions.md` | mm/z-up, datum, manifest, judge/scan/both, run | present |
 | `traps.md` | Long-form traps (rack pitch, pivot, lattice units…) | present |

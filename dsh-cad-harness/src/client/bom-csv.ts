@@ -7,7 +7,7 @@
 // spreadsheet (`scripts/accept-bom-csv.mjs` drives this module directly).
 //
 // COLUMNS are the ones a workshop/quote actually reads, in this order:
-//   零件名,版本,数量,材料,工艺,来源,库存编号
+//   零件名,版本,数量,材料,工艺,来源,库存编号,采购许可
 //
 // HONESTY RULE for 工艺: the manifest records who decided the process. An `agent`
 // recommendation without a `confirmedBy` is NOT a settled process (the schema says
@@ -26,9 +26,11 @@ export interface BomNode {
   /** printed | purchased | reference (the buy/make axis). */
   source?: string;
   stockRef?: string;
+  /** Project purchase approval status (approved | pending | rejected); absent = not a purchased node. */
+  purchaseApproval?: string;
 }
 
-export const BOM_HEADER = ['零件名', '版本', '数量', '材料', '工艺', '来源', '库存编号'] as const;
+export const BOM_HEADER = ['零件名', '版本', '数量', '材料', '工艺', '来源', '库存编号', '采购许可'] as const;
 
 /** RFC 4180-ish: quote when the value contains a delimiter, quote or newline. */
 export function csvCell(value: string | number | null | undefined): string {
@@ -44,6 +46,16 @@ export function processCell(node: BomNode): string {
   if (!process?.id) return '';
   const unconfirmed = process.source === 'agent' && !process.confirmedBy;
   return unconfirmed ? `${process.id}（未确认）` : process.id;
+}
+
+/** Purchased-part approval: a policy status, never an inventory claim. */
+export function purchaseCell(node: BomNode): string {
+  switch (node.purchaseApproval) {
+    case 'approved': return '已批准';
+    case 'pending': return '待批准';
+    case 'rejected': return '已拒绝';
+    default: return '';
+  }
 }
 
 /**
@@ -65,6 +77,7 @@ export function buildBomCsv(nodes: readonly BomNode[]): string {
       csvCell(processCell(node)),
       csvCell(node.source ?? ''),
       csvCell(node.stockRef ?? ''),
+      csvCell(purchaseCell(node)),
     ].join(','));
   }
   return `${rows.join('\n')}\n`;

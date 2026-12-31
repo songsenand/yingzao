@@ -108,8 +108,9 @@ Run checks when needed. Four families, chosen by your question:
   joints unchanged). Runs written before requests were saved are **refused with the missing list**
   (e.g. `material, loads, constraints`) instead of being re-run on defaults.
 - **Fluid progress and cancel**: a long run shows "Fluid 40% (400/1000 steps)" and **Cancel** stops the
-  solver process. **BOM CSV export** (machine page) has seven columns — part, version, qty, material,
-  process, source, stock id — with unconfirmed processes marked.
+  solver process. **BOM CSV export** (machine page) has eight columns — part, version, qty, material,
+  process, source, stock id, purchase approval — with unconfirmed processes marked and purchase
+  status shown as approved / pending / rejected.
 
 How to read a report (excluded / difficult / not excluded / not evaluated): [Verification](verification.md#reading-a-report). Every “excluded” names a location and “measured vs required”; go look at that point in the panel.
 
@@ -121,7 +122,8 @@ Before delivery, confirm:
 
 - every part has a printability check under the process you declared;
 - every declared interface has a result, not “skipped”;
-- the claim you want to make (“this assembly fits”, “this part prints”) has a corresponding check record, not just a render.
+- the claim you want to make (“this assembly fits”, “this part prints”) has a corresponding check record, not just a render;
+- every purchased part has this project's user approval (the BOM `采购许可` column is neither pending nor rejected).
 
 ## 7. You already have files
 
@@ -142,6 +144,15 @@ Rules:
 - Importing the same spec again **iterates that part** (a new version), it does not create a duplicate part.
 - Catalogue dimensions are **nominal**, `source: purchased`, not a compliance certificate; strength/life checks still go through your normal verification flow.
 - This is not BOSL2: BOSL2 is an optional modelling library (threads/gears); the catalogue is 99 pre-generated parts.
+
+### Purchased parts: reference menu and purchase approval
+
+A catalogue spec means geometry exists; it does not mean the part is available or that you approved buying it. Every purchased part needs **this project's** user approval:
+
+- The Agent uses `cad_deliver` `purchase` to see this project's purchased parts and their status. Parts approved before are listed first, but history is only a preference and does **not** approve this project;
+- After you explicitly confirm, the Agent records approval or rejection. It must not self-approve;
+- An unapproved purchased part blocks final delivery, but design, checks, renders and simulations continue; a single printed-part geometry export is not blocked by other pending purchases;
+- The plugin stores no stock, quantity or procurement lead time; the reference menu only remembers what was approved before. BOM CSV shows each purchased part's approval status.
 
 ## A “do not assume” list
 

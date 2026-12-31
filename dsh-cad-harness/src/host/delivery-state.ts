@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { auditExport } from './export-gate.ts';
+import { auditExport, auditExportForVersion } from './export-gate.ts';
 import { projectStores } from './project.ts';
 import { writeJsonAtomic } from './file-lock.ts';
 import { assertCadProjectWrite } from './sandbox-context.ts';
@@ -132,12 +132,14 @@ export async function hasDeliverySubject(projectRoot: string): Promise<boolean> 
   }
 }
 
-export async function computeDeliveryState(projectRoot: string): Promise<DeliveryState> {
+export async function computeDeliveryState(projectRoot: string, opts: { versionId?: string } = {}): Promise<DeliveryState> {
   // One judge for present/export/panel: the export gate already composes the
   // plan and the verify findings. `difficult` is not a third state here; it is
   // just "ready with warnings".
   const project = projectStores(projectRoot);
-  const gate = await auditExport(project);
+  const gate = opts.versionId
+    ? await auditExportForVersion(project, opts.versionId)
+    : await auditExport(project);
   const blockers: DeliveryGap[] = gate.findings
     .filter((finding) => finding.severity === 'blocked')
     .map((finding) => ({ id: finding.code, target: finding.code, check: 'delivery', why: finding.detail }));

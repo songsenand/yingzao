@@ -15,6 +15,7 @@ const dir = path.join(root, 'src/client');
 const ALLOW = new Set([
   '角度', '预紧力', '弹簧力', '插入力',
   '零件名', '版本', '数量', '材料', '工艺', '来源', '库存编号',
+  '采购许可', '已批准', '待批准', '已拒绝',
   '（未确认）',
   // Auto-NAMES of measurements (`距离-1`). A name is data: the user renames it,
   // it travels into a screenshot caption, and it must not change language under a

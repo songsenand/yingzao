@@ -5,7 +5,7 @@
 > Long-form reference; the short rule lives in `skills/cad-toolbox/SKILL.md`.
 
 **99 pre-generated specs (14 families) ship with the plugin and are reached through `cad_part`'s `library` op.**
-The production surface has 9 surfaces / 60 ops.
+The production surface has 9 surfaces / 61 ops.
 This is not BOSL2, and not the spring `standardId` seed used by the assembly checker.
 
 ## Three different things
@@ -80,6 +80,8 @@ the E2E writes a coaxial interface between one visual and one fit catalogue part
 `assembly.json`'s `stockRef` is still free text, not a catalogue resolver; `elastic.standardId` only knows the
 spring seed. A version's `libraryRef` (`specId + lod + catalogVersion`; new imports default to `fit`, explicit choice records `visual`) is the stable identity — the installed
 path moves on upgrade, so never use the path as identity.
+
+A catalogue entry is not purchase approval: purchased parts need this project's user approval, see [`purchasing.md`](purchasing.md).
 
 ## Not done yet
 

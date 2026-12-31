@@ -146,6 +146,10 @@ export function applyPolicy(drafts: FindingDraft[], policy: VerifyPolicy | null)
   const block = new Set(policy.blockOn ?? []);
   const warn = new Set(policy.warnOn ?? []);
   for (const d of drafts) {
+    // Purchase permission is a user policy, not an evidence judgement: a verify
+    // policy may not downgrade or waive it. The purchase gate itself is the only
+    // way to clear it (user approval), and that is separate from evidence policy.
+    if (d.code.startsWith('purchase-')) continue;
     // A policy override must not turn a passing witness into a failure.
     if (d.outcome === 'info') continue;
     const category = categoryOf(d.code);
@@ -238,6 +242,7 @@ export function applyExceptions(
   const expired: string[] = [];
   const expiredSeen = new Set<string>();
   for (const d of drafts) {
+    if (d.code.startsWith('purchase-')) continue;
     for (const e of exceptions) {
       if (!exceptionMatches(e, d, root)) continue;
       const ts = Date.parse(e.expiresAt);

@@ -22,7 +22,7 @@ import type { LegacyTool } from './surface.ts';
 interface PresentFile { path: string; description?: string }
 
 export interface PresentDeliveryDeps {
-  state?: (projectRoot: string) => Promise<DeliveryState>;
+  state?: (projectRoot: string, opts?: { versionId?: string }) => Promise<DeliveryState>;
   exportVersion?: (project: ProjectStores, versionId: string, format: string) => Promise<VersionExport>;
   /** The version must be the one the current assembly pins (not a fresh draft). */
   versionInProject?: (projectRoot: string, versionId: string) => Promise<boolean>;
@@ -89,7 +89,7 @@ export function createPresentDeliveryTool(ctx: any, deps: PresentDeliveryDeps = 
       const format = String(args.format ?? 'stl').trim().toLowerCase() || 'stl';
       const { cwd } = await resolveProjectCwd(exec, { requireSelection: true });
 
-      const state = await stateOf(cwd);
+      const state = await stateOf(cwd, { versionId });
       if (state.verdict !== 'ready' || state.warnings.some((warning) => !warning.exceptionId)) {
         throw new Error(formatDeliveryReport(state));
       }

@@ -20,7 +20,7 @@
 > 代码里的事实若已有提交/决策出处，就是文档滞后（改本文件）；若代码违背的是一条原则或契约
 > 且找不到推翻它的决策，就是实现违约（改代码）。**不允许用改文档的方式消解 HARNESS 层的矛盾。**
 
-> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 60 个 op**（§26.4）。
+> **模型可见工具面（2026-11-16 起）**：生产会话只暴露 **9 个 surface / 61 个 op**（§26.4）。
 > 本文件的历史章节仍用当时的内部 op 名（如 `generate_part`、`check_assembly`、`simulate_motion`）——
 > 它们是实现/委托名，不是模型可调用的名字；当前调用写法一律是
 > `cad_<surface>({ action: "<op>", args: { … } })`。`TOOL-CONTRACTS.md` 也按内部 op 名索引参数。
@@ -211,7 +211,7 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
 
 ### 5.3 Host/Client 接线（当前实作）
 
-- **工具**：60 个内部 op（其中 56 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` / `evidence` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
+- **工具**：61 个内部 op（其中 57 个旧工具名在 `docs/TOOL-CONTRACTS.md` 逐项记录；`present` / `defer` / `invite` / `evidence` 是 surface-only），经 9 个 surface 暴露为模型可见工具。名册与参数见
   `docs/TOOL-CONTRACTS.md`（由 `scripts/audit-tool-contracts.mjs --write` 生成，`--check` 比对全文）。
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
@@ -3624,7 +3624,8 @@ cad / standard / 无 preset / 未知 preset / 无 session ID 五种解析结果�
 > 2026-12-07 再增 `cad_part rename`（零件改名，配合 §6.10c 的命名规范），2026-12-08 再增
 > `cad_check retention`（装配可装入性：按声明序列判零件能否取出）；2026-12-15 再增
 > `cad_session agreement`（设计约定：空间预算/装配顺序/范围验收/决策，第二个生成件类型前的门）；
-> 当前是 **9 个 surface / 60 个 op**；
+> 2027-01-01 再增 `cad_deliver purchase`（外购件参考菜单与项目采购许可）；
+> 当前是 **9 个 surface / 61 个 op**；
 > 机器副本是 `dsh-cad-harness/docs/TOOL-SURFACE-V1.json`，迁移表是 `TOOL-SURFACE-MAP.md`。
 > 历史名字保留（它们说明了当时的边界），但**今天按 surface + action 调用**。
 >
@@ -3638,7 +3639,7 @@ cad / standard / 无 preset / 未知 preset / 无 session ID 五种解析结果�
 > | `cad_inspect` | `measure` · `features` · `attention` · `analyze` · `versions` |
 > | `cad_see` | `render` · `section` · `slice` · `assembly` · `review` · `reference` |
 > | `cad_python` | `run` · `runtime` |
-> | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `present` · `defer` · `invite` · `evidence` |
+> | `cad_deliver` | `plan` · `preflight` · `audit` · `affected` · `retire` · `purchase` · `present` · `defer` · `invite` · `evidence` |
 >
 > 每个工具在注册处自带 `surface: { id, action }`；`buildSurfaceFromToolMeta` 据此生成 surface，
 > 删除手写 9×members 表。`hideLegacy: all` 后旧名不进入模型 catalog，但仍是内部委托目标；
@@ -4461,7 +4462,7 @@ GLB viewer，只需加 client GLTFLoader + 路由 + 版本元数据，不必恢�
 ### 33.3 验收
 
 ```bash
-node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 60 个 op
+node scripts/accept-skill-tools.mjs   # 五个 skill；工具面 61 个 op
 npm run typecheck
 ```
 
@@ -5068,3 +5069,19 @@ box 喂进去。`node scripts/accept-explode.mjs` 18 项：基座不动、+X 件
 **实现。** `src/client/panel.ts`：`insertImageIntoComposer`（紧邻 `sendImageToSession`）、`buildShotDraft`（捕获时一次读齐姿态/剖切/陈旧状态/复制视角调用）、`handleShot`（所有视口统一入口；失败时 `setShotDraft` 打开回退对话框）、`shotFileName`；`CadPanel` 接收 sidebar tab 标准 prop `inputActions`；旧 `openShotDraft` 及其对话框/发送/存托盘/复制视角代码保留为回退。文案：`action.shot.send.title`、`ui.help.shot`、`bench.shotTitle`、`ui.unreg.shotTitle`、`ui.tray.*` 更新；新增 `ui.shot.insertedToComposer`、`ui.shot.insertFailedDialog`（zh/en 同步）。测试：沙箱 `?assert=insert` 验证 composer 顺序与不调用 sendSession，`?composerfail=1` 验证回退对话框与草稿释放；`scripts/accept-ui.mjs` 的 `shot-insert` / `shot-insert-fallback`。本轮之前的 v2.13o“截图一发即达”（`sendSession` 优先）与 v2.13m“截图直接进输入框”的历史描述由本节替代；§30.9a 的随图说明/视角可复现契约不变，仅其“复制视角调用在截图对话框”一句现在只在回退对话框成立。
 
 **验收。** `accept-ui.mjs shot-insert` 2/2（含视觉检查 `ui-shot-insert.png` / `ui-shot-insert-fallback.png`）；`accept-i18n` 18/18；`npx tsc --noEmit`；`accept-shot-caption` 等回归。
+
+## 49. 外购件参考菜单与采购许可（2027-01-01）
+
+**定位。** 这是采购政策，不是库存管理。核心只保存用户记忆和用户决定：用户级「参考菜单」记录以前批准过的外购件，用于预填和排序；项目级「采购许可」记录本项目允许进入交付的外购件。库存事实留给未来独立插件。方案与取舍见 [`docs/dev/PURCHASE-REFERENCE-PLAN.md`](docs/dev/PURCHASE-REFERENCE-PLAN.md)，Agent 长解释见 [`docs/llm/purchasing.md`](docs/llm/purchasing.md)。
+
+**数据。** `src/host/purchase-approvals.ts` 负责读写、身份和门。菜单在 `$DSH_HOME/cad/reference/purchased-parts.json`（用户级，跨项目共享）；项目许可在 `<project>/cad-data/purchase-approvals.json`（随项目移动）。两者都是单一 JSON；不建数据库。菜单条目保存稳定引用、名称、可选 group/tags、首次/最近批准时间；项目许可为追加决定记录（`by: user`、`recordedBy`、`at`）。身份：目录件 `library:<specId>@<catalogVersion>`；导入件 `import:<sha256>`；项目内生成件 `part:<partId>@<version>`；BOM-only 件 `bom:<nodeId>`。`stockRef` 不参与身份。参考菜单不含库存、数量、可用性或几何/接口真值。
+
+**判定。** 外购件沿用清单语义：`role: "purchased"`，或 `source: "stock"` 且未显式声明 role；`reference` 与生成/打印件不计入；BOM-only 购买件也计入。许可按实际外购件身份，不按同族/相似件；每个项目都需要本次许可，历史批准不免批。数量不是审批范围。
+
+**工具。** `cad_deliver` 增加 `purchase` action（legacy `purchase_approval`）：`op: menu | pending | approve | reject`。`menu`/`pending` 只读；`approve`/`reject` 使用 `pending` 返回的精确 ref 批量记录。v1 由 Agent 在用户明确确认后代记；平台不验证用户手势，`recordedBy` 留痕；Agent 不得自批或用 `assumed`/历史/库存代替许可。用户级菜单只预填和排序，不是本项目许可。
+
+**门。** 许可不进入 `check_assembly`，不进入 Evidence Core 的几何义务/见证，不改变 `deliveryRevision` 或使几何 run/契约 stale；设计、检查、渲染、仿真、装配写入不因 pending 阻断；单个打印件的几何导出也不受其他外购件 pending 影响，整机/项目交付仍受影响。`auditDelivery` 对未批准/已拒绝的外购件产生 blocked `purchase-unapproved` / `purchase-rejected`；项目许可文件不可读时 `purchase-approvals-unreadable`，不得当作批准。无外购件时 no-op。BOM CSV 增加 `采购许可` 列（已批准/待批准/已拒绝）；面板机器概览显示批准/待批准/已拒绝计数。BOM 仍可用于审阅/批准。
+
+**未来库存插件。** 库存插件拥有库存事实与存储；核心只接受可选的只读来源。它不能批准、不能绕过许可、不能自动替换；缺席或失败时状态未知，不阻断设计。参考菜单由核心拥有，不由库存插件维护第二份历史。本轮不实现该接口。
+
+**验收。** `scripts/accept-purchase-approval.mjs`（空菜单、外购范围、历史不等于本项目许可、批量批准/拒绝、项目文件与菜单权限、损坏菜单警告、损坏项目许可阻断、批准不改 deliveryRevision、重复项目仍需批准）；`accept-bom-csv.mjs`（许可列）；`accept-tool-surface`、`accept-skill-tools`、`accept-docs-consistency`、`accept-token-budget`。本轮不做库存/数量/预占、采购下单、供应商/价格/交期、自动类似件替代、ERP/PLM 同步、团队共享、管理 UI。
