@@ -8,7 +8,7 @@
 //   shipped claim with the shipped schema, so the doc could drift silently.
 //
 //   This guard is deliberately mechanical: every public parameter of the two
-//   fluid tools must be NAMED in the LBM section of both language docs, and the
+//   fluid tools must be NAMED in the LBM section of the Agent reference, and the
 //   historical negative claim must stay gone.  It cannot prove the prose is
 //   true — only that a new capability cannot land without touching the page.
 //
@@ -38,8 +38,7 @@ registerCadTools({
 });
 
 const sections = {
-  zh: { path: join(REPO, 'docs/llm/engines.md'), start: '## LBM（`cad_simulate` action `lbm` / `lbm-fluid`）', end: '## 应力' },
-  en: { path: join(REPO, 'docs/en/llm/engines.md'), start: '## LBM (`cad_simulate` action `lbm` / `lbm-fluid`)', end: '## Stress' },
+  agent: { path: join(REPO, 'docs/llm/engines.md'), start: '## LBM (`cad_simulate` action `lbm` / `lbm-fluid`)', end: '## Stress' },
 };
 
 // Parameter name -> tokens that count as "documented".  A param may be named
@@ -79,7 +78,7 @@ for (const [lang, spec] of Object.entries(sections)) {
   const fluidTool = tools.get('simulate_fluid_lbm');
   const takesStl = Boolean(fluidTool?.parameters?.properties?.pipeScad);
   if (takesStl) {
-    const voxelWord = lang === 'zh' ? /体素/ : /voxelis/i;
+    const voxelWord = /voxelis/i;
     check(section.includes('STL') && voxelWord.test(section),
       `${lang}: the part entry is described as voxelising an STL`, 'STL + voxel');
   }

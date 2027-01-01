@@ -127,8 +127,8 @@ the package is linked into a profile/tool installation. From an unpacked tarball
 
 ## Documentation
 
-The Agent reference ships inside the package (`docs/llm/`, English mirror in
-`docs/en/llm/`) beside the tool contracts (`docs/TOOL-CONTRACTS.md`): a skill points at
+The Agent reference ships inside the package (`docs/llm/`, English-only) beside
+the tool contracts (`docs/TOOL-CONTRACTS.md`): a skill points at
 `../../docs/llm/<file>` from its own directory, so an installed plugin's agent can read
 the long-form rules without a git checkout. The user guide and maintainer notes
 (`docs/user/`, `docs/dev/`) stay in the source repository; maintainer docs remain

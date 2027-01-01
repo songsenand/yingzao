@@ -1,5 +1,3 @@
-[English](../en/llm/verify.md) | 中文
-
 # Evidence verification (V1)
 
 `verify` is a **read-only evidence report**. It does not run CAD, write runs, write a
@@ -138,9 +136,10 @@ the statement. Default path: `<project>/claims.json`; or pass `--claims <file>`
 
 Kinds: `strength`, `motion`, `retention`, `assembly`, `manufacturability`, `appearance`, `review`, `flow`.
 
-`appearance` 自 2026-12-01 起**不产生任何 finding**：`brief.verify` 声明它只是范围说明，
-既不加 warning 也不 block；需要读数时再按需跑 `check_appearance`（没有声明阈值时结果是
-`check`，不是 pass）。见 `docs/APPEARANCE-FRONTLOAD-PLAN.md` Q7。
+`appearance` **produces no finding as of 2026-12-01**: declaring it in `brief.verify` is
+scope information only — no warning, no block. Run `check_appearance` on demand when you
+need a reading (with no declared budget/threshold its verdict is `check`, not a pass).
+See `docs/APPEARANCE-FRONTLOAD-PLAN.md` Q7.
 
 For a subsystem run (`motion`/`physics`), set `versionIds` to that run's
 `sourceVersionIds`. Without it, the claim defaults to the current assembly set and a

@@ -1,8 +1,6 @@
-[English](../en/llm/assembly.md) | 中文
+# Assembly contracts: what datums, fits and the manifest can prove
 
-# 装配契约：datum、配合与清单能证明什么
-
-> 长解释参考；短规则在 `skills/cad-assembly/SKILL.md`。
+> Long-form reference; short rules live in `skills/cad-assembly/SKILL.md`.
 
 A green assembly check means the declared interfaces were machine-checked against their operators. It is not a statement that the parts are manufacturable, printable or strong.
 
@@ -47,13 +45,13 @@ The minimum that parses (same as the example in every validation error):
     "id": "machine",
     "kind": "assembly",
     "children": [
-      { "id": "base", "name": "底座", "kind": "part", "version": "v001" },
-      { "id": "beam", "name": "横梁", "kind": "part", "version": "v002",
+      { "id": "base", "name": "base", "kind": "part", "version": "v001" },
+      { "id": "beam", "name": "beam", "kind": "part", "version": "v002",
         "transform": { "translate": [0, 0, 50] } }
     ],
     "interfaces": [
-      { "id": "I1", "a": "base.V轴", "b": "beam.刀口",
-        "type": "转动副", "severity": "hard", "check": "coaxial",
+      { "id": "I1", "a": "base.V-axis", "b": "beam.knife-edge",
+        "type": "revolute", "severity": "hard", "check": "coaxial",
         "tolerance": { "min": -0.05, "max": 0.05 } }
     ]
   }
@@ -90,148 +88,229 @@ array is an optional human hint and is often shorter — do **not** conclude an 
 from the inline list alone. When an endpoint resolves only against the version, `verify` reports
 `model.datum-list-drift` as `info`; the model row stays `pass`.
 
-## 开工对齐：`brief`（2026-11-14，2026-12-02 增补）
+## Kickoff alignment: `brief` (2026-11-14, extended 2026-12-02)
 
-建模之前把下面这些和用户定下来，写进根节点的 `brief`；其中验收集由你推导、不从用户那里收菜单，然后开始画零件：
+Settle the following with the user BEFORE the first part and write them into the root's `brief`;
+the verification set is YOURS to derive, not a menu handed to the user. Then model:
 
-- **buyVsMake**：齿轮、轴承、弹簧、电机、紧固件——买还是做。默认是**问**，不是默认自制；
-- **processes**：用户允许的工艺**集合**（可多选：FDM / 钣金 / CNC / 注塑）。用户给集合，**你**按零件选，并在每个零件的 `process` 里写明谁定的（沿用 `process.source`）；
-- **verify：验收集由你推导，不是用户的菜单。** 契约与功能决定适用面：装配（≥2 件）、可制造性（每个要加工的件）、复核（每个打印件）永远适用；有转动副 / 滑动副 / 弹簧 → `motion` 与 `retention`（保持性，**每个装配都要**）；载荷路径止于断裂或大变形 → `strength`；动流体 → `flow`；外观只在被要求时。`retention` 的判据：每个零件沿接口轴 / 法向的逃逸方向必须被挡住，或 1 g 场景下没有零件离开原位；`travel` 取啮合长度 + 0.5，无啮合取 3.0，且必须回显。**沉默不是通过**：适用但既没验也没有豁免的维度是 `verify-unexplained`；豁免必须写保持 / 承载机制 + 载荷 + 力预算（或“没有载荷路径”），由审计逐条打印。用户只能**加**（“这项必须跑，不能豁免”），不能减。
-- **预算（`budget.json`）是判据，不是契约**：它不在 `assembly.seal` 的哈希链上，改它不产生 revision。为了不再"判完就说不清按哪版判的"，`check_appearance` 会把读到的预算**随 run 存档**（`budget-snapshot.json`：path / sha256 / mtime / 内容），返回值里给 `budget.hash` 与 `modifiedAt`；summary 与 `[budget]` 行带 hash 前 8 位。这样即使工作区不在 git 里，也能复现当时那版判据。**仍没有**的是预算文件自身的变更史（谁改的、为什么）——需要追责时要另做封版。 组上的 `exposure`（`exterior` / `mixed` / `internal`）只做**归属对账**（声明 vs 测量），**不是豁免开关**：声明 `internal` 不会把该组从任何判据里剔除（Q4，2026-12-02 定稿）——“自己能写的豁免”等于没有检查。
-- **limits**（2026-12-02）：设计最多能有多大——`maxX` / `maxY` / `maxZ`，mm，指**外廓尺寸**（hi − lo），不是坐标。用户能回答的是“能不能放进 600mm 抽屉”，而 `[lo,hi]` 还顺带固定了一个用户没选过的装配原点。**逐轴可选**：只知道“高度 ≤ 400”也是答案，缺的轴就是不判；确实没有限制时写 `{source:"none", by, note:"为什么没有"}`——**空白不算决定**。`source`（`space` / `mating` / `user-spec`）可选，**只有 `none` 是承重的**：它区分“没有限制”和“忘了写”。它是**前提**，不是判据，也**不换算成 `budget.json` 的 `envelope`**：envelope 是“摆在哪”的位置盒子，由人按需声明；尺寸与位置是两件事，换算需要原点，而原点正是它想避开的假设。 声明了 `limits` 后，`check_appearance` 会拿**实测整场景外廓**（含外购件）与它比较，超界进 `sizeLimit`，并复用 `budget.json` 的 `overruns` 三态（`group:"整机"`、`direction:"above"`、`acceptedBy` 必填）；**界内不会把 `check` 变成通过**——只有盒子被量过，外观没被判。
+- **buyVsMake** — gears, bearings, springs, motors, fasteners: bought or made. The default is to
+  ASK, never to assume "make";
+- **processes** — the SET of processes the user allows (multi-select: FDM / sheet metal / CNC /
+  moulding). The user allows the set; YOU pick per part and record who chose it in that part's
+  `process` (`process.source` already carries that provenance);
+- **verify — you derive the set; it is not the user's checklist.** The contract and the object's
+  function decide what applies: assembly (≥2 parts), manufacturability (every fabricated part) and
+  review (every printed part) always apply; a revolute / prismatic / spring interface adds `motion`
+  and `retention` (retention applies to EVERY assembly); a load path that ends in fracture or large
+  bending adds `strength`; moving fluid adds `flow`; appearance only when asked. Retention fails
+  when a part can translate out along one of its interface axes / normals, or when a 1 g run lets a
+  part leave its place; `travel` is the engagement length + 0.5 (3.0 with no engagement) and must be
+  echoed. **Silence is not a pass**: an applicable dimension that is neither verified nor exempted
+  is `verify-unexplained`; an exemption states the holding / load mechanism + load + force budget
+  (or "no load path") and the audit prints it. The user may ADD a must-run item; nobody removes one.
+- **The budget (`budget.json`) is a criterion, not a contract**: it is not on `assembly.seal`'s hash chain, so editing it creates no revision. So that a verdict can still answer "which criterion was this judged against", `check_appearance` archives the budget WITH the run (`budget-snapshot.json`: path / sha256 / mtime / content) and returns `budget.hash` and `modifiedAt`; the run summary and the `[budget]` line carry the 8-hex prefix. This makes the criterion reproducible even in a workspace that is not a git repository. What is still missing is the budget file's own change history (who changed it, and why) — that needs a separate seal. A group's `exposure` (`exterior` / `mixed` / `internal`) is ATTRIBUTION only (declared vs measured), NOT an exemption switch: declaring `internal` removes the group from no criterion (Q4, settled 2026-12-02) — an exemption you can write yourself is not a check.
+- **limits** (2026-12-02) — how big the design may get: `maxX` / `maxY` / `maxZ` in mm, as an
+  OUTER EXTENT (hi − lo), not coordinates. A user can answer "it must fit a 600 mm drawer"; a
+  `[lo,hi]` range would also fix an assembly origin the user never chose. Axes are OPTIONAL:
+  "height ≤ 400" is a real answer, and an omitted axis is simply unconstrained. `source`
+  (`space` / `mating` / `user-spec`) is optional too — only `none` is load-bearing: it separates
+  "no limit" from "forgot". With no external
+  limit at all, write `{source:"none", by, note:"why"}` — a blank is not a decision. It is a
+  PREMISE, not a criterion, and it is NOT converted into the budget's `envelope`: an envelope is a
+  POSITIONED box a human declares; size and position are different questions, and converting one
+  needs exactly the origin assumption this avoids. Once declared, `check_appearance` compares the
+  measured whole-scene extent (purchased parts included) against it and reports `sizeLimit`; an
+  overrun reuses the budget's three states (group `整机`, direction `above`, `acceptedBy` required).
+  Being WITHIN the box never turns `check` into a pass — only the box was measured.
 
-这条现在是**硬前置**（2026-11-28；2026-12-02 增加 `limits`）：session 绑定的 `cad_part`、`cad_check`、`cad_simulate`、`cad_assembly`（`write`/`info` 除外）在 `brief` 缺 `processes` / `verify` / `buyVsMake` / `limits` 时会报 `BOM gate` 并拒绝执行。创建 brief 的 `cad_assembly write`、只读的 `cad_inspect`/`cad_see`、`cad_session` 和 `cad_python` 放行；紧急开关 `DSH_CAD_BRIEF_GATE=off`。
+**This is now a hard prerequisite** (2026-11-28; `limits` added 2026-12-02): session-bound
+`cad_part`, `cad_check`, `cad_simulate` and `cad_assembly` (except `write`/`info`) refuse with
+`BOM gate` when the `brief` lacks `processes` / `verify` / `buyVsMake` / `limits`.
+`cad_assembly write` (which creates the brief), read-only `cad_inspect`/`cad_see`, `cad_session`
+and `cad_python` are allowed; the emergency switch is `DSH_CAD_BRIEF_GATE=off`.
 
-`brief` **只整体写入**：`merge` 替换整个 `brief` 对象，不是逐字段 upsert，所以缺字段的部分 brief 会在写入时被拒（`write_assembly: a brief is written whole`）；已声明的 `limits` 也不能被静默删掉——要去掉就显式写 `source:"none"` + `note`。
+A `brief` is written WHOLE: `merge` replaces the whole object, not field by field, so a partial
+brief is refused at the write (`write_assembly: a brief is written whole`), and a declared `limits`
+cannot be silently dropped — remove it by writing `source:"none"` + `note`.
 
-每条带 `by: "user"` 或 `by: "assumed"`。`cad_deliver` (`action: "audit"`) 会把 `assumed` 的逐条列出来（`info`）——**没问过的假设就是交付偏离 brief 的方式**。
+Every entry carries `by: "user"` or `by: "assumed"`. `cad_deliver` (`action: "audit"`) lists the assumed ones
+(`info`) — an unasked assumption is how a delivery drifts from the brief.
 
-**零件颜色**：根节点每个 child 可以带 `color`（`#rrggbb`）。它是**沟通标签**，不是材料/表面/规格：
-面板的装配视图和回放用它上色，于是你和人说的是同一个零件。没写 `color` 的零件保持原有调色板
-（不凭空加色）；报告、表格、契约里**不使用**颜色。装配里有同轴复合件、成对齿轮时尤其值得标，
-因为它们最容易被人按颜色叫错名字。
+**Part colour**: any child may carry `color` (`#rrggbb`). It is a COMMUNICATION label — not a
+material, finish or spec: the panel's assembly view and playback render with it, so you and the
+human are naming the same part. A part without `color` keeps the old palette (no invented colour);
+reports, tables and contracts never use it. Worth setting when a machine has coaxial compound
+gears or mating pairs, which are exactly the parts people misname by colour.
 
-**`verify` 是硬要求，其余是记录。** 声明了 `motion` / `strength` / `retention`，就必须有一条**新鲜**的对应 run（引用最新版本），否则 `cad_deliver` (`action: "audit"`) 直接 `blocked`（`verify-required-motion` / `verify-required-strength`）。**没写 `brief` 时**，只要 ICD 里出现 `转动副` / `滑动副` / `弹簧`，`motion` 自动成为要求（`verify-derived` 会说明这个推导）——这是发条青蛙那次“README 写着未测 live 仿真、交付照样过审”的补丁。要缩小范围，由你写一条带理由的豁免（机制 + 载荷 + 预算），审计打印 `verify-waived`——**那是一个决定，不是一次通过**；用户加的“必须跑”项不能被你豁免。
+**`verify` is enforced; everything else is a record.** Declaring `motion` / `strength` / `retention` requires a
+FRESH run of that kind citing the newest version, or `cad_deliver` (`action: "audit"`) is `blocked`
+(`verify-required-motion` / `verify-required-strength`). **With no `brief` at all**, any
+`转动副` / `滑动副` / `弹簧` interface makes `motion` required by derivation (`verify-derived` says
+so) — the patch for the wind-up frog shipping with “未测 live simulation” in its README. Narrowing
+the scope means YOU record an exemption with a reason (mechanism + load + budget); the audit then
+prints `verify-waived`: that is a DECISION, never a pass. A must-run item added by the user cannot
+be waived.
 
-**多零件项目的功能仿真与整机仿真交付门（2026-12-22；2026-12-24 扩展为两类缺一不可）。** 清单有 2 个及以上带 `version` 的几何 part 节点时，即使 `brief.verify` 没有写 `motion`，交付审计也要求**同时**具备至少一条新鲜 PASS 的整机仿真（`motion` / `physics` / `fluid`，覆盖全部几何节点版本；缺失为 blocked `whole-machine-simulation-missing`）和至少一条新鲜 PASS 的功能仿真（同三类 run，覆盖几何节点版本的真子集；缺失为 blocked `functional-simulation-missing`）。已声明 `motion`（或运动接口派生 `motion`）时，更严格的整机 motion/physics 要求优先，不重复报整机 finding；功能仿真义务独立存在。清单几何节点只有一个不同版本时无法按版本区分，功能义务不适用。机器页的 `功能仿真` / `整机仿真` 入口只在对应类别有 run 时出现。
+**Functional and whole-machine simulation delivery gate for multi-part projects (2026-12-22; both
+required since 2026-12-24).** A manifest with two or more geometry part nodes carrying a `version`
+requires BOTH a fresh PASS whole-machine simulation (`motion` / `physics` / `fluid`) covering every
+geometry node and a fresh PASS functional simulation (same run kinds) covering a strict subset of the
+geometry node versions, even when `brief.verify` does not name `motion`; missing them emits blocked
+`whole-machine-simulation-missing` and/or `functional-simulation-missing`. If `motion` is already
+required (or derived from kinematic interfaces), the stricter whole-machine motion/physics obligation
+wins for the whole-machine side and the generic whole-machine finding is not duplicated; the
+functional obligation still stands separately. A manifest whose geometry nodes all share one version
+cannot express the split by version, so the functional obligation does not apply there. The machine
+page's **Functional simulation** / **Whole-machine simulation** rows appear only when that category
+has a run.
 
-**现状（2026-12-04；2027-01-01 对齐）**：`skills/cad-assembly/SKILL.md` 已按当前实现写明——声明的 verify 种类被强制、运动接口推导 `motion`、省略 `motion`/`retention` 时打印 `verify-waived`；`verify-unexplained` 与结构化豁免（`verifyExcluded` / `verifyMust`）尚未实现。
+**State (2026-12-04; aligned 2027-01-01):** `skills/cad-assembly/SKILL.md` now states the current
+implementation — declared verify kinds are enforced, kinematic interfaces derive `motion`, and
+omitting `motion`/`retention` prints `verify-waived`; `verify-unexplained` and structured
+exemptions (`verifyExcluded` / `verifyMust`) are not implemented yet.
 
-## 插入路径：`insertions`（2026-12-10）
+## Insertion paths: `insertions` (2026-12-10)
 
-装配检查证明的是"装好后的位姿不干涉"，不是"件装得进去"：v029 的底座档条横在轴孔正上方，轴的
-下压路径被堵死，45 对干涉全绿；万向节的闭合耳孔 + 独立销也只验了装好后的状态。`insertions` 把
-"这件怎么进去"写成契约里的一条声明，由同一个 `cad_assembly`（`action: "check"`）扫掠。
+An assembly check proves "the assembled pose does not interfere", not "the part goes in".
+In v029 a bracket sat right above the shaft bore and blocked the shaft's downward path while
+45 interface pairs were green; the universal joint's closed ear hole plus separate pin had only
+ever been judged in its assembled state. `insertions` writes "how this part goes in" into the
+contract, and the same `cad_assembly` (`action: "check"`) sweeps it.
 
-**写法。** 挂在要移动的 **part 节点**上，方向只引用本件自己的 datum：
+**Shape.** Put it on the **part node** that moves; the direction only references that part's own datum:
 
 ```json
 { "id": "pin_py", "kind": "part", "version": "v012",
   "insertions": [{ "along": "销轴", "travelMm": 13 }] }
 ```
 
-`along` 必须是该版本 `datums.json` 里的 `axis` / `cylinder`（写本件的 datum 名，不写 `件.datum`）；
-没有 datum 的版本改用 `axis`（世界方向；带 `twistDeg` 时还要 `point`），并写 `note` 说明为什么没有 datum——这是真实路径，不是豁免。
-`travelMm` 是"从外面到装配位"的距离，但它是**下限**：检查会沿轴一直扫到该件离开**所有其他件的
-包络盒**，并把清空距离 `clearedAt` 报回来；声明短于它会被拒绝（skipped），不会报 free。`from` 可选
-（`+` / `-`，相对 datum 的 dir），缺省两侧都测、至少一侧可进。
+`along` must be an `axis` / `cylinder` in that version's `datums.json` (a name of THIS part, not
+`part.datum`); a version with no datum uses `axis` (world direction; add `point` with a `twistDeg`)
+and a `note` saying why there is no datum — a real path, not a waiver. `travelMm` is the distance from outside to the assembled pose, but
+it is a MINIMUM: the checker sweeps along the axis until the part leaves the envelope of every other
+part and reports that clear distance as `clearedAt`; a shorter declaration is refused (skipped), never
+reported as free. `from` is optional (`+` / `-` relative to the datum's dir); when absent both sides
+are tested and at least one must be clear.
 
-**必选（2026-12-11）。** 每个 part 必须有且只能有一条 `insertions` 或一条 `insertionWaived`；
-`insertions: []` 和“一件多条”都是结构错误（候选先用 `plan_paths` 搜，契约只写选中那一条）。缺路径直接
-`fail`，交付审计出 `insertion-missing`。每条路径写 `by`（`user` / `agent` / `assumed`，缺省 assumed），
-审计会逐条列出 assumed/agent——机器猜的路径不读作人的决定。
-只有四类可豁免：`no-geometry`（确无 version/model.stl）、`printed-in-place`（在 `printInPlace` 对里，自动覆盖）、
-`subassembly`（在子装配节点下）、`no-solid`（网格不可扫；check 会读网格，watertight 实体签 no-solid
-会被拒绝，不能拿它把实体从扫掠里藏掉）；`by` 只能是 `user`，有网格的件不能因为"找不到路径"而豁免。单零件装配短路为 `free`（`clearedAt: 0`），仍然要求一条路径。
+**Required (2026-12-11).** Every part must have exactly one `insertions` entry or one
+`insertionWaived`; `insertions: []` and more than one path are structural errors (search alternatives
+with `plan_paths`, then write the chosen one). A missing path makes the check `fail` and the delivery
+audit emits `insertion-missing`. Each path carries `by` (`user` / `agent` / `assumed`; absent = assumed)
+and the audit lists assumed/agent
+paths — a machine guess never reads as a user decision. Only four waiver kinds are legal: `no-geometry`
+(no version/model.stl), `printed-in-place` (in a `printInPlace` pair; covered automatically),
+`subassembly` (under a child assembly), `no-solid` (mesh cannot be swept; the check reads the mesh,
+so a watertight solid claiming no-solid is rejected — it cannot hide a blocker). `by` must be `user`;
+a part with geometry cannot be waived because the agent did not find a path. A one-part assembly is
+short-circuited to `free` (`clearedAt: 0`) and still needs a path.
 
-**子装配单元（递归）。** 任何非 root 的 assembly 都是它父级里的一个单元：它需要一条 `insertions`
-（只能用世界 `axis`，assembly 没有 datum），它的**直接子**（part 或更内层 assembly）在它自己的层里
-各自需要 path/waiver；单元按嵌套 `transform`（rotate/translate/pose）用 `merge_solids` 合成一个刚体，
-在父层像一件一样扫。检查递归到每一层：root 层看整台子装配的进出，单元层看内部零件怎么装进子装配；
-`plan_paths` 也按层出候选，leaf 的 spec 路由到它自己的层。没有单独的 `assemblyStage` 字段——
-层级本身就是阶段。单元或内部零件缺路径都计 `missing`。
+**Subassembly units (recursive).** Every non-root assembly is a unit at its parent level: it needs one
+`insertions` path (world `axis` only — an assembly has no datum), and its DIRECT children (parts or
+deeper assemblies) each need their own path/waiver at that unit's level. The unit is merged with
+`merge_solids` under its nested `transform` into one rigid body and swept like a part at the parent
+level. The check recurses: the root level checks how the whole subassembly enters; the unit level checks
+how its leaves go into it. `plan_paths` plans per level too (a leaf spec is routed to its own level).
+There is no separate `assemblyStage` field — the levels ARE the stages. A missing unit or internal path
+is a coverage `missing`.
 
-**成组（`attachedTo`）。** 一个件可以写 `attachedTo: "host"`，表示它**先装到 host 上，随 host 一起进出**：
-它不需要自己的顶层路径，覆盖计数是 `grouped`。组是传递的，只有根 host 真正移动；成员不能再声明
-`insertions`/`insertionWaived`，不能成环，也不能和 `printInPlace` 重复建模。check 用 `merge_solids` 把
-host+成员并成一个世界坐标刚体再扫；`plan_paths` 也只对 host 出候选，不会给成员单独出路径。
+**Groups (`attachedTo`).** A part can say `attachedTo: "host"`: it is assembled onto the host BEFORE
+the group enters and travels with it. It needs no top-level path; coverage counts it as `grouped`.
+Membership is transitive (only the root host moves); a member cannot also declare
+`insertions`/`insertionWaived`, attach in a cycle, or double up with `printInPlace`. The check unions
+host+members into one world-space rigid body (`merge_solids`) before sweeping; `plan_paths` offers
+candidates only for the host, never for a member.
 
-"清空"是相对整个装配的包络盒，不是逐对零件：一个件待在有间隙的空腔里时与谁都不接触，但它仍在
-盒子里面——所以"零相交"不等于"在外面"，只有离开包络盒才算。
+"Clear" is relative to the assembly envelope, not to pairs: a part sitting in a cavity with clearance
+touches nothing yet is still inside the box — so "no contact" is not "outside"; only leaving the
+envelope is.
 
-**四种结论。**
+**Four verdicts.**
 
-| 结论 | 含义 | 后果 |
+| Verdict | Meaning | Effect |
 |---|---|---|
-| `free` | 装配位姿下，声明轴的那一侧全程无阻挡 | 通过 |
-| `blocked-until` | 位姿下不通，但拆卸序列的某一步沿**同一轴**可通 | 报告**最小**见证顺序；**不是缺陷** |
-| `blocked` | 任何一步都不通 | 硬失败：run 变红，交付被 `latest-assembly-check-failing` 挡住 |
-| `skipped` | 无网格 / 不可放置的 pose / datum 缺失 / travel 太短 | 不算覆盖；交付审计 `insertion-skipped` |
+| `free` | the declared side is clear all the way at the assembled pose | pass |
+| `blocked-until` | not clear at the pose, but a later removal step clears the SAME axis | reports the **minimal** witness order; **not a defect** |
+| `blocked` | no step clears that axis | hard failure: the run goes red and delivery is blocked by `latest-assembly-check-failing` |
+| `skipped` | no mesh / unplaceable pose / missing datum / travel too short | not coverage; audit `insertion-skipped` |
 
-`blocked-until` 是必要的：横档是独立件时，装配位姿下同样插不进，但"先轴、后横档"是合法顺序；
-`order.removedBefore` 会被最小化（1-minimal：集合里每个件都是必需的；`minimized` / `checks` 说明结果），
-不会把 base 这类没必要的件列进见证。
-把它报成失败会否掉正确设计。**只有 `blocked` 需要改设计**，报告会给出每个受阻侧最近的阻挡件与距离。
+`blocked-until` matters: with the bracket as a separate part the pose is still blocked, yet
+`order.removedBefore` is minimized to a 1-minimal set (every listed part is necessary; `minimized` /
+`checks` say so), so a base that does not have to move is not listed as a witness.
+"shaft first, bracket last" is a valid order; reporting it as a failure would reject a correct
+design. **Only `blocked` demands a redesign**, and it reports the closest blocker and distance on
+each blocked side.
 
-**它承诺什么。** 只承诺"在 manifest 记录的装配位姿下、沿该轴的直线段"。转体、多段、顺序最优、
-公差、柔性、重力、压配力学都不测；`free` 不是"一定能装"，只是这条路径上没有几何障碍。报告里的
-`insertionScope` 原样带着这句话。
+**What it promises.** Only "a straight segment along that axis, at the pose recorded in the
+manifest". Twist, multi-segment paths, order optimality, tolerances, flex, gravity and press-fit
+mechanics are not tested; `free` is not "it assembles", only "this path has no geometric obstacle".
+The report carries that sentence as `insertionScope`.
 
-**压装座（`pressFit`）。** 有些座本来就该过盈（压入、热装）。声明
-`pressFit: { kind: "press" | "thermal", bandMm, maxVolumeMm3 }`：只允许在距装配位 `bandMm` 以内、
-体积不超过 `maxVolumeMm3` 的干涉。
+**Seats that are meant to interfere (`pressFit`).** Declare
+`pressFit: { kind: "press" | "thermal", bandMm, maxVolumeMm3 }`: interference is allowed only within
+`bandMm` of the assembled pose and only up to `maxVolumeMm3`.
 
-| 情形 | 结论 |
+| Case | Verdict |
 |---|---|
-| 全程干涉 ≤ 0.5mm³ | 通过（接触噪声） |
-| 只在 band 内、声明了、≤ 上限 | 通过，回显实测体积 |
-| 只在 band 内、声明了、> 上限 | **警告，不阻断**（"声明 5，实测 24.1"） |
-| 只在 band 内、没声明 | **阻断**（提示 declare pressFit） |
-| 越出 band（路径中段） | **阻断**（声明范围不成立，不是数值不准） |
-| band 内干涉比装配位姿还大（往实体里压） | **阻断**（那是撞，不是座） |
+| every overlap <= 0.5mm3 | pass (contact noise) |
+| inside the band, declared, <= cap | pass, and the measured volume is echoed |
+| inside the band, declared, > cap | **warning, never a block** ("declared 5, measured 24.1") |
+| inside the band, NOT declared | **blocked** (with a declare-pressFit hint) |
+| beyond the band (mid-path) | **blocked** (the declared scope does not hold — not a number mismatch) |
+| inside the band but growing beyond the home overlap (pressing into material) | **blocked** (that is a collision, not a seat) |
 
-带 `twistDeg` 时，`pressFit` 也覆盖**锁止位姿**（压紧面顶住邻件的预载）——静态预载不是瞬态，`snapFit` 盖不住它。
-体积上限和 band 都是**人给的**，引擎不发明产品阈值；0.5mm³ 只是测量噪声容差。超上限的警告
-会以 `insertion-warning`（warn）出现在 `cad_deliver audit`，不阻断交付。
+With `twistDeg`, `pressFit` also covers the LOCKED pose (a press face held against a neighbour): a static
+preload is not transient, and `snapFit` cannot cover it. `bandMm` and `maxVolumeMm3` are USER decisions; the engine invents no product threshold. 0.5mm3 is a
+measurement-noise tolerance only. An over-cap warning surfaces as an `insertion-warning` (warn) in
+`cad_deliver audit` and does not block delivery.
 
-**让路位姿（`openedBy`）。** 有些路径要先转开一个关节（风扇叶片后面的螺丝）：叶片不拆、只转。
-声明 `openedBy: [{ joint: "J_blade", part: "blade", angleDeg: -90 }]`，`joint` 是 manifest 里的
-`转动副`/`滑动副` 接口 id，`part` 是它的一个端点。检查分两步：
+**Configuration moves (`openedBy`).** Some paths need a joint turned first (a screw behind a fan
+blade): the blade is not removed, only rotated. Declare
+`openedBy: [{ joint: "J_blade", part: "blade", angleDeg: -90 }]`; `joint` is a `转动副`/`滑动副`
+interface id in the manifest and `part` one of its endpoints. Two checks:
 
-1. **位姿本身**：转过去之后先验它不与其他件干涉（撞到外壳的"让开"是假的）；
-2. **路径**：在该位姿下扫目标件的轴。
+1. **the pose itself**: it must not interfere with anything (a "clearance pose" that hits the housing
+   is not a solution);
+2. **the path**: sweep the target's axis with that part in place.
 
-| 情形 | 结论 |
+| Case | Verdict |
 |---|---|
-| 位姿合法、路径清空 | 通过，并回显 `openedBy` |
-| 角度不对、路径仍被挡 | 不通过（free 之外的任一态） |
-| 位姿自身干涉 | **阻断**（"the pose itself interferes"） |
-| joint/端点/datum 找不到 | `skipped`，不猜 |
-| 被一个有转动副/滑动副的件挡住、但没声明 | 阻断（若该件可拆则是 `blocked-until`），提示声明 `openedBy` |
+| pose valid, path clear | pass, and `openedBy` is echoed |
+| wrong angle, path still blocked | not free |
+| the pose itself interferes | **blocked** ("the pose itself interferes") |
+| joint/endpoint/datum missing | `skipped`, never guessed |
+| blocked by a part that has a joint, no declaration | blocked (or `blocked-until` when that part is removable), with a declare-openedBy hint |
 
-结果里的 `needsPose: true` 表示这条路径**必须**先进位姿（拆卸顺序/爆炸图要先摆位姿）。
-v1 只支持"每个件一个位姿、纯旋转"；边转边拆（拧三圈转三圈）不建模。
+`needsPose: true` in the result means the pose is REQUIRED (the removal order/explosion must pose
+first). v1 supports one pose per part and rotation only; unscrewing while turning is not modelled.
 
-**装配顺序 `assemblySequence`（2026-12-16）。** 每个 assembly 节点（root / 子装配）可声明
-`assemblySequence: ["housing", "bearing_bottom", ...]`：该层参与装配的直接子节点 id，按**安装先后**
-排列。只列可安装步骤（`free` / `blocked-until` 的零件或子装配单元），不列 `attachedTo` 成员、
-`printInPlace` 件、`insertionWaived` 件、`blocked` / `skipped` 件；子装配在父层占一项，内部顺序写在
-该子装配节点自己的 `assemblySequence`。写契约时结构校验（assembly 节点、数组、去重、直接子节点），
-`check_assembly` 校验它恰好覆盖所有可安装步骤一次，且满足 `blocked-until` 的 `order.removedBefore`
-逆序约束（B 的 `removedBefore` 含 R ⇒ 安装顺序 B 在 R 前）；不合法直接 fail。
-报告必带 `assemblySequence: { source: "declared" | "check", steps: [{step, part}], issues? }`：
-声明合法即 `declared`；未声明则由检查器按已验证的拆卸 `sequence` 反转得到并标 `check`；声明被拒时
-带 `issues`（判定 fail）。旧报告没有该字段时面板才回退推导并注明。
-报告还保留逐层结构 `assemblyLevels: [{ id, parent?, children, assemblySequence? }]`（root 在前，
-子装配按树列出；每层有自己的顺序与直接子节点），每条 `insertions[]` 行带
-`levelId`（所属层的 id；root id 表示顶层）。旧报告缺少 `assemblyLevels` / `levelId` 时仍按
-root 平面回退，面板标为旧报告；新报告的装配视图可按组件独立或连续总装播放，契约零件台按
-装配步骤组分显示（可展开到组内零件）——这些展示不改变检查/交付门的证据规则。
+**Assembly order `assemblySequence` (2026-12-16).** Each assembly node (root / subassembly unit) may
+declare `assemblySequence: ["housing", "bearing_bottom", ...]`: direct-child ids for that level in
+**installation order**. List only installable steps (`free` / `blocked-until` parts or subassembly units);
+do not list `attachedTo` members, `printInPlace` parts, `insertionWaived` parts, or `blocked` / `skipped`
+parts. A unit is one step at its parent level; its internals are ordered by that unit's own
+`assemblySequence`. Contract writes validate the structure (assembly node, array, unique, direct
+children); `check_assembly` validates that it covers every installable step exactly once and agrees with
+each `blocked-until` row's `order.removedBefore` constraint (if B's `removedBefore` contains R, assembly
+must install B before R); an invalid declaration fails the check. The report always carries
+`assemblySequence: { source: "declared" | "check", steps: [{step, part}], issues? }`: a valid declaration
+is `declared`; when omitted the check reverses the validated removal sequence and marks it `check`; a
+rejected declaration keeps its `issues` and fails. Only older reports without the field fall back in the
+panel, labelled as legacy.
+The report also preserves the hierarchy as `assemblyLevels: [{ id, parent?, children, assemblySequence? }]`
+(root first, subassemblies in tree order; each level carries its own order and direct children), and
+every `insertions[]` row carries `levelId` (the level id whose direct child it installs; the root id for
+top-level rows). Reports without these fields still fall back to a flat root plan and are labelled
+legacy in the panel. The assembly view can play one component independently or the continuous
+component-inside-then-component-to-component sequence; the contract bench lists assembly step groups
+that expand to their parts. These are presentation layers and do not change check or delivery-gate
+evidence rules.
 
-**操控可达性 `operatorAccess`（MOT-01，2026-12-21）。** 顶层可选数组，独立于 `simulate_motion`：
-运动干涉为 0 不代表手能握住或从外部伸进去。每个手动操控件声明一个握柄圆柱、手部净空、前臂
-通道和操控行程；`check_assembly` 用精确几何逐姿态检查，结果进装配检查报告（`operatorAccess[]`
-与 `summary.operatorAccess`），失败让装配检查 fail，跳过让它保持 check，不新增 claim 类型。
+**Operator accessibility `operatorAccess` (MOT-01, 2026-12-21).** An optional top-level array,
+independent of `simulate_motion`: zero part interference does not prove that a hand can grip a
+control or reach it from outside. Each manual control declares a grip cylinder, hand clearance,
+forearm corridor and operating sweep; `check_assembly` checks it geometrically per sampled pose
+and reports `operatorAccess[]` plus `summary.operatorAccess` in the assembly-check report. Failure
+makes the assembly check fail; skipped keeps it `check`; no new claim kind is added.
 
 ```json
 "operatorAccess": [{
@@ -245,70 +324,85 @@ root 平面回退，面板标为旧报告；新报告的装配视图可按组件
 }]
 ```
 
-- `grip.datum` 是该 part 版本 `datums.json` 里的 datum（point / axis / plane / cylinder）；datum 为
-  point 时必须给世界方向 `grip.axis`，axis/cylinder 可直接取自身轴向，plane 取法向。`offsetMm` 沿
-  握柄轴向平移圆心。
-- `hand` 是握柄圆柱外的同轴环形净空：外半径 `grip.radiusMm + radialClearanceMm`，轴向
-  `hand.lengthMm`；`forearm` 从握持中心沿世界 `direction` 延伸到整机 AABB 之外，半径 `radiusMm`。
-  两者都减去握柄圆柱；检查时 `part` 及其 `attachedTo` 成员随 `sweep` 运动，其余零件固定在清单位姿。首次相交会
-  报 `firstCollision: { at, part, volumeMm3 }`；`samples` 取 24–240（默认 36），低于下限的清单
-  会在校验阶段被拒。
-- 通过只表示声明的刚体净空规在声明行程内没有被挡住；不建模手指关节、握力、舒适度、其他零件
-  同时运动或操作者体型。它**不要求手柄必须伸出外壳**（凹在开口内且手/前臂通道畅通也可 pass），
-  也不改变 `brief.limits` 的整机包络约束。电气/LED/USB 等“能不能发电”仍是台架项，不由本检查或
-  motion 证据证明。旧示例不因新增声明而自动获得结论；需要手动声明并重跑检查。
+- `grip.datum` is a datum in that part version's `datums.json` (point / axis / plane / cylinder).
+  A point datum requires a WORLD `grip.axis`; an axis/cylinder datum supplies its own direction;
+  a plane uses its normal. `offsetMm` shifts the grip centre along its axis.
+- `hand` is the coaxial annular clearance around the grip: outer radius
+  `grip.radiusMm + radialClearanceMm`, axial length `hand.lengthMm`. `forearm` is a cylinder of
+  radius `radiusMm` from the grip centre along the WORLD `direction`, extended beyond the assembled
+  AABB. Both subtract the grip cylinder. `part` and its `attachedTo` members move with `sweep`;
+  every other part stays at its manifest pose. The first intersection is reported as
+  `firstCollision: { at, part, volumeMm3 }`.
+  `samples` is 24–240 (default 36); fewer are rejected by validation.
+- Passing means the declared rigid gauge was not blocked anywhere in the declared travel. It does
+  not model finger joints, grip force, comfort, other parts moving simultaneously, or operator-size
+  variation. It does **not** require the handle to protrude outside the enclosure (a recessed
+  handle with a clear path can pass), and it does not change `brief.limits`. Electrical output
+  (LED/USB/power generation) remains a bench-test item, never proved by this check or motion
+  evidence. Existing examples are not retroactively given a verdict: declare `operatorAccess` and
+  re-run the check.
 
-**爆炸图用哪条路径？** 整机演示会读最新的 assembly check 报告：声明了 `insertions` 且
-`free` / `blocked-until` 的件，按出向（`removalDirection`，缺省用 `axisWorld` 与 `entrySides`）和
-`max(clearedAt, 自身沿向外尺寸)` 飞出；`openedBy` 的服务位姿随爆炸滑块从 0 转到声明角度；
-`printInPlace` 的件保持不动（和谁一起打印就一起留在原位）。爆炸视图与装配视图（面板机器栏的
-「爆炸视图」「装配视图」）共用同一个路径提取（`assembly-path.ts`）；装配视图按 `assemblySequence`
-把路径倒放成步骤动画（含 `retract` / `unseat` / `twist` 的逆序阶段）。没有报告时回退到按包围盒猜的
-几何爆炸。
+**Which path does the exploded view use?** The machine demo reads the latest assembly-check report:
+a declared `insertions` entry that is `free` / `blocked-until` flies out along its outward direction
+(`removalDirection`, else `axisWorld` signed by `entrySides`) by `max(clearedAt, its own extent along
+that direction)`; `openedBy` service poses turn with the explode slider from 0 to the declared angle;
+`printInPlace` parts stay put. The exploded view and the assembly view (machine-bar entries **Exploded
+view** and **Assembly view**) share one path extraction (`assembly-path.ts`); the assembly view plays the
+paths in reverse as a step animation according to `assemblySequence` (including reverse `retract` /
+`unseat` / `twist` phases). Without a report the view falls back to the geometric (bounding-box) guess.
 
-**打印成形（`printInPlace`）。** 有些件是**打印出来就已经装在一起**的（销在套里、铰链），不需要装配。
-在 manifest 根部声明：
+**Printed already assembled (`printInPlace`).** Some parts come off the printer already assembled (a
+pin in a sleeve, a hinge) and are not assembly steps. Declare it at the manifest root:
 
 ```json
-"printInPlace": [{ "a": "销", "b": "套", "gapMinMm": 0.2 }]
+"printInPlace": [{ "a": "pin", "b": "sleeve", "gapMinMm": 0.2 }]
 ```
 
-- 它们是**一个打印件**：不进拆卸顺序、不能为了给别的件让路而被拆掉；
-- `gapMinMm` 是工艺最小值（来自工艺 profile，由人写进契约）；检查测两件的最小距离，小于它
-  → **fail**（会熔在一起），相交 → fail（打印成一坨）；
-- 这也就是"不可拆"的表达：被打印件挡住的件判 `blocked`，不是 `blocked-until`。
+- they are ONE printed object: never in the removal sequence, never removed to clear another part;
+- `gapMinMm` is the process minimum (from the process profile, written into the contract by a human);
+  the check measures the pair's minimum distance — smaller → **fail** (the printer fuses it), an
+  intersection → fail (one lump);
+- this is how "not separable" is expressed: a part blocked only by a printed pair is `blocked`, not
+  `blocked-until`.
 
-**旋锁/卡口（`twistDeg`）。** 护网、电机仓盖这类"先转再拔"的件：`{ along, travelMm, twistDeg }`。
-检查先绕同一 datum 轴采样旋转（8 段）确认转动本身不撞，再把转到位的件沿轴扫出去；转错方向/不转
-→ 不通过；转动途中撞到筋 → 阻断。爆炸图按滑块比例先转、再沿轴移出。
+**Bayonet / twist-lock (`twistDeg`).** A guard or motor door that must be turned before it pulls:
+`{ along, travelMm, twistDeg }`. The check samples the rotation about the same datum axis (8 steps) to
+prove the turn itself does not collide, then sweeps the twisted part along the axis; the wrong way or no
+twist does not pass, and a twist that sweeps through a rib is blocked. The exploded view turns first and
+then pulls, proportional to the slider.
 
-**预行程（`unseatMm`）。** 预紧/压紧的关节常常要先让开一点：`unseatMm` 沿同一轴预走（正 = 向外
-拉、负 = 向里推），再旋锁/拔出。检查先验预走后的位姿不干涉（撞住 → 阻断），再验旋锁/拔出；
-爆炸图先预走、再转、再拔。
+**Pre-travel (`unseatMm`).** A preloaded joint often needs a small release first: `unseatMm` moves
+along the same axis (positive = pull out, negative = push in) before the twist/pull. The unseated pose
+itself must be collision-free (else blocked); the exploded view moves it out, turns, then pulls.
 
-**两段缩回（`retract`）。** 径向定位销这类件要先侧向缩回、再轴向拔出：
-`retract: { along|axis, distanceMm, note? }`。检查先烘缩回位姿并验它本身不干涉（撞住 → blocked），
-再从该位姿沿主轴扫出去；结果带 `retract`。与 `unseatMm` 互斥（都是预行程）；`axis` 要写 `note`。
-只有一段 retract，不建模折线/绕障。
+**Two-phase retract (`retract`).** A radial detent pin must come out sideways before the axial pull:
+`retract: { along|axis, distanceMm, note? }`. The check bakes the retract pose and requires it to be
+collision-free (else blocked), then sweeps along the main axis from there; the result carries `retract`.
+Mutually exclusive with `unseatMm` (both are pre-travel); `axis` needs a `note`. One retract segment
+only — no polyline/obstacle path.
 
-**弹性卡扣（`snapFit`）。** 有些关节转动**或直插**时靠弹性变形越过卡点：声明
-`snapFit: { maxVolumeMm3, by: "user" | "assumed" }`，允许转动/直插途中的瞬时干涉不超过这个体积。
-`by` 必填：这是工艺决定，agent 只能标 `assumed`，审计会把它列出来。检查报告实测峰值，**应变不验**
-（几何算不了）；起点与锁止/拔出终点必须仍然清空；超过上限是警告（不阻断），未声明仍阻断。
-审计**始终回显 `cap / measured`**；`assumed` 或 `cap > 10 × measured` 各给一条 warn——不是新的
-pass/fail 阈值，只是让“声明 1000、实测 49”这种差距可见。
+**Elastic snap (`snapFit`).** Some joints deform elastically while turning OR pulling straight past a
+detent: declare `snapFit: { maxVolumeMm3, by: "user" | "assumed" }` to allow transient interference
+during the twist or the pull up to that volume. `by` is required: this is a process decision, an agent
+can only mark it `assumed`, and the audit lists it. The check reports the measured peak; the STRAIN is
+not verified (geometry cannot). The start and the locked/cleared end must still be clear; over-cap is a
+warning (not a block), and undeclared interference still blocks. The audit ALWAYS echoes `cap / measured`;
+`assumed` or `cap > 10 × measured` each adds a warn — not a new pass/fail threshold, just making a
+"declared 1000, measured 49" gap visible.
 
-**静态接触（`validate_assembly` 的 `contacts`）。** 座面/滑配/夹紧面本来就比工艺间隙小：
-`contacts: [{a, b}]` 声明这些 pair 是**有意接触**，`too_tight` 改成 `ok`（`contact:true`），但**干涉仍 fail**，
-`clearanceThreshold` 保持调用者的选择。不要用“把阈值降到 0”来表达接触——那是把判据一起关掉。
+**Static contact (`validate_assembly`'s `contacts`).** A seat, a sliding face or a clamped joint is closer
+than the process clearance by design: `contacts: [{a, b}]` declares those pairs as INTENTIONAL CONTACT, so
+`too_tight` becomes `ok` (`contact:true`) while interference still fails; `clearanceThreshold` stays the
+caller's choice. Do not express contact by lowering the threshold to 0 — that switches the criterion off.
 
-**路径怎么搜？** `cad_assembly` 的 `plan_paths` 动作：agent 给候选（datum/axis、侧、twist/unseat/snap），
-引擎**一次调用**返回 `free/blocked`、`clearedAt/blockedAt`、`blockers`、twist 峰值。连续参数归引擎，
-agent 只选路与解释；`free` 仍只是必要条件，选中的路径要写进契约再跑一遍 check。
+**How to search a path.** `cad_assembly` action `plan_paths`: the agent gives candidates (datum/axis,
+side, twist/unseat/snap) and the engine answers in ONE call with free/blocked, clearedAt/blockedAt,
+blockers and the twist peak. The continuous parameters belong to the engine; the agent picks and
+explains. `free` is still necessary only — write the chosen path into the contract and re-check.
 
-**什么时候必须声明。** 每个 part 都必须（见上面的“必选”）：要么一条 `insertions`，要么一条
-`insertionWaived`，要么 `attachedTo` 随 host。没有“不声明 = 不检查”这条路。夹具压住基座这类语义用
-`cad_check`（`action: "retention"`）的 `ground`，不写进契约。
+**When to declare.** EVERY part must (see "Required" above): one `insertions`, one `insertionWaived`,
+or `attachedTo` to travel with a host. There is no "no declaration = no check" path. Fixture semantics
+such as "the base is held" belong to `cad_check` (`action: "retention"`)'s `ground`, not to the contract.
 
 ## Where this sits in the delivery discipline (updated 2026-10-20)
 
@@ -323,9 +417,9 @@ the contract. Read its **`judgement`**, not `overallStatus`:
 
 `judgedBy` breaks those counts down so the reader does not have to re-count the arrays.
 
-**默认回复被裁过（2026-12-01）。** `cad_assembly` (`action: "check"`) 默认每个列表最多 20 条：`hardViolations` / `intentFlags` / `skipped` / `features` 按清单顺序，`undeclared` 按最小间隙从近到远；各列表给出 `*Omitted`。`includeDetails: true` 回全量，`maxItems` 可调（1–100）。`summary` / `judgement` / `judgedBy` 不变。
+**The default reply is trimmed (2026-12-01).** `cad_assembly` (`action: "check"`) keeps at most 20 rows per list: `hardViolations` / `intentFlags` / `skipped` / `features` in manifest order, and `undeclared` nearest-gap first; each capped list reports `*Omitted`. `includeDetails: true` returns every row, and `maxItems` changes the cap (1–100). `summary` / `judgement` / `judgedBy` are unchanged.
 
-**默认回复被裁过（2026-12-01）**：`cad_assembly` (`action: "validate"`) 在超过 8 对时默认只回最差 8 对 + `pairSummary`（总对数、干涉/过紧计数、最差间隙、最大干涉）+ `pairsOmitted`；不超过 8 对时原样返回；`includePairs: true` 才回全量，`maxPairs` 可调（1–50）。完整 `pairs` 仍在 run 的 `report.json`。裁的是 facade，legacy 工具契约不变。
+**The default reply is trimmed (2026-12-01).** With more than 8 pairs, `cad_assembly` (`action: "validate"`) returns only the worst 8 + `pairSummary` (pair count, interference/too-tight counts, worst clearance, max interference) + `pairsOmitted`; `includePairs: true` returns every pair, and `maxPairs` changes the cap (1–50). With 8 or fewer it returns the legacy value unchanged. The full `pairs` list is still in the run's `report.json`. The trim is facade-side; the legacy tool contract is unchanged.
 
 **`cad_deliver` (`action: "preflight"`) runs the assembly job itself** — the same `runAssemblyCheckJob` as
 `check_assembly`, reusing a fresh assembly-check witness when the versions and manifest/contract hashes
@@ -335,8 +429,9 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
 
 ## Facts that are not obvious from the tool descriptions
 
-- **`cad_assembly` (`action: "check"`) reports the operator it actually ran.** `check` is the declared `check`, else the type-derived operator: `紧固` runs `diameter-match` (not a blanket `distance`), while `间隙`/`贴合` run `distance`. If you cite a check, cite that field.
-
+- **`cad_assembly` (`action: "check"`) reports the operator it actually ran.** `check` is the
+  declared `check`, else the type-derived operator: `紧固` runs `diameter-match` (not a blanket
+  `distance`), while `间隙`/`贴合` run `distance`. If you cite a check, cite that field.
 - **`cad_assembly` (`action: "check"`) machine-checks seven operators.** `distance` is datum-kind
   aware: **plane/plane → perpendicular plane distance** (lateral anchor offset is
   not a gap), **plane/point → point-to-plane**, anything else → point-to-point.
@@ -364,13 +459,14 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
   reports `forceAtTravelN` and checks that endpoint force too — the installed
   preload is not the force at full press. It never invents child/adult or product
   thresholds.
-  `standardId` is a **curated spring seed catalog**, not the 99-item `library/` standard-parts
-  catalogue (`docs/llm/library.md`): the seed is deliberately small (the pen spring is the
-  first entry). An entry is added only for a purchased, reused part with a source/tolerance;
-  self-designed flexures stay formula/family checks; a one-off stays `skipped` + agent.
+  `standardId` is a **curated spring seed catalogue**, not the 99-item `library/`
+  standard-parts catalogue (`docs/llm/library.md`): the seed is deliberately small (the
+  pen spring is the first entry). An entry is added only for a purchased, reused part with a
+  source/tolerance; self-designed flexures stay formula/family checks; a one-off stays
+  `skipped` + agent.
   Explicit manifest fields win; an unknown id is a validation error, never a
   silent fallback.
-  `snap-fit` is the **卡扣** operator: `lobeCount`, `lobeWidthMm`,
+  `snap-fit` is the **snap-fit** operator: `lobeCount`, `lobeWidthMm`,
   `lobeThicknessMm`, `leverArmMm`, `radialInterferenceMm`, `youngModulusMPa`,
   optional `leadAngleDeg` / `frictionCoeff` / `retentionAngleDeg`, and the
   user-declared `forceBudgetN` (insertion) / `maxStrainPct` / `retentionLoadN`.
@@ -403,12 +499,12 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
   (the mesh is copied, not changed) — point the manifest at the returned id.
   Without either, the part is still fully measurable and assemblable, just not
   *addressable* by `cad_assembly` (`action: "check"`).
-- **Stock (purchased) parts with a version are ordinary parts.** Give the node a
-  version (from `cad_part` (`action: "import"`), a library release, or a copied vendor model) and it
-  is measured, checked for interference and usable as an interface endpoint —
-  `source: "stock"` only marks it purchased (no printability/process expectations).
-  A stock part **without** a version is BOM-only: it has no geometry, cannot be an
-  endpoint, and its influence must be folded into the surrounding datums.
+- **Stock (purchased) parts WITH a version are ordinary parts.** Give the node a
+  version (import, library release, or a copied vendor model) and it is measured,
+  checked for interference and usable as an interface endpoint — `source:
+  "stock"` only marks it purchased (no printability/process expectations). A
+  stock part **without** a version is BOM-only: no geometry, no endpoint, and
+  its influence must be folded into the surrounding datums.
 - **`features` are CHECK-ONLY declarations.** v1 supports `hole-pattern`:
   `{kind:"hole-pattern", axis:[x,y,z], centerMm:[x,y,z], pcdMm, count,
   diameterMm, toleranceMm?, through?}` on a part node. `cad_assembly` (`action: "check"`) compares
@@ -425,10 +521,10 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
   either declare the interface or move the parts apart. It is the one check that
   catches what nobody thought to declare.
 
-## 一个零件一个版本；回退一个零件（2026-12-03）
+## One part, one version; rolling one part back (2026-12-03)
 
-- **契约里同一零件只能有一个版本。** 节点写的是 `version`，不是 part；零件身份由 `version.partId` 反查。两个节点分别写 v012/v013 会让设计一半新一半旧。`cad_assembly write` 会**硬拒绝**这种契约；交付审计给 `mixed-part-versions` **blocked**（手改文件也拦）。需要两个不同形状，就是两个零件：各自命名、各自版本链。
-- **回退单个零件**：`cad_part revert {versionId}`。它不把指针拨回去，而是**追加一个旧几何的新版本**（字节复制、`source.kind="revert"`），并在同一调用里把该零件的**所有**契约节点改指过去。新版本没有任何 run，所以必须重跑检查——回退不豁免门禁，这是它的目的。注销的零件不能回退（重新绘制）；不在契约里的件不叫回退（那是 variant，用 `generate`）；被 merged 体吃掉的版本、或会丢失接口 datum 的版本，都会被拒绝。`dryRun:true` 先看后做。
+- **A contract may cite one version per part.** A node names a `version`, not a part; the part is one hop away (`version.partId`). Two nodes citing v012 and v013 make the design half old and half new. `cad_assembly write` **refuses** such a contract, and the delivery audit raises `mixed-part-versions` as **blocked** (hand edits included). Two different shapes are two parts: separate names, separate version chains.
+- **Rolling one part back**: `cad_part revert {versionId}`. It does not move a pointer back — it **appends a new version carrying the old geometry** (byte copy, `source.kind="revert"`) and re-points **every** contract node of that part in the same call. The new version has no runs, so the checks must be re-run: a rollback is never an exemption, that is the point. Refused for a retired part (redraw it), a part outside the contract (a variant is not a rollback — use `generate`), a version a merged body was built from, and a version that would lose an interface datum. `dryRun:true` shows the plan before anything is written.
 
 ## Traps that have cost real iterations
 
@@ -437,10 +533,12 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
   `"check": "coaxial"` with `datum_axis`/`datum_cyl` endpoints — it measures
   axis-to-axis offset AND flags non-parallel axes.
 
-- **“工艺 X 只能做 Y” 是待确认的约束，不是结论。** 减速器那次没问过可外购件、
-  也没问允许哪些工艺，就把 “FDM 就只能蜗杆传动” 当前提开工——方案空间被静默砍掉，
-  直到返工才暴露。推断出来的约束要说出它排除了什么，再把选项交回用户；
-  `brief.processes` 记的是用户允许的**集合**，不是某一个工艺。
+- **“Process X can only do Y” is a constraint to confirm, not a conclusion.** The
+  reducer session never asked about purchased parts or which processes were allowed,
+  and took “FDM, therefore a worm drive” as a premise — the design space was narrowed
+  silently and only surfaced as rework. A constraint you inferred has to name what it
+  eliminates and hand the options back to the user; `brief.processes` records the SET
+  the user allows, not one process.
 
 ## Early sweep screen (2026-11-25)
 
@@ -456,11 +554,11 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
   screen can be conservative; if it swings more, the screen proves nothing. State the
   range, then run `cad_simulate` (`action: "motion"`) for the pass/fail timeline.
 
-## 接口建议（`cad_assembly` action `suggest`，2026-11-25）
+## Interface suggestions (`cad_assembly` action `suggest`, 2026-11-25)
 
-装配检查会说“52 对未声明”，但不会说你该用哪个 datum，于是每个接触都要手写。`suggest` 跑同一套邻接扫描，读每个零件的 datum，给出**可直接编辑的接口模板**：distance 接口 + 实测间隙 + 对称容差。
+The assembly check reports “52 undeclared” but not which datums to use, so every contact had to be hand-written. `suggest` runs the same adjacency pass, reads each part's datums, and proposes **ready-to-edit interface templates**: a distance interface with the measured gap and a symmetric tolerance.
 
-- 模板只是起点：它取每件的第一个 point datum（或第一个 axis/plane/cylinder），所以要复核选中的 datum。
-- 它**从不写契约**；写仍走 `cad_assembly` action `write`。
-- `skipped` 列的是无法模板化的 pair（缺 datum 等），不是通过。
-- 阈值默认 0.75 mm；`maxSuggestions` 默认 20、上限 60。
+- The template is a starting point: it uses the first point datum (or first axis/plane/cylinder) on each part, so review the chosen datums.
+- It **never writes the contract**; write through `cad_assembly` action `write`.
+- `skipped` names pairs it could not template (missing datums, etc.), not passes.
+- Threshold defaults to 0.75 mm; `maxSuggestions` defaults to 20 (max 60).

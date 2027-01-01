@@ -2,7 +2,7 @@
 
 [中文](../../user/README.md) | English
 
-This is the English entry point for 0.2.2-preview.1. It covers the complete user surface: install, scope, limits, workflow, verification, configuration, troubleshooting and advanced usage. Agent reference is available in English at [docs/en/llm/](../llm/README.md).
+This is the English entry point for 0.2.2-preview.1. It covers the complete user surface: install, scope, limits, workflow, verification, configuration, troubleshooting and advanced usage. The Agent reference is [docs/llm/](../../llm/README.md).
 
 ## Read in this order
 

@@ -56,7 +56,6 @@ check('ledger declares 61 tool pairs', expected.size === 61, String(expected.siz
 for (const [file, label] of [
   [join(REPO, 'DESIGN.md'), 'DESIGN.md §26.4'],
   [join(REPO, 'docs/llm/README.md'), 'docs/llm/README.md'],
-  [join(REPO, 'docs/en/llm/README.md'), 'docs/en/llm/README.md'],
 ]) {
   const pairs = tablePairs(file);
   const unique = new Set(pairs);
@@ -69,17 +68,14 @@ for (const [file, label] of [
 }
 
 // ── 2. Counts that are easy to leave stale ──────────────────────────────────
-check('docs/llm/README.md says 9 surfaces / 61 ops', has(join(REPO, 'docs/llm/README.md'), '9 个 surface / 61 个 op'));
-check('docs/en/llm/README.md says 9 surfaces / 61 ops', has(join(REPO, 'docs/en/llm/README.md'), '9 surfaces / 61 ops'));
+check('docs/llm/README.md says 9 surfaces / 61 ops', has(join(REPO, 'docs/llm/README.md'), '9 surfaces / 61 ops'));
 check('docs/README.md says 61 internal ops', has(join(REPO, 'docs/README.md'), '61 个内部 op'));
-check('docs/llm/library.md says 61 ops', has(join(REPO, 'docs/llm/library.md'), '61 个 op'));
-check('docs/en/llm/library.md says 61 ops', has(join(REPO, 'docs/en/llm/library.md'), '61 ops'));
+check('docs/llm/library.md says 61 ops', has(join(REPO, 'docs/llm/library.md'), '61 ops'));
 check('docs/user/preview.md says 57 legacy tools', has(join(REPO, 'docs/user/preview.md'), '57 个旧工具'));
 check('docs/en/user/preview.md says 57 legacy tools', has(join(REPO, 'docs/en/user/preview.md'), '57 legacy tool names'));
 for (const [file, pattern] of [
   [join(REPO, 'DESIGN.md'), '9 个 surface / 39 个 op'],
-  [join(REPO, 'docs/llm/README.md'), '9 个 surface / 39'],
-  [join(REPO, 'docs/en/llm/README.md'), '9 surfaces / 39'],
+  [join(REPO, 'docs/llm/README.md'), '9 surfaces / 39'],
   [join(REPO, 'docs/README.md'), '39 个内部 op'],
 ]) {
   check(`${file.replace(REPO + '/', '')} has no stale 39-op claim`, !has(file, pattern), pattern);
@@ -206,32 +202,26 @@ check('package.json exposes dsh-cad-check-register', pkg.bin?.['dsh-cad-check-re
 check('package.json ships scripts/check-register.mjs', (pkg.files ?? []).includes('scripts/check-register.mjs'));
 check('README.md names dsh-cad-check-register', has(join(REPO, 'README.md'), 'dsh-cad-check-register'));
 check('docs/llm/verify.md names dsh-cad-check-register', has(join(REPO, 'docs/llm/verify.md'), 'npx dsh-cad-check-register'));
-check('docs/en/llm/verify.md names dsh-cad-check-register', has(join(REPO, 'docs/en/llm/verify.md'), 'npx dsh-cad-check-register'));
 
 // ── 10. Every 2026-11-25 action has a long-form home ──────────────────────
 for (const [file, label, needle] of [
   [join(REPO, 'docs/llm/cadquery.md'), 'docs/llm/cadquery.md', 'action: "kernel"'],
-  [join(REPO, 'docs/en/llm/cadquery.md'), 'docs/en/llm/cadquery.md', 'action: "kernel"'],
   [join(REPO, 'docs/llm/assembly.md'), 'docs/llm/assembly.md', 'suggest'],
-  [join(REPO, 'docs/en/llm/assembly.md'), 'docs/en/llm/assembly.md', 'suggest'],
   [join(REPO, 'docs/llm/assembly.md'), 'docs/llm/assembly.md', 'sweep'],
-  [join(REPO, 'docs/en/llm/assembly.md'), 'docs/en/llm/assembly.md', 'sweep'],
   [join(REPO, 'docs/llm/engines.md'), 'docs/llm/engines.md', 'hotspots'],
-  [join(REPO, 'docs/en/llm/engines.md'), 'docs/en/llm/engines.md', 'hotspots'],
   [join(REPO, 'docs/llm/delivery.md'), 'docs/llm/delivery.md', 'affected'],
-  [join(REPO, 'docs/en/llm/delivery.md'), 'docs/en/llm/delivery.md', 'affected'],
 ]) {
   check(`${label} documents ${needle}`, has(file, needle));
 }
 check('docs/llm/delivery.md documents retire', has(join(REPO, 'docs/llm/delivery.md'), 'retire'));
-check('docs/en/llm/delivery.md documents retire', has(join(REPO, 'docs/en/llm/delivery.md'), 'retire'));
 
 // ── 10b. Semantic facts (P2-18) ───────────────────────────────────────────
 // The checks above keep paths, counts and tool tables honest. They cannot
-// notice that a fact disappeared from one language's paragraph, or that the
+// notice that a fact disappeared from the Agent reference, or that the
 // read-only action list drifted away from the sandbox classification. Each
-// item below is checked in the relevant language files, and each negative
-// control uses the old copy so the assertion itself can fail.
+// item below is checked in the single English Agent reference (except the
+// panel fact, which is a human user-doc pair), and each negative control uses
+// the old copy so the assertion itself can fail.
 const flat = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').toLowerCase();
 const missingFacts = (text, facts) => {
   const hay = flat(text);
@@ -272,14 +262,11 @@ check('DESIGN route-count negative control still fails on the old count',
   'mutated counts still matched');
 
 // P2-18 (3): the catalogue's LOD contract, not just the word "visual".
-const lodZh = ['显示强制 visual', '默认 fit', 'list / get 不接受 lod'];
-const lodEn = ['display is forced to visual', 'fit is the default', 'list/get reject lod'];
-requireFacts('library docs (zh): display is visual and import defaults fit',
-  join(REPO, 'docs/llm/library.md'), lodZh);
-requireFacts('library docs (en): display is visual and import defaults fit',
-  join(REPO, 'docs/en/llm/library.md'), lodEn);
+const lodFacts = ['display is forced to visual', 'fit is the default', 'list/get reject lod'];
+requireFacts('library docs: display is visual and import defaults fit',
+  join(REPO, 'docs/llm/library.md'), lodFacts);
 factNegative('library LOD negative control still fails on the old copy',
-  '显示强制 fit；默认 visual；list/get 接受 lod', lodZh);
+  'Display is forced to fit; visual is the default; list/get accept lod', lodFacts);
 
 // P2-18 (4): every host-state action the sandbox allows in Read Only must be
 // named in the Read Only paragraph. Derive the set from the classifier so a
@@ -302,7 +289,6 @@ check('the Read Only host-action probe found actions', hostActions.length > 0,
   hostActions.map(({ surface, action }) => `${surface}.${action}`).join(', '));
 for (const [label, file] of [
   ['docs/llm/README.md', join(REPO, 'docs/llm/README.md')],
-  ['docs/en/llm/README.md', join(REPO, 'docs/en/llm/README.md')],
 ]) {
   const missing = missingHostActions(readOnlySegment(file));
   check(`${label} lists every host-state action allowed in Read Only`, missing.length === 0,
@@ -311,29 +297,31 @@ for (const [label, file] of [
 factNegative('read-only action-list negative control still fails when an action is removed',
   readOnlySegment(join(REPO, 'docs/llm/README.md')).replace('cad_session bind', ''), ['cad_session', 'bind']);
 
-// Facts added after the 2027-01-01 audit; each was a real one-sided drift.
-requireFacts('assembly docs (zh): the kickoff BOM gate is documented',
+// Facts added after the 2027-01-01 audit.
+requireFacts('assembly docs: the kickoff BOM gate is documented',
   join(REPO, 'docs/llm/assembly.md'), ['BOM gate', 'DSH_CAD_BRIEF_GATE']);
-requireFacts('assembly docs (en): the kickoff BOM gate is documented',
-  join(REPO, 'docs/en/llm/assembly.md'), ['BOM gate', 'DSH_CAD_BRIEF_GATE']);
 factNegative('BOM-gate negative control still fails when the switch is absent',
   'BOM gate without the emergency switch', ['BOM gate', 'DSH_CAD_BRIEF_GATE']);
 
 const evaluatorFacts = ['evaluator the part\'s process declares', 'cnc', 'turning', 'sheet2d', 'edm'];
-requireFacts('delivery docs (zh): the process-declared evaluator is the rule',
+requireFacts('delivery docs: the process-declared evaluator is the rule',
   join(REPO, 'docs/llm/delivery.md'), evaluatorFacts);
-requireFacts('delivery docs (en): the process-declared evaluator is the rule',
-  join(REPO, 'docs/en/llm/delivery.md'), evaluatorFacts);
 factNegative('process-evaluator negative control still fails on printability-only copy',
   'Run cad_check printability on every part before declaring the design done', evaluatorFacts);
 
 const gearFacts = ['metrics.gears', 'scanJointPairs'];
-requireFacts('engines docs (zh): motion gear and scanJointPairs are documented',
+requireFacts('engines docs: motion gear and scanJointPairs are documented',
   join(REPO, 'docs/llm/engines.md'), gearFacts);
-requireFacts('engines docs (en): motion gear and scanJointPairs are documented',
-  join(REPO, 'docs/en/llm/engines.md'), gearFacts);
 factNegative('motion-gear negative control still fails when scanJointPairs is absent',
   'Motion supports gear joints via metrics.gears', gearFacts);
+
+const dshEventFacts = ['dsh >= 0.4.0-alpha.1', 'agent/request-finish'];
+requireFacts('DESIGN: the DSH request-finish boundary is 0.4.0-alpha.1',
+  join(REPO, 'DESIGN.md'), dshEventFacts);
+requireFacts('DSH-MATRIX: 0.3.0-rc.5 still uses request-error and 0.4.0-alpha.1 starts request-finish',
+  join(REPO, 'docs/dev/DSH-MATRIX.md'), ['0.4.0-alpha.1', '0.3.0-rc.5 仍是旧事件', 'agent/request-finish']);
+factNegative('DSH-event-boundary negative control still fails on the old 0.3.0-rc.5 copy',
+  'dsh >= 0.3.0-rc.5 starts agent/request-finish', dshEventFacts);
 
 const singleReadme = (hasMd, hasEn, files) => hasMd && !hasEn && !files.includes('README.en.md');
 check('the package has a single README.md (not the old README.en pair)',
@@ -342,23 +330,23 @@ check('the package has a single README.md (not the old README.en pair)',
 check('package README negative control still fails on the old pair',
   !singleReadme(true, true, ['README.md', 'README.en.md']));
 
-// A Chinese-language file with an English body makes the "中文" link a lie.
-// The five files below predate this gate and are tracked as translation debt;
-// new files fail. Remove an entry only after its body is actually translated.
-const knownEnglishBody = new Set([
-  'conventions.md', 'modeling.md', 'manufacturing.md', 'traps.md', 'verify.md',
-]);
+// The Agent reference is English-only: one copy, one language. The human user
+// docs remain a zh/en pair; the Agent does not read them.
+const agentMirror = join(REPO, 'docs/en/llm');
+check('the Agent reference has no docs/en/llm mirror', !existsSync(agentMirror));
+const singleAgentReference = (hasMirror) => !hasMirror;
+check('single-Agent-reference negative control still fails on a mirror',
+  !singleAgentReference(true));
+const agentFiles = readdirSync(join(REPO, 'docs/llm')).filter((file) => file.endsWith('.md'));
+const agentText = agentFiles.map((name) => read(join(REPO, 'docs/llm', name))).join('\n');
+check('the Agent reference has no language-switch or mirror links',
+  !/\[中文\]|\[English\]\(|docs\/en\/llm/.test(agentText));
 const cjkRatio = (text) => ((text.match(/[\u3400-\u9fff]/g) ?? []).length / Math.max(1, text.length));
-for (const name of readdirSync(join(REPO, 'docs/llm')).filter((file) => file.endsWith('.md'))) {
-  const ratio = cjkRatio(read(join(REPO, 'docs/llm', name)));
-  if (knownEnglishBody.has(name)) {
-    if (ratio < 0.02) console.log(`  WARN  docs/llm/${name} still has an English body (known translation debt; ${(ratio * 100).toFixed(1)}% CJK)`);
-    continue;
-  }
-  check(`docs/llm/${name} has a Chinese body`, ratio >= 0.02, `${(ratio * 100).toFixed(1)}% CJK`);
-}
-check('language-ratio negative control still fails on English-only text',
-  cjkRatio('English only prose with no Chinese characters') < 0.02);
+const nonEnglishAgentDocs = agentFiles.filter((name) => cjkRatio(read(join(REPO, 'docs/llm', name))) >= 0.05);
+check('every Agent-reference file has an English body', nonEnglishAgentDocs.length === 0,
+  nonEnglishAgentDocs.join(', '));
+check('English-only Agent-reference negative control still fails on a Chinese body',
+  cjkRatio('这是给 Agent 的中文参考文档，正文应为中文。') >= 0.05);
 
 // ── 11. Local Markdown links resolve ──────────────────────────────────────
 const linkFiles = [
@@ -370,10 +358,10 @@ const linkFiles = [
   'docs/en/user/configuration.md', 'docs/en/user/limits.md', 'docs/en/user/what-is-yingzao.md',
   'docs/en/user/workflow.md', 'docs/en/user/panel.md', 'docs/en/user/verification.md', 'docs/en/user/troubleshooting.md',
   'docs/en/user/advanced.md',
-  'docs/llm/README.md', 'docs/llm/cadquery.md', 'docs/llm/assembly.md', 'docs/llm/engines.md',
-  'docs/llm/delivery.md', 'docs/llm/library.md', 'docs/llm/verify.md',
-  'docs/en/llm/README.md', 'docs/en/llm/cadquery.md', 'docs/en/llm/assembly.md',
-  'docs/en/llm/engines.md', 'docs/en/llm/delivery.md', 'docs/en/llm/library.md', 'docs/en/llm/verify.md',
+  'docs/llm/README.md', 'docs/llm/agreement.md', 'docs/llm/assembly.md', 'docs/llm/cadquery.md',
+  'docs/llm/conventions.md', 'docs/llm/delivery.md', 'docs/llm/engines.md', 'docs/llm/library.md',
+  'docs/llm/manufacturing.md', 'docs/llm/modeling.md', 'docs/llm/processes.md', 'docs/llm/purchasing.md',
+  'docs/llm/traps.md', 'docs/llm/verify.md',
   'docs/dev/README.md', 'docs/dev/RELEASE-NOTES-0.2.2-preview.1.md',
 ];
 const broken = [];

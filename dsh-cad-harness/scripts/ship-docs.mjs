@@ -4,9 +4,9 @@
 // An installed plugin has no git checkout. `docs/llm/` lives at the repository
 // root, so it never travels with the tarball — and every "Full detail:
 // docs/llm/x.md" pointer in a skill dead-ends for a user who ran `npm i`. This
-// copies the reference (and its English mirror) to <package>/docs/, where a
-// skill's relative pointer (`../../docs/llm/x.md`, resolved from the skill
-// directory) lands on a real file in a checkout AND after install.
+// copies the reference to <package>/docs/, where a skill's relative pointer
+// (`../../docs/llm/x.md`, resolved from the skill directory) lands on a real
+// file in a checkout AND after install.
 //
 // The repository copy stays the source of truth; the shipped copy is generated
 // and gitignored. Edit the source, run the build (`npm run build`).
@@ -35,7 +35,12 @@ const transform = (text) => text
 
 const SETS = [
   { label: 'docs/llm', src: join(REPO, 'docs', 'llm'), dest: join(ROOT, 'docs', 'llm') },
-  { label: 'docs/en/llm', src: join(REPO, 'docs', 'en', 'llm'), dest: join(ROOT, 'docs', 'en', 'llm') },
+];
+// The Agent reference became English-only on 2027-01-01. Remove the old
+// generated mirror from existing checkout build trees so a stale copy cannot be
+// packed by accident.
+const RETIRED = [
+  { label: 'docs/en/llm', dest: join(ROOT, 'docs', 'en', 'llm') },
 ];
 
 const check = process.argv.includes('--check');
@@ -43,6 +48,10 @@ const clean = process.argv.includes('--clean');
 
 if (clean) {
   for (const set of SETS) {
+    if (existsSync(set.dest)) rmSync(set.dest, { recursive: true, force: true });
+    console.log(`ship-docs: removed ${set.label}`);
+  }
+  for (const set of RETIRED) {
     if (existsSync(set.dest)) rmSync(set.dest, { recursive: true, force: true });
     console.log(`ship-docs: removed ${set.label}`);
   }
@@ -79,6 +88,16 @@ for (const set of SETS) {
     }
   }
 }
+for (const set of RETIRED) {
+  if (!existsSync(set.dest)) continue;
+  if (check) {
+    stale.push(`${set.label} (retired)`);
+  } else {
+    rmSync(set.dest, { recursive: true, force: true });
+    written++;
+    console.log(`ship-docs: removed retired ${set.label}`);
+  }
+}
 
 if (check) {
   if (stale.length > 0) {
@@ -89,4 +108,4 @@ if (check) {
   process.exit(0);
 }
 
-console.log(`ship-docs: ${written === 0 ? 'up to date' : `${written} file(s) written`} (docs/llm, docs/en/llm)`);
+console.log(`ship-docs: ${written === 0 ? 'up to date' : `${written} file(s) written`} (docs/llm)`);

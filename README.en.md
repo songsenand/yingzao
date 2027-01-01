@@ -116,7 +116,7 @@ Before delivery, you can also run a read-only evidence check in a terminal:
 npx dsh-cad-verify /path/to/project --advisory
 ```
 
-It checks whether the six evidence rows `requirements / model / fit / make / review / delivery` are missing or stale; it does not run CAD, write runs or judge the design. Exit codes, claims and custom checks (`npx dsh-cad-check-register`) are in [verify](docs/en/llm/verify.md) and [Verification](docs/en/user/verification.md).
+It checks whether the six evidence rows `requirements / model / fit / make / review / delivery` are missing or stale; it does not run CAD, write runs or judge the design. Exit codes, claims and custom checks (`npx dsh-cad-check-register`) are in [verify](docs/llm/verify.md) and [Verification](docs/en/user/verification.md).
 
 ## Examples
 
@@ -197,7 +197,7 @@ With all 35 parts in the scene, the servo steering chain is played back: the hor
 - **Uneven tool maturity**: printability and assembly checks are relatively mature; CNC, EDM, sheet metal, turning and die casting remain `partial`; dynamic simulation is limited by the solver.
 - **Fluid simulation is in preview**: internal flow (any geometry/direction, Δp drive, multiple outlets, forces) works; **external flow, rotating machinery and free surface do not**, and there is no external ground truth — quote trends, not absolute values. What works, what is missing, why it is frozen and the order to resume: [fluid summary](docs/dev/FLUID-SUMMARY-2026-12-09.md) (Chinese).
 - **Long tasks**: background jobs cover OpenSCAD compilation and panel-initiated fluid runs (with progress and cancel); rendering, motion/physics/stress simulation remain synchronous.
-- **English is machine-translated**: the English user docs, `docs/en/llm` and `HARNESS.en.md` have not been human-polished; the client UI is in English, but model-side output may still be Chinese.
+- **English is machine-translated**: the English user docs, the English Agent reference (`docs/llm`) and `HARNESS.en.md` have not been human-polished; the client UI is in English, but model-side output may still be Chinese.
 - **Complex projects cost more**: the context cost of long tasks is real.
 
 ## What's new (0.2.2-preview.1)
@@ -223,7 +223,7 @@ With all 35 parts in the scene, the servo steering chain is played back: the hor
 | Document | What it covers |
 |---|---|
 | [docs/en/user/](docs/en/user/) | User guide: install, workflow, verification, limits, troubleshooting |
-| [docs/en/llm/](docs/en/llm/) | Agent reference: engine boundaries, traps, delivery discipline |
+| [docs/llm/](docs/llm/) | Agent reference (English-only): engine boundaries, traps, delivery discipline |
 | [docs/dev/](docs/dev/) | Maintainer entry: architecture, design, decisions, plans, audits (Chinese) |
 | [docs/dev/DSH-MATRIX.md](docs/dev/DSH-MATRIX.md) | Supported DSH range and per-version compatibility matrix (Chinese) |
 | [examples/README.md](examples/README.md) | Examples index: current / historical / fixtures / benchmark / sandbox |
@@ -231,7 +231,7 @@ With all 35 parts in the scene, the servo steering chain is played back: the hor
 | [DESIGN.md](DESIGN.md) | Current design: architecture, modules, interfaces, full environment-variable list (Chinese) |
 | [docs/README.md](docs/README.md) | Documentation map and "one authority per fact" (Chinese) |
 
-The English **user** and **agent** documentation is complete through 0.2.2-preview.1. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese. The Chinese [README.md](README.md) is the authoritative entry point.
+The English **user** documentation and the English-only Agent reference are complete through 0.2.2-preview.1. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese. The Chinese [README.md](README.md) is the authoritative entry point.
 
 ## Contributing
 

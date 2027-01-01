@@ -201,7 +201,7 @@ cad_deliver({ action: "purchase", args: { op: "menu" | "pending" | "approve" | "
 **Skill 与长文档：** 不新增第六个 skill。已按“先 action 后 skill”落地：
 
 - `skills/cad-toolbox/SKILL.md`：短规则——外购件需本项目用户许可；参考菜单只预填；不得自动批准；交付门会 blocked；
-- 新增长解释 `docs/llm/purchasing.md`（按现有中英对照与索引约定），说明参考菜单、项目许可、存储和库存插件边界；
+- 新增长解释 `docs/llm/purchasing.md`（按现有英文单语 Agent 参考与索引约定），说明参考菜单、项目许可、存储和库存插件边界；
 - `docs/llm/library.md` 补一句“目录不是采购许可”，指向该长解释。
 
 实现顺序是先 action 后 skill，避免 Agent 指向不存在的工具。库存插件将来有自己的工具面和 skill；本 action 不变成库存查询接口。

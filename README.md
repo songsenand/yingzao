@@ -197,7 +197,7 @@ npx dsh-cad-verify /path/to/project --advisory
 - **工具成熟度不齐**：打印性检查 / 装配检查相对成熟，CNC、EDM、钣金、车削、压铸等仍是 `partial`，动态仿真受求解器限制。
 - **流体仿真在测试阶段**：内流（任意几何/流向、Δp 驱动、多出口、力）可用；**外流、旋转机械、自由液面做不了**，也没有外部真值可依——趋势可引，绝对值不可引。能做什么、缺什么、为什么冻结、重开顺序见[流体仿真总结](docs/dev/FLUID-SUMMARY-2026-12-09.md)。
 - **长任务**：后台 job 覆盖 OpenSCAD 编译任务和面板发起的流体长跑（带进度与取消）；渲染、运动/物理/应力仿真仍同步。
-- **英文是机器翻译**：英文用户文档、`docs/en/llm`、`HARNESS.en.md` 未经人工润色；客户端 UI 已英文化，模型侧输出仍可能为中文。
+- **英文是机器翻译**：英文用户文档、`HARNESS.en.md` 与英文 Agent 参考（`docs/llm`）未经人工润色；客户端 UI 已英文化，模型侧输出仍可能为中文。
 - **复杂项目成本较高**：长任务的上下文成本是真实成本。
 
 ## 本版变化（0.2.2-preview.1）
@@ -223,7 +223,7 @@ npx dsh-cad-verify /path/to/project --advisory
 | 文档 | 讲什么 |
 |---|---|
 | [docs/user/](docs/user/) | 用户指南：安装、流程、验证、边界、排错 |
-| [docs/llm/](docs/llm/) | Agent 参考：引擎边界、陷阱、交付纪律 |
+| [docs/llm/](docs/llm/) | Agent 参考（英文单语）：引擎边界、陷阱、交付纪律 |
 | [docs/dev/](docs/dev/) | 维护者入口：架构、设计、决策、计划、审计 |
 | [docs/dev/DSH-MATRIX.md](docs/dev/DSH-MATRIX.md) | DSH 版本支持范围与逐版本兼容矩阵 |
 | [examples/README.md](examples/README.md) | 样例索引：当前 / 历史 / 夹具 / 题库 / 沙箱 |

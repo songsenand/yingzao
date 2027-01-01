@@ -1,8 +1,6 @@
-[English](../en/llm/modeling.md) | 中文
+# Modelling and measurement: authoring traps and tool choice
 
-# 建模与测量：作者陷阱与工具选择
-
-> 长解释参考；短规则在 `skills/cad-modeling-measure/SKILL.md`。
+> Long-form reference; short rules live in `skills/cad-modeling-measure/SKILL.md`.
 
 
 The hard part is almost never the arithmetic — it is naming the thing you want measured. `cad_inspect` (`action: "features"`) gives you coordinates for geometry you did not author.
@@ -12,7 +10,7 @@ The hard part is almost never the arithmetic — it is naming the thing you want
 - **`cad_part` (`action: "import"`) refuses a mesh that is not a closed solid, and that is a
   feature.** It runs Manifold on the file first; if the surface has holes,
   T-junctions or inside-out winding, nothing is stored. Storing it would let
-  `cad_inspect` (`action: "measure"`, `kind="part"`), `cad_assembly` (`action: "validate"`) and the simulators report confident numbers
+  `cad_inspect` (`action: "measure"`) (`kind="part"`), `cad_assembly` (`action: "validate"`) and the simulators report confident numbers
   about a shape that is not a body. `allowNonSolid:true` exists only to look at
   broken geometry, and it brands the version so the geometric tools refuse it.
 - **STL has no unit.** The `unit` of `cad_part` (`action: "import"`) (mm/cm/m/inch) and `scale` are your
@@ -44,12 +42,12 @@ The hard part is almost never the arithmetic — it is naming the thing you want
   thread, a fillet radius). STL/DXF ignore both (the mesh is already given).
 - **`cad_part` (`action: "merge"`) is for "one rigid body", not for tidying a corpus.** Use it when
   a whole machine has to be a single body (`cad_simulate` (`action: "physics"`) topple, a
-  whole-assembly `cad_inspect` (`action: "measure"`, `kind="part"`)), because `cad_simulate` (`action: "physics"`) takes only
+  whole-assembly `cad_inspect` (`action: "measure"`) (`kind="part"`)), because `cad_simulate` (`action: "physics"`) takes only
   revolute/prismatic joints and cannot hold a machine together by itself. It reports
   the number of **shells**: more than one means the parts you merged do not all
   touch, so the body is not a machine but a pile.
 - **`genus` is only meaningful for ONE connected solid.** A multi-body mesh
-  reports a negative genus; use `cad_inspect` (`action: "measure"`, `kind="part"`) (its `bodies` uses the shared-edge
+  reports a negative genus; use `cad_inspect` (`action: "measure"`) (`kind="part"`) (its `bodies` uses the shared-edge
   criterion — two solids touching at a single vertex are two bodies) for the count.
 - **`// PARAMS` has no panel effect today.** The line is still parsed for the SCAD
   protocol parity test, but the parameter panel/slider and its three routes were

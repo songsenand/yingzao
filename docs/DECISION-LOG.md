@@ -11633,3 +11633,17 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 分别 `npm pack @deepseek-ai/dsh-agent@0.3.0-rc.5` 与 `@deepseek-ai/dsh-agent@0.4.0-alpha.1` 后解包 grep：前者只有 `agent/request-error`，后者只有 `agent/request-finish`。
 
 **影响：** `DESIGN.md` §16/§23.5/§37.8、`docs/dev/DSH-MATRIX.md`、`docs/dev/RELEASE-NOTES-0.2.2-preview.1.md`、`src/host/image-offload.ts` 注释与 `scripts/accept-image-offload.mjs` 断言文案。矩阵结果、支持范围与运行时行为不变。
+
+## 2027-01-01：Agent 长文档参考改为英文单语
+
+**触发条件：** 第 1 条（用户拍板）＋第 4 条（影响 Agent 文档目录、ship-docs、README 与验收）。
+
+**要解决的问题：** Agent 没有语言偏好，也不会按用户语言切换参考文档；五个 skill 只指向 `docs/llm/`，`docs/en/llm/` 在运行时没有引用。此前按“中英对照”维护两份 Agent 参考，出现了中文文件正文其实是英文、两边事实漂移、CJK 门禁与翻译债务等维护成本。需要确定给 Agent 的长文档参考是否需要分语言。
+
+**决策内容：** Agent 长文档参考只保留一份英文：`docs/llm/` 是唯一入口，仍由五个 skill 指向；将原 `docs/en/llm/` 的英文正文提升为 `docs/llm/`，删除 `docs/en/llm` 镜像与原 `docs/llm` 中文版（git 历史可查），移除语言切换链接。CJK 翻译门禁与 P2-19 撤掉；`accept-docs-consistency` 改为检查英文单语、无镜像与无语言切换链接。人类用户文档（`docs/user/` + `docs/en/user/`）、根 README、HARNESS 仍保持中英两份；维护者文档仍中文。`docs/en/llm/` 不再存在。
+
+**理由：** Agent 参考是模型输入，不是面向用户的本地化界面；维持两套只会制造漂移。英文与现有 skill、工具描述、`TOOL-CONTRACTS.md` 一致，且原英文镜像已完整，迁移成本最低。用户明确选择英文单语，并指出给 Agent 的文档不必分中英文。
+
+**依据：** 五个 skill 的指针全部是 `../../docs/llm/`；仓库内对 `docs/en/llm/` 的运行时引用为空（仅 README、ship-docs、验收与历史记录）；原中文目录的 5 个文件正文为英文，两边曾出现事实缺口。用户 2027-01-01 在方案选择中选定“英文单语（推荐）”。
+
+**影响：** `docs/llm/` 内容与内部链接、`docs/en/llm/` 删除、README/README.en、`docs/en/user/README.md`、`dsh-cad-harness/README.md`、`docs/README.md`、`scripts/ship-docs.mjs`、`accept-docs-consistency`、`accept-i18n`、`accept-fluid-doc-claims`、`accept-clean-room`、`docs/dev/TODO.md`。版本不变，仍 `0.2.2-preview.1`；后续 `0.2.2-preview.2` 会只携带英文 Agent 参考。

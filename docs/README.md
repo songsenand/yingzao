@@ -2,6 +2,9 @@
 
 三类读者，三个目录。**同一件事写给不同的人，内容不一样**；不复制，只链接。
 
+Agent 参考（`docs/llm/`）是**英文单语**；用户文档（`docs/user/` 与 `docs/en/user/`）、
+根 README 与 HARNESS 仍是中英双份。Agent 运行时不会按用户语言切换文档，只读 `docs/llm/`。
+
 | 读者 | 入口 | 回答的问题 | 不写什么 |
 |---|---|---|---|
 | 用户 | `docs/user/` | 我怎么做、我该看什么、我该决定什么、它做不到什么 | 工具清单、字段、JSON、引擎内部 |
@@ -43,7 +46,7 @@
 | 路径 | 内容 |
 |---|---|
 | `docs/user/` | 用户指南：它是什么、工作流、审阅、边界、排错 |
-| `docs/llm/` | Agent 参考：引擎边界、陷阱、交付纪律、约定（长解释） |
+| `docs/llm/` | Agent 参考（英文单语）：引擎边界、陷阱、交付纪律、约定（长解释） |
 | `docs/dev/` | 维护者入口：架构、设计、决策历史、UI 计划、审计 |
 | `dsh-cad-harness/skills/` | Agent 的任务入口（短规则 + 路由 + 指针） |
 | `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 61 个内部 op 的参数/字段权威（生成表覆盖 57 个旧工具；surface-only `cad_deliver present` / `defer` / `invite` / `evidence` 见 `docs/llm/delivery.md`） |

@@ -99,16 +99,17 @@ if (given) {
 
 // ── 3. what the user receives ───────────────────────────────────────────────
 for (const rel of ['lib/index.js', 'lib/client.js', 'lib/verify.js', 'scripts/setup.mjs', 'scripts/doctor.mjs',
-  'docs/llm/assembly.md', 'docs/en/llm/assembly.md', 'presets/cad/preset.patch.yml',
+  'docs/llm/assembly.md', 'docs/llm/README.md', 'presets/cad/preset.patch.yml',
   'library/catalog.json', 'python/cad_worker/worker.py']) {
   check(existsSync(join(PKG, rel)), `shipped: ${rel}`);
 }
+check(!existsSync(join(PKG, 'docs/en/llm')), 'the retired docs/en/llm mirror is absent from the artifact');
 const skills = readdirSync(join(PKG, 'skills'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 check(skills.length === 5, 'the five CAD skills ship', skills.join(', '));
 
 // The Agent reference must carry the rules this release added, otherwise a
 // fresh install teaches the old contract.
-const shippedDocs = readFileSync(join(PKG, 'docs/llm/assembly.md'), 'utf8') + readFileSync(join(PKG, 'docs/en/llm/assembly.md'), 'utf8');
+const shippedDocs = readFileSync(join(PKG, 'docs/llm/assembly.md'), 'utf8');
 check(/一零件一版本|one part, one version/i.test(shippedDocs), 'shipped docs state "one part, one version"');
 check(/回退|revert/i.test(shippedDocs), 'shipped docs cover per-part rollback');
 for (const skill of skills) {

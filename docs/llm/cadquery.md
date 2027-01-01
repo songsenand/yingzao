@@ -1,26 +1,28 @@
-# CadQuery 作者指南（L1.5）
+# CadQuery authoring guide (L1.5)
 
-> 短规则在 `skills/cad-modeling-measure/SKILL.md`。这里是写出可编译脚本的契约。
+> Short rules live in `skills/cad-modeling-measure/SKILL.md`. This page is the
+> contract for a script that compiles.
 
-## 选内核
+## Choose a kernel
 
-会话提示里会直接给出 `CAD authoring kernel: cadquery|openscad`（来自项目 marker 或全局 `backend.json`）；`cad_session` action `info` 可再次确认。不要靠猜。
+The session prompt states `CAD authoring kernel: cadquery|openscad` (from the project marker or global `backend.json`); `cad_session` action `info` confirms it. Do not guess.
 
-- OpenSCAD：`cad_part({ action: "generate", args: { scadCode } })`。
-- CadQuery：`cad_part({ action: "generate", args: { code } })`。
-- 两者只能给一个；同时给或都不给都会被拒绝。
-- 版本会记录 `sourceFile: model.py` 与 `backend: {kernel:"cadquery"}`；切内核不会重写旧版本。
-- `cad_session` action `info` 报告当前 kernel：项目 `cad-data/project.json` 的 `defaultKernel` 优先，其次全局 `backend.json`。
+- OpenSCAD: `cad_part({ action: "generate", args: { scadCode } })`.
+- CadQuery: `cad_part({ action: "generate", args: { code } })`.
+- Give exactly one. The version records `sourceFile: model.py` and
+  `backend: {kernel:"cadquery"}`; switching kernels never rewrites old versions.
+- `cad_session` action `info` reports the effective kernel: a project's
+  `cad-data/project.json` `defaultKernel` wins over global `backend.json`.
 
-## 原地切换内核（`cad_session` action `kernel`）
+## Switching the kernel in place (`cad_session` action `kernel`)
 
-`cad_session({ action: "kernel", args: { kernel: "cadquery" } })` 改的是**项目默认作者内核**，不是新建项目：
+`cad_session({ action: "kernel", args: { kernel: "cadquery" } })` changes the **project default authoring kernel**; it does not create a new project:
 
-- 旧版本保留自己的 `backend.kernel` 与 `sourceFile`；只有之后的 `cad_part generate` 走新内核。
-- `dir` 省略时用会话已绑定的项目；返回 `previous` / `kernel` / `note`。
-- 会话提示在下一回合更新。不要为了换引擎建第二个项目——设计、版本和证据会被拆成两份，之后再合并比切换更贵。
+- Existing versions keep their own `backend.kernel` and `sourceFile`; only later `cad_part generate` calls follow the new kernel.
+- `dir` defaults to the session's bound project; returns `previous` / `kernel` / `note`.
+- The session prompt updates on the next turn. Do not create a second project just to switch engines — the design, versions and evidence would be split into two corpora, and merging them is more expensive than switching.
 
-## 脚本契约
+## Script contract
 
 ```python
 import cadquery as cq
@@ -38,22 +40,23 @@ datum_axis("hole_axis", [22, 13, 0], [0, 0, 1])
 datum_cyl("hole", [22, 13, 0], [0, 0, 1], 2.25)
 ```
 
-- 必须留下 `result`（`Workplane` 或 `Shape`），或调用 `show_object(result)`。
-- 不要自己 `exporters.export`；provider 负责 STL（以及可选 STEP）。
-- 不要 `import trame/vtk/pyvista`；pack 里没有可视化闭包，渲染走共享的 STL→OpenSCAD。
-- datum 参数顺序是 **point first**：`(name, point, dir)`；与 OpenSCAD 同一 schema，但 Python 是位置参数，写错会静默编译。
-- **`box()` 以原点为中心**：要“底面在 z=0”，先 `box(...).translate((0,0,h/2))`。datum 不会自动校验这一点；`datum_outside_bbox` 只是 warn，不是阻断。
-- 单位 mm、Z-up；`Assembly` 约束求解不在 L1.5 的契约里。
+- Leave a `Workplane`/`Shape` in `result`, or call `show_object(result)`.
+- Do not export artifacts yourself; the provider writes STL (and optional STEP).
+- Do not import trame/vtk/pyvista; the pack has no visualization closure, and rendering uses the shared STL→OpenSCAD path.
+- Datum order is point first: `(name, point, dir)`; the schema matches OpenSCAD, but Python positional calls can
+  silently compile a swapped direction.
+- **`box()` is centered at the origin**: for “bottom face at z=0”, translate by `h/2`. Datums do not enforce this; `datum_outside_bbox` is only a warning.
+- mm, Z-up. Assembly constraint solving is outside the L1.5 contract.
 
-## 错误码
+## Error codes
 
-`cadquery_pack_missing` / `cadquery_pack_broken` / `cadquery_syntax` /
-`cadquery_exception` / `cadquery_timeout` / `cadquery_no_result` /
-`cadquery_export` / `cadquery_invalid_brep` / `cadquery_step_export`。
+`cadquery_pack_missing`, `cadquery_pack_broken`, `cadquery_syntax`,
+`cadquery_exception`, `cadquery_timeout`, `cadquery_no_result`,
+`cadquery_export`, `cadquery_invalid_brep`, `cadquery_step_export`.
+Every failure carries a `fix`. A missing pack is installed explicitly
+(`DSH_CAD_CQ_PACK` or `$DSH_HOME/cad/packs/cadquery`); nothing auto-downloads.
 
-每条错误都带 `fix`。缺包时按提示显式安装 pack（`DSH_CAD_CQ_PACK` 或
-`$DSH_HOME/cad/packs/cadquery`）；不会自动下载。
+## Example
 
-## 示例
-
-`dsh-cad-harness/examples/cadquery/bracket.py`，端到端见同目录 README。
+`dsh-cad-harness/examples/cadquery/bracket.py`, with the end-to-end README
+beside it.

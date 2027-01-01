@@ -1,8 +1,6 @@
-[English](../en/llm/traps.md) | 中文
+# Discipline and traps: keeping a green number honest
 
-# 纪律与陷阱：让绿色数字保持诚实
-
-> 长解释参考；短规则在 `skills/cad-toolbox/SKILL.md`。
+> Long-form reference; short rules live in `skills/cad-toolbox/SKILL.md`.
 
 
 ## Discipline (the facts that keep a green number honest)
@@ -40,7 +38,7 @@
     difference is not one it resolved.
 
 - **Check the operator, not just the interface count.** For every interface whose
-  `type` is a joint (转动副 / 滑动副), look at its `check` operator: an interface
+  `type` is a joint (revolute / prismatic), look at its `check` operator: an interface
   whose operator cannot consume a motion run cannot fail because the mechanism
   does not move, however green the report is. `motion-clearance` consuming a run
   that predates the delivered versions is the same problem one step later.
@@ -80,7 +78,7 @@
   simulate a version flagged NOT WATERTIGHT: every interference, clearance and
   closest-point number on an open mesh is a lie (microscope3's fake 0.05mm
   "margin" and its phantom rack interference both came from exactly this).
-  Fix the mesh first — `cad_inspect` (`action: "measure"`) with `kind="gap"` now warns too,
+  Fix the mesh first — `cad_inspect` (`action: "measure"`) (`kind="gap"`) now warns too,
   but a warning after the fact is cheaper than a rework, only if you obey it.
 - Renders are seductive: a shape can look right and measure wrong. Anything with
   a tolerance in it gets a `cad_inspect` (`action: "measure"`) call before it gets a verdict.
@@ -112,7 +110,7 @@
   interference timeline and the stroke number are the real outputs.
 
 - **A part is ONE connected solid — always.** `cad_part` (`action: "generate"`) warns when a
-  version carries multiple disconnected bodies, and `cad_inspect` (`action: "measure"`) with `kind="part"` shows
+  version carries multiple disconnected bodies, and `cad_inspect` (`action: "measure"`) (`kind="part"`) shows
   where each body sits. Multi-body is NEVER acceptable as "one part": either
   union the fragments in OpenSCAD (they must genuinely touch/overlap), or
   model them as SEPARATE parts. Delivering a multi-body version as a single

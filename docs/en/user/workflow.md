@@ -43,7 +43,7 @@ If the project has more than one part, before generating a second distinct part 
 
 A failed space check is not a pass: the agent asks you "change the design, or accept this deviation". Only a `ready` agreement lets it continue to a second distinct part. It is not the delivery evidence checklist ("what evidence is still missing before delivery").
 
-To disable the gate temporarily, set `DSH_CAD_AGREEMENT_GATE=off`; fields, check commands and examples are in [Design agreement](../llm/agreement.md).
+To disable the gate temporarily, set `DSH_CAD_AGREEMENT_GATE=off`; fields, check commands and examples are in [Design agreement](../../llm/agreement.md).
 
 ## 2. Generate and self-check
 
