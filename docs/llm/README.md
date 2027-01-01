@@ -1,6 +1,7 @@
 # LLM documentation
 
-This is the reference layer for **agents**. User docs live in `docs/user/`; do not mix them.
+This is the reference layer for **agents**. User docs live in `docs/user/` (Chinese) and
+`docs/en/user/` (English); do not mix them.
 
 ## Call surface (since 2026-11-16)
 
@@ -66,7 +67,8 @@ The pearl execution layer (`cad_deliver.pearl`, templates/contract/repair) was r
 
 - **Imperative**: say what to do / not do / check, not the history of a tool.
 - **Every line changes a decision.** Explanations of “why” belong in `DESIGN.md` / `DECISION-LOG.md`.
-- **No install, marketing or tutorials**; those live in `docs/user/` and the root `README.md`.
+- **No install, marketing or tutorials**; those live in `docs/user/`, `docs/en/user/`, and the
+  root `README.md` / `README.en.md`.
 - **Do not copy field tables**; fields live in `TOOL-CONTRACTS.md`. Here write what a field means and when it cannot be trusted.
 - **Long explanations here, short rules in the skill.** Every skill rule should point at a section here.
 

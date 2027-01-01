@@ -88,7 +88,7 @@ writes (generation, assembly writes, checks/simulations, delivery, review record
 images, the render cache) still work. `Workspace Write` additionally requires the
 project to sit inside the session workspace. `cad_python` is blocked in `Read Only`;
 under `Workspace Write` it still runs with your user privileges, not an OS sandbox.
-See `docs/user/limits.md` in the source repository.
+See `docs/en/user/limits.md` in the source repository.
 
 ## Preview limits
 
@@ -123,15 +123,15 @@ the package is linked into a profile/tool installation. From an unpacked tarball
 - **Assembly paths and hierarchy**: sub-assembly-local paths, batched `plan_paths` candidates, two-stage retract, twist locks, snap fits, `printInPlace` and `attachedTo` groups; every part needs a path or a human-signed waiver.
 - **Fluid**: native LBM is the default, with arbitrary direction, Δp drive, multiple outlets, wall force, slices and streamlines. `simulate_fluid` (MPM) is deprecated in favour of `simulate_fluid_lbm` (`lbm-fluid`); removal is no earlier than 0.3.0.
 - **Design agreement, verification and UI**: multi-part projects start with `agreement.json`; the assembly bench, smooth explode, fit labels, screenshot-in-composer and focused sections are in this release.
-- Full notes: [docs/user/preview.md](https://github.com/songsenand/yingzao/blob/main/docs/user/preview.md); release history: [source repository](https://github.com/songsenand/yingzao/blob/main/docs/dev/RELEASE-NOTES-0.2.2-preview.1.md).
+- Full notes: [docs/en/user/preview.md](https://github.com/songsenand/yingzao/blob/main/docs/en/user/preview.md); release history: [source repository](https://github.com/songsenand/yingzao/blob/main/docs/dev/RELEASE-NOTES-0.2.2-preview.1.md).
 
 ## Documentation
 
 The Agent reference ships inside the package (`docs/llm/`, English-only) beside
 the tool contracts (`docs/TOOL-CONTRACTS.md`): a skill points at
 `../../docs/llm/<file>` from its own directory, so an installed plugin's agent can read
-the long-form rules without a git checkout. The user guide and maintainer notes
-(`docs/user/`, `docs/dev/`) stay in the source repository; maintainer docs remain
+the long-form rules without a git checkout. The user guide (`docs/user/`, `docs/en/user/`) and
+maintainer notes (`docs/dev/`) stay in the source repository; maintainer docs remain
 Chinese for 0.2.x.
 
 ## License

@@ -98,7 +98,7 @@ npx dsh-cad-doctor          # kind=ok，或有解释的 degraded（例如 OpenSC
 npx dsh-cad-backend --show  # kernel=openscad, compileBackend=auto
 ```
 
-`dsh-cad-backend` 是内核/编译后端的选择入口。0.1.1 提供 **OpenSCAD** 与 **CadQuery**；
+`dsh-cad-backend` 是内核/编译后端的选择入口。当前版本提供 **OpenSCAD** 与 **CadQuery**；
 `freecad` 仍是 planned，不可选。CadQuery 需要另行显式安装 pack（约 1.6 GiB），安装后再选；
 OpenSCAD 始终保留用于四视图渲染和网格导出。
 
