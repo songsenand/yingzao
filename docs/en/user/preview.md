@@ -20,7 +20,7 @@
 
 ## What is in this release
 
-This remains a usable instrument: natural language → an OpenSCAD or CadQuery part → compile, render and version store; the model-facing catalogue was compressed from **47 legacy tools** to **9 job surfaces**; five verification layers cover geometry, assembly, rigid body/mechanism, fluid and process; assembly contracts, evidence checks, delivery audits and replayable motion/fluid runs stay in the project. Start from the [README](../../../README.md); for the interface and tools see [Panel and viewport](panel.md) and [Verification](verification.md).
+This remains a usable instrument: natural language → an OpenSCAD or CadQuery part → compile, render and version store; the model-facing catalogue is now **9 job surfaces** (currently covering **57 legacy tool names**); five verification layers cover geometry, assembly, rigid body/mechanism, fluid and process; assembly contracts, evidence checks, delivery audits and replayable motion/fluid runs stay in the project. Start from the [README](../../../README.md); for the interface and tools see [Panel and viewport](panel.md) and [Verification](verification.md).
 
 ## Compatibility and upgrade
 

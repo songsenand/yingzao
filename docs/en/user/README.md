@@ -1,4 +1,4 @@
-# User documentation (English subset)
+# User documentation (English)
 
 [中文](../../user/README.md) | English
 
@@ -11,7 +11,7 @@ This is the English entry point for 0.2.2-preview.1. It covers the complete user
 2. [What it is, and what it is not](what-is-yingzao.md) — set the right expectation.
 3. [From description to delivery](workflow.md) — the full loop and the decisions you own.
 4. [Panel and viewport](panel.md) — the current right-hand panel, its entries and viewport tools.
-5. [Verification](verification.md) — what each of the five layers answers.
+5. [Verification](verification.md) — what each of the five layers answers, and how to read the reports.
 6. [Limits](limits.md) — what it cannot do, and why.
 7. [Configuration](configuration.md) — the common environment variables.
 8. [Troubleshooting](troubleshooting.md) — common symptoms.

@@ -97,11 +97,13 @@ is no N setting and no polling.
    is done, LOOK at the final state: the assembly renders (`cad_assembly` (`action: "validate"`)
    attaches them), the panel screenshots, or a fresh `cad_see` (`action: "render"`) of the risky
    part. Two microscope deliveries were “all green, obviously fake in the image” because they skipped this step.
-2. **Run `cad_check` (`action: "printability"`) on every part before declaring the design done**,
-   and again after any edit that changes a wall, a boss or an angle. A part can
-   be geometrically valid, watertight, interference-free — and still 0.5mm thin
-   in a place no number you checked looked at. `verdict: check` means the
-   findings get answered (fixed or argued), not ignored.
+2. **Run the evaluator the part's process declares on every fabricated part before
+   declaring the design done**, and again after any edit that changes a wall, a boss
+   or an angle: `cad_check` (`action: "printability"`) for FDM/additive, `cnc` for
+   milled parts, `turning` for turned parts, `sheet2d` for sheet/laser/waterjet,
+   `edm` for sinker EDM. A part can be geometrically valid, watertight,
+   interference-free — and still 0.5mm thin in a place no number you checked looked
+   at. `verdict: check` means the findings get answered (fixed or argued), not ignored.
 3. "It compiles / it assembles / the report passes" are three different claims.
    Delivery requires all three PLUS eyes on the shape and a printability pass.
 4. **A part version update invalidates every whole-machine result that names the
@@ -188,7 +190,7 @@ is no N setting and no polling.
    assembly/motion/retention in the declared scope) it becomes the `check_assembly`
    insertion row instead; the fit obligations are N/A and no second part is invented.
 
-**The default reply is trimmed (2026-12-01).** `cad_deliver` (`action: "plan"`) keeps **every `fail` / `blocked` row**; `unobserved` / `warn` are grouped by `(status, check)`, each group carrying `count`, `exampleIds` and (when uniform) `nextTemplate`, with 2 examples per group. `pass` / `exempt` are dropped. `rowGroups` covers every check category, `rowCounts` / `rowsOmitted` keep the totals. `includeDetails: true` returns the full board, `maxExamples` changes the examples per group (1–10); a hard-only plan is returned unchanged.
+**The default reply is trimmed (2026-12-01).** `cad_deliver` (`action: "plan"`) keeps **every `fail` / `blocked` row**; `unobserved` / `warn` are grouped by `(status, check)`, each group carrying `count`, `exampleIds` and (when the `next` values agree) `nextTemplate`, with 2 examples per group. `pass` / `exempt` are dropped. `rowGroups` covers every check category, `rowCounts` / `rowsOmitted` keep the totals. `includeDetails: true` returns the full board, `maxExamples` changes the examples per group (1–10); a hard-only plan is returned unchanged.
 
 ## Incremental: which checks did this change invalidate? (`cad_deliver` action `affected`, 2026-11-25)
 
@@ -196,7 +198,7 @@ is no N setting and no polling.
 
 - Omit `changed` to use the newest version of every part.
 - It answers “which evidence did this change actually invalidate”, not “is the corpus coherent” — the latter still belongs to `audit`.
-- Run it after a part update to avoid re-running the whole corpus; stale manifest-level checks still need a re-run.
+- Run it after a part update to see which checks can be reused and which must be rerun; stale manifest-level checks still need a re-run.
 
 ## Retiring a run (`cad_deliver` action `retire`, 2026-11-25)
 

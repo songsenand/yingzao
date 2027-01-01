@@ -74,8 +74,8 @@ check('docs/en/llm/README.md says 9 surfaces / 61 ops', has(join(REPO, 'docs/en/
 check('docs/README.md says 61 internal ops', has(join(REPO, 'docs/README.md'), '61 个内部 op'));
 check('docs/llm/library.md says 61 ops', has(join(REPO, 'docs/llm/library.md'), '61 个 op'));
 check('docs/en/llm/library.md says 61 ops', has(join(REPO, 'docs/en/llm/library.md'), '61 ops'));
-check('docs/user/preview.md says 47 legacy tools', has(join(REPO, 'docs/user/preview.md'), '47 个旧工具'));
-check('docs/en/user/preview.md says 47 legacy tools', has(join(REPO, 'docs/en/user/preview.md'), '47 legacy tools'));
+check('docs/user/preview.md says 57 legacy tools', has(join(REPO, 'docs/user/preview.md'), '57 个旧工具'));
+check('docs/en/user/preview.md says 57 legacy tools', has(join(REPO, 'docs/en/user/preview.md'), '57 legacy tool names'));
 for (const [file, pattern] of [
   [join(REPO, 'DESIGN.md'), '9 个 surface / 39 个 op'],
   [join(REPO, 'docs/llm/README.md'), '9 个 surface / 39'],
@@ -101,7 +101,6 @@ const HEADLINES = [
   ['docs/user/preview.md', join(REPO, 'docs/user/preview.md'), /^# (\S+) 版本说明$/m],
   ['docs/en/user/preview.md', join(REPO, 'docs/en/user/preview.md'), /^# (\S+) release notes$/m],
   ['dsh-cad-harness/README.md', join(ROOT, 'README.md'), /^## What's new in (\S+)/m],
-  ['dsh-cad-harness/README.en.md', join(ROOT, 'README.en.md'), /^## What's new in (\S+)/m],
   ['DESIGN.md §7', join(REPO, 'DESIGN.md'), /仓库 (\S+) (?:已发布|准备中)/],
 ];
 for (const [label, file, pattern] of HEADLINES) {

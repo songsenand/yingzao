@@ -42,8 +42,8 @@ datum_cyl("hole", [22, 13, 0], [0, 0, 1], 2.25)
 
 - Leave a `Workplane`/`Shape` in `result`, or call `show_object(result)`.
 - Do not export artifacts yourself; the provider writes STL (and optional STEP).
-- Do not import trame/vtk/pyvista; rendering uses the shared STL→OpenSCAD path.
-- Datum order is point first: `(name, point, dir)`; Python positional calls can
+- Do not import trame/vtk/pyvista; the pack has no visualization closure, and rendering uses the shared STL→OpenSCAD path.
+- Datum order is point first: `(name, point, dir)`; the schema matches OpenSCAD, but Python positional calls can
   silently compile a swapped direction.
 - **`box()` is centered at the origin**: for “bottom face at z=0”, translate by `h/2`. Datums do not enforce this; `datum_outside_bbox` is only a warning.
 - mm, Z-up. Assembly constraint solving is outside the L1.5 contract.

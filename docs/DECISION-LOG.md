@@ -11619,3 +11619,17 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 用户 2027-01-01 明确表示“靠 Agent 代记可以接受，如果后续确实出了问题，再修改”；据此采用 Agent 代记。工具入口与 skill 延后方案按此前讨论采用：不新增工具面、实现 action 后再写 skill。方案见 [`docs/dev/PURCHASE-REFERENCE-PLAN.md`](dev/PURCHASE-REFERENCE-PLAN.md) §10。
 
 **影响：** 方案 §3.2/§6/§9–§13 已补工具与 skill 决定；实现时涉及 `cad_deliver` 工具面、`TOOL-SURFACE-V1.json`、toolbox skill、`docs/llm/purchasing.md`、token 预算与验收。本轮仅文档，没有实现 action，没有新增 surface 或 skill。
+
+## 2027-01-01（更正）：DSH agent 请求事件的分界是 0.4.0-alpha.1，不是 0.3.0-rc.5
+
+**触发条件：** 第 2 条（对已发布包做对照后纠正事实），兼第 4 条（影响兼容说明、矩阵与文档）。
+
+**要更正的内容：** 2026-12-31 的 DSH 兼容决策把 `agent/request-error` → `agent/request-finish` 的分界写成 `0.3.0-rc.5`。实际 `@deepseek-ai/dsh-agent@0.3.0-rc.5` 仍只发 `agent/request-error`；`agent/request-finish` 最早出现在 `0.4.0-alpha.1`（也见于 `0.4.0-alpha.2/3`、`rc.1/2`）。
+
+**决策内容：** 只更正文档和源码注释中的分界为 `0.4.0-alpha.1`；`image-offload.ts` 仍同时监听两个事件名，行为不变。该历史条目保留不改。
+
+**理由：** 兼容说明必须指认真正的事件边界，否则矩阵会在没有覆盖新事件的情况下被读成已覆盖。监听两名的实现本身是安全的，错的是边界陈述。
+
+**依据：** 分别 `npm pack @deepseek-ai/dsh-agent@0.3.0-rc.5` 与 `@deepseek-ai/dsh-agent@0.4.0-alpha.1` 后解包 grep：前者只有 `agent/request-error`，后者只有 `agent/request-finish`。
+
+**影响：** `DESIGN.md` §16/§23.5/§37.8、`docs/dev/DSH-MATRIX.md`、`docs/dev/RELEASE-NOTES-0.2.2-preview.1.md`、`src/host/image-offload.ts` 注释与 `scripts/accept-image-offload.mjs` 断言文案。矩阵结果、支持范围与运行时行为不变。

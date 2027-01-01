@@ -42,7 +42,7 @@ The tool provides truth; **judgement stays with you**. Three typical calls:
 
 You say:
 
-> Make a 60×40×8 mounting plate, four M3 countersunk holes, one 20 mm through hole in the centre.
+> Make a 60×40×8 mounting plate, four corner M3 countersunk holes, one 20 mm through hole in the centre.
 
 The agent generates, compiles, renders, and reads the images first; you see the plate, four countersinks and the centre hole. Then you can:
 

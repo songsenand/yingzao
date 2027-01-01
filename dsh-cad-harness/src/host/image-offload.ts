@@ -15,7 +15,7 @@
 //
 // Everything else is byte-for-byte the stock shape: the same `image/offload`
 // durable decision event, the same projection validation, the same error
-// waterfall semantics (`agent/request-finish` on dsh >= 0.3.0-rc.5 and the
+// waterfall semantics (`agent/request-finish` on dsh >= 0.4.0-alpha.1 and the
 // legacy `agent/request-error` on older dsh → {kind:"retry"};
 // `compaction/summary-error` → true).
 //
@@ -300,7 +300,7 @@ export function applyProtectedImageOffload(ctx: any): void {
   tryMount();
 
   // Agent request waterfall. The event was `agent/request-error` up to
-  // 0.3.0-rc.4, then became `agent/request-finish` (payload `reason.failure`,
+  // 0.3.0-rc.5, then became `agent/request-finish` (payload `reason.failure`,
   // only for error/aborted). Listen on both names: one build then covers the
   // whole declared range, the removed old event never fires on new dsh, and
   // the new name is inert on old Cordis.

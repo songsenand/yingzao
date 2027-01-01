@@ -12,7 +12,7 @@
 
 1. **DSH 兼容**：支持范围从 `>=0.2.1-rc.2 <0.3.0` 推进到 `>=0.2.1-rc.2 <0.4.0`；26 个已发布版本的
    矩阵为 **25 PASS + 1 上游 BLOCKED**（`0.2.3-alpha.1` 启动失败），T3 tarball 安装路径同样
-   **25 PASS + 1 BLOCKED**。新增对 `agent/request-finish`（0.3.0-rc.5 起）与旧
+   **25 PASS + 1 BLOCKED**。新增对 `agent/request-finish`（0.4.0-alpha.1 起）与旧
    `agent/request-error` 的双监听，旧下界仍可激活；默认验证镜像改到 `node:24-bookworm`。
 2. **Evidence Core 与交付**：义务/见证/resolver 统一，`run` 记录 checker/profile/manifest
    前提，旧证据会显式标 stale；交付闭包、结构化 waiver、只读 `cad_deliver evidence` 入口，

@@ -1,9 +1,14 @@
-# dsh-cad-harness
+# dsh-cad-harness (Yingzao / 营造)
 
 **The agent generates. The plugin closes the loop.**
 
+Installable half of **Yingzao (营造)**: an LLM-driven CAD harness with a verification
+loop (OpenSCAD/Manifold compile + render, layered geometry/assembly/physics/
+fluid/process checks, immutable versions, and an evidence policy).
+
 A dsh plugin for mechanical CAD — fit, motion and manufacturability checked before
-you accept a model, and the final call left to you.
+you accept a model, and the final call left to you. This package is normally
+installed as a dsh plugin bundle, not imported as a library.
 
 | Part | Whole machine | Contract & assembly | Motion playback |
 |---|---|---|---|
@@ -14,21 +19,45 @@ you accept a model, and the final call left to you.
 
 ## Install
 
+npm (recommended; no build, `lib/` is included):
+
 ```bash
 dsh plugin --profile <profile> add dsh-cad-harness
 npx dsh-cad-setup                   # preset + Python runtime + OpenSCAD
 npx dsh-cad-doctor                  # kind=ok, or an explained degraded
+npx dsh-cad-backend --show          # kernel=openscad, compileBackend=auto
+# restart dsh; then choose the 「营造模式」 preset for a new session
 ```
 
 > The plugin commands live in the profile's `node_modules/.bin`; if `npx dsh-cad-setup`
 > is not found, enter `$DSH_HOME/profiles/<profile>` (default `~/.dsh/profiles/...`) first.
 
+Tarball (offline / intranet fallback; no build):
+
+```bash
+tar -xzf dsh-cad-harness-<version>.tgz   # use the release page version
+dsh plugin --profile <profile> add -w "$PWD/package"
+cd package
+npx dsh-cad-setup
+npx dsh-cad-doctor
+npx dsh-cad-backend --show
+```
+
+Source checkout (development):
+
+```bash
+dsh plugin --profile <profile> add -w /path/to/dsh-cad-harness
+cd /path/to/dsh-cad-harness && pnpm install && pnpm run build
+node scripts/setup.mjs
+```
+
 `setup` writes this machine's skill path into the preset; an absolute path from the
-packing machine would be wrong here, so the package ships without it. It then prepares
-the two hard prerequisites: the bundled Python 3.13 runtime (npmmirror first) and
-OpenSCAD (system 2025.06+ if present, otherwise the pinned download). If either piece
-fails, the plugin is still installed and the command exits `3`; re-run it after fixing
-the source. Restart dsh, then start a session with the 「营造模式」 preset.
+packing machine would be wrong here, so the package ships without it. `npx dsh-cad-setup
+--check` reports whether the preset is stale. It then prepares the two hard
+prerequisites: the bundled Python 3.13 runtime (npmmirror first) and OpenSCAD (system
+2025.06+ if present, otherwise the pinned download). If either piece fails, the plugin
+is still installed and the command exits `3`; re-run it after fixing the source. Restart
+dsh, then start a session with the 「营造模式」 preset.
 
 **After a dsh upgrade, run `npx dsh-cad-setup` again and restart.** The preset is a
 verbatim copy of dsh's `standard.patch.yml`, and dsh removes or renames internal rows
@@ -61,6 +90,32 @@ project to sit inside the session workspace. `cad_python` is blocked in `Read On
 under `Workspace Write` it still runs with your user privileges, not an OS sandbox.
 See `docs/user/limits.md` in the source repository.
 
+## Preview limits
+
+- Export is **risk-annotated**, not an approval: a blocked delivery can be
+  exported only after confirmation, with `_UNVERIFIED` in the filename and a
+  manifest under the project `exports/` directory.
+- Background jobs cover **OpenSCAD compile** and panel-initiated fluid runs (with
+  progress and cancel); rendering, motion/physics/stress simulation are still synchronous.
+- The client UI is fully translated (zh/en share the same keys); host-side model
+  output and diagnostics may still be Chinese.
+- OpenSCAD 2021.01 works but has no Manifold backend; 2025.06+ is recommended.
+- OpenSCAD is the default kernel; CadQuery is an optional B-rep pack (about 1.6 GiB, installed explicitly), and FreeCAD remains planned.
+
+## Commands
+
+```bash
+npx dsh-cad-doctor --json
+npx dsh-cad-backend --show
+npx dsh-cad-verify <project> --advisory
+npx dsh-cad-check-register <project> --id <id>
+npx dsh-cad-clean                 # dry-run; --apply to remove stale temp dirs
+```
+
+The `dsh-cad-*` binaries are declared in `package.json`; they are on `PATH` when
+the package is linked into a profile/tool installation. From an unpacked tarball,
+`node scripts/*.mjs` is the reliable form.
+
 ## What's new in 0.2.2-preview.1
 
 - **DSH compatibility**: the supported range is `>=0.2.1-rc.2 <0.4.0`, covering 26 published versions (25 PASS + 1 upstream blocked), with the tarball install path checked as well. The image-offload retry handles both the old `agent/request-error` and the new `agent/request-finish` events.
@@ -73,11 +128,11 @@ See `docs/user/limits.md` in the source repository.
 ## Documentation
 
 The Agent reference ships inside the package (`docs/llm/`, English mirror in
-`docs/en/llm/`) beside the tool contracts (`docs/TOOL-CONTRACTS.md`): a skill
-points at `../../docs/llm/<file>` from its own directory, so an installed
-plugin's agent can read the long-form rules without a git checkout. The user
-guide and maintainer notes (`docs/user/`, `docs/dev/`) stay in the source
-repository.
+`docs/en/llm/`) beside the tool contracts (`docs/TOOL-CONTRACTS.md`): a skill points at
+`../../docs/llm/<file>` from its own directory, so an installed plugin's agent can read
+the long-form rules without a git checkout. The user guide and maintainer notes
+(`docs/user/`, `docs/dev/`) stay in the source repository; maintainer docs remain
+Chinese for 0.2.x.
 
 ## License
 

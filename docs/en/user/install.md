@@ -11,7 +11,7 @@
 | **OpenSCAD** | Prepared by `setup` (mandatory); an existing 2025.06+ system install is used as-is. Official snapshot first; the OSS mirror is used only when the official source is unreachable or stays below 256 KB/s. You can also point `CAD_OPENSCAD_BIN` at a binary |
 | **BOSL2** | Optional **OpenSCAD-only modelling library** (gears/threads/screws/walls), not the 99-item standard-parts catalogue. Download it yourself into `lib/BOSL2/`; it is not shipped |
 | **Standard-parts catalogue v0** | 99 pre-generated specs (fit/visual, STEP/STL) shipped with the package; no install needed. use `cad_part` (`action: "library"`) with `list`/`get`/`import`; see [the catalogue reference](../llm/library.md) |
-| **Python** | **Not shipped.** The first analysis/simulation downloads about 350 MB into `$DSH_HOME/cad/runtime/` |
+| **Python** | **Not shipped.** `dsh-cad-setup` prepares the bundled CPython 3.13 runtime and dependencies by default (~350 MB; npmmirror first in CN); `--python=system` can reuse a system 3.13 |
 
 The preview bundles the 99-part standard-parts catalogue but does **not** bundle OpenSCAD, BOSL2 or the Python runtime. OpenSCAD is provisioned as a portable download (official first, OSS mirror fallback) or reused from the system; the plugin calls it through a process boundary.
 
@@ -52,7 +52,7 @@ npx dsh-cad-backend --show
 ```bash
 dsh plugin --profile <your-profile> add -w /path/to/dsh-cad-harness
 cd /path/to/dsh-cad-harness && pnpm install && pnpm run build
-npm run setup
+node scripts/setup.mjs                  # default auto; --python=system, --kernel cadquery optional
 npx dsh-cad-doctor
 ```
 
@@ -72,6 +72,12 @@ If either piece fails, the plugin is **still installed** (the preset was written
 `--python=system` uses an existing interpreter and accepts **CPython 3.13 only** (the lock ships cp313 wheels); dependencies still go into `$DSH_HOME/cad/runtime/venv`, never the system Python. `--from-python <file>` installs the interpreter from a local PBS archive (hash-checked); Python dependencies still need the pip index or a local cache. `--openscad=official|mirror|system` picks the OpenSCAD source. `--fluid=off|native|xlb-test|lettuce` only **records** the fluid profile (native is the default and needs no extra download); `xlb-test`/`lettuce` are heavy optional backends and require `--fluid-consent`; setup records consent, it does not install them. `--kernel openscad|cadquery` only **records** the authoring kernel; the CadQuery pack is a post-install step: `npx dsh-cad-provision --cadquery` (add `--select` to switch the kernel). `--check` and `--json` never download. Restart dsh afterwards.
 
 The CadQuery authoring contract (`result` / `show_object`, datum order and error codes) is in the [CadQuery guide](../llm/cadquery.md); the end-to-end example is [bracket.py](../../../dsh-cad-harness/examples/cadquery/bracket.py).
+
+> **After a dsh upgrade, run `npx dsh-cad-setup` again and restart.** The preset is a verbatim copy of the
+> `standard.patch.yml` of the dsh you installed, and dsh removes or renames internal rows between
+> releases. A preset mounts as a whole: one mismatched line and the 「营造模式」 mode does not appear at
+> all — no error, just a missing mode. `npx dsh-cad-doctor` reports `preset-standard-drift` and names
+> this fix.
 
 Then check the environment:
 
@@ -114,4 +120,4 @@ Start a **营造模式 (Yingzao mode)** session and say:
 
 > Make a 20 mm cube.
 
-A new version with four views means the install works. If not, see [troubleshooting](../../user/troubleshooting.md) (Chinese) or run `npx dsh-cad-doctor --json`.
+A new version with four views means the install works. If not, see [troubleshooting](troubleshooting.md) or run `npx dsh-cad-doctor --json`.

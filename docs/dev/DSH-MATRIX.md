@@ -7,9 +7,10 @@
 > **2026-12-31 覆盖运行（0.2.1-preview.3 当前工作树）**：支持范围推进到
 > `>=0.2.1-rc.2 <0.4.0`（下界不变；低于下界的旧版本不再新增支持）。按
 > `includePrerelease` 当前共有 **26 个**已发布版本，结果 **25 PASS + 1 BLOCKED**；唯一
-> BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败。本次新增覆盖 `0.3.0-rc.5`（
-> `agent/request-error` → `agent/request-finish` 的分界）以及 `0.4.0-alpha.1/2/3`、
-> `0.4.0-rc.1/2`；旧范围的全部版本也在同一 Node 24 环境下重跑并保持 PASS。
+> BLOCKED 仍是 `0.2.3-alpha.1` 的上游启动失败。本次新增覆盖 `0.3.0-rc.5` 以及
+> `0.4.0-alpha.1/2/3`、`0.4.0-rc.1/2`（`agent/request-error` → `agent/request-finish`
+> 的分界在 `0.4.0-alpha.1`，`0.3.0-rc.5` 仍是旧事件）；旧范围的全部版本也在同一 Node 24
+> 环境下重跑并保持 PASS。
 > 原始结果：`.tmp-matrix/dsh-full-2026-12-31/2026-12-31T01-24-02-815Z.{json,md}`。
 > **T3 安装路径**同日用 `--t3-only` 在独立联网 box 里对同一批 26 版跑
 > `npm pack` → `dsh plugin add` → `--dump-config` 3 个标记：**25 PASS + 1 BLOCKED**
@@ -74,8 +75,8 @@
 | 0.3.0-rc.2 | PASS | 2026-12-22 新增纳入 |
 | 0.3.0-rc.3 | PASS | 2026-12-22 新增纳入 |
 | 0.3.0-rc.4 | PASS | |
-| 0.3.0-rc.5 | PASS | 2026-12-31 新增；agent 错误事件分界 |
-| 0.4.0-alpha.1 | PASS | 2026-12-31 新增纳入 |
+| 0.3.0-rc.5 | PASS | 2026-12-31 新增；仍用 `agent/request-error` |
+| 0.4.0-alpha.1 | PASS | 2026-12-31 新增；`agent/request-finish` 分界 |
 | 0.4.0-alpha.2 | PASS | 2026-12-31 新增纳入 |
 | 0.4.0-alpha.3 | PASS | 2026-12-31 新增纳入 |
 | 0.4.0-rc.1 | PASS | 2026-12-31 新增纳入 |
@@ -229,7 +230,7 @@ node scripts/accept-dsh-matrix.mjs \
 ```
 
 不带 `--versions` 时只跑 `dsh-matrix.json` 默认的 4 个代表版本（下界 `0.2.1-rc.2`、
-`0.2.2-rc.5`、事件分界 `0.3.0-rc.5`、当前最新 `0.4.0-rc.2`）。默认镜像已改为
+`0.2.2-rc.5`、`0.3.0-rc.5`、当前最新 `0.4.0-rc.2`）。默认镜像已改为
 `node:24-bookworm`。
 
 盒子内部（`accept-dsh-matrix-box.sh`）还替环境做了两处适配，读结果时要记得：测试盒
@@ -245,7 +246,7 @@ node scripts/accept-dsh-matrix.mjs \
   `0.3.0-rc.1`–`rc.5`、`0.4.0-alpha.1/2/3`、`0.4.0-rc.1/2` 全部通过；预发布仍不进入
   support 承诺。`0.2.3-alpha.1` 的上游
   启动失败已单独记录。
-- **跨版本事件兼容**：`0.3.0-rc.5` 起 `agent/request-error` 被 `agent/request-finish`
+- **跨版本事件兼容**：`0.4.0-alpha.1` 起 `agent/request-error` 被 `agent/request-finish`
   取代；插件同时监听两者，旧版本走旧 payload，新版本只对 `error`/`aborted` 的
   `reason.failure` 处理。`accept-image-offload.mjs` 覆盖两条路径，26 版重跑同时验证了
   旧下界到新版本都能完成组合与激活。

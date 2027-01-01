@@ -31,7 +31,7 @@ node scripts/sync-root-version.mjs        # 根 shim 的 version + 依赖范围�
 
 - `README.md` / `README.en.md` 标题、状态 badge、发布状态句；
 - `docs/user/preview.md` / `docs/en/user/preview.md` 标题；
-- `dsh-cad-harness/README.md` / `README.en.md` 的 "What's new in …"；
+- `dsh-cad-harness/README.md` 的 "What's new in …"；
 - `DESIGN.md` §7 的 `仓库 vX 已发布/准备中`。
 
 发布状态由 **tag 是否存在** 决定：tag 没推之前写「准备中」，推了之后写「已发布」。

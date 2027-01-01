@@ -197,7 +197,7 @@ is no N setting and no polling.
 
 - `changed` 省略时取每个零件的最新版本。
 - 它回答“这次改动实际让哪些证据失效”，不是“语料是否自洽”——后者仍归 `audit`。
-- 改完零件先跑它，能少跑一半检查；但 stale 的 manifest 级检查仍要重跑。
+- 改完零件先跑它，看哪些检查可以复用、哪些必须重跑；但 stale 的 manifest 级检查仍要重跑。
 
 ## 退役一次运行（`cad_deliver` action `retire`，2026-11-25）
 

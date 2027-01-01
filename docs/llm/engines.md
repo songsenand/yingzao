@@ -67,7 +67,7 @@
   “绕我的零件流动”用后者，不要用前者假装。
 - **后端：`backend: "native"`（默认，numba/CPU，无 JAX/Warp/torch）或 `"xlb"`（test-only，只在测试环境装了才可用）；
   `"lettuce"` 是尚未安装的独立插件，会返回 `capability-missing`。**不要自行安装**，把 proposal 和体积交给用户。**
-- **流向任意。** `flowAxis: x|-x|y|-y|z|-z`。几何被旋到 +x 再跑，帧/bounds/特征质心/切片坐标**已经映回零件坐标**；
+- **流向任意。** `flowAxis: x|-x|y|-y|z|-z`。几何被旋到 +x 再跑，帧/bounds/特征质心/切片 CSV**已经映回零件坐标**；
   同一根管子沿 x 和沿 z 的结果逐位相同，所以不要因为方向不同而怀疑数值。
 - **驱动两种。** 速度入口（默认）或 `deltaPPa`（给定压差，流量是输出）。Δp 模式下 `reynolds` 只是**速度尺度锚**，
   实际 Re 看 `physical.reynoldsActual`；Δp 给大了 `physical.maxLatticeVelocity` 会顶到 0.1，超了要降尺度重跑。

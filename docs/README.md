@@ -47,7 +47,7 @@
 | `docs/dev/` | 维护者入口：架构、设计、决策历史、UI 计划、审计 |
 | `dsh-cad-harness/skills/` | Agent 的任务入口（短规则 + 路由 + 指针） |
 | `dsh-cad-harness/docs/TOOL-CONTRACTS.md` | 61 个内部 op 的参数/字段权威（生成表覆盖 57 个旧工具；surface-only `cad_deliver present` / `defer` / `invite` / `evidence` 见 `docs/llm/delivery.md`） |
-| `README.md` | 项目门面：安装、快速开始、常见问题 |
+| `README.md` | 项目门面：安装、快速开始、示例、已知边界、本版变化与文档入口 |
 
 ## 迁移状态
 

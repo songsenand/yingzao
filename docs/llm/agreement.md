@@ -41,7 +41,7 @@ cad_session({ action: "agreement", args: {
 
 ## space.checks
 
-`facts` 的 `id` 是表达式里的变量；`unit` 必须全同（`mm` / `deg` / `count` …），混单位直接 invalid。`source` 取 `prompt | user | library | assumed`。
+`facts` 的 `id` 是表达式里的变量；**同一条 check 里用到的 fact 必须同单位**（`mm` / `deg` / `count` …），混单位直接 invalid。`source` 取 `prompt | user | library | assumed`。
 
 `expr` 只支持数字、fact id、`+ - * /`、括号和**一个比较**（`<= >= < > == != =`）。中文/数学符号 `≤ ≥ × ÷` 会被正规化。不要写函数调用或赋值。每条 check 至少引用一个 fact；`1 >= 1` 这种常量比较不算预算。
 

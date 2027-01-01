@@ -216,10 +216,10 @@ external；**不引入 Vite**（Client 用自带 esbuild）。物理与运动已
   分组（交付 / 检测 / 仿真 / 仪器）在 `src/host/tool-groups.ts`。
 - **精确路由**：`connection.fetch.register({ path: '/api/cad/...' })`，`connection` 经
   `ctx.reflect.get('connection')` 取得（不声明 inject；headless 无该服务则整段跳过）。
-  当前 53 条（`src/host/*.ts` 去重后的 path 数；含经 `latestFileRoute` / `partRoute` / `runFileRoute` helper 注册的 17 条），按用途分七类：
+  当前 54 条（`src/host/*.ts` 去重后的 path 数；含经 `latestFileRoute` / `partRoute` / `runFileRoute` helper 注册的 17 条），按用途分七类：
   - **产物浏览**：`/products`、`/manifest`、`/run`、`/run/frame`、`/run/report`、`/run/attention`、`/run/trajectory`、`/run/field`、`/run/stl`、`/run/image`、`/run/fluid-manifest`、`/stl`、`/file`、`/unregistered`、`/projects`、`/attention`；旧版“最新一份”别名 `/assembly`、`/physics`、`/motion`、`/fluid`、`/physics/trajectory`、`/motion/trajectory`、`/fluid/manifest`、`/fluid/wall`、`/physics/stl`、`/motion/stl`
   - **会话与注意力**：`/binding`（会话绑定到哪个语料，面板默认跟随用；`@` 菜单不取它）、`/attention-pins`（+ `/attention-pins/spend`）
-  - **交付与审查**：`/deliver/state`、`/deliver/audit`、`/review/queue`、`/review/status`、`/review/approve`
+  - **交付与审查**：`/deliver/state`、`/deliver/audit`、`/review/queue`、`/review/status`、`/review/approve`、`/purchase`
   - **导出与导入**：`/export`（单版本）、`/project/export`（整项目：ZIP / 装配 STL）、`/import`
   - **人工发起**（三发起路径②）：`/physics/run`、`/motion/run`、`/fluid/run`、`/fluid/frame`、`/fluid/job`（+ `/fluid/job/cancel`）、`/assembly/run`、`/check/rerun`、`/jobs`（+ `/jobs/one`、`/jobs/compile`、`/jobs/cancel`）
   - **装配清单**：`/assembly/manifest`、`/assembly/check`（顺指针读运行，回报 `runId`）
@@ -333,7 +333,7 @@ validateAssembly(parts, thresholdMm = 0.75): Promise<AssemblyReport>
 - 水密：有向边计数（每条有向边恰出现一次且反向存在）+ `solid.status() === 'NoError'`
 - 阈值判定：`intersectionVolume > 0` → `interference`；`minDistance < threshold` → `too_tight`；否则 `ok`
 - 报告落 **运行的 `runs/rNNN/report.json`**（v2.13 起）；旧路径 `data/assembly/assembly-report.json` 已废弃，
-  **没有** `GET /api/cad/assembly` 别名（2026-10-23 核对：该路由不存在）。面板经
+  旧的「最新一次」别名 `GET /api/cad/assembly` 仍注册（`latestFileRoute`）。面板经
   `GET /api/cad/products` + `GET /api/cad/run/report?id=` 消费
 
 **验收**：干涉体积与解析解差 <0.5%；1mm 间隙精确测得 1.000；阈值判定（0.75 ok / 1.5 too_tight）正确。
@@ -3057,7 +3057,7 @@ microscope5 复盘时，"cad 图片窗口到底有没有跑"这个问题**无法
   断言 jsonl 里出现 `applied`/`preset-not-cad`/`under-window`/`aux-purpose`/
   `no-session` 与 applied 记录的 window/pruned 字段。
 - 4c 段固定 agent request 瀑布的跨版本兼容：同时监听旧 dsh 的 `agent/request-error`
-  与 dsh >= 0.3.0-rc.5 的 `agent/request-finish`，验证新 payload 的 `reason.failure`、
+  与 dsh >= 0.4.0-alpha.1 的 `agent/request-finish`，验证新 payload 的 `reason.failure`、
   成功/中止分支和旧 payload 的 `failure` 分支。
 
 ### 23.6 交付门控：产物门 + agent 优先提醒（2026-11-30）
@@ -4035,8 +4035,8 @@ findings 里**点名并附内容 hash**，且把 `ok` **降级为 `check`** —�
   全量排查无罪（experiments/20261015_xlb_lbm_probe.md），编码规范进评审关注项。
 
 **工具面**：`simulate_lbm`（tools.ts，窄 schema 对齐 simulate_fluid 输出形态
-`overallStatus + metrics`）：`backend / cells / reynolds / latticeVelocity / steps` 五参
-（默认 native），
+`overallStatus + metrics`）：`backend / cells / reynolds / latticeVelocity / steps`（五参）+ `fluid / lengthMm / deltaPPa / les` 四参
+（默认 native；`backend` 另有 xlb/lettuce），
 `overallStatus` 按 Poiseuille 峰值发展比（developed ≥0.9 / developing ≥0.6 /
 underdeveloped / diverged）；finalizeContent 报峰值 vs 理论 1.5U、镜像对称、入口。
 Skill 两层同步：cad-toolbox 路由表 + Discipline 注意事项；cad-simulation 深度节
@@ -4803,7 +4803,7 @@ blocked；`--unregister` 后注册，旧 hash 进 `history`；同一 hash 重注
   0.2.x 的 9 个 rc；`0.4.0` 正式版及以上尚未纳入。测试镜像为 `node:24-bookworm`（0.4.0 要求
   Node `^24.22.3 || >=26.13.1`），旧范围版本也在同一 Node 24 环境下复测。
   image-offload 同时监听 `agent/request-error`（旧 dsh）和 `agent/request-finish`
-  （dsh >= 0.3.0-rc.5），由 `accept-image-offload.mjs` 4c 段固定。
+  （dsh >= 0.4.0-alpha.1），由 `accept-image-offload.mjs` 4c 段固定。
   T3 安装路径由同一脚本的 `--t3` / `--t3-only` 在单独的联网 box 里补跑：`npm pack` →
   `dsh plugin add` → `--dump-config` 3 个标记；2026-12-31 对 26 版得到 25 PASS +
   1 个已知上游阻塞，T0–T2 的 test box 仍是 `--net none`。

@@ -115,7 +115,7 @@ from the inline list alone. When an endpoint resolves only against the version, 
 
 **多零件项目的功能仿真与整机仿真交付门（2026-12-22；2026-12-24 扩展为两类缺一不可）。** 清单有 2 个及以上带 `version` 的几何 part 节点时，即使 `brief.verify` 没有写 `motion`，交付审计也要求**同时**具备至少一条新鲜 PASS 的整机仿真（`motion` / `physics` / `fluid`，覆盖全部几何节点版本；缺失为 blocked `whole-machine-simulation-missing`）和至少一条新鲜 PASS 的功能仿真（同三类 run，覆盖几何节点版本的真子集；缺失为 blocked `functional-simulation-missing`）。已声明 `motion`（或运动接口派生 `motion`）时，更严格的整机 motion/physics 要求优先，不重复报整机 finding；功能仿真义务独立存在。清单几何节点只有一个不同版本时无法按版本区分，功能义务不适用。机器页的 `功能仿真` / `整机仿真` 入口只在对应类别有 run 时出现。
 
-**现状（2026-12-04）**：规则已写进 `skills/cad-assembly/SKILL.md`；`verify-unexplained` 与结构化豁免（`verifyExcluded` / `verifyMust`）尚未实现，今天审计仍只校验已声明的项，并对“有运动副却没写 `motion`”打印 `verify-waived`。
+**现状（2026-12-04；2027-01-01 对齐）**：`skills/cad-assembly/SKILL.md` 已按当前实现写明——声明的 verify 种类被强制、运动接口推导 `motion`、省略 `motion`/`retention` 时打印 `verify-waived`；`verify-unexplained` 与结构化豁免（`verifyExcluded` / `verifyMust`）尚未实现。
 
 ## 插入路径：`insertions`（2026-12-10）
 
@@ -299,7 +299,7 @@ root 平面回退，面板标为旧报告；新报告的装配视图可按组件
 pass/fail 阈值，只是让“声明 1000、实测 49”这种差距可见。
 
 **静态接触（`validate_assembly` 的 `contacts`）。** 座面/滑配/夹紧面本来就比工艺间隙小：
-`contacts: [{a, b}]` 声明这些 pair 是**有意接触**，`too-tight` 改成 `ok`（`contact:true`），但**干涉仍 fail**，
+`contacts: [{a, b}]` 声明这些 pair 是**有意接触**，`too_tight` 改成 `ok`（`contact:true`），但**干涉仍 fail**，
 `clearanceThreshold` 保持调用者的选择。不要用“把阈值降到 0”来表达接触——那是把判据一起关掉。
 
 **路径怎么搜？** `cad_assembly` 的 `plan_paths` 动作：agent 给候选（datum/axis、侧、twist/unseat/snap），

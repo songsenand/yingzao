@@ -124,6 +124,12 @@ the verification set is YOURS to derive, not a menu handed to the user. Then mod
   overrun reuses the budget's three states (group `整机`, direction `above`, `acceptedBy` required).
   Being WITHIN the box never turns `check` into a pass — only the box was measured.
 
+**This is now a hard prerequisite** (2026-11-28; `limits` added 2026-12-02): session-bound
+`cad_part`, `cad_check`, `cad_simulate` and `cad_assembly` (except `write`/`info`) refuse with
+`BOM gate` when the `brief` lacks `processes` / `verify` / `buyVsMake` / `limits`.
+`cad_assembly write` (which creates the brief), read-only `cad_inspect`/`cad_see`, `cad_session`
+and `cad_python` are allowed; the emergency switch is `DSH_CAD_BRIEF_GATE=off`.
+
 A `brief` is written WHOLE: `merge` replaces the whole object, not field by field, so a partial
 brief is refused at the write (`write_assembly: a brief is written whole`), and a declared `limits`
 cannot be silently dropped — remove it by writing `source:"none"` + `note`.
@@ -159,9 +165,10 @@ cannot express the split by version, so the functional obligation does not apply
 page's **Functional simulation** / **Whole-machine simulation** rows appear only when that category
 has a run.
 
-**State (2026-12-04):** the rule is in `skills/cad-assembly/SKILL.md`; `verify-unexplained` and
-structured exemptions (`verifyExcluded` / `verifyMust`) are not implemented yet — today the audit
-checks declared kinds only, and prints `verify-waived` when a kinematic interface has no `motion`.
+**State (2026-12-04; aligned 2027-01-01):** `skills/cad-assembly/SKILL.md` now states the current
+implementation — declared verify kinds are enforced, kinematic interfaces derive `motion`, and
+omitting `motion`/`retention` prints `verify-waived`; `verify-unexplained` and structured
+exemptions (`verifyExcluded` / `verifyMust`) are not implemented yet.
 
 ## Insertion paths: `insertions` (2026-12-10)
 
@@ -423,6 +430,9 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
 
 ## Facts that are not obvious from the tool descriptions
 
+- **`cad_assembly` (`action: "check"`) reports the operator it actually ran.** `check` is the
+  declared `check`, else the type-derived operator: `紧固` runs `diameter-match` (not a blanket
+  `distance`), while `间隙`/`贴合` run `distance`. If you cite a check, cite that field.
 - **`cad_assembly` (`action: "check"`) machine-checks seven operators.** `distance` is datum-kind
   aware: **plane/plane → perpendicular plane distance** (lateral anchor offset is
   not a gap), **plane/point → point-to-plane**, anything else → point-to-point.
@@ -494,7 +504,8 @@ yourself and cite it as an `assembly` claim; a claim with no fresh check comes b
   version (import, library release, or a copied vendor model) and it is measured,
   checked for interference and usable as an interface endpoint — `source:
   "stock"` only marks it purchased (no printability/process expectations). A
-  stock part **without** a version is BOM-only: no geometry, no endpoint.
+  stock part **without** a version is BOM-only: no geometry, no endpoint, and
+  its influence must be folded into the surrounding datums.
 - **`features` are CHECK-ONLY declarations.** v1 supports `hole-pattern`:
   `{kind:"hole-pattern", axis:[x,y,z], centerMm:[x,y,z], pcdMm, count,
   diameterMm, toleranceMm?, through?}` on a part node. `cad_assembly` (`action: "check"`) compares

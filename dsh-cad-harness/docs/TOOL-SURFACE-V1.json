@@ -1,6 +1,6 @@
 {
   "frozenAt": "2026-11-26",
-  "updatedAt": "2026-12-31",
+  "updatedAt": "2027-01-01",
   "revision": 19,
   "policy": "add only; removal or rename needs a deprecation cycle of at least one minor version",
   "schemaCharsBudget": 6144,

@@ -60,7 +60,7 @@ Motion is kinematics + an exact interference timeline; physics is rigid bodies u
 - **Lattice units**, not millimetres: keep `latticeVelocity ≤ 0.1`, state your length/viscosity conversion; compare `metrics.peakUx` to `1.5×latticeVelocity`.
 - `overallStatus: developing` → quote shape/symmetry only, not drag/shear, until `developed`; raise `steps` with `reynolds`.
 - Stage A has box walls only: no part in the flow, no heat, no free surface. `overallStatus: diverged` is not a partial answer.
-- **`cad_simulate` action `lbm-fluid` is the project visual entry** (`simulate_fluid_lbm`): `versionId`/`pipeScad` + `dxMm`/`reynolds`/`latticeVelocity`/`steps`; writes a run with wall STL, 8 field frames and `fluid-manifest.json`. Quote `runId`, `playback`, and `verdict`; the verdict card is screening, not certification. Stage-A requires a straight +x through-void.
+- **`cad_simulate` action `lbm-fluid` is the project visual entry** (`simulate_fluid_lbm`): `versionId`/`pipeScad` + `dxMm`/`reynolds`/`latticeVelocity`/`steps`; writes a run with wall STL, 8 field frames and `fluid-manifest.json`. Quote `runId`, `playback`, and `verdict`; the verdict card is screening, not certification. The part entry needs a through-void along the selected `flowAxis` (inlet and outlet must connect through the part).
 
 ## Stress (`cad_simulate` action `stress`)
 

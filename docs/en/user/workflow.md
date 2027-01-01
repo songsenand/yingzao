@@ -15,7 +15,7 @@ A good description usually has five parts:
 |---|---|
 | Function | A mounting plate carrying a 20 mm bearing |
 | Dimensions | 60×40×8 mm |
-| Interfaces | Four M3 countersunk holes, one 20 mm centre hole, spacing 50×30 |
+| Interfaces | Four corner M3 countersunk holes, one 20 mm centre hole, spacing 50×30 |
 | Process | FDM / PLA, 0.4 mm nozzle |
 | Acceptance | Bearing presses in without wobble; bottom face must be flat |
 
@@ -149,7 +149,7 @@ Rules:
 
 A catalogue spec means geometry exists; it does not mean the part is available or that you approved buying it. Every purchased part needs **this project's** user approval:
 
-- The Agent uses `cad_deliver` `purchase` to see this project's purchased parts and their status. Parts approved before are listed first, but history is only a preference and does **not** approve this project;
+- The Agent uses `cad_deliver` `purchase` to see this project's purchased parts and their status. The reference menu lists parts approved before first, but every item in this project's list still needs this project's confirmation — history is only a preference and does **not** approve this project;
 - After you explicitly confirm, the Agent records approval or rejection. It must not self-approve;
 - An unapproved purchased part blocks final delivery, but design, checks, renders and simulations continue; a single printed-part geometry export is not blocked by other pending purchases;
 - The plugin stores no stock, quantity or procurement lead time; the reference menu only remembers what was approved before. BOM CSV shows each purchased part's approval status.

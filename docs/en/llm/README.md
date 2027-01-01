@@ -47,7 +47,7 @@ Local-focus sections (2026-12-24/25/28): `cad_see section` takes 1–3 parts + a
 |---|---|---|
 | `engines.md` | Boundaries of motion/physics/fluid/LBM/stress, and what they cannot answer | present |
 | `cadquery.md` | CadQuery authoring contract, `result`/`show_object`, datum order and error codes | present |
-| `assembly.md` | Manifest shape, operators, pose, thresholds, imported parts/stock | present |
+| `assembly.md` | Manifest shape, seven operators, pose, thresholds, imported parts/stock | present |
 | `manufacturing.md` | Printability checklist, process profiles, trust ladder, calibration, sealed cavities/tool reach | present |
 | `processes.md` | Process catalogue: `allowed` decision space vs `support` evaluator; planned/partial tiers and handoff | present |
 | `modeling.md` | Import formats/units, merge/genus, OpenSCAD degrees/radians, twist, reference images | present |

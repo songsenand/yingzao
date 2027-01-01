@@ -390,7 +390,7 @@ const fixture = [
 }
 
 // ── 4c. agent request waterfall across dsh versions ──────────────────────────
-// dsh 0.3.0-rc.5 replaced `agent/request-error` with `agent/request-finish`.
+// dsh 0.4.0-alpha.1 replaced `agent/request-error` with `agent/request-finish`.
 // The plugin must recover IMAGE_OFFLOAD_REQUIRED on both sides of the cut:
 // old dsh fires only the legacy event, new dsh only the new one. The matrix
 // boots every version, but its T0-T2 assertions never hit this waterfall, so
@@ -420,7 +420,7 @@ const fixture = [
   };
   applyProtectedImageOffload(ctx);
   check(typeof handlers['agent/request-finish'] === 'function',
-    'the executor listens to agent/request-finish (dsh >= 0.3.0-rc.5)');
+    'the executor listens to agent/request-finish (dsh >= 0.4.0-alpha.1)');
   check(typeof handlers['agent/request-error'] === 'function',
     'the executor still listens to agent/request-error (older supported dsh)');
 

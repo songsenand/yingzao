@@ -70,7 +70,9 @@ const { createDeferDeliveryTool } = await import('../src/host/deliver-defer.ts')
 defs.set('defer_delivery', createDeferDeliveryTool({}));
 const { createInviteTool } = await import('../src/host/deliver-attention.ts');
 defs.set('raise_attention', createInviteTool({}));
-const surfaceOnly = new Set(['present_delivery', 'defer_delivery', 'raise_attention']);
+const { createEvidenceInspectionTool } = await import('../src/host/deliver-evidence.ts');
+defs.set('inspect_evidence', createEvidenceInspectionTool({}));
+const surfaceOnly = new Set(['present_delivery', 'defer_delivery', 'raise_attention', 'inspect_evidence']);
 const registry = new Set(defs.keys());
 // No typed total: this line said 39 while the registry had 45, which is the same
 // drift the surface counts had. What matters is that the sheet and the skills
