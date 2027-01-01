@@ -22,7 +22,7 @@
 
 `catalog` / `help` 是每个 surface 自带的两个只读 action：`catalog` 列 op，`help` 给旧参数。`cad_session({ action: "help" })` 不带 `op` 会返回全部 9 个 surface 的紧凑索引（必需字段、可运行 example、process catalog id、shipped profile id 与常见陷阱）；先查它，再查单个 `help`，不要读插件源码来学调用形状。
 
-会话权限由 DSH 的 `仅可查看` / `工作区内修改` / `完全权限` 预设控制：`仅可查看` 下会写项目语料的 action（生成、装配写入、检查/仿真、交付、评审记录等）会以 `[sandbox: read-only]` 被拒绝；纯读 action 和 `cad_session bind`、`cad_deliver invite`、`cad_see reference`/`render` 仍可用。`工作区内修改` 还要求项目位于会话工作区内。`cad_python` 在 `仅可查看` 下被拒，在 `工作区内修改` 下仍以用户权限运行。权限错误不是工具坏了：先请用户切换会话权限，再重试。
+会话权限由 DSH 的 `仅可查看` / `工作区内修改` / `完全权限` 预设控制：`仅可查看` 下会写项目语料的 action（生成、装配写入、检查/仿真、交付、评审记录等）会以 `[sandbox: read-only]` 被拒绝；纯读 action 和 `cad_session bind`、`cad_deliver invite`、`cad_see reference`/`render`/`assembly` 仍可用。`工作区内修改` 还要求项目位于会话工作区内。`cad_python` 在 `仅可查看` 下被拒，在 `工作区内修改` 下仍以用户权限运行。权限错误不是工具坏了：先请用户切换会话权限，再重试。
 
 2026-11-25 新增的 6 个 action：`cad_session kernel`（切换项目作者内核）、`cad_assembly suggest`（接口建议）、`cad_check sweep`（运动前扫掠筛查）、`cad_simulate hotspots`（重力方向热点）、`cad_deliver affected`（改版后该重跑哪些检查）/ `retire`（退役 run）。参数与返回形状见 `TOOL-CONTRACTS.md`；长解释：`kernel` 见 `cadquery.md`，`suggest` / `sweep` 见 `assembly.md`，`hotspots` 见 `engines.md`，`affected` / `retire` 见 `delivery.md`。
 

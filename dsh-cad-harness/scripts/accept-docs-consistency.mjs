@@ -226,6 +226,140 @@ for (const [file, label, needle] of [
 check('docs/llm/delivery.md documents retire', has(join(REPO, 'docs/llm/delivery.md'), 'retire'));
 check('docs/en/llm/delivery.md documents retire', has(join(REPO, 'docs/en/llm/delivery.md'), 'retire'));
 
+// ── 10b. Semantic facts (P2-18) ───────────────────────────────────────────
+// The checks above keep paths, counts and tool tables honest. They cannot
+// notice that a fact disappeared from one language's paragraph, or that the
+// read-only action list drifted away from the sandbox classification. Each
+// item below is checked in the relevant language files, and each negative
+// control uses the old copy so the assertion itself can fail.
+const flat = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').toLowerCase();
+const missingFacts = (text, facts) => {
+  const hay = flat(text);
+  return facts.filter((fact) => !hay.includes(flat(fact)));
+};
+const requireFacts = (label, file, facts) => {
+  const missing = missingFacts(read(file), facts);
+  check(label, missing.length === 0, missing.join('; '));
+};
+const factNegative = (label, stale, facts) => {
+  check(label, missingFacts(stale, facts).length > 0, 'the stale copy still matched');
+};
+
+// P2-18 (1): the panel follows the conversation; it is not pinned to one cwd.
+requireFacts('panel docs (zh): the panel follows the conversation',
+  join(REPO, 'docs/user/panel.md'), ['项目跟随会话', '绑定项目优先']);
+requireFacts('panel docs (en): the panel follows the conversation',
+  join(REPO, 'docs/en/user/panel.md'), ['The project follows the conversation', 'bound project first']);
+factNegative('panel-follow negative control still fails on the old copy',
+  '项目选择器固定为工作目录', ['项目跟随会话', '绑定项目优先']);
+
+// P2-18 (2): DESIGN's route count is derived from src/host, not typed by hand.
+const hostFiles = readdirSync(join(ROOT, 'src/host')).filter((name) => name.endsWith('.ts'));
+const hostSource = hostFiles.map((name) => read(join(ROOT, 'src/host', name))).join('\n');
+const routeCount = new Set([...hostSource.matchAll(/['"](\/api\/cad\/[A-Za-z0-9_/-]+)['"]/g)].map((m) => m[1])).size;
+const helperCount = [...hostSource.matchAll(/(?:latestFileRoute|partRoute|runFileRoute)\(\s*['"]\/api\/cad\//g)].length;
+const designSource = read(join(REPO, 'DESIGN.md'));
+const designRouteCount = Number(designSource.match(/当前\s+(\d+)\s+条/)?.[1]);
+const designHelperCount = Number(designSource.match(/helper 注册的 (\d+) 条/)?.[1]);
+check('DESIGN route count matches src/host', designRouteCount === routeCount, `${designRouteCount} vs ${routeCount}`);
+check('DESIGN helper route count matches src/host', designHelperCount === helperCount, `${designHelperCount} vs ${helperCount}`);
+const staleDesign = designSource
+  .replace(`当前 ${routeCount} 条`, `当前 ${routeCount - 1} 条`)
+  .replace(`helper 注册的 ${helperCount} 条`, `helper 注册的 ${helperCount - 1} 条`);
+check('DESIGN route-count negative control still fails on the old count',
+  Number(staleDesign.match(/当前\s+(\d+)\s+条/)?.[1]) !== routeCount
+  || Number(staleDesign.match(/helper 注册的 (\d+) 条/)?.[1]) !== helperCount,
+  'mutated counts still matched');
+
+// P2-18 (3): the catalogue's LOD contract, not just the word "visual".
+const lodZh = ['显示强制 visual', '默认 fit', 'list / get 不接受 lod'];
+const lodEn = ['display is forced to visual', 'fit is the default', 'list/get reject lod'];
+requireFacts('library docs (zh): display is visual and import defaults fit',
+  join(REPO, 'docs/llm/library.md'), lodZh);
+requireFacts('library docs (en): display is visual and import defaults fit',
+  join(REPO, 'docs/en/llm/library.md'), lodEn);
+factNegative('library LOD negative control still fails on the old copy',
+  '显示强制 fit；默认 visual；list/get 接受 lod', lodZh);
+
+// P2-18 (4): every host-state action the sandbox allows in Read Only must be
+// named in the Read Only paragraph. Derive the set from the classifier so a
+// newly added host action cannot stay undocumented.
+const { cadActionMutation } = await import('../src/host/sandbox-policy.ts');
+const hostActions = [];
+for (const [surface, actions] of Object.entries(ledger.surfaces ?? {})) {
+  for (const action of actions) {
+    if (cadActionMutation(surface, action, action, {}) === 'host') hostActions.push({ surface, action });
+  }
+}
+const readOnlySegment = (file) => {
+  const line = read(file).split(/\r?\n/).find((text) => /纯读 action|pure reads/.test(text)) ?? '';
+  const start = line.indexOf('cad_session bind');
+  return start >= 0 ? line.slice(start) : line;
+};
+const missingHostActions = (segment) => hostActions.filter(({ surface, action }) =>
+  !(segment.includes(surface) && segment.includes(action)));
+check('the Read Only host-action probe found actions', hostActions.length > 0,
+  hostActions.map(({ surface, action }) => `${surface}.${action}`).join(', '));
+for (const [label, file] of [
+  ['docs/llm/README.md', join(REPO, 'docs/llm/README.md')],
+  ['docs/en/llm/README.md', join(REPO, 'docs/en/llm/README.md')],
+]) {
+  const missing = missingHostActions(readOnlySegment(file));
+  check(`${label} lists every host-state action allowed in Read Only`, missing.length === 0,
+    missing.map(({ surface, action }) => `${surface}.${action}`).join(', '));
+}
+factNegative('read-only action-list negative control still fails when an action is removed',
+  readOnlySegment(join(REPO, 'docs/llm/README.md')).replace('cad_session bind', ''), ['cad_session', 'bind']);
+
+// Facts added after the 2027-01-01 audit; each was a real one-sided drift.
+requireFacts('assembly docs (zh): the kickoff BOM gate is documented',
+  join(REPO, 'docs/llm/assembly.md'), ['BOM gate', 'DSH_CAD_BRIEF_GATE']);
+requireFacts('assembly docs (en): the kickoff BOM gate is documented',
+  join(REPO, 'docs/en/llm/assembly.md'), ['BOM gate', 'DSH_CAD_BRIEF_GATE']);
+factNegative('BOM-gate negative control still fails when the switch is absent',
+  'BOM gate without the emergency switch', ['BOM gate', 'DSH_CAD_BRIEF_GATE']);
+
+const evaluatorFacts = ['evaluator the part\'s process declares', 'cnc', 'turning', 'sheet2d', 'edm'];
+requireFacts('delivery docs (zh): the process-declared evaluator is the rule',
+  join(REPO, 'docs/llm/delivery.md'), evaluatorFacts);
+requireFacts('delivery docs (en): the process-declared evaluator is the rule',
+  join(REPO, 'docs/en/llm/delivery.md'), evaluatorFacts);
+factNegative('process-evaluator negative control still fails on printability-only copy',
+  'Run cad_check printability on every part before declaring the design done', evaluatorFacts);
+
+const gearFacts = ['metrics.gears', 'scanJointPairs'];
+requireFacts('engines docs (zh): motion gear and scanJointPairs are documented',
+  join(REPO, 'docs/llm/engines.md'), gearFacts);
+requireFacts('engines docs (en): motion gear and scanJointPairs are documented',
+  join(REPO, 'docs/en/llm/engines.md'), gearFacts);
+factNegative('motion-gear negative control still fails when scanJointPairs is absent',
+  'Motion supports gear joints via metrics.gears', gearFacts);
+
+const singleReadme = (hasMd, hasEn, files) => hasMd && !hasEn && !files.includes('README.en.md');
+check('the package has a single README.md (not the old README.en pair)',
+  singleReadme(existsSync(join(ROOT, 'README.md')), existsSync(join(ROOT, 'README.en.md')), pkg.files ?? []),
+  'README.en.md or its package.json entry came back');
+check('package README negative control still fails on the old pair',
+  !singleReadme(true, true, ['README.md', 'README.en.md']));
+
+// A Chinese-language file with an English body makes the "中文" link a lie.
+// The five files below predate this gate and are tracked as translation debt;
+// new files fail. Remove an entry only after its body is actually translated.
+const knownEnglishBody = new Set([
+  'conventions.md', 'modeling.md', 'manufacturing.md', 'traps.md', 'verify.md',
+]);
+const cjkRatio = (text) => ((text.match(/[\u3400-\u9fff]/g) ?? []).length / Math.max(1, text.length));
+for (const name of readdirSync(join(REPO, 'docs/llm')).filter((file) => file.endsWith('.md'))) {
+  const ratio = cjkRatio(read(join(REPO, 'docs/llm', name)));
+  if (knownEnglishBody.has(name)) {
+    if (ratio < 0.02) console.log(`  WARN  docs/llm/${name} still has an English body (known translation debt; ${(ratio * 100).toFixed(1)}% CJK)`);
+    continue;
+  }
+  check(`docs/llm/${name} has a Chinese body`, ratio >= 0.02, `${(ratio * 100).toFixed(1)}% CJK`);
+}
+check('language-ratio negative control still fails on English-only text',
+  cjkRatio('English only prose with no Chinese characters') < 0.02);
+
 // ── 11. Local Markdown links resolve ──────────────────────────────────────
 const linkFiles = [
   'README.md', 'README.en.md', 'HARNESS.md', 'HARNESS.en.md', 'DESIGN.md', 'docs/README.md',
