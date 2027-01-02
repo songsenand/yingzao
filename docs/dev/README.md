@@ -48,7 +48,7 @@
 | [SCHEMA.md](SCHEMA.md) | 项目 schemaVersion、迁移前备份与拒绝策略 | 改 schema/迁移项目前 |
 | [TOOL-SURFACE-PLAN.md](TOOL-SURFACE-PLAN.md) | 9 个 surface 的迁移方案与 Phase 0–4 记录（39→48→54 op 的过程） | 改工具面/查迁移历史前 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | 前向兼容契约：工具面/参数只增不删、项目读旧拒新、CLI/env/退出码；`accept:compat` 怎么验 | 改工具面/参数/schema/CLI 前 |
-| [DOCS-COVERAGE.md](DOCS-COVERAGE.md) | 用户文档覆盖矩阵：12 个主题的中英文件、关键词与配对规则 | 写/改用户文档前 |
+| [DOCS-COVERAGE.md](DOCS-COVERAGE.md) | 用户文档覆盖矩阵：12 个主题的中英文件、关键词与配对规则；`docs/user/examples/` 为中文单语 | 写/改用户文档前 |
 | [INSTALL-E2E-2026-12-02.md](INSTALL-E2E-2026-12-02.md) | Q4 干净安装/升级 E2E 的实测数字、覆盖与未覆盖项 | 发版前/判断安装问题 |
 | [INSTALL-E2E-2026-12-03.md](INSTALL-E2E-2026-12-03.md) | 从 tarball 装进空 HOME 后真跑一次 CAD 会话（op 数与账本比对、回退、首跑修复）；现为门禁 `accept:clean-room`，挂在 `accept:preview` 末尾 | 发版前/改打包或安装路径时 |
 | [NAME.md](NAME.md) | 品牌名、包名、插件 id、preset id、CLI/数据目录的改名边界 | 改名前/对外命名前 |

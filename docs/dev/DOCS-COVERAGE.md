@@ -20,6 +20,10 @@
 | 11 | 排障 | `docs/user/troubleshooting.md` | 还是不行 | `docs/en/user/troubleshooting.md` | still |
 | 12 | 标准件 | `docs/user/workflow.md` | 标准件 | `docs/en/user/workflow.md` | Standard parts |
 
+## 不在覆盖范围
+
+`docs/user/examples/` 的示例提示词只维护中文版本：示例随工具和流程迭代很快，翻译会迅速过期，因此不建立英文镜像，也不计入本矩阵。英文用户文档链接这些示例时标注 `(Chinese)`；`accept:docs-parity` 只检查顶层 `docs/user/*.md` 与 `docs/en/user/*.md` 的 11 对文件，不递归 `examples/`。
+
 ## 中英配对规则
 
 - 文件集**逐一对应**：`docs/user/*.md` 与 `docs/en/user/*.md` 同名同数量；

@@ -58,7 +58,7 @@ const llmDir = join(root, 'docs/llm');
 // This is the single English Agent reference; the human user docs stay paired.
 const expectedLlm = ['README', 'agreement', 'assembly', 'cadquery', 'conventions', 'delivery', 'engines', 'library',
   'manufacturing', 'modeling', 'processes', 'purchasing', 'traps', 'verify'];
-check('English user docs are complete', expected.every((n) => existsSync(join(enDir, `${n}.md`))));
+check('English top-level user guides are complete', expected.every((n) => existsSync(join(enDir, `${n}.md`))));
 check('Agent reference docs are complete', expectedLlm.every((n) => existsSync(join(llmDir, `${n}.md`))));
 let broken = 0;
 for (const name of expected) {

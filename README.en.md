@@ -231,7 +231,7 @@ With all 35 parts in the scene, the servo steering chain is played back: the hor
 | [DESIGN.md](DESIGN.md) | Current design: architecture, modules, interfaces, full environment-variable list (Chinese) |
 | [docs/README.md](docs/README.md) | Documentation map and "one authority per fact" (Chinese) |
 
-The English **user** documentation and the English-only Agent reference are complete through 0.2.2-preview.1. Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese. The Chinese [README.md](README.md) is the authoritative entry point.
+The English **user** guides (top-level `docs/en/user/`) and the English-only Agent reference are complete through 0.2.2-preview.1. Prompt examples under `docs/user/examples/` are intentionally Chinese-only (examples age quickly). Maintainer docs (`docs/dev`, `DESIGN.md`) remain Chinese. The Chinese [README.md](README.md) is the authoritative entry point.
 
 ## Contributing
 

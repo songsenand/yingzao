@@ -11647,3 +11647,17 @@ A（横档焊进底板）retained @ +Z 1.5mm、无序列；B（去掉横档）fr
 **依据：** 五个 skill 的指针全部是 `../../docs/llm/`；仓库内对 `docs/en/llm/` 的运行时引用为空（仅 README、ship-docs、验收与历史记录）；原中文目录的 5 个文件正文为英文，两边曾出现事实缺口。用户 2027-01-01 在方案选择中选定“英文单语（推荐）”。
 
 **影响：** `docs/llm/` 内容与内部链接、`docs/en/llm/` 删除、README/README.en、`docs/en/user/README.md`、`dsh-cad-harness/README.md`、`docs/README.md`、`scripts/ship-docs.mjs`、`accept-docs-consistency`、`accept-i18n`、`accept-fluid-doc-claims`、`accept-clean-room`、`docs/dev/TODO.md`。版本不变，仍 `0.2.2-preview.1`；后续 `0.2.2-preview.2` 会只携带英文 Agent 参考。
+
+## 2027-01-02：用户示例提示词不翻译，中文单语
+
+**触发条件：** 第 1 条（用户拍板）＋第 4 条（影响用户文档覆盖、parity 与英文完整度口径）。
+
+**要解决的问题：** 用户文档的 hand-crank 示例（`docs/user/examples/hand-crank-generator.md`）只有中文；英文 workflow 已链接并标注 `(Chinese)`。示例随工具和流程迭代很快，翻译会迅速过期；需要决定是否补英文镜像，以及英文用户文档“完整”的边界。
+
+**决策内容：** `docs/user/examples/` 的示例提示词只维护中文版本，不建立英文镜像；英文用户指南在链接时必须标注 `(Chinese)`。英文用户文档“完整”的口径限定为顶层 `docs/en/user/` 的指南，不包含 `examples/`；`docs/dev/DOCS-COVERAGE.md`、`README.en.md` 与英文用户 README 明确这一例外。`accept-docs-parity` 仍只检查顶层 11 对文件，不递归 `examples/`。
+
+**理由：** 用户明确决定不翻译；示例更新快，维护英文镜像会产生很快过期的第二份内容，且示例不是稳定接口。保留中文原文并在英文链接标注语言，比维护一份会迅速过期的翻译更诚实。
+
+**依据：** 用户 2027-01-02 反馈“不需要将 hand-crank 示例翻成英文，示例目前淘汰的很快”；顶层 `docs/user` 与 `docs/en/user` 为 11/11 对，`examples` 只有 `hand-crank-generator.md` 一份中文，英文 workflow 已标注 `(Chinese)`；`accept-docs-parity` 只读顶层。
+
+**影响：** `docs/user/examples/hand-crank-generator.md`（保持中文）；`README.en.md`、`docs/README.md`、`docs/en/user/README.md`、`docs/dev/DOCS-COVERAGE.md`、`dsh-cad-harness/scripts/accept-docs-parity.mjs` 的口径/注释。无运行时/版本变化；后续新增示例仍按中文单语维护，若要改变需新决策。

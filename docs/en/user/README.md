@@ -20,6 +20,7 @@ This is the English entry point for 0.2.2-preview.1. It covers the complete user
 ## What this does not cover
 
 - **No tool lists in the main flow.** Tools are the agent's choice, not yours; you choose outcomes. Release notes, the standard-parts entry and operations that need exact reproduction may cite the necessary tool names and fields.
+- **Examples are Chinese-only.** The prompt examples in `docs/user/examples/` are maintained in Chinese; they are not mirrored because examples age quickly. Links from this guide label them "(Chinese)".
 - **No engine internals and no JSON dumps.** Field and JSON details live in `docs/llm/` and `dsh-cad-harness/docs/TOOL-CONTRACTS.md`; when needed, show only a minimal snippet in an operation example.
 - **No “certified” promise.** Tools give numbers and counterexamples; the acceptance judgement stays with you.
 

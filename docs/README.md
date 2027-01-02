@@ -2,8 +2,9 @@
 
 三类读者，三个目录。**同一件事写给不同的人，内容不一样**；不复制，只链接。
 
-Agent 参考（`docs/llm/`）是**英文单语**；用户文档（`docs/user/` 与 `docs/en/user/`）、
-根 README 与 HARNESS 仍是中英双份。Agent 运行时不会按用户语言切换文档，只读 `docs/llm/`。
+Agent 参考（`docs/llm/`）是**英文单语**；用户指南（`docs/user/` 与 `docs/en/user/`）、
+根 README 与 HARNESS 仍是中英双份。`docs/user/examples/` 的示例提示词只保留中文（迭代快，
+不维护英文镜像），不计入中英配对。Agent 运行时不会按用户语言切换文档，只读 `docs/llm/`。
 
 | 读者 | 入口 | 回答的问题 | 不写什么 |
 |---|---|---|---|

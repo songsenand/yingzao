@@ -4,7 +4,7 @@
 //   * the zh/en user doc file sets are identical;
 //   * each pair has a title, the same number of `##` sections, the same semver
 //     set and only image references that resolve;
-//   * docs/dev/DOCS-COVERAGE.md covers all 11 required topics, and each topic's
+//   * docs/dev/DOCS-COVERAGE.md covers all 12 required topics, and each topic's
 //     keyword appears in BOTH the zh and the en file.
 //
 // It does NOT judge prose quality or whether a screenshot is visually stale;
@@ -23,6 +23,8 @@ const read = (rel) => readFileSync(join(REPO, rel), 'utf8');
 const docs = (dir) => readdirSync(join(REPO, dir)).filter((f) => f.endsWith('.md')).sort();
 
 // ---------------------------------------------------------------- file set
+// Top-level pairs only. `docs/user/examples/` is intentionally Chinese-only:
+// examples age quickly, and the English workflow labels its link "(Chinese)".
 const zh = docs('docs/user');
 const en = docs('docs/en/user');
 check(zh.join(',') === en.join(','), 'the zh/en user file sets are identical', `zh=${zh.length} en=${en.length}`);
